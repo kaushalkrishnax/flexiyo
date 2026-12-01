@@ -8,12 +8,15 @@ import 'package:flexiyo/providers/chat/conversation_provider.dart';
 import 'package:flexiyo/screens/media/camera_screen.dart';
 import 'package:flexiyo/screens/conversation/scroll_metrics.dart';
 import 'package:flexiyo/services/api_service.dart';
+import 'package:flexiyo/services/klipy_service.dart';
 import 'package:flexiyo/services/media/media_service.dart';
 import 'package:flexiyo/widgets/conversation/avatar.dart';
 import 'package:flexiyo/widgets/conversation/app_popup_menu.dart';
 import 'package:flexiyo/widgets/conversation/date_separator.dart';
+import 'package:flexiyo/widgets/media/klipy_gif_picker_sheet.dart';
 import 'package:flexiyo/widgets/media/media_gallery_sheet.dart';
 import 'package:flexiyo/widgets/conversation/message_bubble.dart';
+import 'package:flexiyo/widgets/conversation/message_effects.dart';
 import 'package:flexiyo/widgets/conversation/new_messages_indicator.dart';
 import 'package:flexiyo/widgets/conversation/skeleton.dart';
 import 'package:flexiyo/widgets/conversation/typing_indicator.dart';
@@ -50,6 +53,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
   final _scrollController = ScrollController();
   bool _atBottom = true;
   bool _recordingVoice = false;
+  String? _selectedEffectId;
   final Set<String> _unseenMessageIds = <String>{};
   bool _loadingOlderFromTop = false;
   late final ChatsNotifier _chatsNotifier;
@@ -337,25 +341,87 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
   }
 
   Future<void> _sendMessage() async {
-    final text = _messageController.text.trim();
-    if (text.isEmpty) return;
+    final rawText = _messageController.text;
+    final trimmed = rawText.trim();
+    if (trimmed.isEmpty) return;
 
     final state = ref.read(conversationProvider(widget.conversationId));
     if (state.editDraft != null) {
+      final originalText = state.editDraft!.message.decryptedText ?? '';
+      if (rawText == originalText) return;
       _messageController.clear();
       await ref
           .read(conversationProvider(widget.conversationId).notifier)
-          .editMessage(state.editDraft!.message.id, text);
+          .editMessage(state.editDraft!.message.id, rawText);
     } else {
+      final effectId = _selectedEffectId;
       _messageController.clear();
+      if (effectId != null) {
+        setState(() => _selectedEffectId = null);
+      }
       await ref
           .read(conversationProvider(widget.conversationId).notifier)
-          .sendMessage(text);
+          .sendMessage(trimmed, effectId: effectId);
       _scrollToBottom();
     }
   }
 
+  bool _requireVerifiedEmail(String featureLabel) {
+    final user = ref.read(authProvider).user;
+    if (user != null && user.emailVerified) return true;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Verify your email from Settings > Account to use $featureLabel.',
+        ),
+        behavior: SnackBarBehavior.floating,
+        action: SnackBarAction(
+          label: 'Verify',
+          onPressed: () => context.push('/settings/verify-email'),
+        ),
+      ),
+    );
+    return false;
+  }
+
+  Future<void> _openGifPicker() async {
+    if (!_requireVerifiedEmail('GIFs')) return;
+    final user = ref.read(authProvider).user!;
+    final picked = await KlipyGifPickerSheet.show(
+      context,
+      userId: user.id,
+    );
+    if (!mounted || picked == null) return;
+    final service = KlipyService();
+    unawaited(service.trackShare(
+      userId: user.id,
+      slug: picked.gif.slug,
+      query: picked.query,
+    ));
+    await ref
+        .read(conversationProvider(widget.conversationId).notifier)
+        .sendMessage(
+          picked.gif.toMessagePayload(),
+          declaredType: 'gif',
+        );
+    _scrollToBottom();
+  }
+
+  Future<void> _openEffectsPicker() async {
+    if (!_requireVerifiedEmail('message effects')) return;
+    final picked = await MessageEffectsPickerSheet.show(
+      context,
+      previewText: _messageController.text,
+      selectedEffectId: _selectedEffectId,
+    );
+    if (!mounted || picked == null) return;
+    setState(() {
+      _selectedEffectId = picked.isEmpty ? null : picked;
+    });
+  }
+
   Future<void> _openCamera() async {
+    if (!_requireVerifiedEmail('media')) return;
     final conv =
         ref.read(conversationProvider(widget.conversationId)).conversation;
     // The in-app camera prompts repeatedly on web (once per device plus init
@@ -385,6 +451,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
   }
 
   Future<void> _openGallery() async {
+    if (!_requireVerifiedEmail('media')) return;
     final result = await showMediaGallerySheet(context);
     if (result == null || !mounted) return;
 
@@ -485,6 +552,16 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
         notifier.setReplyTo(message);
         _focusComposer();
       },
+      onEdit: isMine && message.isEditEligible
+          ? () {
+              notifier.startEdit(message);
+              _messageController.text = message.decryptedText ?? '';
+              _messageController.selection = TextSelection.fromPosition(
+                TextPosition(offset: _messageController.text.length),
+              );
+              _focusComposer();
+            }
+          : null,
       onCopy: () {
         if (message.isMedia) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -976,9 +1053,13 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
                 replyTo: conversationState.replyTo,
                 replyToTitle: replyToTitle,
                 editDraft: conversationState.editDraft,
+                selectedEffectId: _selectedEffectId,
+                onEffectsTap: _openEffectsPicker,
+                onGifTap: _openGifPicker,
                 onCameraTap: _openCamera,
                 onGalleryTap: _openGallery,
                 onMicTap: () {
+                  if (!_requireVerifiedEmail('voice notes')) return;
                   setState(() => _recordingVoice = true);
                 },
                 onCancelReply: () => ref
@@ -1109,6 +1190,9 @@ class _ComposerBar extends ConsumerWidget {
     required this.replyTo,
     required this.replyToTitle,
     required this.editDraft,
+    required this.selectedEffectId,
+    required this.onEffectsTap,
+    required this.onGifTap,
     required this.onCameraTap,
     required this.onGalleryTap,
     required this.onMicTap,
@@ -1125,6 +1209,9 @@ class _ComposerBar extends ConsumerWidget {
   final Message? replyTo;
   final String? replyToTitle;
   final EditDraft? editDraft;
+  final String? selectedEffectId;
+  final VoidCallback onEffectsTap;
+  final VoidCallback onGifTap;
   final VoidCallback onCameraTap;
   final VoidCallback onGalleryTap;
   final VoidCallback onMicTap;
@@ -1135,9 +1222,6 @@ class _ComposerBar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final colorScheme = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final capsuleBg =
-        isDark ? const Color(0xFF262626) : const Color(0xFFEFEFEF);
-    const brandBlue = Color(0xFF0095F6);
 
     return Container(
       decoration: BoxDecoration(
@@ -1173,17 +1257,13 @@ class _ComposerBar extends ConsumerWidget {
                 valueListenable: controller,
                 builder: (context, value, _) {
                   final hasText = value.text.trim().isNotEmpty;
+                  final isUnchangedEdit = editDraft != null &&
+                      value.text == (editDraft!.message.decryptedText ?? '');
+                  final canSend = hasText && !isUnchangedEdit && !isSending;
                   final isMultiline =
                       value.text.contains('\n') || value.text.length > 40;
+                  final accentPink = colorScheme.primary;
 
-                  // Single full-width capsule: text field with the camera
-                  // anchored on the left and the voice-note mic plus the
-                  // gallery at its right end (mic first, gallery rightmost).
-                  // The camera button stays visible at all times, which also
-                  // keeps the text field anchored at a stable position so
-                  // it never loses focus (and the keyboard never closes)
-                  // when typing starts. Typing swaps mic + gallery for send
-                  // in place.
                   return Row(
                     crossAxisAlignment: isMultiline
                         ? CrossAxisAlignment.end
@@ -1193,7 +1273,8 @@ class _ComposerBar extends ConsumerWidget {
                         child: Container(
                           constraints: const BoxConstraints(minHeight: 52),
                           decoration: BoxDecoration(
-                            color: capsuleBg,
+                            color: colorScheme.surfaceContainer,
+                            border: Border.all(color: colorScheme.outlineVariant),
                             borderRadius: BorderRadius.circular(
                               isMultiline ? 12 : 24,
                             ),
@@ -1203,17 +1284,26 @@ class _ComposerBar extends ConsumerWidget {
                                 ? CrossAxisAlignment.end
                                 : CrossAxisAlignment.center,
                             children: [
-                              // Always visible: keeping this at index 0
-                              // stops the text field from being recreated
-                              // (and losing focus) when typing starts.
-                              _ComposerIconButton(
-                                icon: HugeIcons.strokeRoundedCamera01,
-                                color: Colors.white,
-                                forceBackgroundColor: brandBlue,
-                                extraRight: 6,
-                                tooltip: 'Camera',
-                                onTap: onCameraTap,
-                              ),
+                              if (editDraft == null)
+                                _ComposerIconButton(
+                                  icon: hasText
+                                      ? HugeIcons.strokeRoundedMagicWand01
+                                      : HugeIcons.strokeRoundedCamera01,
+                                  color: Colors.white,
+                                  forceBackgroundColor:
+                                      selectedEffectId != null && hasText
+                                          ? (MessageEffectType.fromId(
+                                                      selectedEffectId)
+                                                  ?.accentColor ??
+                                              accentPink)
+                                          : accentPink,
+                                  extraRight: 6,
+                                  tooltip:
+                                      hasText ? 'Message effects' : 'Camera',
+                                  onTap: hasText ? onEffectsTap : onCameraTap,
+                                )
+                              else
+                                const SizedBox(width: 14),
                               Expanded(
                                 child: Theme(
                                   data: Theme.of(context).copyWith(
@@ -1276,7 +1366,13 @@ class _ComposerBar extends ConsumerWidget {
                               // starts they swap to the send button
                               // (matched in place by Flutter, so the field
                               // above keeps focus).
-                              if (!hasText) ...[
+                              if (!hasText && editDraft == null) ...[
+                                _ComposerIconButton(
+                                  icon: HugeIcons.strokeRoundedGif01,
+                                  color: isDark ? Colors.white : Colors.black,
+                                  tooltip: 'GIF',
+                                  onTap: onGifTap,
+                                ),
                                 _ComposerIconButton(
                                   icon: HugeIcons.strokeRoundedMic01,
                                   color: isDark ? Colors.white : Colors.black,
@@ -1292,15 +1388,15 @@ class _ComposerBar extends ConsumerWidget {
                                 ),
                               ] else ...[
                                 if (isSending) ...[
-                                  const Padding(
-                                    padding:
-                                        EdgeInsets.symmetric(horizontal: 6),
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 6),
                                     child: SizedBox(
                                       width: 18,
                                       height: 18,
                                       child: CircularProgressIndicator(
                                         strokeWidth: 2,
-                                        color: brandBlue,
+                                        color: accentPink,
                                       ),
                                     ),
                                   ),
@@ -1308,11 +1404,14 @@ class _ComposerBar extends ConsumerWidget {
                                 ],
                                 _ComposerIconButton(
                                   icon: HugeIcons.strokeRoundedSend,
-                                  color: Colors.white,
-                                  forceBackgroundColor: brandBlue,
+                                  color:
+                                      canSend ? Colors.white : Colors.white54,
+                                  forceBackgroundColor: canSend
+                                      ? accentPink
+                                      : accentPink.withValues(alpha: 0.35),
                                   tooltip:
                                       editDraft != null ? 'Update' : 'Send',
-                                  onTap: onSend,
+                                  onTap: canSend ? onSend : null,
                                 ),
                               ],
                             ],
@@ -1345,7 +1444,7 @@ class _ComposerIconButton extends StatelessWidget {
   final List<List<dynamic>> icon;
   final Color color;
   final String tooltip;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
   final Color? forceBackgroundColor;
   final double extraRight;
 
@@ -1493,7 +1592,7 @@ class _EditBanner extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  'Editing',
+                  'Editing message',
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w600,

@@ -11,6 +11,8 @@ class AppConstants {
     defaultValue: productionApiUrl,
   );
 
+  static const String klipyApiKey = String.fromEnvironment('KLIPY_API_KEY');
+
   static const String appName = 'Flexiyo';
 
   static const int maxMessageLength = 4000;

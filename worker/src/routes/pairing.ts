@@ -8,6 +8,10 @@ import { generateId } from '../utils/crypto.js';
 import { readJsonBody } from '../utils/http.js';
 import { MAX_ACTIVE_DEVICES } from './devices.js';
 import { getSqlDb } from '../database/turso.js';
+import { signJWT } from '../utils/jwt.js';
+import { createSession } from '../services/sessions.js';
+import { rateLimitMiddleware } from '../middleware/rateLimit.js';
+import type { PairingTokenRow } from '../types.js';
 
 export const pairingRouter = Router({ base: '/api/devices/pairing' });
 
@@ -23,12 +27,223 @@ const joinSchema = z.object({
   mac: z.string().min(1).max(128),
 });
 
+const initSchema = z.object({
+  encryptedKeyBundle: z.string().min(1).max(8192),
+});
+
+const claimSchema = z
+  .object({
+    pairingId: z.string().min(1).max(128).optional(),
+    manualCode: z.string().min(4).max(32).optional(),
+    installationId: z.string().min(1).max(128),
+    identityPublicKey: z.string().min(1).max(128),
+    sessionDeviceHash: z.string().min(1).max(128),
+  })
+  .refine((d) => Boolean(d.pairingId || d.manualCode), {
+    message: 'pairingId or manualCode is required',
+  });
+
+function generateManualCode(): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const bytes = new Uint8Array(8);
+  crypto.getRandomValues(bytes);
+  let out = '';
+  for (let i = 0; i < 8; i++) {
+    if (i === 4) out += '-';
+    out += alphabet[bytes[i] % alphabet.length];
+  }
+  return out;
+}
+
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: { 'Content-Type': 'application/json' },
   });
 }
+
+pairingRouter.post(
+  '/init',
+  (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
+  async (request: IRequest, env: Env): Promise<Response> => {
+    const userId = (request as unknown as AuthenticatedRequest).user.sub;
+    const db = getSqlDb(env, request as unknown as Request);
+    const device = await resolveRequestDevice(request, env, userId);
+    if (!isActiveV2Device(device)) {
+      return json({ error: 'An active conversation-key device is required' }, 403);
+    }
+
+    const bodyResult = await readJsonBody(request);
+    if (!bodyResult.ok) return bodyResult.response;
+    const parsed = initSchema.safeParse(bodyResult.body);
+    if (!parsed.success) {
+      return json({ error: 'Invalid encryptedKeyBundle' }, 400);
+    }
+
+    const now = Math.floor(Date.now() / 1000);
+    const expiresAt = now + 180;
+    const pairingId = generateId();
+    const manualCode = generateManualCode();
+
+    const inserted = await db
+      .prepare(
+        `INSERT INTO pairing_tokens
+           (id, user_id, initiator_device_id, manual_code, encrypted_key_bundle, created_at, expires_at)
+         SELECT ?, ?, ?, ?, ?, ?, ?
+         WHERE (
+           SELECT COUNT(*) FROM pairing_tokens
+           WHERE user_id = ? AND claimed_at IS NULL AND expires_at > ?
+         ) < 5`,
+      )
+      .bind(
+        pairingId,
+        userId,
+        device.id,
+        manualCode,
+        parsed.data.encryptedKeyBundle,
+        now,
+        expiresAt,
+        userId,
+        now,
+      )
+      .run();
+
+    if ((inserted.meta.changes ?? 0) === 0) {
+      return json({ error: 'Too many active pairing tokens' }, 429);
+    }
+
+    return json({ pairingId, manualCode, expiresAt }, 201);
+  },
+);
+
+pairingRouter.post(
+  '/claim',
+  (req: IRequest, _env: Env) =>
+    rateLimitMiddleware({ limit: 10, windowMs: 60_000 })(req as unknown as Request),
+  // @ts-ignore — itty-router v5 handler arity
+  async (request: IRequest, env: Env): Promise<Response> => {
+    const bodyResult = await readJsonBody(request);
+    if (!bodyResult.ok) return bodyResult.response;
+    const parsed = claimSchema.safeParse(bodyResult.body);
+    if (!parsed.success || !validatePublicKey(parsed.data.identityPublicKey)) {
+      return json({ error: 'Invalid pairing claim payload' }, 400);
+    }
+
+    const db = getSqlDb(env, request as unknown as Request);
+    const now = Math.floor(Date.now() / 1000);
+    const normalizedCode = parsed.data.manualCode?.trim().toUpperCase() ?? null;
+    const pairingId = parsed.data.pairingId?.trim() ?? null;
+
+    const claimed = await db
+      .prepare(
+        `UPDATE pairing_tokens
+         SET claimed_at = ?
+         WHERE claimed_at IS NULL
+           AND expires_at > ?
+           AND ((? IS NOT NULL AND id = ?) OR (? IS NOT NULL AND manual_code = ?))
+         RETURNING *`,
+      )
+      .bind(now, now, pairingId, pairingId, normalizedCode, normalizedCode)
+      .first<PairingTokenRow>();
+
+    if (!claimed) {
+      return json({ error: 'Pairing token is invalid, expired, or already claimed' }, 404);
+    }
+
+    const activeCountRow = await db
+      .prepare(
+        `SELECT COUNT(*) AS cnt FROM devices
+         WHERE user_id = ? AND status IN ('active', 'pending')`,
+      )
+      .bind(claimed.user_id)
+      .first<{ cnt: number }>();
+
+    if ((activeCountRow?.cnt ?? 0) >= MAX_ACTIVE_DEVICES) {
+      return json(
+        {
+          error: 'device_limit_reached',
+          message: `An account may have at most ${MAX_ACTIVE_DEVICES} active devices`,
+        },
+        409,
+      );
+    }
+
+    const user = await db
+      .prepare(
+        `SELECT id, username, email, email_verified, created_at
+         FROM users WHERE id = ? LIMIT 1`,
+      )
+      .bind(claimed.user_id)
+      .first<{
+        id: string;
+        username: string;
+        email: string | null;
+        email_verified: number;
+        created_at: number;
+      }>();
+
+    if (!user) {
+      return json({ error: 'Account not found' }, 404);
+    }
+
+    const deviceRow = await db
+      .prepare(
+        `INSERT INTO devices
+           (user_id, installation_id, status, created_at, last_seen_at,
+            identity_public_key, session_device_hash, revalidation_required)
+         VALUES (?, ?, 'active', ?, ?, ?, ?, 0)
+         ON CONFLICT(user_id, installation_id) DO UPDATE SET
+           status = 'active',
+           revoked_at = NULL,
+           last_seen_at = excluded.last_seen_at,
+           identity_public_key = excluded.identity_public_key,
+           session_device_hash = excluded.session_device_hash,
+           revalidation_required = 0
+         RETURNING id`,
+      )
+      .bind(
+        user.id,
+        parsed.data.installationId,
+        now,
+        now,
+        parsed.data.identityPublicKey,
+        parsed.data.sessionDeviceHash,
+      )
+      .first<{ id: number }>();
+
+    if (!deviceRow) {
+      return json({ error: 'Failed to register paired device' }, 500);
+    }
+
+    const jti = generateId();
+    const token = await signJWT(
+      { sub: user.id, username: user.username, jti },
+      env.JWT_SECRET,
+      604800,
+    );
+
+    await createSession(db, {
+      userId: user.id,
+      jti,
+      deviceId: deviceRow.id,
+      sessionDeviceHash: parsed.data.sessionDeviceHash,
+      isPaired: true,
+    });
+
+    return json({
+      token,
+      user: {
+        id: user.id,
+        username: user.username,
+        email: user.email,
+        emailVerified: user.email_verified === 1,
+        createdAt: user.created_at,
+      },
+      deviceId: deviceRow.id,
+      encryptedKeyBundle: claimed.encrypted_key_bundle,
+    });
+  },
+);
 
 pairingRouter.post(
   '/create',

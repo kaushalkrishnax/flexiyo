@@ -20,45 +20,33 @@
 bun install
 ```
 
-### 2. Create the D1 database (once)
+### 2. Configure Turso & local secrets
 
-```bash
-bunx wrangler d1 create flexiyo-db
-```
+1. Create `.env` at the repository root (see [`.env.example`](../.env.example)):
+   ```
+   TURSO_DB_URL=libsql://...
+   KLIPY_API_KEY=your_klipy_api_key
+   ```
+2. Set `TURSO_DB_TOKEN` (in `.env`, `worker/.dev.vars`, or environment) and apply Turso SQL migrations:
+   ```bash
+   bun run db:migrate:remote
+   ```
+3. Create `worker/.dev.vars` (not committed) for local Worker dev:
+   ```
+   JWT_SECRET=dev-local-secret-at-least-32-characters-long
+   CORS_ORIGIN=http://localhost:8787
+   TURSO_DB_TOKEN=...
+   BREVO_API_KEY=...
+   ```
 
-Paste the `database_id` into `wrangler.toml`:
-
-```toml
-[[d1_databases]]
-binding = "DB"
-database_name = "flexiyo-db"
-database_id = "PASTE_HERE"  # ← replace this
-migrations_dir = "worker/migrations"
-```
-
-### 3. Apply local migrations
-
-```bash
-bun run db:migrate:local
-```
-
-### 4. Create local dev secrets file
-
-Create `.dev.vars` at the repository root (not committed):
-
-```
-JWT_SECRET=dev-local-secret-at-least-32-characters-long
-CORS_ORIGIN=http://localhost:8787
-```
-
-### 5. Start the Worker development server
+### 3. Start the Worker development server
 
 ```bash
 bun run dev
 # → http://localhost:8787
 ```
 
-### 6. Install Flutter dependencies
+### 4. Install Flutter dependencies
 
 ```bash
 flutter pub get
@@ -68,14 +56,18 @@ flutter pub get
 
 ## Environment Variables
 
-See [`.env.example`](../.env.example) for the complete secrets template.
+See [`.env.example`](../.env.example) for the complete template.
 
 | Variable | Target Location | Description |
 |---|---|---|
-| `JWT_SECRET` | `.dev.vars` (local) / Wrangler secret (prod) | HS256 secret key for signing auth tokens |
-| `D1_DATABASE_ID` | `wrangler.toml` (`database_id`) | Cloudflare D1 database UUID |
-| `CORS_ORIGIN` | `wrangler.toml` (`[vars]`) | Allowed CORS origin |
-| `API_BASE_URL` | Flutter `--dart-define` | API base URL for mobile devices |
+| `JWT_SECRET` | `worker/.dev.vars` (local) / Wrangler secret (prod) | HS256 secret key for signing auth tokens |
+| `TURSO_DB_URL` | `worker/wrangler.toml` (`[vars]`) / `.env` | Turso libSQL database URL |
+| `TURSO_DB_TOKEN` | `worker/.dev.vars` / Wrangler secret / `.env` | Turso auth token |
+| `BREVO_API_KEY` | `worker/.dev.vars` / Wrangler secret | Brevo transactional email API key |
+| `BREVO_SENDER_EMAIL` | `worker/wrangler.toml` (`[vars]`) | Verified Brevo sender email |
+| `CORS_ORIGIN` | `worker/wrangler.toml` (`[vars]`) | Allowed CORS origin |
+| `KLIPY_API_KEY` | `.env` (`--dart-define-from-file=.env`) | KLIPY GIF API key (client-side only) |
+| `API_BASE_URL` | Flutter `--dart-define` | Optional API base URL override |
 
 ---
 
@@ -85,16 +77,20 @@ See [`.env.example`](../.env.example) for the complete secrets template.
 |---|---|---|
 | Dependencies | `bun install` | Install backend JS/TS dependencies |
 | Backend Dev | `bun run dev` | Start local Worker dev server via Wrangler |
-| Backend Tests | `bun run test` | Run Vitest suite for Workers API |
+| Backend Deploy | `bun run worker:deploy` | Deploy Cloudflare Worker |
 | Backend Types | `bun run type-check` | Run TypeScript compiler checks |
-| Load Test | `bun run loadtest` | Simulate a day of traffic and project Cloudflare free-plan usage |
-| Local DB Migrate | `bun run db:migrate:local` | Apply D1 SQL migrations locally |
-| Remote DB Migrate | `bun run db:migrate:remote` | Apply D1 SQL migrations to remote D1 |
+| Turso Migrate | `bun run db:migrate:remote` | Apply `worker/migrations/*.sql` to Turso |
+| Load Test | `bun run loadtest` | Simulate traffic and project Cloudflare usage |
 | Flutter Deps | `flutter pub get` | Install Flutter package dependencies |
 | Flutter Tests | `flutter test` | Run client unit and widget test suite |
 | Flutter Analysis | `flutter analyze` | Run Dart analyzer static checks |
-| Build APK | `flutter build apk --release` | Compile production Android APK |
-| Build iOS | `flutter build ios --release` | Compile iOS bundle (macOS + Xcode) |
+| Build Android APKs | `bun run build:android` | Build split release APKs (`--dart-define-from-file=.env`) |
+| Build Android AAB | `bun run build:aab` | Build universal Android App Bundle |
+| Build iOS App | `bun run build:ios` | Build unsigned iOS `.app` |
+| Build iOS IPA | `bun run build:app` | Build signed App Store IPA |
+| Build macOS Universal | `bun run build:macos` | Build universal macOS `.app` (`arm64` + `x86_64`) |
+| Build Web | `bun run build:web` | Build Flutter web release (`--dart-define-from-file=.env`) |
+| Deploy Web | `bun run pages:deploy` | Deploy `build/web` to Cloudflare Pages |
 
 ## Running Tests
 

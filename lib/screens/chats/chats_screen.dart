@@ -245,8 +245,33 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
                         ),
                         IconButton(
                           onPressed: () => context.go('/settings'),
-                          icon: const HugeIcon(
-                              icon: HugeIcons.strokeRoundedSettings01),
+                          icon: Stack(
+                            clipBehavior: Clip.none,
+                            children: [
+                              const HugeIcon(
+                                  icon: HugeIcons.strokeRoundedSettings01),
+                              if (!(ref.watch(authProvider).user?.emailVerified ??
+                                  true))
+                                Positioned(
+                                  top: -2,
+                                  right: -2,
+                                  child: Container(
+                                    width: 9,
+                                    height: 9,
+                                    decoration: BoxDecoration(
+                                      color: Colors.redAccent,
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .surface,
+                                        width: 1.5,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
                           tooltip: 'Settings',
                         ),
                       ],
@@ -544,21 +569,20 @@ class _ChatSearchBar extends StatefulWidget {
 class _ChatSearchBarState extends State<_ChatSearchBar> {
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final fill = isDark ? const Color(0xFF262626) : const Color(0xFFEFEFEF);
+    final cs = Theme.of(context).colorScheme;
 
     return AuthTextField(
       controller: widget.controller,
       focusNode: widget.focusNode,
       labelType: AuthTextFieldLabelType.none,
       hintText: 'Search',
-      height: 38,
-      boxColor: fill,
-      borderColor: Colors.transparent,
+      height: 50,
+      boxColor: cs.surface,
+      borderColor: cs.outlineVariant,
       borderRadius: BorderRadius.circular(12),
-      leading: const HugeIcon(
+      leading: HugeIcon(
         icon: HugeIcons.strokeRoundedSearch01,
-        color: Color(0xFF8E8E93),
+        color: cs.onSurfaceVariant,
         size: 20,
       ),
       trailing: widget.controller.text.isNotEmpty
@@ -568,10 +592,10 @@ class _ChatSearchBarState extends State<_ChatSearchBar> {
                 widget.onChanged('');
                 setState(() {});
               },
-              child: const HugeIcon(
+              child: HugeIcon(
                 icon: HugeIcons.strokeRoundedCancel01,
-                color: Color(0xFF8E8E93),
-                size: 16,
+                color: cs.onSurfaceVariant,
+                size: 18,
               ),
             )
           : null,

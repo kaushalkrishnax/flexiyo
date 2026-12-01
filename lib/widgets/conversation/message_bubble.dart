@@ -1,6 +1,7 @@
 import 'package:flexiyo/core/seen_status.dart';
 import 'package:flexiyo/models/message.dart';
 import 'package:flexiyo/widgets/conversation/avatar.dart';
+import 'package:flexiyo/widgets/conversation/message_effects.dart';
 import 'package:flexiyo/widgets/media/media_image_bubble.dart';
 import 'package:flexiyo/widgets/media/media_voice_bubble.dart';
 import 'package:flutter/material.dart';
@@ -176,14 +177,16 @@ class MessageBubble extends StatelessWidget {
     final verticalPad = isLast ? 14.0 : 6.0;
 
     final isMediaMessage = message.isMedia;
+    final gifRef = message.gifRef;
+    final isGifMessage = gifRef != null;
     final bodyText = message.decryptedText ??
         (!isMine && message.encryptedPayload != null
             ? 'Message could not be decrypted'
             : 'Message unavailable on this device');
 
     final BoxDecoration bubbleDecoration;
-    if (isMediaMessage) {
-      // Media bubbles paint their own surface.
+    if (isMediaMessage || isGifMessage) {
+      // Media and GIF bubbles paint their own surface.
       bubbleDecoration = BoxDecoration(
         color: Colors.transparent,
         borderRadius: _bubbleRadius(),
@@ -223,8 +226,10 @@ class MessageBubble extends StatelessWidget {
       child: Stack(
         clipBehavior: Clip.none,
         children: [
-          Container(
-            constraints: BoxConstraints(maxWidth: maxBubbleWidth),
+          MessageEffectDecorator(
+            effectId: message.effectId,
+            child: Container(
+              constraints: BoxConstraints(maxWidth: maxBubbleWidth),
             padding: isMediaMessage
                 ? const EdgeInsets.all(0)
                 : const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -237,6 +242,38 @@ class MessageBubble extends StatelessWidget {
                   message.isVoiceMedia
                       ? MediaVoiceBubble(message: message, isMine: isMine)
                       : MediaImageBubble(message: message, isMine: isMine)
+                else if (isGifMessage)
+                  ClipRRect(
+                    borderRadius: _bubbleRadius(),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        maxWidth: 240,
+                        maxHeight: 240,
+                      ),
+                      child: Image.network(
+                        gifRef.url,
+                        fit: BoxFit.cover,
+                        loadingBuilder: (ctx, child, progress) =>
+                            progress == null
+                                ? child
+                                : Container(
+                                    width: 200,
+                                    height: 150,
+                                    color: cs.surfaceContainerHighest,
+                                    child: const Center(
+                                      child: CircularProgressIndicator(
+                                          strokeWidth: 2),
+                                    ),
+                                  ),
+                        errorBuilder: (_, __, ___) => Container(
+                          width: 200,
+                          height: 150,
+                          color: cs.surfaceContainerHighest,
+                          child: const Icon(Icons.broken_image),
+                        ),
+                      ),
+                    ),
+                  )
                 else
                   Text(
                     bodyText,
@@ -277,6 +314,7 @@ class MessageBubble extends StatelessWidget {
                 ],
               ],
             ),
+          ),
           ),
           if (isSelected)
             Positioned.fill(

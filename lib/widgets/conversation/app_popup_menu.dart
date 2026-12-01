@@ -15,6 +15,7 @@ class AppPopupMenu {
     required Message message,
     required Offset tapPosition,
     required VoidCallback onReply,
+    VoidCallback? onEdit,
     required VoidCallback onCopy,
     VoidCallback? onUnsend,
     required VoidCallback onDeleteForMe,
@@ -32,6 +33,7 @@ class AppPopupMenu {
           message: message,
           tapPosition: tapPosition,
           onReply: onReply,
+          onEdit: onEdit,
           onCopy: onCopy,
           onUnsend: onUnsend,
           onDeleteForMe: onDeleteForMe,
@@ -205,6 +207,7 @@ class _MessageMenuOverlay extends StatelessWidget {
     required this.message,
     required this.tapPosition,
     required this.onReply,
+    this.onEdit,
     required this.onCopy,
     this.onUnsend,
     required this.onDeleteForMe,
@@ -215,6 +218,7 @@ class _MessageMenuOverlay extends StatelessWidget {
   final Message message;
   final Offset tapPosition;
   final VoidCallback onReply;
+  final VoidCallback? onEdit;
   final VoidCallback onCopy;
   final VoidCallback? onUnsend;
   final VoidCallback onDeleteForMe;
@@ -231,11 +235,12 @@ class _MessageMenuOverlay extends StatelessWidget {
         isDark ? const Color(0xFF26272B) : const Color(0xFFF6F6F9);
     final screen = MediaQuery.sizeOf(context);
 
+    final showEdit = isMine && onEdit != null && message.isEditEligible;
     final showUnsend = isMine && onUnsend != null;
     const reactionBarWidth = 290.0;
     const menuWidth = 216.0;
     const reactionBarHeight = 56.0;
-    final actionCount = showUnsend ? 4 : 3;
+    final actionCount = 3 + (showEdit ? 1 : 0) + (showUnsend ? 1 : 0);
     final menuHeight = actionCount * 48.0 + 52.0;
     final totalHeight = reactionBarHeight + 12.0 + menuHeight;
 
@@ -377,6 +382,16 @@ class _MessageMenuOverlay extends StatelessWidget {
                           },
                           isDark: isDark,
                         ),
+                        if (showEdit)
+                          _ActionRow(
+                            label: 'Edit',
+                            icon: HugeIcons.strokeRoundedPencilEdit02,
+                            onTap: () {
+                              Navigator.of(context).pop();
+                              onEdit!();
+                            },
+                            isDark: isDark,
+                          ),
                         _ActionRow(
                           label: 'Copy',
                           icon: HugeIcons.strokeRoundedCopy01,

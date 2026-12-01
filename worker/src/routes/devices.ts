@@ -5,6 +5,11 @@ import { readJsonBody } from '../utils/http.js';
 import { postChatRoomJson } from '../utils/durableObject.js';
 import { validatePublicKey } from '../services/conversationKeys.js';
 import { getSqlDb, type SqlDatabase } from '../database/turso.js';
+import { resolveRequestDevice } from '../middleware/device.js';
+import {
+  disconnectUserDevicesInRooms,
+  revokeMatchingSessions,
+} from '../services/sessions.js';
 
 export const devicesRouter = Router({ base: '/api/devices' });
 
@@ -26,6 +31,7 @@ function deviceToJson(d: DeviceRow) {
     createdAt: d.created_at,
     lastSeenAt: d.last_seen_at,
     revokedAt: d.revoked_at,
+    revalidationRequired: d.revalidation_required === 1,
     encryptionVersion: 2,
   };
 }
@@ -55,6 +61,10 @@ devicesRouter.post(
     if (!bodyResult.ok) return bodyResult.response;
     const body = bodyResult.body as Record<string, unknown>;
     const installationId = body.installationId;
+    const sessionDeviceHash =
+      typeof body.sessionDeviceHash === 'string' && body.sessionDeviceHash.trim().length > 0
+        ? body.sessionDeviceHash.trim()
+        : null;
     const identityPublicKey = validatePublicKey(body.identityPublicKey);
     if (
       typeof installationId !== 'string' ||
@@ -71,24 +81,60 @@ devicesRouter.post(
     )
       .bind(userId, installationId)
       .first<Pick<DeviceRow, 'id' | 'status' | 'identity_public_key'>>();
+    const now = Math.floor(Date.now() / 1000);
     if (existing) {
       if (existing.status === 'active' && existing.identity_public_key === identityPublicKey) {
         return json({ deviceId: existing.id, status: existing.status, encryptionVersion: 2 });
       }
+      if (existing.status === 'logged_out') {
+        const reactivated = await db.prepare(
+          `UPDATE devices
+           SET status = 'active',
+               revoked_at = NULL,
+               last_seen_at = ?,
+               identity_public_key = ?,
+               session_device_hash = COALESCE(?, session_device_hash),
+               revalidation_required = 0
+           WHERE id = ? AND user_id = ?
+             AND NOT EXISTS (
+               SELECT 1 FROM devices WHERE user_id = ? AND status = 'active' AND id <> ?
+             )
+           RETURNING id`,
+        )
+          .bind(
+            now,
+            identityPublicKey,
+            sessionDeviceHash,
+            existing.id,
+            userId,
+            userId,
+            existing.id,
+          )
+          .first<{ id: number }>();
+        if (reactivated) {
+          return json({ deviceId: reactivated.id, status: 'active', encryptionVersion: 2 });
+        }
+        return json(
+          {
+            error: 'pairing_required',
+            message: 'An existing active device must approve this installation.',
+          },
+          409,
+        );
+      }
       return json({ error: 'installation_already_registered' }, 409);
     }
 
-    const now = Math.floor(Date.now() / 1000);
     const inserted = await db.prepare(
       `INSERT INTO devices
-         (user_id, installation_id, status, created_at, last_seen_at, identity_public_key)
-       SELECT ?, ?, 'active', ?, ?, ?
+         (user_id, installation_id, status, created_at, last_seen_at, identity_public_key, session_device_hash)
+       SELECT ?, ?, 'active', ?, ?, ?, ?
        WHERE NOT EXISTS (
          SELECT 1 FROM devices WHERE user_id = ? AND status = 'active'
        )
        RETURNING id`,
     )
-      .bind(userId, installationId, now, now, identityPublicKey, userId)
+      .bind(userId, installationId, now, now, identityPublicKey, sessionDeviceHash, userId)
       .first<{ id: number }>();
 
     if (!inserted) {
@@ -261,11 +307,61 @@ devicesRouter.delete(
     const device = await findOwnDevice(db, userId, id);
     if (!device) return json({ error: 'Device not found' }, 404);
 
+    const initiatingDevice = await resolveRequestDevice(request, env, userId);
+    const keepDeviceId =
+      initiatingDevice && initiatingDevice.id !== device.id ? initiatingDevice.id : null;
+
     await closeRevokedDeviceSockets(env, db, userId, device.id);
     await db.prepare(`DELETE FROM devices WHERE id = ? AND user_id = ?`)
       .bind(device.id, userId)
       .run();
 
-    return json({ revoked: true, deviceId: device.id });
+    // Revocation cascade: mark all other paired devices as revalidation_required,
+    // revoke their session tokens, and require key_epoch rotation on all active chats.
+    const otherRows = await db
+      .prepare(
+        keepDeviceId != null
+          ? `SELECT id FROM devices WHERE user_id = ? AND id <> ? AND status = 'active'`
+          : `SELECT id FROM devices WHERE user_id = ? AND status = 'active'`,
+      )
+      .bind(...(keepDeviceId != null ? [userId, keepDeviceId] : [userId]))
+      .all<{ id: number }>();
+    const otherDeviceIds = (otherRows.results ?? []).map((r) => r.id);
+
+    const now = Math.floor(Date.now() / 1000);
+    await db.batch([
+      db
+        .prepare(
+          `UPDATE conversations SET key_rotation_required = 1
+           WHERE (user_a_id = ? OR user_b_id = ?) AND key_epoch > 0`,
+        )
+        .bind(userId, userId),
+      ...otherDeviceIds.map((otherId) =>
+        db
+          .prepare(
+            `UPDATE devices
+             SET status = 'disabled', revalidation_required = 1, revoked_at = ?
+             WHERE id = ? AND user_id = ?`,
+          )
+          .bind(now, otherId, userId),
+      ),
+      ...otherDeviceIds.map((otherId) =>
+        db.prepare('DELETE FROM device_key_envelopes WHERE recipient_device_id = ?').bind(otherId),
+      ),
+    ]);
+
+    await revokeMatchingSessions(
+      db,
+      userId,
+      keepDeviceId != null ? { excludeDeviceId: keepDeviceId } : {},
+    );
+    await disconnectUserDevicesInRooms(env, db, userId, otherDeviceIds);
+
+    return json({
+      revoked: true,
+      deviceId: device.id,
+      rotationRequired: true,
+      initiatingDeviceId: keepDeviceId,
+    });
   },
 );

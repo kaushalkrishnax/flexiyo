@@ -88,7 +88,10 @@ function setVersion(newVersion) {
 }
 
 function bumpRelease(current) {
-  const parts = current.replace(/-beta\.\d+$/, '').split('.').map(Number);
+  if (/-beta\.\d+$/.test(current)) {
+    return current.replace(/-beta\.\d+$/, '');
+  }
+  const parts = current.split('.').map(Number);
   parts[2] += 1;
   return parts.join('.');
 }

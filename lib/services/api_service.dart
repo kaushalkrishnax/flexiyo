@@ -8,6 +8,7 @@ import 'package:flexiyo/models/conversation.dart';
 import 'package:flexiyo/models/message.dart';
 import 'package:flexiyo/models/user.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
+import 'package:flexiyo/services/device_fingerprint_service.dart';
 import 'package:flexiyo/storage/secure_keys.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -35,16 +36,14 @@ class ApiService {
           if (installationId != null && installationId.isNotEmpty) {
             options.headers['X-Installation-Id'] = installationId;
           }
+          final deviceHash =
+              await DeviceFingerprintService.getDeviceRateLimitHash();
+          options.headers['X-Device-Rate-Limit-Hash'] = deviceHash;
           handler.next(options);
         },
         onError: (error, handler) {
           final status = error.response?.statusCode;
-          // Device setup and pairing rejections are expected while an
-          // installation is being linked; they must not invalidate the JWT.
-          final path = error.requestOptions.path;
-          final deviceSetup = path.contains('/api/devices/v2/') ||
-              path.contains('/api/devices/pairing/');
-          if (status == 401 || (status == 403 && !deviceSetup)) {
+          if (status == 401) {
             if (onServerRejected != null) {
               unawaited(onServerRejected!());
             }
@@ -62,20 +61,26 @@ class ApiService {
   Future<Map<String, dynamic>> login({
     required String username,
     required String password,
+    String? sessionDeviceHash,
   }) async {
-    return _post(
-        '/api/auth/login', {'username': username, 'password': password});
+    return _post('/api/auth/login', {
+      'username': username,
+      'password': password,
+      if (sessionDeviceHash != null) 'sessionDeviceHash': sessionDeviceHash,
+    });
   }
 
   Future<Map<String, dynamic>> register({
     required String username,
     required String password,
     String? email,
+    String? sessionDeviceHash,
   }) async {
     return _post('/api/auth/register', {
       'username': username,
       'password': password,
       if (email != null && email.isNotEmpty) 'email': email,
+      if (sessionDeviceHash != null) 'sessionDeviceHash': sessionDeviceHash,
     });
   }
 
@@ -90,8 +95,12 @@ class ApiService {
 
   Future<Map<String, dynamic>> loginWithGoogle({
     required String idToken,
+    String? sessionDeviceHash,
   }) async {
-    return _post('/api/auth/google', {'idToken': idToken});
+    return _post('/api/auth/google', {
+      'idToken': idToken,
+      if (sessionDeviceHash != null) 'sessionDeviceHash': sessionDeviceHash,
+    });
   }
 
   Future<Map<String, dynamic>> addOrUpdateEmail(String email) async {
@@ -116,10 +125,12 @@ class ApiService {
   Future<Map<String, dynamic>> registerConversationKeyDevice({
     required String installationId,
     required String identityPublicKey,
+    String? sessionDeviceHash,
   }) =>
       _post('/api/devices/v2/register', {
         'installationId': installationId,
         'identityPublicKey': identityPublicKey,
+        if (sessionDeviceHash != null) 'sessionDeviceHash': sessionDeviceHash,
       });
 
   Future<List<Map<String, dynamic>>> fetchConversationDeviceKeys(
@@ -165,6 +176,29 @@ class ApiService {
         '/api/conversations/$conversationId/key-envelopes',
         params: epoch == null ? null : {'epoch': epoch},
       ) as Map<String, dynamic>;
+
+  Future<Map<String, dynamic>> initDevicePairingToken(
+    String encryptedKeyBundle,
+  ) =>
+      _post('/api/devices/pairing/init', {
+        'encryptedKeyBundle': encryptedKeyBundle,
+      });
+
+  Future<Map<String, dynamic>> claimDevicePairingToken({
+    String? pairingId,
+    String? manualCode,
+    required String installationId,
+    required String identityPublicKey,
+    required String sessionDeviceHash,
+  }) =>
+      _post('/api/devices/pairing/claim', {
+        if (pairingId != null && pairingId.isNotEmpty) 'pairingId': pairingId,
+        if (manualCode != null && manualCode.isNotEmpty)
+          'manualCode': manualCode,
+        'installationId': installationId,
+        'identityPublicKey': identityPublicKey,
+        'sessionDeviceHash': sessionDeviceHash,
+      });
 
   Future<Map<String, dynamic>> createPairingSession(
     String initiatorEphemeralPublic,
@@ -397,11 +431,12 @@ class ApiService {
   /// Builds the WebSocket URL for a given conversation, appending the JWT token.
   Future<String> buildWsUrl(String conversationId) async {
     final token = await _secureKeys.getJwt();
+    final deviceHash = await DeviceFingerprintService.getDeviceRateLimitHash();
     final base = AppConstants.apiBaseUrl
         .replaceFirst('https://', 'wss://')
         .replaceFirst('http://', 'ws://');
     final encoded = Uri.encodeComponent(token ?? '');
-    return '$base/api/ws/$conversationId?token=$encoded';
+    return '$base/api/ws/$conversationId?token=$encoded&deviceHash=$deviceHash';
   }
 
   Future<String> buildInboxWsUrl() async {
@@ -465,16 +500,23 @@ class ApiService {
 
   FlexiyoException _mapDioError(DioException e) {
     final status = e.response?.statusCode;
-    final message = (e.response?.data is Map)
-        ? (e.response!.data as Map)['error']?.toString() ??
-            e.message ??
-            'Request failed'
-        : e.message ?? 'Request failed';
+    final data = e.response?.data;
+    final map = data is Map ? data : null;
+    final message =
+        map?['error']?.toString() ?? e.message ?? 'Request failed';
+    final code = map?['code']?.toString();
 
     if (e.type == DioExceptionType.connectionTimeout ||
         e.type == DioExceptionType.receiveTimeout ||
         e.type == DioExceptionType.connectionError) {
       return NetworkException(message);
+    }
+    if (status == 429 || code == 'RATE_LIMITED') {
+      final retryAfterMs = (map?['retryAfterMs'] as num?)?.toInt() ?? 5000;
+      return RateLimitException(message, retryAfterMs: retryAfterMs);
+    }
+    if (status == 403 && code == 'EMAIL_VERIFICATION_REQUIRED') {
+      return EmailVerificationRequiredException(message);
     }
     if (status == 401 || status == 403) {
       return UnauthorizedException(message);

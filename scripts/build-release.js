@@ -2,11 +2,11 @@
 
 // Builds release artifacts for a target platform and archives them to dist/.
 //
-//   node scripts/build-release.js --platform android   # per-ABI APKs
-//   node scripts/build-release.js --platform ios       # IPA
-//
-// Version (name + code) comes from pubspec.yaml for both platforms, so bump it
-// with `bun run bump:release` / `bun run bump:beta` first.
+//   node scripts/build-release.js --platform android  # per-ABI APKs
+//   node scripts/build-release.js --platform aab      # universal Android App Bundle
+//   node scripts/build-release.js --platform ios      # unsigned iOS .app
+//   node scripts/build-release.js --platform app      # signed iOS IPA
+//   node scripts/build-release.js --platform macos    # universal macOS .app (arm64 + x86_64)
 
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -18,30 +18,38 @@ const ROOT = path.resolve(__dirname, '..');
 
 const platformArg = process.argv[2];
 const platform = process.argv[3];
+const extraFlutterArgs = process.argv.slice(4);
+const supported = new Set(['android', 'aab', 'ios', 'app', 'macos']);
 
-if (platformArg !== '--platform' || !['android', 'ios'].includes(platform)) {
-  console.error('Usage: node scripts/build-release.js --platform <android|ios>');
+if (platformArg !== '--platform' || !supported.has(platform)) {
+  console.error(
+    'Usage: node scripts/build-release.js --platform <android|aab|ios|app|macos>',
+  );
   process.exit(1);
 }
 
 const flutter = process.platform === 'win32' ? 'flutter.bat' : 'flutter';
 
-function run(args) {
-  const result = spawnSync(flutter, args, {
+function runCommand(cmd, args, { shell = process.platform === 'win32' } = {}) {
+  const result = spawnSync(cmd, args, {
     cwd: ROOT,
     env: process.env,
     stdio: 'inherit',
-    shell: process.platform === 'win32',
+    shell,
   });
 
   if (result.error) {
-    console.error(`Failed to start Flutter: ${result.error.message}`);
+    console.error(`Failed to start ${cmd}: ${result.error.message}`);
     process.exit(1);
   }
   if (result.status !== 0) {
     console.error(`Release build failed for ${platform}.`);
     process.exit(result.status ?? 1);
   }
+}
+
+function runFlutter(args) {
+  runCommand(flutter, args);
 }
 
 function getCurrentVersion() {
@@ -52,6 +60,16 @@ function getCurrentVersion() {
   return match[1].trim().split('+')[0];
 }
 
+function dartDefines(version) {
+  const defines = [`--dart-define=APP_VERSION=${version}`, ...extraFlutterArgs];
+  if (process.env.KLIPY_API_KEY) {
+    defines.push(`--dart-define=KLIPY_API_KEY=${process.env.KLIPY_API_KEY}`);
+  }
+  return defines;
+}
+
+const version = getCurrentVersion();
+
 if (platform === 'android') {
   const architectures = ['arm64-v8a', 'armeabi-v7a', 'x86_64'];
   const outputDir = path.join(ROOT, 'dist', 'release-apks');
@@ -60,21 +78,18 @@ if (platform === 'android') {
     path.join(ROOT, 'build', 'app', 'outputs', 'flutter-apk'),
   ];
 
-  const version = getCurrentVersion();
-  // --split-per-abi emits per-ABI release APKs
-  run([
+  runFlutter([
     'build',
     'apk',
     '--release',
     '--split-per-abi',
-    `--dart-define=APP_VERSION=${version}`,
+    ...dartDefines(version),
   ]);
 
   fs.rmSync(outputDir, { recursive: true, force: true });
   fs.mkdirSync(outputDir, { recursive: true });
 
   const archivedApks = [];
-
   for (const abi of architectures) {
     const targetApkName = `Flexiyo-${version}-${abi}-RELEASE.apk`;
     const candidateNames = [
@@ -111,9 +126,7 @@ if (platform === 'android') {
     }
 
     if (!foundApk) {
-      console.error(
-        `Expected APK for ${abi} was not generated in output directories.`,
-      );
+      console.error(`Expected APK for ${abi} was not generated.`);
       process.exit(1);
     }
 
@@ -123,43 +136,129 @@ if (platform === 'android') {
   }
 
   console.log('\nRelease APKs:');
-  for (const archivedApk of archivedApks) {
-    console.log(archivedApk);
+  for (const archivedApk of archivedApks) console.log(archivedApk);
+} else if (platform === 'aab') {
+  const outputDir = path.join(ROOT, 'dist', 'release-aab');
+  const sourceAab = path.join(
+    ROOT,
+    'build',
+    'app',
+    'outputs',
+    'bundle',
+    'release',
+    'app-release.aab',
+  );
+
+  runFlutter(['build', 'appbundle', '--release', ...dartDefines(version)]);
+
+  if (!fs.existsSync(sourceAab)) {
+    console.error(`Expected AAB not found: ${sourceAab}`);
+    process.exit(1);
   }
-} else {
+
+  fs.rmSync(outputDir, { recursive: true, force: true });
+  fs.mkdirSync(outputDir, { recursive: true });
+  const targetAab = path.join(outputDir, `Flexiyo-${version}-universal-RELEASE.aab`);
+  fs.copyFileSync(sourceAab, targetAab);
+  console.log(`\nRelease AAB:\n${path.relative(ROOT, targetAab)}`);
+} else if (platform === 'ios') {
   const outputDir = path.join(ROOT, 'dist', 'release-ios');
+  const deviceApp = path.join(ROOT, 'build', 'ios', 'iphoneos', 'Runner.app');
+
+  runFlutter(['build', 'ios', '--release', '--no-codesign', ...dartDefines(version)]);
+
+  if (!fs.existsSync(deviceApp)) {
+    console.error(`Expected iOS app bundle not found: ${deviceApp}`);
+    process.exit(1);
+  }
+
+  fs.rmSync(outputDir, { recursive: true, force: true });
+  fs.mkdirSync(outputDir, { recursive: true });
+  const targetApp = path.join(outputDir, `Flexiyo-${version}-arm64-RELEASE.app`);
+  fs.cpSync(deviceApp, targetApp, { recursive: true });
+  console.log(`\nRelease iOS app:\n${path.relative(ROOT, targetApp)}`);
+} else if (platform === 'app') {
+  const outputDir = path.join(ROOT, 'dist', 'release-app');
   const ipaOutputDir = path.join(ROOT, 'build', 'ios', 'ipa');
 
-  const version = getCurrentVersion();
-  run(['build', 'ipa', '--release', `--dart-define=APP_VERSION=${version}`]);
+  runFlutter(['build', 'ipa', '--release', ...dartDefines(version)]);
 
   if (!fs.existsSync(ipaOutputDir)) {
     console.error(`Expected IPA output directory is missing: ${ipaOutputDir}`);
     process.exit(1);
   }
 
-  fs.rmSync(outputDir, { recursive: true, force: true });
-  fs.mkdirSync(outputDir, { recursive: true });
-
   const ipaFiles = fs
     .readdirSync(ipaOutputDir)
     .filter((name) => name.endsWith('.ipa'));
-
   if (ipaFiles.length === 0) {
     console.error(`No .ipa was generated in ${ipaOutputDir}`);
     process.exit(1);
   }
 
-  const archivedIpas = [];
+  fs.rmSync(outputDir, { recursive: true, force: true });
+  fs.mkdirSync(outputDir, { recursive: true });
   for (const ipaFile of ipaFiles) {
-    const builtIpa = path.join(ipaOutputDir, ipaFile);
-    const archivedIpa = path.join(outputDir, ipaFile);
-    fs.copyFileSync(builtIpa, archivedIpa);
-    archivedIpas.push(path.relative(ROOT, archivedIpa));
+    const targetIpa = path.join(outputDir, ipaFile);
+    fs.copyFileSync(path.join(ipaOutputDir, ipaFile), targetIpa);
+    console.log(path.relative(ROOT, targetIpa));
+  }
+} else if (platform === 'macos') {
+  if (process.platform !== 'darwin') {
+    console.error('macOS universal builds must run on macOS.');
+    process.exit(1);
   }
 
-  console.log('\nRelease IPAs:');
-  for (const archivedIpa of archivedIpas) {
-    console.log(archivedIpa);
+  runFlutter(['build', 'macos', '--release', '--config-only', ...dartDefines(version)]);
+
+  const buildDirectory = path.join(ROOT, 'build', 'macos');
+  runCommand(
+    'xcodebuild',
+    [
+      '-workspace',
+      'macos/Runner.xcworkspace',
+      '-scheme',
+      'Runner',
+      '-configuration',
+      'Release',
+      '-derivedDataPath',
+      buildDirectory,
+      '-destination',
+      'platform=macOS',
+      'ARCHS=arm64 x86_64',
+      'ONLY_ACTIVE_ARCH=NO',
+      `OBJROOT=${path.join(buildDirectory, 'Build', 'Intermediates.noindex')}`,
+      `SYMROOT=${path.join(buildDirectory, 'Build', 'Products')}`,
+      'COMPILER_INDEX_STORE_ENABLE=NO',
+    ],
+    { shell: false },
+  );
+
+  const productsDir = path.join(buildDirectory, 'Build', 'Products', 'Release');
+  const appName = fs.existsSync(productsDir)
+    ? fs.readdirSync(productsDir).find((name) => name.endsWith('.app'))
+    : null;
+  if (!appName) {
+    console.error(`No .app bundle found in ${productsDir}`);
+    process.exit(1);
   }
+
+  const builtApp = path.join(productsDir, appName);
+  const execName = appName.replace(/\.app$/, '');
+  const binaryPath = path.join(builtApp, 'Contents', 'MacOS', execName);
+  const lipo = spawnSync('lipo', ['-info', binaryPath], { encoding: 'utf8' });
+  const lipoOut = `${lipo.stdout}\n${lipo.stderr}`;
+  if (lipo.status !== 0 || !lipoOut.includes('arm64') || !lipoOut.includes('x86_64')) {
+    console.error(
+      `Expected universal macOS binary (arm64 + x86_64) at ${binaryPath}; lipo reported:\n${lipoOut}`,
+    );
+    process.exit(1);
+  }
+
+  const outputDir = path.join(ROOT, 'dist', 'release-macos');
+  fs.rmSync(outputDir, { recursive: true, force: true });
+  fs.mkdirSync(outputDir, { recursive: true });
+  const targetApp = path.join(outputDir, `Flexiyo-${version}-universal-RELEASE.app`);
+  fs.cpSync(builtApp, targetApp, { recursive: true });
+  console.log(`\nRelease macOS universal app:\n${path.relative(ROOT, targetApp)}`);
 }

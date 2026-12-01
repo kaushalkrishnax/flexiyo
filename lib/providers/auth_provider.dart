@@ -4,6 +4,7 @@ import 'package:flexiyo/core/exceptions.dart';
 import 'package:flexiyo/models/user.dart';
 import 'package:flexiyo/providers/chat/chat_provider.dart';
 import 'package:flexiyo/services/api_service.dart';
+import 'package:flexiyo/services/device_fingerprint_service.dart';
 import 'package:flexiyo/services/push_service.dart';
 import 'package:flexiyo/storage/local_db.dart';
 import 'package:flexiyo/storage/secure_keys.dart';
@@ -82,9 +83,11 @@ class AuthController extends StateNotifier<AuthState> {
     try {
       final service =
           ApiService(_secureKeys, onServerRejected: invalidateSession);
+      final deviceHash = await DeviceFingerprintService.getDeviceRateLimitHash();
       final result = await service.login(
         username: username,
         password: password,
+        sessionDeviceHash: deviceHash,
       );
       final token = result['token'] as String?;
       final userMap = (result['user'] as Map<String, dynamic>?) ?? const {};
@@ -119,10 +122,12 @@ class AuthController extends StateNotifier<AuthState> {
     try {
       final service =
           ApiService(_secureKeys, onServerRejected: invalidateSession);
+      final deviceHash = await DeviceFingerprintService.getDeviceRateLimitHash();
       final result = await service.register(
         username: username,
         password: password,
         email: email,
+        sessionDeviceHash: deviceHash,
       );
       final token = result['token'] as String?;
       final userMap = (result['user'] as Map<String, dynamic>?) ?? const {};
@@ -156,8 +161,10 @@ class AuthController extends StateNotifier<AuthState> {
     try {
       final service =
           ApiService(_secureKeys, onServerRejected: invalidateSession);
+      final deviceHash = await DeviceFingerprintService.getDeviceRateLimitHash();
       final result = await service.loginWithGoogle(
         idToken: idToken,
+        sessionDeviceHash: deviceHash,
       );
       final token = result['token'] as String?;
       final userMap = (result['user'] as Map<String, dynamic>?) ?? const {};
@@ -187,17 +194,39 @@ class AuthController extends StateNotifier<AuthState> {
     final service = ApiService(_secureKeys);
     await service.addOrUpdateEmail(email);
     if (state.user != null) {
-      state = state.copyWith(user: state.user!.copyWith(email: email));
+      state = state.copyWith(
+        user: state.user!.copyWith(email: email, emailVerified: false),
+      );
     }
   }
 
   Future<void> verifyEmail(String code) async {
     final service = ApiService(_secureKeys);
     await service.verifyEmail(code);
+    if (state.user != null) {
+      state = state.copyWith(
+        user: state.user!.copyWith(emailVerified: true),
+      );
+    }
   }
 
   void completeOnboarding() {
     state = state.copyWith(isOnboarding: false);
+  }
+
+  Future<void> completePairedLogin({
+    required String token,
+    required User user,
+  }) async {
+    await _secureKeys.saveJwt(token);
+    state = state.copyWith(
+      token: token,
+      user: user,
+      isLoading: false,
+      isInitialized: true,
+      isOnboarding: false,
+    );
+    unawaited(_registerForPush());
   }
 
   Future<void> logout() async {

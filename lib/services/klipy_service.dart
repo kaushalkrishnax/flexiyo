@@ -1,0 +1,162 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
+import 'package:dio/dio.dart';
+import 'package:flexiyo/core/constants.dart';
+
+class KlipyGif {
+  const KlipyGif({
+    required this.slug,
+    required this.url,
+    required this.previewUrl,
+    this.width,
+    this.height,
+    this.title,
+  });
+
+  static const String messagePrefix = 'FYGIF:';
+
+  final String slug;
+  final String url;
+  final String previewUrl;
+  final double? width;
+  final double? height;
+  final String? title;
+
+  String toMessagePayload() => '$messagePrefix${jsonEncode({
+        'slug': slug,
+        'url': url,
+        'previewUrl': previewUrl,
+        if (width != null) 'width': width,
+        if (height != null) 'height': height,
+        if (title != null) 'title': title,
+      })}';
+
+  static KlipyGif? tryParsePayload(String? text) {
+    if (text == null || !text.startsWith(messagePrefix)) return null;
+    try {
+      final map =
+          jsonDecode(text.substring(messagePrefix.length)) as Map<String, dynamic>;
+      final url = map['url'] as String?;
+      if (url == null || url.isEmpty) return null;
+      return KlipyGif(
+        slug: map['slug'] as String? ?? '',
+        url: url,
+        previewUrl: (map['previewUrl'] as String?) ?? url,
+        width: (map['width'] as num?)?.toDouble(),
+        height: (map['height'] as num?)?.toDouble(),
+        title: map['title'] as String?,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
+class KlipyService {
+  KlipyService({Dio? dio, String? apiKey})
+      : _dio = dio ??
+            Dio(BaseOptions(
+              baseUrl: 'https://api.klipy.com/api/v1',
+              connectTimeout: const Duration(seconds: 10),
+              receiveTimeout: const Duration(seconds: 15),
+            )),
+        _apiKey = apiKey ?? AppConstants.klipyApiKey;
+
+  final Dio _dio;
+  final String _apiKey;
+
+  bool get isConfigured => _apiKey.trim().isNotEmpty;
+
+  static String customerIdForUser(String userId) =>
+      sha256.convert(utf8.encode(userId)).toString();
+
+  Future<List<KlipyGif>> fetchTrending({
+    required String userId,
+    int perPage = 24,
+  }) async {
+    if (!isConfigured) {
+      throw StateError('KLIPY_API_KEY is not configured');
+    }
+    final resp = await _dio.get<Map<String, dynamic>>(
+      '/$_apiKey/gifs/trending',
+      queryParameters: {
+        'customer_id': customerIdForUser(userId),
+        'per_page': perPage,
+      },
+    );
+    return _parseResults(resp.data);
+  }
+
+  Future<List<KlipyGif>> search({
+    required String userId,
+    required String query,
+    int perPage = 24,
+  }) async {
+    if (!isConfigured) {
+      throw StateError('KLIPY_API_KEY is not configured');
+    }
+    final resp = await _dio.get<Map<String, dynamic>>(
+      '/$_apiKey/gifs/search',
+      queryParameters: {
+        'q': query,
+        'customer_id': customerIdForUser(userId),
+        'per_page': perPage,
+      },
+    );
+    return _parseResults(resp.data);
+  }
+
+  Future<void> trackShare({
+    required String userId,
+    required String slug,
+    String? query,
+  }) async {
+    if (!isConfigured || slug.isEmpty) return;
+    try {
+      await _dio.post<dynamic>(
+        '/$_apiKey/gifs/share/$slug',
+        data: {
+          'customer_id': customerIdForUser(userId),
+          if (query != null && query.trim().isNotEmpty) 'q': query.trim(),
+        },
+      );
+    } catch (_) {
+      // Share trigger is best-effort telemetry; never block sending.
+    }
+  }
+
+  List<KlipyGif> _parseResults(Map<String, dynamic>? root) {
+    if (root == null) return const [];
+    final dataObj = root['data'];
+    final rawList = dataObj is Map<String, dynamic>
+        ? (dataObj['data'] as List<dynamic>? ?? const [])
+        : (dataObj is List<dynamic> ? dataObj : const []);
+
+    final out = <KlipyGif>[];
+    for (final item in rawList) {
+      if (item is! Map<String, dynamic>) continue;
+      final slug = item['slug']?.toString() ?? item['id']?.toString() ?? '';
+      final files = item['file'] as Map<String, dynamic>?;
+      final hd = files?['hd'] as Map<String, dynamic>?;
+      final md = files?['md'] as Map<String, dynamic>?;
+      final sm = files?['sm'] as Map<String, dynamic>?;
+      final gifInfo =
+          (md?['gif'] ?? hd?['gif'] ?? sm?['gif']) as Map<String, dynamic>?;
+      final previewInfo =
+          (sm?['gif'] ?? md?['gif'] ?? gifInfo) as Map<String, dynamic>?;
+      final url = gifInfo?['url']?.toString() ?? item['url']?.toString();
+      if (url == null || url.isEmpty) continue;
+      final previewUrl = previewInfo?['url']?.toString() ?? url;
+      out.add(KlipyGif(
+        slug: slug,
+        url: url,
+        previewUrl: previewUrl,
+        width: (gifInfo?['width'] as num?)?.toDouble(),
+        height: (gifInfo?['height'] as num?)?.toDouble(),
+        title: item['title']?.toString(),
+      ));
+    }
+    return out;
+  }
+}

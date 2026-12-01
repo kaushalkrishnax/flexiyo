@@ -53,15 +53,19 @@ class ConfirmPopup extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final surface = isDark ? const Color(0xFF2A2C31) : Colors.white;
-    final titleColor = isDark ? Colors.white : Colors.black87;
-    final bodyColor = isDark ? Colors.white70 : Colors.black54;
-    final dividerColor = isDark ? Colors.white12 : const Color(0x1F000000);
+    final cs = Theme.of(context).colorScheme;
+    final surface = cs.surface;
+    final titleColor = cs.onSurface;
+    final bodyColor = cs.onSurfaceVariant;
+    final dividerColor = cs.outlineVariant;
 
     return Dialog(
       backgroundColor: surface,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: dividerColor),
+      ),
       clipBehavior: Clip.antiAlias,
       insetPadding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
       constraints: const BoxConstraints(maxWidth: width),

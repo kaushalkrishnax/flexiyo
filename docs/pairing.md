@@ -3,7 +3,22 @@
 Pairing adds a second (or later) installation to an account without sending the
 conversation keys, or the secret that protects them, to the server.
 
-## Trust model
+## Pre-login single-request pairing (`v1.0.4-beta.3`)
+
+1. **Init (trusted logged-in device — Settings → Linked devices → Link a device):**
+   - Generates a 32-byte `pairingSecret` locally and encrypts the account's X25519 identity keypair with `pairingSecret` (XChaCha20-Poly1305).
+   - Calls `POST /api/devices/pairing/init` (authenticated) to obtain a 3-minute TTL `pairingId` and an 8-character `manualCode`.
+   - Displays both a QR code (`flexiyo://pair?id=<pairingId>&sec=<pairingSecret>`) and the manual code + secret for keyboard entry (e.g. macOS).
+2. **Claim (unauthenticated new device — Login screen → Settings → Pair device):**
+   - Scans the QR or enters the manual code + secret (`pairingSecret` stays client-side).
+   - Computes `sessionDeviceHash` via `flutter_udid` (`FlutterUdid.consistentUdid` + SHA-256) and calls `POST /api/devices/pairing/claim`.
+   - The server atomically consumes the `pairing_tokens` row, creates an active `devices` row and a paired `sessions` row (`is_paired = 1`), and returns a session JWT + `encryptedKeyBundle`.
+   - The new device decrypts the account keypair locally with `pairingSecret` and signs in immediately.
+3. **Unpair revocation cascade:**
+   - Removing any paired device (`DELETE /api/devices/:id`) marks all *other* paired devices as `revalidation_required = 1` (`status = 'disabled'`), revokes their session tokens, disconnects their WebSockets, and sets `key_rotation_required = 1` on active conversations.
+   - Only the initiating device remains `active` and rotates `key_epoch + 1`.
+
+## Legacy authenticated protocol (`create` / `join` / `approve`)
 
 - Both installations must be signed in to the same account. The Worker
   authenticates the account JWT; it does not authorize the new installation on

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flexiyo/core/exceptions.dart';
 import 'package:flexiyo/models/conversation.dart';
 import 'package:flexiyo/models/message.dart';
 import 'package:flutter/foundation.dart';
@@ -491,6 +492,7 @@ class ConversationNotifier extends StateNotifier<ConversationState> {
       expiresAt: expiresAt,
       status: MessageStatus.sent,
       replyToId: replyToId,
+      effectId: event['effectId'] as String?,
     );
 
     _upsertMessage(message);
@@ -773,7 +775,12 @@ class ConversationNotifier extends StateNotifier<ConversationState> {
 
   // User actions
 
-  Future<void> sendMessage(String text, {String? messageId}) async {
+  Future<void> sendMessage(
+    String text, {
+    String? messageId,
+    String? effectId,
+    String? declaredType,
+  }) async {
     var conv = state.conversation;
     if (conv == null) {
       try {
@@ -805,6 +812,7 @@ class ConversationNotifier extends StateNotifier<ConversationState> {
       createdAt: now,
       status: MessageStatus.sending,
       replyToId: replyToId,
+      effectId: effectId,
       encryptionVersion: 2,
     );
 
@@ -842,9 +850,25 @@ class ConversationNotifier extends StateNotifier<ConversationState> {
         ...encrypted,
         'mediaId': MediaRef.parse(text)?.id,
         'replyToId': replyToId,
+        if (effectId != null) 'effectId': effectId,
+        if (declaredType != null) 'messageType': declaredType,
       });
       if (ack['ok'] != true && ack['type'] != 'ack') {
         final code = ack['code']?.toString() ?? 'send_rejected';
+        if (code == 'RATE_LIMITED' || code == 'rate_limited') {
+          final retryAfterMs = (ack['retryAfterMs'] as num?)?.toInt() ?? 5000;
+          final secs = (retryAfterMs / 1000).ceil().clamp(1, 60);
+          throw RateLimitException(
+            'Slow down — please wait ${secs}s before sending again.',
+            retryAfterMs: retryAfterMs,
+          );
+        }
+        if (code == 'EMAIL_VERIFICATION_REQUIRED') {
+          throw EmailVerificationRequiredException(
+            ack['message']?.toString() ??
+                'Verify your email to use media, GIFs, or message effects.',
+          );
+        }
         if (code == 'key_rotation_required' ||
             code == 'key_epoch_conflict' ||
             code == 'conversation_keys_not_provisioned') {
@@ -867,7 +891,12 @@ class ConversationNotifier extends StateNotifier<ConversationState> {
     } catch (error, stackTrace) {
       debugPrint('[SEND] failed: $error\n$stackTrace');
       _updateMessageStatus(msgId, MessageStatus.failed);
-      if (mounted) state = state.copyWith(error: 'Send failed: $error');
+      if (mounted) {
+        final msg = error is FlexiyoException
+            ? error.message
+            : 'Send failed: $error';
+        state = state.copyWith(error: msg);
+      }
     } finally {
       if (mounted) state = state.copyWith(isSending: false);
     }
@@ -899,6 +928,14 @@ class ConversationNotifier extends StateNotifier<ConversationState> {
       orElse: () => throw StateError('Message not found'),
     );
     if (original.senderId != _myUserId || !original.isEditEligible) return;
+    if (newText == original.decryptedText) {
+      if (mounted) {
+        state = state.copyWith(
+          error: 'Edited message must differ from the original text.',
+        );
+      }
+      return;
+    }
 
     final conversation = state.conversation;
     if (conversation == null) return;

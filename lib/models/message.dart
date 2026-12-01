@@ -1,3 +1,4 @@
+import 'package:flexiyo/services/klipy_service.dart';
 import 'package:flexiyo/services/media/media_service.dart';
 import 'package:flutter/foundation.dart';
 
@@ -33,6 +34,7 @@ class Message {
     this.replyToId,
     this.reaction,
     this.readAt,
+    this.effectId,
   });
 
   final String id;
@@ -62,6 +64,7 @@ class Message {
 
   /// When the recipient read one of my messages; null until read.
   final DateTime? readAt;
+  final String? effectId;
 
   /// Parses the inline media envelope (`FYMEDIA:...`) from the decrypted text.
   MediaRef? get mediaRef {
@@ -71,6 +74,8 @@ class Message {
     }
     return MediaRef.parse(decryptedText!);
   }
+
+  KlipyGif? get gifRef => KlipyGif.tryParsePayload(decryptedText);
 
   /// True when this message carries a camera/gallery image or voice note.
   bool get isMedia => mediaRef != null;
@@ -125,6 +130,7 @@ class Message {
       replyToId: json['replyToId'] as String?,
       reaction: json['reaction'] as String?,
       readAt: json['readAt'] != null ? _parseTimestamp(json['readAt']) : null,
+      effectId: json['effectId'] as String?,
     );
   }
 
@@ -162,6 +168,7 @@ class Message {
       replyToId: json['reply_to_id'] as String?,
       reaction: json['reaction'] as String?,
       readAt: json['read_at'] != null ? _parseTimestamp(json['read_at']) : null,
+      effectId: json['effect_id'] as String?,
     );
   }
 
@@ -199,6 +206,7 @@ class Message {
         if (replyToId != null) 'reply_to_id': replyToId,
         if (reaction != null) 'reaction': reaction,
         if (readAt != null) 'read_at': readAt!.millisecondsSinceEpoch,
+        if (effectId != null) 'effect_id': effectId,
       };
 
   Message copyWith({
@@ -228,6 +236,8 @@ class Message {
     bool clearReaction = false,
     bool clearExpiresAt = false,
     DateTime? readAt,
+    String? effectId,
+    bool clearEffectId = false,
   }) {
     return Message(
       id: id ?? this.id,
@@ -253,6 +263,7 @@ class Message {
       replyToId: clearReplyToId ? null : (replyToId ?? this.replyToId),
       reaction: clearReaction ? null : (reaction ?? this.reaction),
       readAt: readAt ?? this.readAt,
+      effectId: clearEffectId ? null : (effectId ?? this.effectId),
     );
   }
 

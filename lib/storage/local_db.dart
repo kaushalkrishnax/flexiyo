@@ -42,7 +42,7 @@ class LocalDb {
 
     final database = await openDatabase(
       path,
-      version: 10,
+      version: 11,
       onCreate: _createSchema,
       onUpgrade: _onUpgrade,
     );
@@ -79,7 +79,8 @@ class LocalDb {
         status TEXT NOT NULL DEFAULT 'sent',
         reply_to_id TEXT,
         reaction TEXT,
-        read_at INTEGER
+        read_at INTEGER,
+        effect_id TEXT
       );
     ''');
 
@@ -234,6 +235,11 @@ class LocalDb {
     if (oldVersion < 10) {
       await database.execute('DROP TABLE IF EXISTS signal_sessions;');
       await database.delete('messages', where: 'encryption_version != 2');
+    }
+    if (oldVersion < 11) {
+      try {
+        await database.execute('ALTER TABLE messages ADD COLUMN effect_id TEXT;');
+      } catch (_) {}
     }
   }
 

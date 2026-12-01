@@ -5,6 +5,10 @@ import { decideView, viewLimit } from '../services/mediaViews.js';
 import { generateId } from '../utils/crypto.js';
 import { getConversationForMember } from './conversations.js';
 import { getSqlDb, type SqlDatabase } from '../database/turso.js';
+import {
+  emailVerificationRequiredResponse,
+  isEmailVerified,
+} from '../services/userVerification.js';
 
 export const mediaRouter = Router({ base: '/api' });
 
@@ -137,6 +141,10 @@ mediaRouter.post(
     const authReq = request as unknown as AuthenticatedRequest;
     const userId = authReq.user.sub;
     const db = getSqlDb(env, request as unknown as Request);
+
+    if (!(await isEmailVerified(db, userId))) {
+      return emailVerificationRequiredResponse('media');
+    }
 
     const url = new URL(request.url);
     const conversationId = url.searchParams.get('conversationId');

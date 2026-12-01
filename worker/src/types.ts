@@ -83,9 +83,35 @@ export interface DeviceRow {
   last_seen_at: number | null;
   revoked_at: number | null;
   identity_public_key: string | null;
+  session_device_hash?: string | null;
+  revalidation_required?: number;
 }
 
 export type DeviceStatus = 'active' | 'pending' | 'disabled' | 'logged_out';
+
+export type MessageEffectId = 'hearts' | 'fire' | 'water' | 'pet_fur' | 'sparkle';
+
+export interface SessionRow {
+  id: string;
+  user_id: string;
+  jti: string;
+  device_id: number | null;
+  session_device_hash: string;
+  is_paired: number;
+  created_at: number;
+  revoked_at: number | null;
+}
+
+export interface PairingTokenRow {
+  id: string;
+  user_id: string;
+  initiator_device_id: number;
+  manual_code: string;
+  encrypted_key_bundle: string;
+  created_at: number;
+  expires_at: number;
+  claimed_at: number | null;
+}
 
 export interface ConversationRow {
   id: string;
@@ -129,6 +155,7 @@ export interface MessageRow {
   key_epoch: number | null;
   delivered_at: number | null;
   read_at: number | null;
+  effect_id?: MessageEffectId | null;
   is_sent_by_me?: number;
 }
 
@@ -279,6 +306,7 @@ export type DOEvent =
       keyEpoch: number;
       messageType: string;
       replyToId: string | null;
+      effectId?: MessageEffectId | null;
       createdAt: number;
       expiresAt: number | null;
     }

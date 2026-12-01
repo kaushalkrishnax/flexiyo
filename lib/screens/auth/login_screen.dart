@@ -195,8 +195,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return AuthBackground(
-      child: Center(
-        child: LayoutBuilder(
+      child: Stack(
+        children: [
+          Center(
+            child: LayoutBuilder(
           builder: (context, constraints) => SingleChildScrollView(
             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
             child: ConstrainedBox(
@@ -436,6 +438,22 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             ),
           ),
         ),
+        ),
+        Positioned(
+          top: 8,
+          right: 8,
+          child: SafeArea(
+            child: IconButton(
+              icon: HugeIcon(
+                icon: HugeIcons.strokeRoundedSettings02,
+                color: isDark ? Colors.white70 : Colors.black54,
+              ),
+              tooltip: 'Settings',
+              onPressed: () => context.push('/settings'),
+            ),
+          ),
+        ),
+      ],
       ),
     );
   }

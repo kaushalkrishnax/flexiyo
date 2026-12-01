@@ -14,6 +14,8 @@ class SettingsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final authState = ref.watch(authProvider);
     final themeMode = ref.watch(themeModeProvider);
+    final isAuthenticated = authState.isAuthenticated;
+    final user = authState.user;
 
     return Scaffold(
       appBar: AppBar(
@@ -24,7 +26,7 @@ class SettingsScreen extends ConsumerWidget {
             if (context.canPop()) {
               context.pop();
             } else {
-              context.go('/chats');
+              context.go(isAuthenticated ? '/chats' : '/login');
             }
           },
           tooltip: 'Back',
@@ -33,23 +35,64 @@ class SettingsScreen extends ConsumerWidget {
       body: SafeArea(
         child: ListView(
           children: [
-            ListTile(
-              leading: const HugeIcon(icon: HugeIcons.strokeRoundedUserCircle),
-              title: const Text('Account'),
-              subtitle: Text(authState.user?.username ?? 'Signed out'),
-            ),
-            const ListTile(
-              leading: HugeIcon(icon: HugeIcons.strokeRoundedLock),
-              title: Text('Privacy'),
-              subtitle: Text('End-to-end encryption is enabled by the client.'),
-            ),
-            ListTile(
-              leading: const HugeIcon(
-                  icon: HugeIcons.strokeRoundedComputerPhoneSync),
-              title: const Text('Linked devices'),
-              subtitle: const Text('Pair a device or revoke access'),
-              onTap: () => context.push('/settings/devices'),
-            ),
+            if (isAuthenticated && user != null) ...[
+              ListTile(
+                leading: const HugeIcon(icon: HugeIcons.strokeRoundedUserCircle),
+                title: const Text('Account'),
+                subtitle: Text(
+                  user.emailVerified
+                      ? (user.email != null
+                          ? '${user.username} • ${user.email}'
+                          : user.username)
+                      : '${user.username} • Tap to verify email',
+                ),
+                onTap: () => context.push('/settings/verify-email'),
+                trailing: user.emailVerified
+                    ? null
+                    : Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: Theme.of(context)
+                              .colorScheme
+                              .surfaceContainerHigh,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: Theme.of(context).colorScheme.outlineVariant,
+                          ),
+                        ),
+                        child: Text(
+                          'User not verified',
+                          style:
+                              Theme.of(context).textTheme.labelSmall?.copyWith(
+                                    color: Theme.of(context).colorScheme.error,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                        ),
+                      ),
+              ),
+              const ListTile(
+                leading: HugeIcon(icon: HugeIcons.strokeRoundedLock),
+                title: Text('Privacy'),
+                subtitle: Text('End-to-end encryption is enabled by the client.'),
+              ),
+              ListTile(
+                leading: const HugeIcon(
+                    icon: HugeIcons.strokeRoundedComputerPhoneSync),
+                title: const Text('Linked devices'),
+                subtitle: const Text('Pair a device or revoke access'),
+                onTap: () => context.push('/settings/devices'),
+              ),
+            ] else ...[
+              ListTile(
+                leading: const HugeIcon(
+                    icon: HugeIcons.strokeRoundedQrCode),
+                title: const Text('Pair device'),
+                subtitle: const Text(
+                    'Link this device using a QR or manual code from a trusted device'),
+                onTap: () => context.push('/settings/devices/scan'),
+              ),
+            ],
             ListTile(
               leading: const HugeIcon(icon: HugeIcons.strokeRoundedMoon02),
               title: const Text('Appearance'),
@@ -83,20 +126,22 @@ class SettingsScreen extends ConsumerWidget {
                 }
               },
             ),
-            const Divider(),
-            ListTile(
-              leading: const HugeIcon(
-                  icon: HugeIcons.strokeRoundedLogOut, color: Colors.red),
-              title: const Text('Log out'),
-              onTap: () async {
-                final confirmed = await _showLogoutDialog(context);
-                if (!confirmed || !context.mounted) return;
-                await ref.read(authProvider.notifier).logout();
-                if (context.mounted) {
-                  context.go('/login');
-                }
-              },
-            ),
+            if (isAuthenticated) ...[
+              const Divider(),
+              ListTile(
+                leading: const HugeIcon(
+                    icon: HugeIcons.strokeRoundedLogOut, color: Colors.red),
+                title: const Text('Log out'),
+                onTap: () async {
+                  final confirmed = await _showLogoutDialog(context);
+                  if (!confirmed || !context.mounted) return;
+                  await ref.read(authProvider.notifier).logout();
+                  if (context.mounted) {
+                    context.go('/login');
+                  }
+                },
+              ),
+            ],
           ],
         ),
       ),

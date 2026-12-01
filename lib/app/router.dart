@@ -9,6 +9,7 @@ import 'package:flexiyo/screens/settings/linked_devices_screen.dart';
 import 'package:flexiyo/screens/settings/pair_device_screen.dart';
 import 'package:flexiyo/screens/settings/scan_pairing_screen.dart';
 import 'package:flexiyo/screens/settings/settings_screen.dart';
+import 'package:flexiyo/screens/settings/verify_email_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -48,6 +49,8 @@ class AppRouterNotifier extends ChangeNotifier {
     final location = state.matchedLocation;
     final uri = state.uri.toString();
     final isAuthRoute = location == '/login' || location == '/register';
+    final isPublicSettingsRoute =
+        location == '/settings' || location == '/settings/devices/scan';
 
     // Normalize custom scheme deep links like flexiyo://chats/123
     if (state.uri.scheme == 'flexiyo' &&
@@ -73,7 +76,7 @@ class AppRouterNotifier extends ChangeNotifier {
       if (location != '/login' && location != '/register' && location != '/') {
         _pendingDeepLink = uri;
       }
-      return hasSession || isAuthRoute ? null : '/login';
+      return hasSession || isAuthRoute || isPublicSettingsRoute ? null : '/login';
     }
 
     if (location == '/') {
@@ -88,7 +91,9 @@ class AppRouterNotifier extends ChangeNotifier {
       return '/login';
     }
 
-    if (!auth.isAuthenticated && !isAuthRoute) return '/login';
+    if (!auth.isAuthenticated && !isAuthRoute && !isPublicSettingsRoute) {
+      return '/login';
+    }
     if (auth.isAuthenticated && isAuthRoute) {
       if (auth.isOnboarding && location == '/register') {
         return null;
@@ -186,6 +191,11 @@ final routerProvider = Provider<GoRouter>((ref) {
         name: 'settings',
         builder: (context, state) => const SettingsScreen(),
         routes: [
+          GoRoute(
+            path: 'verify-email',
+            name: 'verify-email',
+            builder: (context, state) => const VerifyEmailScreen(),
+          ),
           GoRoute(
             path: 'devices',
             name: 'linked-devices',

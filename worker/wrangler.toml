@@ -3,12 +3,6 @@ main = "src/index.ts"
 compatibility_date = "2025-09-06"
 compatibility_flags = ["nodejs_compat"]
 
-[[d1_databases]]
-binding = "DB"
-database_name = "flexiyo-db"
-database_id = "a6d142a0-1b62-44b8-86b1-68f802eeaf54"
-migrations_dir = "migrations"
-
 [[durable_objects.bindings]]
 name = "CHAT_ROOM"
 class_name = "ChatRoom"
@@ -25,13 +19,15 @@ bucket_name = "flexiyo-media"
 crons = ["0 * * * *"]
 
 [vars]
+BREVO_SENDER_EMAIL = "noreply.flexiyo@gmail.com"
+BREVO_SENDER_NAME = "Flexiyo"
 CORS_ORIGIN = "https://flexiyo.pages.dev"
-# Media TTL in days; daily per-user byte caps; max single upload size.
-MEDIA_TTL_DAYS = "14"
-MEDIA_DAILY_UPLOAD_BYTES = "52428800"
-MEDIA_DAILY_DOWNLOAD_BYTES = "209715200"
-MEDIA_MAX_UPLOAD_BYTES = "26214400"
 GOOGLE_OAUTH_CLIENT_ID = "1053892601915-pv8md97j50fb70u72rrdkfkvlfabog25.apps.googleusercontent.com"
+MEDIA_DAILY_DOWNLOAD_BYTES = "209715200"
+MEDIA_DAILY_UPLOAD_BYTES = "52428800"
+MEDIA_MAX_UPLOAD_BYTES = "26214400"
+MEDIA_TTL_DAYS = "14"
+TURSO_DB_URL = "libsql://flexiyo-db-kaushalkrishnax.aws-ap-south-1.turso.io"
 
 [dev]
 port = 8787

@@ -15,9 +15,12 @@ const trackedRooms = new Set<string>();
 export async function resetDatabase(): Promise<void> {
   const tables = [
     'media_views',
+    'message_effects',
     'message_reactions',
     'device_key_envelopes',
+    'pairing_tokens',
     'pairing_sessions',
+    'sessions',
     'conversation_key_epochs',
     'conversation_user_state',
     'local_deletions',

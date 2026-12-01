@@ -17,10 +17,17 @@ import { postChatRoomJson } from '../utils/durableObject.js';
 import { runBatched } from '../utils/d1.js';
 import { validateConversationEnvelope } from '../services/conversationKeys.js';
 import { getSqlDb } from '../database/turso.js';
+import { workerMessageRateLimiter } from '../utils/messageRateLimit.js';
+import {
+  emailVerificationRequiredResponse,
+  isEmailVerified,
+} from '../services/userVerification.js';
 
 export const messagesRouter = Router({ base: '/api/conversations' });
 
 const MAX_CIPHERTEXT_CHARS = 64 * 1024;
+
+const EFFECT_IDS = ['hearts', 'fire', 'water', 'pet_fur', 'sparkle'] as const;
 
 const conversationKeyMessageSchema = z.object({
   encryptionVersion: z.literal(2),
@@ -32,6 +39,8 @@ const conversationKeyMessageSchema = z.object({
   recipientId: z.string().uuid('recipientId must be a valid UUID'),
   mediaId: z.string().uuid('mediaId must be a valid UUID').nullable().optional(),
   replyToId: z.string().uuid().nullable().optional(),
+  effectId: z.enum(EFFECT_IDS).nullable().optional(),
+  messageType: z.enum(['signal', 'gif']).optional(),
 });
 
 const conversationKeyEditSchema = z.object({
@@ -73,6 +82,7 @@ function rowToResponse(row: MessageRow) {
     systemData: row.system_data,
     deliveredAt: row.delivered_at ?? null,
     readAt: row.read_at ?? null,
+    effectId: row.effect_id ?? null,
     reaction: row.reaction ?? null,
     isSentByMe: row.is_sent_by_me === 1,
   };
@@ -138,8 +148,11 @@ messagesRouter.get(
 
       rows = await db.prepare(
         `SELECT m.*,
+           me.effect_id AS effect_id,
            (m.sender_id = ?) AS is_sent_by_me
          FROM messages m
+         LEFT JOIN message_effects me
+           ON me.message_id = m.id
          LEFT JOIN local_deletions ld
            ON ld.message_id = m.id AND ld.user_id = ?
          WHERE m.conversation_id = ?
@@ -170,8 +183,11 @@ messagesRouter.get(
     } else {
       rows = await db.prepare(
         `SELECT m.*,
+           me.effect_id AS effect_id,
            (m.sender_id = ?) AS is_sent_by_me
          FROM messages m
+         LEFT JOIN message_effects me
+           ON me.message_id = m.id
          LEFT JOIN local_deletions ld
            ON ld.message_id = m.id AND ld.user_id = ?
          WHERE m.conversation_id = ?
@@ -284,6 +300,36 @@ messagesRouter.post(
         status: 400,
         headers: { 'Content-Type': 'application/json' },
       });
+    }
+
+    if (v2.effectId != null || v2.mediaId != null || v2.messageType === 'gif') {
+      if (!(await isEmailVerified(db, userId))) {
+        return emailVerificationRequiredResponse(
+          v2.effectId != null
+            ? 'message_effects'
+            : v2.messageType === 'gif'
+              ? 'gifs'
+              : 'media',
+        );
+      }
+    }
+
+    const rateLimit = await workerMessageRateLimiter.checkAndConsume({
+      userId,
+      chatId: conversationId,
+      ciphertext: v2.ciphertext,
+      deviceRateLimitHash: request.headers.get('X-Device-Rate-Limit-Hash'),
+    });
+    if (!rateLimit.allowed) {
+      return new Response(
+        JSON.stringify({
+          error: 'Rate limit exceeded',
+          code: 'RATE_LIMITED',
+          retryAfterMs: rateLimit.retryAfterMs ?? 5000,
+          reason: rateLimit.reason,
+        }),
+        { status: 429, headers: { 'Content-Type': 'application/json' } },
+      );
     }
 
     const device = await resolveRequestDevice(request, env, userId);
@@ -427,6 +473,14 @@ messagesRouter.post(
           `INSERT OR IGNORE INTO conversation_user_state (conversation_id, user_id, unread_count)
            VALUES (?, ?, 0)`,
         ).bind(conversationId, userId),
+        ...(v2.effectId
+          ? [
+              db.prepare(
+                `INSERT INTO message_effects (message_id, effect_id, sender_id, created_at)
+                 VALUES (?, ?, ?, ?)`,
+              ).bind(v2.id, v2.effectId, userId, now),
+            ]
+          : []),
         ...(v2.mediaId
           ? [
               db.prepare(
@@ -465,8 +519,9 @@ messagesRouter.post(
       nonce: v2.nonce,
       authTag: v2.authTag,
       keyEpoch: v2.keyEpoch,
-      messageType: 'signal',
+      messageType: v2.messageType ?? 'signal',
       replyToId: v2.replyToId ?? null,
+      effectId: v2.effectId ?? null,
       createdAt: now,
       expiresAt,
     };
@@ -501,8 +556,9 @@ messagesRouter.post(
         authTag: v2.authTag,
         encryptionVersion: 2,
         keyEpoch: v2.keyEpoch,
-        messageType: 'signal',
+        messageType: v2.messageType ?? 'signal',
         replyToId: v2.replyToId ?? null,
+        effectId: v2.effectId ?? null,
         version: 1,
         isUnsent: false,
         createdAt: now,

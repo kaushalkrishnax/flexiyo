@@ -45,3 +45,16 @@ class StorageException extends FlexiyoException {
 class DecryptionException extends CryptoException {
   const DecryptionException(super.message);
 }
+
+class RateLimitException extends FlexiyoException {
+  const RateLimitException(super.message, {required this.retryAfterMs})
+      : super(statusCode: 429);
+
+  final int retryAfterMs;
+}
+
+class EmailVerificationRequiredException extends FlexiyoException {
+  const EmailVerificationRequiredException([
+    super.message = 'Verify your email to use this feature.',
+  ]) : super(statusCode: 403);
+}

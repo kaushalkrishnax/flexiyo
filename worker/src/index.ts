@@ -96,9 +96,12 @@ export default {
       const stub = env.CHAT_ROOM.get(doId);
 
       const deviceIdParam = url.searchParams.get('deviceId');
+      const deviceHashParam =
+        url.searchParams.get('deviceHash') ?? request.headers.get('X-Device-Rate-Limit-Hash');
       const doUrl = new URL('https://internal/ws');
       doUrl.searchParams.set('token', token);
       if (deviceIdParam) doUrl.searchParams.set('deviceId', deviceIdParam);
+      if (deviceHashParam) doUrl.searchParams.set('deviceHash', deviceHashParam);
       const doRequest = new Request(
         doUrl.toString(),
         {

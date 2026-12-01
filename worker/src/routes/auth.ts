@@ -10,6 +10,12 @@ import { authMiddleware } from '../middleware/auth.js';
 import { rateLimitMiddleware } from '../middleware/rateLimit.js';
 import { issueEmailVerificationCode, verifyEmailCode } from '../services/brevo.js';
 import { readJsonBody } from '../utils/http.js';
+import { getSqlDb } from '../database/turso.js';
+import {
+  createSession,
+  enforceSingleSessionOnLogin,
+  revokeMatchingSessions,
+} from '../services/sessions.js';
 
 export const authRouter = Router({ base: '/api/auth' });
 
@@ -24,15 +30,18 @@ const registerSchema = z.object({
     .min(8, 'Password must be at least 8 characters')
     .max(128, 'Password must be at most 128 characters'),
   email: z.string().email().optional(),
+  sessionDeviceHash: z.string().min(1).max(128).optional(),
 });
 
 const loginSchema = z.object({
   username: z.string().min(1),
   password: z.string().min(1),
+  sessionDeviceHash: z.string().min(1).max(128).optional(),
 });
 
 const googleAuthSchema = z.object({
   idToken: z.string().min(1),
+  sessionDeviceHash: z.string().min(1).max(128).optional(),
 });
 
 authRouter.post(
@@ -82,11 +91,17 @@ authRouter.post(
       env.JWT_SECRET,
       604800, // 7 days
     );
+    await createSession(getSqlDb(env), {
+      userId,
+      jti,
+      sessionDeviceHash: parsed.data.sessionDeviceHash?.trim() || `legacy:${jti}`,
+      isPaired: false,
+    });
 
     return new Response(
       JSON.stringify({
         token,
-        user: { id: userId, username, createdAt: now },
+        user: { id: userId, username, emailVerified: false, createdAt: now },
       }),
       { status: 201, headers: { 'Content-Type': 'application/json' } },
     );
@@ -118,13 +133,17 @@ authRouter.post(
         id: users.id,
         username: users.username,
         password_hash: users.passwordHash,
+        email: users.email,
+        email_verified: users.emailVerified,
         created_at: users.createdAt,
       })
       .from(users)
       .where(eq(users.username, username))
       .limit(1)
       .all();
-    const user = userRows[0] as UserRow | undefined;
+    const user = userRows[0] as
+      | (UserRow & { email?: string | null; email_verified?: number })
+      | undefined;
 
     if (!user) {
       // Perform a dummy hash to prevent timing attacks leaking whether the user exists
@@ -149,11 +168,22 @@ authRouter.post(
       env.JWT_SECRET,
       604800,
     );
+    await enforceSingleSessionOnLogin(env, getSqlDb(env), {
+      userId: user.id,
+      newJti: jti,
+      sessionDeviceHash: parsed.data.sessionDeviceHash,
+    });
 
     return new Response(
       JSON.stringify({
         token,
-        user: { id: user.id, username: user.username, createdAt: user.created_at },
+        user: {
+          id: user.id,
+          username: user.username,
+          email: user.email ?? null,
+          emailVerified: user.email_verified === 1,
+          createdAt: user.created_at,
+        },
       }),
       { status: 200, headers: { 'Content-Type': 'application/json' } },
     );
@@ -176,6 +206,7 @@ authRouter.post(
         userId: sub,
         expiresAt: exp,
       }).onConflictDoNothing().run();
+      await revokeMatchingSessions(getSqlDb(env), sub);
     }
 
     return new Response(JSON.stringify({ message: 'Logged out successfully' }), {
@@ -199,13 +230,23 @@ authRouter.get(
       .select({
         id: users.id,
         username: users.username,
+        email: users.email,
+        email_verified: users.emailVerified,
         created_at: users.createdAt,
       })
       .from(users)
       .where(eq(users.id, sub))
       .limit(1)
       .all();
-    const user = userRows[0] as { id: string; username: string; created_at: number } | undefined;
+    const user = userRows[0] as
+      | {
+          id: string;
+          username: string;
+          email: string | null;
+          email_verified: number;
+          created_at: number;
+        }
+      | undefined;
 
     if (!user) {
       return new Response(JSON.stringify({ error: 'User not found' }), {
@@ -215,7 +256,13 @@ authRouter.get(
     }
 
     return new Response(
-      JSON.stringify({ id: user.id, username: user.username, createdAt: user.created_at }),
+      JSON.stringify({
+        id: user.id,
+        username: user.username,
+        email: user.email ?? null,
+        emailVerified: user.email_verified === 1,
+        createdAt: user.created_at,
+      }),
       { status: 200, headers: { 'Content-Type': 'application/json' } },
     );
   },
@@ -364,6 +411,13 @@ export const handleGoogleOAuth = async (request: IRequest, env: Env): Promise<Re
   if (existingUser) {
     userId = existingUser.id;
     username = existingUser.username;
+    const updates: Partial<typeof users.$inferInsert> = {};
+    if (existingUser.emailVerified !== 1) updates.emailVerified = 1;
+    if (!existingUser.email && verifiedEmail) updates.email = verifiedEmail;
+    if (!existingUser.googleId && verifiedGoogleId) updates.googleId = verifiedGoogleId;
+    if (Object.keys(updates).length > 0) {
+      await db.update(users).set(updates).where(eq(users.id, existingUser.id)).run();
+    }
   } else {
     // Generate clean username from name or email
     const base = (displayName || verifiedEmail?.split('@')[0] || 'user')
@@ -391,11 +445,22 @@ export const handleGoogleOAuth = async (request: IRequest, env: Env): Promise<Re
     env.JWT_SECRET,
     604800,
   );
+  await enforceSingleSessionOnLogin(env, getSqlDb(env), {
+    userId,
+    newJti: jti,
+    sessionDeviceHash: parsed.data.sessionDeviceHash,
+  });
 
   return new Response(
     JSON.stringify({
       token,
-      user: { id: userId, username, email: verifiedEmail, createdAt: now },
+      user: {
+        id: userId,
+        username,
+        email: verifiedEmail,
+        emailVerified: true,
+        createdAt: now,
+      },
       isNewUser: !existingUser,
     }),
     { status: 200, headers: { 'Content-Type': 'application/json' } },
@@ -456,7 +521,11 @@ authRouter.post(
     // code via Brevo. The account stays unverified until the code round-trips.
     await db.update(users).set({ email, emailVerified: 0 }).where(eq(users.id, authReq.user.sub)).run();
 
-    const { sent, capped } = await issueEmailVerificationCode(env, authReq.user.sub, email);
+    const { sent, capped, error: emailError, reason } = await issueEmailVerificationCode(
+      env,
+      authReq.user.sub,
+      email,
+    );
 
     if (capped) {
       // Hitting the send budget twice in a row should never surprise the user,
@@ -469,14 +538,25 @@ authRouter.post(
       );
     }
 
+    if (!sent) {
+      return new Response(
+        JSON.stringify({
+          error: emailError || 'Email delivery failed',
+          reason: reason || 'delivery_failed',
+          email,
+          verified: false,
+          codeSent: false,
+        }),
+        { status: 502, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+
     return new Response(
       JSON.stringify({
-        message: sent
-          ? 'Verification code sent to your email'
-          : 'Verification code generated — email delivery unavailable right now',
+        message: 'Verification code sent to your email',
         email,
         verified: false,
-        codeSent: sent,
+        codeSent: true,
       }),
       { status: 200, headers: { 'Content-Type': 'application/json' } },
     );

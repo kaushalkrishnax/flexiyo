@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flexiyo/core/exceptions.dart';
 import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/services/conversation_key_repository.dart';
+import 'package:flexiyo/services/device_fingerprint_service.dart';
 import 'package:flexiyo/storage/local_conversation_key_store.dart';
 
 class ConversationCryptoService {
@@ -54,6 +55,28 @@ class ConversationCryptoService {
     return pair;
   }
 
+  Future<Uint8List> exportAccountIdentitySeed(String userId) async {
+    final pair = await _identityKeyPair(userId);
+    final privateBytes = await pair.extractPrivateKeyBytes();
+    return Uint8List.fromList(privateBytes);
+  }
+
+  Future<void> importAccountIdentityKeyPair({
+    required String userId,
+    required Uint8List privateSeed,
+    required int deviceId,
+  }) async {
+    final pair = await _x25519.newKeyPairFromSeed(privateSeed);
+    final publicKey = await pair.extractPublicKey();
+    await _store.saveIdentityKeyPair(
+      userId: userId,
+      privateSeed: privateSeed,
+      publicKey: Uint8List.fromList(publicKey.bytes),
+    );
+    await _store.saveDeviceId(userId, deviceId);
+    _registeredDeviceIds[userId] = deviceId;
+  }
+
   Future<String> getIdentityPublicKey(String userId) async {
     final pair = await _identityKeyPair(userId);
     final publicKey = await pair.extractPublicKey();
@@ -76,12 +99,15 @@ class ConversationCryptoService {
     final existingDeviceId = await _store.readDeviceId(userId);
     final installationId = await _store.getOrCreateInstallationId();
     final identityPublicKey = await getIdentityPublicKey(userId);
+    final sessionDeviceHash =
+        await DeviceFingerprintService.getSessionDeviceHash(userId);
 
     if (existingDeviceId != null) {
       try {
         final response = await _api.registerConversationKeyDevice(
           installationId: installationId,
           identityPublicKey: identityPublicKey,
+          sessionDeviceHash: sessionDeviceHash,
         );
         final verifiedId = (response['deviceId'] as num?)?.toInt();
         if (verifiedId == null || verifiedId != existingDeviceId) {
@@ -116,6 +142,7 @@ class ConversationCryptoService {
       final response = await _api.registerConversationKeyDevice(
         installationId: installationId,
         identityPublicKey: identityPublicKey,
+        sessionDeviceHash: sessionDeviceHash,
       );
       final deviceId = (response['deviceId'] as num?)?.toInt();
       if (deviceId == null || deviceId <= 0) {
@@ -148,10 +175,15 @@ class ConversationCryptoService {
     var rotationRequired = state['keyRotationRequired'] == true;
 
     if (currentEpoch > 0 && !rotationRequired) {
-      final cached = await _readKey(myUserId, conversationId, currentEpoch);
-      final key = cached ??
-          await _fetchAndUnwrapKey(myUserId, conversationId, currentEpoch);
-      return (key: key, epoch: currentEpoch);
+      try {
+        final cached = await _readKey(myUserId, conversationId, currentEpoch);
+        final key = cached ??
+            await _fetchAndUnwrapKey(myUserId, conversationId, currentEpoch);
+        return (key: key, epoch: currentEpoch);
+      } on StateError {
+        // Current device lacks an envelope for currentEpoch (e.g. fresh login
+        // or reinstall); rotate to currentEpoch + 1 below.
+      }
     }
 
     final nextEpoch = currentEpoch + 1;

@@ -10,9 +10,8 @@
     "test:watch": "vitest --max-workers=1",
     "db:generate": "drizzle-kit generate",
     "db:push": "drizzle-kit push",
-    "db:migrate:local": "wrangler d1 migrations apply flexiyo-db --local",
-    "db:migrate:remote": "wrangler d1 migrations apply flexiyo-db --remote",
-    "db:seed:local": "wrangler d1 execute flexiyo-db --local --file=./migrations/seed.sql"
+    "db:migrate": "bun run ../scripts/migrate-turso.js",
+    "db:migrate:remote": "bun run ../scripts/migrate-turso.js"
   },
   "dependencies": {
     "@libsql/client": "^0.18.0",

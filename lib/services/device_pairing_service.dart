@@ -3,10 +3,43 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
+import 'package:flexiyo/models/user.dart';
 import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/services/conversation_crypto_service.dart';
+import 'package:flexiyo/services/device_fingerprint_service.dart';
 import 'package:flexiyo/services/pairing_qr_code.dart';
 import 'package:flexiyo/storage/local_conversation_key_store.dart';
+
+class PairingTokenInitResult {
+  const PairingTokenInitResult({
+    required this.pairingId,
+    required this.manualCode,
+    required this.pairingSecret,
+    required this.expiresAt,
+  });
+
+  final String pairingId;
+  final String manualCode;
+  final String pairingSecret;
+  final int expiresAt;
+
+  String get qrUri => PairingTokenUri(
+        pairingId: pairingId,
+        pairingSecret: pairingSecret,
+      ).toUriString();
+}
+
+class ClaimedPairingResult {
+  const ClaimedPairingResult({
+    required this.token,
+    required this.user,
+    required this.deviceId,
+  });
+
+  final String token;
+  final User user;
+  final int deviceId;
+}
 
 class DevicePairingService {
   DevicePairingService({
@@ -24,6 +57,13 @@ class DevicePairingService {
   static final X25519 _x25519 = X25519();
   static final Xchacha20 _aead = Xchacha20.poly1305Aead();
   static final Hkdf _hkdf = Hkdf(hmac: Hmac.sha256(), outputLength: 32);
+
+  Uint8List _randomBytes(int length) {
+    final random = Random.secure();
+    return Uint8List.fromList(
+      List<int>.generate(length, (_) => random.nextInt(256)),
+    );
+  }
 
   List<int> _proofAad(
     String sessionId,
@@ -54,6 +94,95 @@ class DevicePairingService {
       publicKey: Uint8List.fromList(publicKey.bytes),
     );
     return (pair: pair, publicKey: base64Encode(publicKey.bytes));
+  }
+
+  Future<PairingTokenInitResult> initTokenPairing(String userId) async {
+    await _crypto.ensureDeviceRegistered(userId: userId);
+    final seed = await _crypto.exportAccountIdentitySeed(userId);
+    final secretBytes = _randomBytes(32);
+    final pairingSecret = base64UrlEncode(secretBytes).replaceAll('=', '');
+
+    final key = SecretKey(secretBytes);
+    final nonce = _randomBytes(24);
+    final box = await _aead.encrypt(
+      seed,
+      secretKey: key,
+      nonce: nonce,
+      aad: utf8.encode('flexiyo-key-bundle-v1'),
+    );
+
+    final encryptedBundle = jsonEncode({
+      'v': 1,
+      'n': base64Encode(box.nonce),
+      'c': base64Encode(box.cipherText),
+      'm': base64Encode(box.mac.bytes),
+    });
+
+    final resp = await _api.initDevicePairingToken(encryptedBundle);
+    return PairingTokenInitResult(
+      pairingId: resp['pairingId'] as String,
+      manualCode: resp['manualCode'] as String,
+      pairingSecret: pairingSecret,
+      expiresAt: (resp['expiresAt'] as num).toInt(),
+    );
+  }
+
+  Future<ClaimedPairingResult> claimTokenPairing({
+    String? pairingId,
+    String? manualCode,
+    required String pairingSecret,
+  }) async {
+    final normalizedSecret = pairingSecret.trim();
+    final padded = normalizedSecret.padRight(
+      (normalizedSecret.length + 3) ~/ 4 * 4,
+      '=',
+    );
+    final secretBytes = base64Url.decode(padded);
+    if (secretBytes.length != 32) {
+      throw const FormatException('Invalid pairing secret');
+    }
+
+    final installationId = await _store.getOrCreateInstallationId();
+    final tempPair = await _x25519.newKeyPair();
+    final tempPub = base64Encode((await tempPair.extractPublicKey()).bytes);
+    final deviceHash = await DeviceFingerprintService.getDeviceRateLimitHash();
+
+    final resp = await _api.claimDevicePairingToken(
+      pairingId: pairingId,
+      manualCode: manualCode,
+      installationId: installationId,
+      identityPublicKey: tempPub,
+      sessionDeviceHash: deviceHash,
+    );
+
+    final token = resp['token'] as String?;
+    final userMap = resp['user'] as Map<String, dynamic>?;
+    final deviceId = (resp['deviceId'] as num?)?.toInt();
+    final bundleRaw = resp['encryptedKeyBundle'] as String?;
+    if (token == null || userMap == null || deviceId == null || bundleRaw == null) {
+      throw StateError('Incomplete pairing handoff response from server');
+    }
+
+    final bundle = jsonDecode(bundleRaw) as Map<String, dynamic>;
+    final box = SecretBox(
+      base64Decode(bundle['c'] as String),
+      nonce: base64Decode(bundle['n'] as String),
+      mac: Mac(base64Decode(bundle['m'] as String)),
+    );
+    final decryptedSeed = await _aead.decrypt(
+      box,
+      secretKey: SecretKey(secretBytes),
+      aad: utf8.encode('flexiyo-key-bundle-v1'),
+    );
+
+    final user = User.fromJson(userMap);
+    await _crypto.importAccountIdentityKeyPair(
+      userId: user.id,
+      privateSeed: Uint8List.fromList(decryptedSeed),
+      deviceId: deviceId,
+    );
+
+    return ClaimedPairingResult(token: token, user: user, deviceId: deviceId);
   }
 
   Future<Map<String, dynamic>> createQrSession({

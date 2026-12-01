@@ -24,11 +24,27 @@ interface EmailVerificationRow {
   attempts: number;
 }
 
-export async function sendEmail({ env, to, subject, html, text }: SendEmailArgs): Promise<boolean> {
-  const apiKey = env.BREVO_API_KEY;
+export interface SendEmailResult {
+  ok: boolean;
+  status?: number;
+  error?: string;
+  reason?: 'missing_api_key' | 'invalid_sender' | 'http_error' | 'network_error';
+}
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export async function sendEmail({ env, to, subject, html, text }: SendEmailArgs): Promise<SendEmailResult> {
+  const apiKey = env.BREVO_API_KEY?.trim();
   if (!apiKey) {
     console.warn('[brevo] BREVO_API_KEY not configured — skipping send');
-    return false;
+    return { ok: false, reason: 'missing_api_key', error: 'BREVO_API_KEY is not configured' };
+  }
+
+  const senderEmail = (env.BREVO_SENDER_EMAIL || 'no-reply@flexiyo.app').trim();
+  const senderName = (env.BREVO_SENDER_NAME || 'Flexiyo').trim();
+  if (!EMAIL_RE.test(senderEmail)) {
+    console.error('[brevo] invalid BREVO_SENDER_EMAIL', senderEmail);
+    return { ok: false, reason: 'invalid_sender', error: 'Invalid BREVO_SENDER_EMAIL configuration' };
   }
 
   try {
@@ -41,8 +57,8 @@ export async function sendEmail({ env, to, subject, html, text }: SendEmailArgs)
       },
       body: JSON.stringify({
         sender: {
-          email: env.BREVO_SENDER_EMAIL || 'no-reply@flexiyo.app',
-          name: env.BREVO_SENDER_NAME || 'Flexiyo',
+          email: senderEmail,
+          name: senderName,
         },
         to: [{ email: to }],
         subject,
@@ -51,13 +67,23 @@ export async function sendEmail({ env, to, subject, html, text }: SendEmailArgs)
       }),
     });
     if (!response.ok) {
-      console.error('[brevo] send failed', response.status, await response.text().catch(() => ''));
-      return false;
+      const errorBody = await response.text().catch(() => '');
+      console.error('[brevo] send failed', { status: response.status, body: errorBody });
+      return {
+        ok: false,
+        status: response.status,
+        reason: 'http_error',
+        error: `Brevo API error (${response.status}): ${errorBody || response.statusText}`,
+      };
     }
-    return true;
+    return { ok: true, status: response.status };
   } catch (error) {
     console.error('[brevo] send error', error);
-    return false;
+    return {
+      ok: false,
+      reason: 'network_error',
+      error: error instanceof Error ? error.message : 'Brevo network error',
+    };
   }
 }
 
@@ -104,7 +130,7 @@ export async function issueEmailVerificationCode(
   env: Env,
   userId: string,
   email: string,
-): Promise<{ sent: boolean; capped?: boolean; code?: string }> {
+): Promise<{ sent: boolean; capped?: boolean; code?: string; error?: string; reason?: string }> {
   const db = getSqlDb(env);
   const code = generateVerificationCode();
   const now = Math.floor(Date.now() / 1000);
@@ -159,7 +185,7 @@ export async function issueEmailVerificationCode(
     return { sent: false, capped: true };
   }
 
-  const sent = await sendEmail({
+  const result = await sendEmail({
     env,
     to: email,
     subject: `Your Flexiyo verification code: ${code}`,
@@ -172,7 +198,12 @@ export async function issueEmailVerificationCode(
     </div>`,
   });
 
-  return { sent, code: sent ? undefined : code };
+  return {
+    sent: result.ok,
+    code: result.ok ? undefined : code,
+    error: result.error,
+    reason: result.reason,
+  };
 }
 
 export async function verifyEmailCode(

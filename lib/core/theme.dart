@@ -8,14 +8,24 @@ class AppTheme {
   static const Color primary = Color(0xFFD11D89);
   static const Color primaryHover = Color(0xFFE91E9F);
   static const Color cyan = Color(0xFF00B4D8);
-  static const Color bgDark = Color(0xFF0B0B0C);
-  static const Color bgDarkSurface = Color(0xFF141416);
-  static const Color bgDarkElevated = Color(0xFF18181B);
-  static const Color bgDarkHover = Color(0xFF202024);
-  static const Color borderSubtle = Color(0x1AFFFFFF);
-  static const Color borderDefault = Color(0x33FFFFFF);
 
-  static const Color _seedColor = primary;
+  // Neutral dark surface hierarchy (aligned with Kritha design system)
+  static const Color bgDark = Color(0xFF0B0D10);
+  static const Color bgDarkSurface = Color(0xFF111419);
+  static const Color bgDarkPrimary = Color(0xFF171A1F);
+  static const Color bgDarkElevated = Color(0xFF1E2228);
+  static const Color bgDarkHover = Color(0xFF262B32);
+  static const Color borderSubtle = Color(0x1AFFFFFF);
+  static const Color borderDefault = Color(0xFF3A414A);
+
+  // Neutral light surface hierarchy
+  static const Color bgLight = Color(0xFFF8FAFC);
+  static const Color bgLightSurface = Color(0xFFFFFFFF);
+  static const Color bgLightPrimary = Color(0xFFF1F5F9);
+  static const Color bgLightElevated = Color(0xFFE2E8F0);
+  static const Color bgLightHover = Color(0xFFCBD5E1);
+  static const Color borderLightSubtle = Color(0x1F0F172A);
+  static const Color borderLightDefault = Color(0xFF94A3B8);
 
   /// google_fonts 9 targets the standalone `material_ui` package, so its
   /// [TextTheme] is a different type from the Flutter SDK's. Re-apply the Plus
@@ -47,37 +57,61 @@ class AppTheme {
   }
 
   static ThemeData get lightTheme {
-    final colorScheme = ColorScheme.fromSeed(
-      seedColor: _seedColor,
+    const colorScheme = ColorScheme(
       brightness: Brightness.light,
+      primary: primary,
+      onPrimary: Colors.white,
+      primaryContainer: bgLightElevated,
+      onPrimaryContainer: Color(0xFF0F172A),
+      secondary: cyan,
+      onSecondary: Colors.white,
+      secondaryContainer: bgLightPrimary,
+      onSecondaryContainer: Color(0xFF334155),
+      surface: bgLightSurface,
+      onSurface: Color(0xFF0F172A),
+      onSurfaceVariant: Color(0xFF64748B),
+      surfaceContainerLowest: bgLightSurface,
+      surfaceContainerLow: bgLight,
+      surfaceContainer: bgLightPrimary,
+      surfaceContainerHigh: bgLightElevated,
+      surfaceContainerHighest: bgLightHover,
+      outline: borderLightDefault,
+      outlineVariant: borderLightSubtle,
+      error: Color(0xFFDC2626),
+      onError: Colors.white,
+      errorContainer: bgLightPrimary,
+      onErrorContainer: Color(0xFFDC2626),
+      surfaceTint: Colors.transparent,
     );
     return ThemeData(
       useMaterial3: true,
+      scaffoldBackgroundColor: bgLight,
       colorScheme: colorScheme,
       textTheme: _plusJakartaSans(
         ThemeData(useMaterial3: true, colorScheme: colorScheme).textTheme,
       ),
-      appBarTheme: AppBarTheme(
-        backgroundColor: colorScheme.surface,
-        foregroundColor: colorScheme.onSurface,
+      appBarTheme: const AppBarTheme(
+        backgroundColor: bgLight,
+        foregroundColor: Color(0xFF0F172A),
+        surfaceTintColor: Colors.transparent,
         elevation: 0,
-        scrolledUnderElevation: 1,
+        scrolledUnderElevation: 0,
         centerTitle: false,
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: colorScheme.surfaceContainerHighest.withAlpha(128),
+        fillColor: bgLightPrimary,
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide.none,
+          borderSide: const BorderSide(color: borderLightSubtle),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide.none,
+          borderSide: const BorderSide(color: borderLightSubtle),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: colorScheme.primary, width: 2),
+          borderSide: const BorderSide(color: primary, width: 1.5),
         ),
         errorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
@@ -85,10 +119,10 @@ class AppTheme {
         ),
         focusedErrorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: colorScheme.error, width: 2),
+          borderSide: BorderSide(color: colorScheme.error, width: 1.5),
         ),
         contentPadding: const EdgeInsets.symmetric(
-          horizontal: 16,
+          horizontal: 14,
           vertical: 14,
         ),
       ),
@@ -102,26 +136,88 @@ class AppTheme {
           ),
         ),
       ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          backgroundColor: primary,
+          foregroundColor: Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+        ),
+      ),
       cardTheme: CardThemeData(
         elevation: 0,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        color: colorScheme.surfaceContainerLow,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: const BorderSide(color: borderLightSubtle),
+        ),
+        color: bgLightSurface,
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: bgLightSurface,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+          side: const BorderSide(color: borderLightSubtle),
+        ),
+      ),
+      bottomSheetTheme: const BottomSheetThemeData(
+        backgroundColor: bgLightSurface,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        ),
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: bgLightSurface,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: const BorderSide(color: borderLightSubtle),
+        ),
       ),
       snackBarTheme: SnackBarThemeData(
+        backgroundColor: bgLightElevated,
+        contentTextStyle: const TextStyle(color: Color(0xFF0F172A)),
         behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
-      dividerTheme: const DividerThemeData(thickness: 0.5, space: 0),
+      dividerTheme: const DividerThemeData(
+        color: borderLightSubtle,
+        thickness: 0.5,
+        space: 0,
+      ),
     );
   }
 
   static ThemeData get darkTheme {
-    final colorScheme = ColorScheme.fromSeed(
-      seedColor: _seedColor,
+    const colorScheme = ColorScheme(
       brightness: Brightness.dark,
-    ).copyWith(
+      primary: primary,
+      onPrimary: Colors.white,
+      primaryContainer: bgDarkElevated,
+      onPrimaryContainer: Color(0xFFF4F7FA),
+      secondary: cyan,
+      onSecondary: bgDark,
+      secondaryContainer: bgDarkPrimary,
+      onSecondaryContainer: Color(0xFFD7DDE5),
       surface: bgDarkSurface,
-      onSurface: Colors.white,
+      onSurface: Color(0xFFF4F7FA),
+      onSurfaceVariant: Color(0xFF9299A3),
+      surfaceContainerLowest: bgDark,
+      surfaceContainerLow: bgDarkSurface,
+      surfaceContainer: bgDarkPrimary,
+      surfaceContainerHigh: bgDarkElevated,
+      surfaceContainerHighest: bgDarkHover,
+      outline: borderDefault,
+      outlineVariant: borderSubtle,
+      error: Color(0xFFFF453A),
+      onError: Colors.white,
+      errorContainer: bgDarkElevated,
+      onErrorContainer: Color(0xFFFF453A),
+      surfaceTint: Colors.transparent,
     );
     return ThemeData(
       useMaterial3: true,
@@ -132,25 +228,26 @@ class AppTheme {
       ),
       appBarTheme: const AppBarTheme(
         backgroundColor: bgDark,
-        foregroundColor: Colors.white,
+        foregroundColor: Color(0xFFF4F7FA),
+        surfaceTintColor: Colors.transparent,
         elevation: 0,
-        scrolledUnderElevation: 1,
+        scrolledUnderElevation: 0,
         centerTitle: false,
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: colorScheme.surfaceContainerHighest.withAlpha(128),
+        fillColor: bgDarkPrimary,
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide.none,
+          borderSide: const BorderSide(color: borderSubtle),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide.none,
+          borderSide: const BorderSide(color: borderSubtle),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: colorScheme.primary, width: 2),
+          borderSide: const BorderSide(color: primary, width: 1.5),
         ),
         errorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
@@ -158,16 +255,27 @@ class AppTheme {
         ),
         focusedErrorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: colorScheme.error, width: 2),
+          borderSide: BorderSide(color: colorScheme.error, width: 1.5),
         ),
         contentPadding: const EdgeInsets.symmetric(
-          horizontal: 16,
+          horizontal: 14,
           vertical: 14,
         ),
       ),
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
           minimumSize: const Size.fromHeight(52),
+          backgroundColor: primary,
+          foregroundColor: Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+        ),
+      ),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          backgroundColor: primary,
+          foregroundColor: Colors.white,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
           ),
@@ -175,14 +283,48 @@ class AppTheme {
       ),
       cardTheme: CardThemeData(
         elevation: 0,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        color: colorScheme.surfaceContainerLow,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: const BorderSide(color: borderSubtle),
+        ),
+        color: bgDarkSurface,
+      ),
+      dialogTheme: DialogThemeData(
+        backgroundColor: bgDarkSurface,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+          side: const BorderSide(color: borderSubtle),
+        ),
+      ),
+      bottomSheetTheme: const BottomSheetThemeData(
+        backgroundColor: bgDarkSurface,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        ),
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: bgDarkSurface,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: const BorderSide(color: borderSubtle),
+        ),
       ),
       snackBarTheme: SnackBarThemeData(
+        backgroundColor: bgDarkHover,
+        contentTextStyle: const TextStyle(color: Color(0xFFF4F7FA)),
         behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
-      dividerTheme: const DividerThemeData(thickness: 0.5, space: 0),
+      dividerTheme: const DividerThemeData(
+        color: borderSubtle,
+        thickness: 0.5,
+        space: 0,
+      ),
     );
   }
 

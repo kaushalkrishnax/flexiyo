@@ -1,15 +1,20 @@
-import type { Env, DOEvent, JWTPayload } from '../types.js';
+import type { Env, DOEvent, JWTPayload, MessageEffectId } from '../types.js';
 import { verifyJWT } from '../utils/jwt.js';
 import { notifyInboxes } from '../services/inbox.js';
 import { sendMessagePush } from '../services/push.js';
 import { validateConversationEnvelope } from '../services/conversationKeys.js';
 import { consumeWindowBudget } from '../utils/windowBudget.js';
 import { getSqlDb, type SqlDatabase } from '../database/turso.js';
+import { MessageRateLimiter } from '../utils/messageRateLimit.js';
+import { isEmailVerified } from '../services/userVerification.js';
+
+const VALID_EFFECT_IDS = new Set<string>(['hearts', 'fire', 'water', 'pet_fur', 'sparkle']);
 
 interface SessionState {
   sessionId: string;
   userId: string;
   deviceId: number | null;
+  deviceRateLimitHash?: string | null;
   connectedAt: number;
   typingCount: number;
   typingWindowStart: number;
@@ -86,6 +91,7 @@ export class ChatRoom {
   private state: DurableObjectState;
   private env: Env;
   private db: SqlDatabase;
+  private readonly messageRateLimiter = new MessageRateLimiter();
 
   constructor(state: DurableObjectState, env: Env) {
     this.state = state;
@@ -215,10 +221,13 @@ export class ChatRoom {
     const [client, server] = Object.values(pair) as [WebSocket, WebSocket];
 
     const now = Date.now();
+    const deviceRateLimitHash =
+      url.searchParams.get('deviceHash') ?? request.headers.get('X-Device-Rate-Limit-Hash');
     const session: SessionState = {
       sessionId: crypto.randomUUID(),
       userId,
       deviceId,
+      deviceRateLimitHash: deviceRateLimitHash || null,
       connectedAt: now,
       typingCount: 0,
       typingWindowStart: now,
@@ -624,6 +633,13 @@ export class ChatRoom {
     const recipientId = typeof msg.recipientId === 'string' ? msg.recipientId : null;
     const replyToId = typeof msg.replyToId === 'string' ? msg.replyToId : null;
     const mediaId = typeof msg.mediaId === 'string' ? msg.mediaId : null;
+    const rawEffectId = typeof msg.effectId === 'string' ? msg.effectId : null;
+    if (rawEffectId && !VALID_EFFECT_IDS.has(rawEffectId)) {
+      sendAck({ type: 'error', code: 'invalid_effect', message: 'Invalid message effect' });
+      return;
+    }
+    const effectId = rawEffectId as MessageEffectId | null;
+    const declaredType = msg.messageType === 'gif' ? 'gif' : 'signal';
 
     const conv = await this.db.prepare(CONVERSATION_GATE_SQL)
       .bind(
@@ -715,6 +731,33 @@ export class ChatRoom {
     const envelope = validateConversationEnvelope({ ciphertext, nonce, authTag, keyEpoch });
     if (!envelope.ok) {
       sendAck({ type: 'error', code: envelope.error });
+      return;
+    }
+
+    if (effectId != null || mediaId != null || declaredType === 'gif') {
+      if (!(await isEmailVerified(this.db, userId))) {
+        sendAck({
+          type: 'error',
+          code: 'EMAIL_VERIFICATION_REQUIRED',
+          message: 'Verify your email to use media, GIFs, or message effects',
+        });
+        return;
+      }
+    }
+
+    const rateLimit = await this.messageRateLimiter.checkAndConsume({
+      userId,
+      chatId: targetConversationId,
+      ciphertext,
+      deviceRateLimitHash: session.deviceRateLimitHash,
+    });
+    if (!rateLimit.allowed) {
+      sendAck({
+        type: 'error',
+        code: 'RATE_LIMITED',
+        retryAfterMs: rateLimit.retryAfterMs ?? 5000,
+        message: 'Too many messages. Please slow down.',
+      });
       return;
     }
     if (conv.key_rotation_required === 1) {
@@ -825,6 +868,14 @@ export class ChatRoom {
           `INSERT OR IGNORE INTO conversation_user_state (conversation_id, user_id, unread_count)
            VALUES (?, ?, 0)`,
         ).bind(targetConversationId, userId),
+        ...(effectId
+          ? [
+              this.db.prepare(
+                `INSERT INTO message_effects (message_id, effect_id, sender_id, created_at)
+                 VALUES (?, ?, ?, ?)`,
+              ).bind(msgId, effectId, userId, now),
+            ]
+          : []),
         ...(mediaId
           ? [
               this.db.prepare(
@@ -851,8 +902,9 @@ export class ChatRoom {
       nonce,
       authTag,
       keyEpoch,
-      messageType: 'signal',
+      messageType: declaredType,
       replyToId,
+      effectId: effectId ?? null,
       createdAt: now,
       expiresAt,
     };

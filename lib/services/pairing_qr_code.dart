@@ -96,3 +96,27 @@ class PairingQrCode {
     }
   }
 }
+
+class PairingTokenUri {
+  const PairingTokenUri({
+    required this.pairingId,
+    required this.pairingSecret,
+  });
+
+  final String pairingId;
+  final String pairingSecret;
+
+  String toUriString() =>
+      'flexiyo://pair?id=${Uri.encodeQueryComponent(pairingId)}&sec=${Uri.encodeQueryComponent(pairingSecret)}';
+
+  static PairingTokenUri? tryParse(String raw) {
+    final trimmed = raw.trim();
+    if (!trimmed.startsWith('flexiyo://')) return null;
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null || uri.host != 'pair') return null;
+    final id = uri.queryParameters['id'];
+    final sec = uri.queryParameters['sec'];
+    if (id == null || id.isEmpty || sec == null || sec.isEmpty) return null;
+    return PairingTokenUri(pairingId: id, pairingSecret: sec);
+  }
+}

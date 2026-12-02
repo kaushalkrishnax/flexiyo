@@ -1224,15 +1224,7 @@ class _ComposerBar extends ConsumerWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Container(
-      decoration: BoxDecoration(
-        color: colorScheme.surface,
-        border: Border(
-          top: BorderSide(
-            color: colorScheme.outlineVariant.withAlpha(50),
-            width: 0.5,
-          ),
-        ),
-      ),
+      color: Theme.of(context).scaffoldBackgroundColor,
       child: SafeArea(
         top: false,
         child: Column(
@@ -1252,7 +1244,7 @@ class _ComposerBar extends ConsumerWidget {
                 colorScheme: colorScheme,
               ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
               child: ValueListenableBuilder<TextEditingValue>(
                 valueListenable: controller,
                 builder: (context, value, _) {

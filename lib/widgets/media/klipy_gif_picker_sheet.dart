@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flexiyo/services/klipy_service.dart';
+import 'package:flexiyo/widgets/media/klipy_ad_view.dart';
 import 'package:flutter/material.dart';
 
 class KlipyGifPickerSheet extends StatefulWidget {
@@ -34,14 +35,29 @@ class _KlipyGifPickerSheetState extends State<KlipyGifPickerSheet> {
   late final KlipyService _service = widget.service ?? KlipyService();
   final _searchController = TextEditingController();
   Timer? _debounce;
-  List<KlipyGif> _gifs = const [];
+  List<KlipyGridItem> _items = const [];
   bool _loading = true;
   String? _error;
+
+  ({int minW, int maxW, int minH, int maxH}) _tileAdBounds() {
+    final screenW =
+        mounted ? MediaQuery.sizeOf(context).width : 400.0;
+    final tileW = ((screenW - 40) / 2).clamp(120.0, 260.0);
+    final tileH = (tileW / 1.35).clamp(90.0, 200.0);
+    return (
+      minW: (tileW * 0.8).round(),
+      maxW: tileW.round(),
+      minH: (tileH * 0.8).round(),
+      maxH: tileH.round(),
+    );
+  }
 
   @override
   void initState() {
     super.initState();
-    _loadTrending();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _loadTrending();
+    });
   }
 
   @override
@@ -64,10 +80,17 @@ class _KlipyGifPickerSheetState extends State<KlipyGifPickerSheet> {
       _error = null;
     });
     try {
-      final results = await _service.fetchTrending(userId: widget.userId);
+      final bounds = _tileAdBounds();
+      final results = await _service.fetchTrending(
+        userId: widget.userId,
+        adMinWidth: bounds.minW,
+        adMaxWidth: bounds.maxW,
+        adMinHeight: bounds.minH,
+        adMaxHeight: bounds.maxH,
+      );
       if (!mounted) return;
       setState(() {
-        _gifs = results;
+        _items = results;
         _loading = false;
       });
     } catch (e) {
@@ -98,11 +121,18 @@ class _KlipyGifPickerSheetState extends State<KlipyGifPickerSheet> {
       _error = null;
     });
     try {
-      final results =
-          await _service.search(userId: widget.userId, query: query);
+      final bounds = _tileAdBounds();
+      final results = await _service.search(
+        userId: widget.userId,
+        query: query,
+        adMinWidth: bounds.minW,
+        adMaxWidth: bounds.maxW,
+        adMinHeight: bounds.minH,
+        adMaxHeight: bounds.maxH,
+      );
       if (!mounted) return;
       setState(() {
-        _gifs = results;
+        _items = results;
         _loading = false;
       });
     } catch (e) {
@@ -185,7 +215,7 @@ class _KlipyGifPickerSheetState extends State<KlipyGifPickerSheet> {
                               style: TextStyle(color: cs.error),
                             ),
                           )
-                        : _gifs.isEmpty
+                        : _items.isEmpty
                             ? const Center(child: Text('No GIFs found'))
                             : GridView.builder(
                                 gridDelegate:
@@ -195,9 +225,16 @@ class _KlipyGifPickerSheetState extends State<KlipyGifPickerSheet> {
                                   crossAxisSpacing: 8,
                                   childAspectRatio: 1.35,
                                 ),
-                                itemCount: _gifs.length,
+                                itemCount: _items.length,
                                 itemBuilder: (context, index) {
-                                  final gif = _gifs[index];
+                                  final item = _items[index];
+                                  if (item is KlipyAd) {
+                                    return ClipRRect(
+                                      borderRadius: BorderRadius.circular(12),
+                                      child: KlipyAdView(ad: item),
+                                    );
+                                  }
+                                  final gif = item as KlipyGif;
                                   return InkWell(
                                     borderRadius: BorderRadius.circular(12),
                                     onTap: () => Navigator.of(context).pop((

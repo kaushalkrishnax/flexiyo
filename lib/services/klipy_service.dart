@@ -3,8 +3,13 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:flexiyo/core/constants.dart';
+import 'package:flutter/foundation.dart';
 
-class KlipyGif {
+sealed class KlipyGridItem {
+  const KlipyGridItem();
+}
+
+class KlipyGif extends KlipyGridItem {
   const KlipyGif({
     required this.slug,
     required this.url,
@@ -53,6 +58,18 @@ class KlipyGif {
   }
 }
 
+class KlipyAd extends KlipyGridItem {
+  const KlipyAd({
+    required this.html,
+    this.width,
+    this.height,
+  });
+
+  final String html;
+  final double? width;
+  final double? height;
+}
+
 class KlipyService {
   KlipyService({Dio? dio, String? apiKey})
       : _dio = dio ??
@@ -71,9 +88,35 @@ class KlipyService {
   static String customerIdForUser(String userId) =>
       sha256.convert(utf8.encode(userId)).toString();
 
-  Future<List<KlipyGif>> fetchTrending({
+  Map<String, dynamic> _adParams({
+    int adMinWidth = 140,
+    int adMaxWidth = 260,
+    int adMinHeight = 100,
+    int adMaxHeight = 200,
+  }) {
+    final lang = PlatformDispatcher.instance.locale.languageCode;
+    final deviceType = !kIsWeb &&
+            (defaultTargetPlatform == TargetPlatform.android ||
+                defaultTargetPlatform == TargetPlatform.iOS)
+        ? 'mobile'
+        : 'desktop';
+    return {
+      'ad-min-width': adMinWidth,
+      'ad-max-width': adMaxWidth,
+      'ad-min-height': adMinHeight,
+      'ad-max-height': adMaxHeight,
+      if (lang.isNotEmpty) 'ad-language': lang,
+      'ad-device-type': deviceType,
+    };
+  }
+
+  Future<List<KlipyGridItem>> fetchTrending({
     required String userId,
     int perPage = 24,
+    int adMinWidth = 140,
+    int adMaxWidth = 260,
+    int adMinHeight = 100,
+    int adMaxHeight = 200,
   }) async {
     if (!isConfigured) {
       throw StateError('KLIPY_API_KEY is not configured');
@@ -83,15 +126,25 @@ class KlipyService {
       queryParameters: {
         'customer_id': customerIdForUser(userId),
         'per_page': perPage,
+        ..._adParams(
+          adMinWidth: adMinWidth,
+          adMaxWidth: adMaxWidth,
+          adMinHeight: adMinHeight,
+          adMaxHeight: adMaxHeight,
+        ),
       },
     );
-    return _parseResults(resp.data);
+    return parseItems(resp.data);
   }
 
-  Future<List<KlipyGif>> search({
+  Future<List<KlipyGridItem>> search({
     required String userId,
     required String query,
     int perPage = 24,
+    int adMinWidth = 140,
+    int adMaxWidth = 260,
+    int adMinHeight = 100,
+    int adMaxHeight = 200,
   }) async {
     if (!isConfigured) {
       throw StateError('KLIPY_API_KEY is not configured');
@@ -102,9 +155,15 @@ class KlipyService {
         'q': query,
         'customer_id': customerIdForUser(userId),
         'per_page': perPage,
+        ..._adParams(
+          adMinWidth: adMinWidth,
+          adMaxWidth: adMaxWidth,
+          adMinHeight: adMinHeight,
+          adMaxHeight: adMaxHeight,
+        ),
       },
     );
-    return _parseResults(resp.data);
+    return parseItems(resp.data);
   }
 
   Future<void> trackShare({
@@ -126,16 +185,34 @@ class KlipyService {
     }
   }
 
-  List<KlipyGif> _parseResults(Map<String, dynamic>? root) {
+  @visibleForTesting
+  static List<KlipyGridItem> parseItems(Map<String, dynamic>? root) {
     if (root == null) return const [];
     final dataObj = root['data'];
     final rawList = dataObj is Map<String, dynamic>
         ? (dataObj['data'] as List<dynamic>? ?? const [])
         : (dataObj is List<dynamic> ? dataObj : const []);
 
-    final out = <KlipyGif>[];
+    final out = <KlipyGridItem>[];
     for (final item in rawList) {
       if (item is! Map<String, dynamic>) continue;
+      final type = item['type']?.toString().toLowerCase();
+      if (type == 'ad') {
+        final html = (item['content'] ??
+                item['html'] ??
+                item['ad_html'] ??
+                (item['ad'] is Map ? (item['ad'] as Map)['content'] : null))
+            ?.toString();
+        if (html != null && html.trim().isNotEmpty) {
+          out.add(KlipyAd(
+            html: html,
+            width: (item['width'] as num?)?.toDouble(),
+            height: (item['height'] as num?)?.toDouble(),
+          ));
+        }
+        continue;
+      }
+
       final slug = item['slug']?.toString() ?? item['id']?.toString() ?? '';
       final files = item['file'] as Map<String, dynamic>?;
       final hd = files?['hd'] as Map<String, dynamic>?;

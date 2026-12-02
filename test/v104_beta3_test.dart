@@ -46,6 +46,42 @@ void main() {
     final h2 = KlipyService.customerIdForUser('user-42');
     expect(h1, h2);
     expect(h1.length, 64);
+
+    final mixed = KlipyService.parseItems({
+      'data': {
+        'data': [
+          {
+            'type': 'gif',
+            'slug': 'g1',
+            'file': {
+              'md': {
+                'gif': {'url': 'https://cdn.klipy.com/1.gif'}
+              }
+            },
+          },
+          {
+            'type': 'ad',
+            'content': '<div>Sponsored</div>',
+            'width': 160,
+            'height': 120,
+          },
+          {
+            'type': 'gif',
+            'slug': 'g2',
+            'file': {
+              'md': {
+                'gif': {'url': 'https://cdn.klipy.com/2.gif'}
+              }
+            },
+          },
+        ],
+      },
+    });
+    expect(mixed.length, 3);
+    expect(mixed[0], isA<KlipyGif>());
+    expect(mixed[1], isA<KlipyAd>());
+    expect((mixed[1] as KlipyAd).html, contains('Sponsored'));
+    expect(mixed[2], isA<KlipyGif>());
   });
 
   test('Message and User parse effectId and emailVerified', () {

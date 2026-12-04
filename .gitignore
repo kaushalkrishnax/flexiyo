@@ -100,3 +100,6 @@ doc/api/
 # Test coverage
 coverage/
 lcov.info
+
+# Cutout tester downloaded ONNX models
+tool/cutout-tester/models/

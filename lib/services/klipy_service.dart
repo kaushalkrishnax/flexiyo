@@ -17,6 +17,7 @@ class KlipyGif extends KlipyGridItem {
     this.width,
     this.height,
     this.title,
+    this.isSticker = false,
   });
 
   static const String messagePrefix = 'FYGIF:';
@@ -27,6 +28,7 @@ class KlipyGif extends KlipyGridItem {
   final double? width;
   final double? height;
   final String? title;
+  final bool isSticker;
 
   String toMessagePayload() => '$messagePrefix${jsonEncode({
         'slug': slug,
@@ -35,6 +37,7 @@ class KlipyGif extends KlipyGridItem {
         if (width != null) 'width': width,
         if (height != null) 'height': height,
         if (title != null) 'title': title,
+        if (isSticker) 'isSticker': true,
       })}';
 
   static KlipyGif? tryParsePayload(String? text) {
@@ -51,6 +54,7 @@ class KlipyGif extends KlipyGridItem {
         width: (map['width'] as num?)?.toDouble(),
         height: (map['height'] as num?)?.toDouble(),
         title: map['title'] as String?,
+        isSticker: map['isSticker'] == true,
       );
     } catch (_) {
       return null;
@@ -170,11 +174,13 @@ class KlipyService {
     required String userId,
     required String slug,
     String? query,
+    bool isSticker = false,
   }) async {
     if (!isConfigured || slug.isEmpty) return;
+    final segment = isSticker ? 'stickers' : 'gifs';
     try {
       await _dio.post<dynamic>(
-        '/$_apiKey/gifs/share/$slug',
+        '/$_apiKey/$segment/share/$slug',
         data: {
           'customer_id': customerIdForUser(userId),
           if (query != null && query.trim().isNotEmpty) 'q': query.trim(),
@@ -185,8 +191,61 @@ class KlipyService {
     }
   }
 
+  Future<List<KlipyGif>> fetchTrendingStickers({
+    required String userId,
+    int perPage = 24,
+  }) async {
+    if (!isConfigured) {
+      throw StateError('KLIPY_API_KEY is not configured');
+    }
+    final resp = await _dio.get<Map<String, dynamic>>(
+      '/$_apiKey/stickers/trending',
+      queryParameters: {
+        'customer_id': customerIdForUser(userId),
+        'per_page': perPage,
+      },
+    );
+    return parseItems(resp.data, isSticker: true, allowAds: false)
+        .whereType<KlipyGif>()
+        .toList();
+  }
+
+  Future<List<KlipyGif>> searchStickers({
+    required String userId,
+    required String query,
+    int perPage = 24,
+  }) async {
+    if (!isConfigured) {
+      throw StateError('KLIPY_API_KEY is not configured');
+    }
+    final resp = await _dio.get<Map<String, dynamic>>(
+      '/$_apiKey/stickers/search',
+      queryParameters: {
+        'q': query,
+        'customer_id': customerIdForUser(userId),
+        'per_page': perPage,
+      },
+    );
+    return parseItems(resp.data, isSticker: true, allowAds: false)
+        .whereType<KlipyGif>()
+        .toList();
+  }
+
+  static Map<String, dynamic>? _pickMediaVariant(Map<String, dynamic>? tier) {
+    if (tier == null) return null;
+    for (final fmt in const ['webp', 'gif', 'png']) {
+      final entry = tier[fmt];
+      if (entry is Map<String, dynamic>) return entry;
+    }
+    return null;
+  }
+
   @visibleForTesting
-  static List<KlipyGridItem> parseItems(Map<String, dynamic>? root) {
+  static List<KlipyGridItem> parseItems(
+    Map<String, dynamic>? root, {
+    bool isSticker = false,
+    bool allowAds = true,
+  }) {
     if (root == null) return const [];
     final dataObj = root['data'];
     final rawList = dataObj is Map<String, dynamic>
@@ -198,6 +257,7 @@ class KlipyService {
       if (item is! Map<String, dynamic>) continue;
       final type = item['type']?.toString().toLowerCase();
       if (type == 'ad') {
+        if (!allowAds) continue;
         final html = (item['content'] ??
                 item['html'] ??
                 item['ad_html'] ??
@@ -218,10 +278,10 @@ class KlipyService {
       final hd = files?['hd'] as Map<String, dynamic>?;
       final md = files?['md'] as Map<String, dynamic>?;
       final sm = files?['sm'] as Map<String, dynamic>?;
-      final gifInfo =
-          (md?['gif'] ?? hd?['gif'] ?? sm?['gif']) as Map<String, dynamic>?;
-      final previewInfo =
-          (sm?['gif'] ?? md?['gif'] ?? gifInfo) as Map<String, dynamic>?;
+      final gifInfo = _pickMediaVariant(md) ??
+          _pickMediaVariant(hd) ??
+          _pickMediaVariant(sm);
+      final previewInfo = _pickMediaVariant(sm) ?? gifInfo;
       final url = gifInfo?['url']?.toString() ?? item['url']?.toString();
       if (url == null || url.isEmpty) continue;
       final previewUrl = previewInfo?['url']?.toString() ?? url;
@@ -232,6 +292,7 @@ class KlipyService {
         width: (gifInfo?['width'] as num?)?.toDouble(),
         height: (gifInfo?['height'] as num?)?.toDouble(),
         title: item['title']?.toString(),
+        isSticker: isSticker || type == 'sticker',
       ));
     }
     return out;

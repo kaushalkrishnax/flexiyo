@@ -3,7 +3,7 @@ description: Secure one-to-one end-to-end encrypted messaging.
 
 publish_to: 'none'
 
-version: 1.0.4+10004
+version: 1.0.5-beta.1+10005
 
 environment:
   sdk: '>=3.3.0 <4.0.0'
@@ -69,6 +69,7 @@ dependencies:
   qr_flutter: ^4.1.0
   mobile_scanner: ^7.5.0
   webview_flutter: ^4.10.0
+  flutter_onnxruntime: ^1.10.0
 
 dev_dependencies:
   flutter_test:

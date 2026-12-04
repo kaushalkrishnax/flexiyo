@@ -1,0 +1,332 @@
+import 'dart:isolate';
+import 'dart:math' as math;
+import 'dart:ui';
+
+import 'package:flexiyo/services/cutout/cutout_model_manager.dart';
+import 'package:flexiyo/services/cutout/prompt_geometry.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_onnxruntime/flutter_onnxruntime.dart';
+import 'package:image/image.dart' as img;
+
+class EdgeSamPreprocessed {
+  const EdgeSamPreprocessed({
+    required this.nchwTensor,
+    required this.srcRgba,
+    required this.origW,
+    required this.origH,
+    required this.scaledW,
+    required this.scaledH,
+    required this.scale,
+  });
+
+  final Float32List nchwTensor;
+  final Uint8List srcRgba;
+  final int origW;
+  final int origH;
+  final int scaledW;
+  final int scaledH;
+  final double scale;
+}
+
+class EdgeSamEncodedImage {
+  const EdgeSamEncodedImage({
+    required this.preprocessed,
+    required this.embeddings,
+  });
+
+  final EdgeSamPreprocessed preprocessed;
+  final Map<String, OrtValue> embeddings;
+
+  Future<void> dispose() async {
+    for (final v in embeddings.values) {
+      await v.dispose();
+    }
+  }
+}
+
+class EdgeSamDecodedLogits {
+  const EdgeSamDecodedLogits({
+    required this.logits,
+    required this.maskW,
+    required this.maskH,
+  });
+
+  final Float32List logits;
+  final int maskW;
+  final int maskH;
+}
+
+EdgeSamPreprocessed _preprocessSync(Uint8List rawBytes) {
+  var decoded = img.decodeImage(rawBytes);
+  if (decoded == null) {
+    throw ArgumentError('Could not decode image');
+  }
+  decoded = img.bakeOrientation(decoded);
+
+  // Cap huge camera photos to 1440px max edge for crisp stickers + fast post-process
+  const maxWorkEdge = 1440;
+  if (math.max(decoded.width, decoded.height) > maxWorkEdge) {
+    if (decoded.width >= decoded.height) {
+      decoded = img.copyResize(
+        decoded,
+        width: maxWorkEdge,
+        interpolation: img.Interpolation.linear,
+      );
+    } else {
+      decoded = img.copyResize(
+        decoded,
+        height: maxWorkEdge,
+        interpolation: img.Interpolation.linear,
+      );
+    }
+  }
+
+  final origW = decoded.width;
+  final origH = decoded.height;
+  final srcRgba = Uint8List(origW * origH * 4);
+  for (int y = 0, p = 0; y < origH; y++) {
+    for (int x = 0; x < origW; x++, p += 4) {
+      final px = decoded.getPixel(x, y);
+      srcRgba[p] = px.r.toInt();
+      srcRgba[p + 1] = px.g.toInt();
+      srcRgba[p + 2] = px.b.toInt();
+      srcRgba[p + 3] = px.a.toInt();
+    }
+  }
+
+  final scale = 1024.0 / math.max(origW, origH);
+  final scaledW = (origW * scale).round();
+  final scaledH = (origH * scale).round();
+
+  final resized = img.copyResize(
+    decoded,
+    width: scaledW,
+    height: scaledH,
+    interpolation: img.Interpolation.linear,
+  );
+
+  const planeSize = 1024 * 1024;
+  final nchw = Float32List(3 * planeSize);
+
+  const meanR = 123.675;
+  const meanG = 116.28;
+  const meanB = 103.53;
+  const stdR = 58.395;
+  const stdG = 57.12;
+  const stdB = 57.375;
+
+  // Fill letterbox padded region with normalized black (0 - mean) / std
+  final padR = (0.0 - meanR) / stdR;
+  final padG = (0.0 - meanG) / stdG;
+  final padB = (0.0 - meanB) / stdB;
+  for (int i = 0; i < planeSize; i++) {
+    nchw[i] = padR;
+    nchw[planeSize + i] = padG;
+    nchw[2 * planeSize + i] = padB;
+  }
+
+  for (int y = 0; y < scaledH; y++) {
+    final rowOffset = y * 1024;
+    for (int x = 0; x < scaledW; x++) {
+      final px = resized.getPixel(x, y);
+      final idx = rowOffset + x;
+      nchw[idx] = (px.r.toDouble() - meanR) / stdR;
+      nchw[planeSize + idx] = (px.g.toDouble() - meanG) / stdG;
+      nchw[2 * planeSize + idx] = (px.b.toDouble() - meanB) / stdB;
+    }
+  }
+
+  return EdgeSamPreprocessed(
+    nchwTensor: nchw,
+    srcRgba: srcRgba,
+    origW: origW,
+    origH: origH,
+    scaledW: scaledW,
+    scaledH: scaledH,
+    scale: scale,
+  );
+}
+
+class EdgeSamService {
+  EdgeSamService._();
+
+  static final EdgeSamService instance = EdgeSamService._();
+
+  final OnnxRuntime _ort = OnnxRuntime();
+  OrtSession? _encoder;
+  OrtSession? _decoder;
+  Future<void>? _initFuture;
+
+  Future<void> ensureLoaded() {
+    if (_encoder != null && _decoder != null) return Future.value();
+    if (_initFuture != null) return _initFuture!;
+    final future = _loadSessions();
+    _initFuture = future;
+    return future.whenComplete(() {
+      if (_initFuture == future) {
+        _initFuture = null;
+      }
+    });
+  }
+
+  Future<void> _loadSessions() async {
+    await CutoutModelManager.instance.initialize();
+    final encPath = await CutoutModelManager.instance.getEncoderPath();
+    final decPath = await CutoutModelManager.instance.getDecoderPath();
+
+    _encoder = await _ort.createSession(encPath);
+    _decoder = await _ort.createSession(decPath);
+  }
+
+  Future<EdgeSamEncodedImage> encodeImageBytes(Uint8List rawBytes) async {
+    await ensureLoaded();
+    final preprocessed = kIsWeb
+        ? _preprocessSync(rawBytes)
+        : await Isolate.run(() => _preprocessSync(rawBytes));
+
+    final encoder = _encoder!;
+    final inputName = encoder.inputNames.first;
+    final inputTensor = await OrtValue.fromList(
+      preprocessed.nchwTensor,
+      [1, 3, 1024, 1024],
+    );
+    try {
+      final outputs = await encoder.run({inputName: inputTensor});
+      return EdgeSamEncodedImage(
+        preprocessed: preprocessed,
+        embeddings: outputs,
+      );
+    } finally {
+      await inputTensor.dispose();
+    }
+  }
+
+  Future<EdgeSamDecodedLogits> decodePrompts(
+    EdgeSamEncodedImage encoded,
+    List<Offset> polygon1024, {
+    List<SamPointPrompt> extraPoints1024 = const [],
+  }) async {
+    await ensureLoaded();
+    final decoder = _decoder!;
+    final prompts = PromptGeometry.buildSamPrompts(
+      polygon1024,
+      extraPoints1024: extraPoints1024,
+    );
+
+    final primaryEmbedKey = encoded.embeddings.keys.firstWhere(
+      (k) => k.toLowerCase().contains('embed'),
+      orElse: () => encoded.embeddings.keys.first,
+    );
+
+    final feeds = <String, OrtValue>{};
+    final ownedInputs = <OrtValue>[];
+
+    try {
+      for (final name in decoder.inputNames) {
+        final existing = encoded.embeddings[name];
+        if (existing != null) {
+          feeds[name] = existing;
+        } else if (name.toLowerCase().contains('embed')) {
+          feeds[name] = encoded.embeddings[primaryEmbedKey]!;
+        } else if (name == 'point_coords') {
+          final t = await OrtValue.fromList(
+            prompts.coords,
+            [1, prompts.numPoints, 2],
+          );
+          feeds[name] = t;
+          ownedInputs.add(t);
+        } else if (name == 'point_labels') {
+          final t = await OrtValue.fromList(
+            prompts.labels,
+            [1, prompts.numPoints],
+          );
+          feeds[name] = t;
+          ownedInputs.add(t);
+        } else if (name == 'mask_input') {
+          final t = await OrtValue.fromList(
+            Float32List(1 * 1 * 256 * 256),
+            [1, 1, 256, 256],
+          );
+          feeds[name] = t;
+          ownedInputs.add(t);
+        } else if (name == 'has_mask_input') {
+          final t = await OrtValue.fromList(Float32List.fromList([0.0]), [1]);
+          feeds[name] = t;
+          ownedInputs.add(t);
+        } else if (name == 'orig_im_size') {
+          final t = await OrtValue.fromList(
+            Float32List.fromList([1024.0, 1024.0]),
+            [2],
+          );
+          feeds[name] = t;
+          ownedInputs.add(t);
+        }
+      }
+
+      final outputs = await decoder.run(feeds);
+      try {
+        final maskKey = decoder.outputNames.firstWhere(
+          (n) => n.toLowerCase().contains('low_res_masks'),
+          orElse: () => decoder.outputNames.firstWhere(
+            (n) => n.toLowerCase().contains('mask'),
+            orElse: () => decoder.outputNames.first,
+          ),
+        );
+        final maskVal = outputs[maskKey]!;
+        final shape = maskVal.shape;
+        final numMasks = shape.length == 4 ? shape[1] : 1;
+        final maskH = shape[shape.length - 2];
+        final maskW = shape[shape.length - 1];
+
+        int bestIdx = 0;
+        final iouKey = decoder.outputNames.cast<String?>().firstWhere(
+              (n) =>
+                  n != null &&
+                  (n.toLowerCase().contains('iou') ||
+                      n.toLowerCase().contains('score')),
+              orElse: () => null,
+            );
+        if (iouKey != null && numMasks > 1) {
+          final iouFlat = await outputs[iouKey]!.asFlattenedList();
+          double bestScore = double.negativeInfinity;
+          for (int i = 0; i < numMasks && i < iouFlat.length; i++) {
+            final s = (iouFlat[i] as num).toDouble();
+            if (s > bestScore) {
+              bestScore = s;
+              bestIdx = i;
+            }
+          }
+        }
+
+        final flatMasks = await maskVal.asFlattenedList();
+        final stride = maskH * maskW;
+        final offset = bestIdx * stride;
+        final logits = Float32List(stride);
+        for (int i = 0; i < stride; i++) {
+          logits[i] = (flatMasks[offset + i] as num).toDouble();
+        }
+
+        return EdgeSamDecodedLogits(
+          logits: logits,
+          maskW: maskW,
+          maskH: maskH,
+        );
+      } finally {
+        for (final v in outputs.values) {
+          await v.dispose();
+        }
+      }
+    } finally {
+      for (final v in ownedInputs) {
+        await v.dispose();
+      }
+    }
+  }
+
+  Future<void> disposeSessions() async {
+    await _encoder?.close();
+    await _decoder?.close();
+    _encoder = null;
+    _decoder = null;
+  }
+}

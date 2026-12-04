@@ -252,7 +252,7 @@ class MessageBubble extends StatelessWidget {
                       ),
                       child: Image.network(
                         gifRef.url,
-                        fit: BoxFit.cover,
+                        fit: gifRef.isSticker ? BoxFit.contain : BoxFit.cover,
                         loadingBuilder: (ctx, child, progress) =>
                             progress == null
                                 ? child

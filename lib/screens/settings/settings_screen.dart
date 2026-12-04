@@ -1,6 +1,8 @@
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/providers/theme_provider.dart';
 import 'package:flexiyo/providers/update_provider.dart';
+import 'package:flexiyo/services/cutout/cutout_model_manager.dart';
+import 'package:flexiyo/services/cutout/edge_sam_service.dart';
 import 'package:flexiyo/widgets/confirm_popup.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -104,6 +106,46 @@ class SettingsScreen extends ConsumerWidget {
                         : 'Dark mode'),
               ),
               onTap: () => _showThemeDialog(context, ref, themeMode),
+            ),
+            const Divider(),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+              child: Text(
+                'Storage',
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      color: Theme.of(context).colorScheme.primary,
+                      fontWeight: FontWeight.w700,
+                    ),
+              ),
+            ),
+            ValueListenableBuilder<CutoutPackState>(
+              valueListenable: CutoutModelManager.instance.state,
+              builder: (context, packState, _) {
+                CutoutModelManager.instance.initialize();
+                final isReady = packState is CutoutPackReady;
+                return ListTile(
+                  leading: const HugeIcon(icon: HugeIcons.strokeRoundedDelete02),
+                  title: const Text('Delete Cutout Pack'),
+                  subtitle: Text(
+                    isReady
+                        ? 'EdgeSAM sticker cutout pack installed (~38 MB)'
+                        : 'Not installed',
+                  ),
+                  enabled: isReady,
+                  onTap: isReady
+                      ? () async {
+                          await EdgeSamService.instance.disposeSessions();
+                          await CutoutModelManager.instance.deletePack();
+                          if (!context.mounted) return;
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Cutout pack deleted'),
+                            ),
+                          );
+                        }
+                      : null,
+                );
+              },
             ),
             const Divider(),
             ListTile(

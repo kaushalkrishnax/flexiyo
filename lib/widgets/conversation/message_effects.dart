@@ -97,16 +97,26 @@ class _MessageEffectDecoratorState extends State<MessageEffectDecorator>
               borderRadius: BorderRadius.circular(widget.borderRadius),
               border: Border.all(
                 color: effect.accentColor.withValues(
-                  alpha: effect == MessageEffectType.petFur ? 0.55 : 0.45,
+                  alpha: effect == MessageEffectType.petFur ? 0.5 : 0.42,
                 ),
-                width: effect == MessageEffectType.petFur ? 2.2 : 1.5,
+                width: effect == MessageEffectType.petFur ? 1.8 : 1.3,
               ),
+              boxShadow: [
+                BoxShadow(
+                  color: effect.accentColor.withValues(
+                    alpha: 0.14 +
+                        0.06 * math.sin(_controller.value * 2 * math.pi),
+                  ),
+                  blurRadius: 14,
+                  spreadRadius: 0.5,
+                ),
+              ],
               gradient: LinearGradient(
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
                 colors: [
                   effect.accentColor.withValues(alpha: 0.16),
-                  effect.accentColor.withValues(alpha: 0.05),
+                  effect.accentColor.withValues(alpha: 0.04),
                 ],
               ),
             ),
@@ -162,18 +172,26 @@ class _EffectBorderPainter extends CustomPainter {
   final double progress;
   final double borderRadius;
 
-  Offset _pointOnPerimeter(Size size, double t) {
-    final w = size.width;
-    final h = size.height;
-    final perim = 2 * (w + h);
-    var d = (t % 1.0) * perim;
-    if (d < w) return Offset(d, 0);
-    d -= w;
-    if (d < h) return Offset(w, d);
-    d -= h;
-    if (d < w) return Offset(w - d, h);
-    d -= w;
-    return Offset(0, h - d);
+  ({Offset pos, Offset normal}) _sampleRoundedRect(Size size, double t) {
+    final rrect = RRect.fromRectAndRadius(
+      Offset.zero & size,
+      Radius.circular(borderRadius),
+    );
+    final path = Path()..addRRect(rrect);
+    final metrics = path.computeMetrics().toList();
+    if (metrics.isEmpty) {
+      return (pos: Offset.zero, normal: const Offset(0, -1));
+    }
+    final m = metrics.first;
+    final dist = (t % 1.0) * m.length;
+    final tangent = m.getTangentForOffset(dist);
+    if (tangent == null) {
+      return (pos: Offset.zero, normal: const Offset(0, -1));
+    }
+    // Outward normal for clockwise rounded rect
+    final tx = tangent.vector.dx;
+    final ty = tangent.vector.dy;
+    return (pos: tangent.position, normal: Offset(ty, -tx));
   }
 
   @override
@@ -181,95 +199,180 @@ class _EffectBorderPainter extends CustomPainter {
     final t = progress;
     switch (effect) {
       case MessageEffectType.hearts:
-        const positions = [0.08, 0.24, 0.42, 0.62, 0.84];
-        const angles = [-0.35, 0.28, -0.22, 0.4, -0.18];
-        for (var i = 0; i < positions.length; i++) {
-          final p = _pointOnPerimeter(size, positions[i]);
-          final pulse = 0.8 + 0.35 * math.sin((t * 2 * math.pi) + i * 1.3);
-          _drawHeart(canvas, p, 5.5 * pulse, angles[i]);
+        const count = 8;
+        for (var i = 0; i < count; i++) {
+          final life = (t + i / count) % 1.0;
+          final ease = math.sin(life * math.pi);
+          final sample = _sampleRoundedRect(size, (i / count + 0.07) % 1.0);
+          final driftY = -life * 14.0;
+          final swayX = math.sin(life * 2 * math.pi + i) * 3.5;
+          final center = sample.pos +
+              sample.normal * (2.5 + life * 4.0) +
+              Offset(swayX, driftY);
+          final color = Color.lerp(
+            const Color(0xFFEC4899),
+            const Color(0xFFF472B6),
+            (i % 3) / 2,
+          )!
+              .withValues(alpha: (ease * 0.92).clamp(0.0, 1.0));
+          _drawHeart(
+            canvas,
+            center,
+            4.2 + ease * 2.8,
+            math.sin(i * 1.7 + life * 3.0) * 0.25,
+            color,
+          );
         }
       case MessageEffectType.fire:
-        for (var i = 0; i < 6; i++) {
-          final p = _pointOnPerimeter(size, (t + i / 6) % 1.0);
-          final flick = 0.85 + 0.3 * math.sin(t * 6 * math.pi + i);
-          final paint = Paint()
-            ..color = Color.lerp(
-              const Color(0xFFEF4444),
-              const Color(0xFFFACC15),
-              (i % 2 == 0) ? 0.3 : 0.75,
-            )!
-                .withValues(alpha: 0.9);
+        // Soft warm rim glow
+        final rimPaint = Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.4
+          ..color = const Color(0xFFF97316).withValues(
+            alpha: 0.25 + 0.15 * math.sin(t * 4 * math.pi),
+          )
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3.5);
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            Offset.zero & size,
+            Radius.circular(borderRadius),
+          ),
+          rimPaint,
+        );
+
+        const flames = 10;
+        for (var i = 0; i < flames; i++) {
+          final life = (t * 1.5 + i / flames) % 1.0;
+          final sample = _sampleRoundedRect(
+            size,
+            (i / flames + t * 0.15) % 1.0,
+          );
+          final flick = math.sin(life * math.pi);
+          final center = sample.pos + Offset(0, -life * 8.0);
+          final outerColor = Color.lerp(
+            const Color(0xFFEF4444),
+            const Color(0xFFF97316),
+            life,
+          )!
+              .withValues(alpha: (flick * 0.85).clamp(0.0, 1.0));
+          final coreColor = const Color(0xFFFEF08A)
+              .withValues(alpha: (flick * 0.9).clamp(0.0, 1.0));
+          final h = 6.5 * (0.6 + 0.5 * flick);
+          final w = 3.8 * (0.7 + 0.3 * flick);
           final path = Path()
-            ..moveTo(p.dx, p.dy - 6 * flick)
-            ..quadraticBezierTo(
-                p.dx + 4.5, p.dy, p.dx, p.dy + 4 * flick)
-            ..quadraticBezierTo(
-                p.dx - 4.5, p.dy, p.dx, p.dy - 6 * flick);
-          canvas.drawPath(path, paint);
+            ..moveTo(center.dx, center.dy - h)
+            ..quadraticBezierTo(center.dx + w, center.dy, center.dx, center.dy + h * 0.45)
+            ..quadraticBezierTo(center.dx - w, center.dy, center.dx, center.dy - h);
+          canvas.drawPath(path, Paint()..color = outerColor);
+          canvas.drawCircle(
+            center.translate(0, -h * 0.15),
+            w * 0.38,
+            Paint()..color = coreColor,
+          );
         }
       case MessageEffectType.water:
-        final wavePaint = Paint()
-          ..color = const Color(0xFF38BDF8).withValues(alpha: 0.75)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.6;
         for (var i = 0; i < 3; i++) {
-          final phase = (t + i * 0.33) % 1.0;
-          final spread = phase * 6.0;
-          final alpha = (1.0 - phase) * 0.7;
-          wavePaint.color = const Color(0xFF38BDF8).withValues(alpha: alpha);
+          final phase = (t + i / 3) % 1.0;
+          final ease = Curves.easeOut.transform(phase);
+          final spread = ease * 7.5;
+          final alpha = (1.0 - ease) * 0.65;
+          final wavePaint = Paint()
+            ..color = Color.lerp(
+              const Color(0xFF38BDF8),
+              const Color(0xFFBAE6FD),
+              ease,
+            )!
+                .withValues(alpha: alpha)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.8 - ease * 0.8;
           final rrect = RRect.fromRectAndRadius(
-            Rect.fromLTWH(-spread, -spread, size.width + spread * 2,
-                size.height + spread * 2),
+            Rect.fromLTWH(
+              -spread,
+              -spread,
+              size.width + spread * 2,
+              size.height + spread * 2,
+            ),
             Radius.circular(borderRadius + spread),
           );
           canvas.drawRRect(rrect, wavePaint);
         }
-      case MessageEffectType.petFur:
-        final furPaint = Paint()
-          ..color = const Color(0xFFD97706).withValues(alpha: 0.65)
-          ..strokeWidth = 1.4
-          ..strokeCap = StrokeCap.round;
-        for (var i = 0; i < 16; i++) {
-          final p = _pointOnPerimeter(size, i / 16);
-          final sway = math.sin(t * 2 * math.pi + i) * 1.5;
-          canvas.drawLine(
-            p,
-            Offset(p.dx + sway, p.dy - 3.5),
-            furPaint,
+        // Specular droplets
+        for (var i = 0; i < 6; i++) {
+          final phase = (t + i / 6) % 1.0;
+          final sample = _sampleRoundedRect(size, (i / 6 + 0.12) % 1.0);
+          final dropPos = sample.pos + sample.normal * (phase * 5.0);
+          final alpha = math.sin(phase * math.pi) * 0.85;
+          canvas.drawCircle(
+            dropPos,
+            1.8,
+            Paint()..color = const Color(0xFFE0F2FE).withValues(alpha: alpha),
           );
         }
-      case MessageEffectType.sparkle:
-        for (var i = 0; i < 8; i++) {
-          final p = _pointOnPerimeter(size, (i / 8 + t * 0.2) % 1.0);
-          final pulse = 0.5 + 0.5 * math.sin(t * 2 * math.pi + i * 0.9);
-          final r = 4.5 * pulse;
-          final paint = Paint()
+      case MessageEffectType.petFur:
+        const tufts = 28;
+        for (var i = 0; i < tufts; i++) {
+          final sample = _sampleRoundedRect(size, i / tufts);
+          final wave = math.sin(t * 2 * math.pi + i * 0.65) * 2.2;
+          final len = 3.2 + (i % 3) * 1.1;
+          final tip = sample.pos +
+              sample.normal * len +
+              Offset(wave, -wave.abs() * 0.3);
+          final furPaint = Paint()
             ..color = Color.lerp(
-              const Color(0xFFC084FC),
-              const Color(0xFFFDE047),
-              pulse,
+              const Color(0xFFD97706),
+              const Color(0xFFFBBF24),
+              (i % 2 == 0) ? 0.25 : 0.7,
             )!
-                .withValues(alpha: 0.95);
+                .withValues(alpha: 0.72)
+            ..strokeWidth = 1.5
+            ..strokeCap = StrokeCap.round;
+          canvas.drawLine(sample.pos, tip, furPaint);
+        }
+      case MessageEffectType.sparkle:
+        const count = 10;
+        for (var i = 0; i < count; i++) {
+          final phase = (t + i / count) % 1.0;
+          final sample = _sampleRoundedRect(size, (i / count + t * 0.08) % 1.0);
+          final pulse = math.sin(phase * math.pi);
+          final r = 2.0 + 4.2 * pulse;
+          final center = sample.pos + sample.normal * (1.5 + pulse * 2.5);
+          final color = Color.lerp(
+            const Color(0xFFC084FC),
+            const Color(0xFFFEF08A),
+            pulse,
+          )!
+              .withValues(alpha: (pulse * 0.95).clamp(0.0, 1.0));
+          final glowPaint = Paint()
+            ..color = color.withValues(alpha: pulse * 0.35)
+            ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3);
+          canvas.drawCircle(center, r * 0.8, glowPaint);
+
           final path = Path()
-            ..moveTo(p.dx, p.dy - r)
-            ..lineTo(p.dx + r * 0.3, p.dy - r * 0.3)
-            ..lineTo(p.dx + r, p.dy)
-            ..lineTo(p.dx + r * 0.3, p.dy + r * 0.3)
-            ..lineTo(p.dx, p.dy + r)
-            ..lineTo(p.dx - r * 0.3, p.dy + r * 0.3)
-            ..lineTo(p.dx - r, p.dy)
-            ..lineTo(p.dx - r * 0.3, p.dy - r * 0.3)
+            ..moveTo(center.dx, center.dy - r)
+            ..lineTo(center.dx + r * 0.26, center.dy - r * 0.26)
+            ..lineTo(center.dx + r, center.dy)
+            ..lineTo(center.dx + r * 0.26, center.dy + r * 0.26)
+            ..lineTo(center.dx, center.dy + r)
+            ..lineTo(center.dx - r * 0.26, center.dy + r * 0.26)
+            ..lineTo(center.dx - r, center.dy)
+            ..lineTo(center.dx - r * 0.26, center.dy - r * 0.26)
             ..close();
-          canvas.drawPath(path, paint);
+          canvas.drawPath(path, Paint()..color = color);
         }
     }
   }
 
-  void _drawHeart(Canvas canvas, Offset center, double size, double angle) {
+  void _drawHeart(
+    Canvas canvas,
+    Offset center,
+    double size,
+    double angle,
+    Color color,
+  ) {
     canvas.save();
     canvas.translate(center.dx, center.dy);
     canvas.rotate(angle);
-    final paint = Paint()..color = const Color(0xFFEC4899);
+    final paint = Paint()..color = color;
     final path = Path()
       ..moveTo(0, size * 0.35)
       ..cubicTo(-size, -size * 0.35, -size * 0.5, -size, 0, -size * 0.4)

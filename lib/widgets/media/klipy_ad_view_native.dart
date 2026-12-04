@@ -12,15 +12,22 @@ class KlipyAdView extends StatefulWidget {
 }
 
 class _KlipyAdViewState extends State<KlipyAdView> {
-  late final WebViewController _controller;
+  WebViewController? _controller;
 
   @override
   void initState() {
     super.initState();
-    _controller = WebViewController()
-      ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..setBackgroundColor(Colors.transparent)
-      ..loadHtmlString(_wrapHtml(widget.ad.html));
+    try {
+      final controller = WebViewController()
+        ..setJavaScriptMode(JavaScriptMode.unrestricted);
+      try {
+        controller.setBackgroundColor(Colors.transparent);
+      } catch (_) {}
+      controller.loadHtmlString(_wrapHtml(widget.ad.html));
+      _controller = controller;
+    } catch (_) {
+      _controller = null;
+    }
   }
 
   String _wrapHtml(String body) {
@@ -33,6 +40,12 @@ class _KlipyAdViewState extends State<KlipyAdView> {
 
   @override
   Widget build(BuildContext context) {
-    return WebViewWidget(controller: _controller);
+    final controller = _controller;
+    if (controller == null) {
+      return const SizedBox.shrink();
+    }
+    return SizedBox.expand(
+      child: WebViewWidget(controller: controller),
+    );
   }
 }

@@ -1,10 +1,9 @@
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/screens/auth/login_screen.dart';
 import 'package:flexiyo/screens/auth/register_screen.dart';
-import 'package:flexiyo/screens/chats/chats_screen.dart';
 import 'package:flexiyo/screens/chats/chat_state_lists_screen.dart';
 import 'package:flexiyo/screens/chats/message_requests_screen.dart';
-import 'package:flexiyo/screens/conversation/conversation_screen.dart';
+import 'package:flexiyo/screens/chats/responsive_chats_shell.dart';
 import 'package:flexiyo/screens/settings/linked_devices_screen.dart';
 import 'package:flexiyo/screens/settings/pair_device_screen.dart';
 import 'package:flexiyo/screens/settings/scan_pairing_screen.dart';
@@ -152,7 +151,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/chats',
         name: 'chats',
-        builder: (context, state) => const ChatsScreen(),
+        builder: (context, state) => const ResponsiveChatsShell(),
         routes: [
           GoRoute(
             path: 'requests',
@@ -176,7 +175,7 @@ final routerProvider = Provider<GoRouter>((ref) {
             name: 'conversation',
             builder: (context, state) {
               final conversationId = state.pathParameters['conversationId']!;
-              return ConversationScreen(
+              return ResponsiveChatsShell(
                 conversationId: conversationId,
                 isMessageRequest:
                     state.uri.queryParameters['request'] == 'true',

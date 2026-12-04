@@ -20,11 +20,12 @@
 <p>
   <img src="https://img.shields.io/badge/Flutter-02569B?style=flat-square&logo=flutter&logoColor=white" />
   <img src="https://img.shields.io/badge/Dart-0175C2?style=flat-square&logo=dart&logoColor=white" />
-  <img src="https://img.shields.io/badge/Signal_Protocol-3A76F0?style=flat-square&logo=signal&logoColor=white" />
+  <img src="https://img.shields.io/badge/XChaCha20--Poly1305-10B981?style=flat-square" />
   <img src="https://img.shields.io/badge/Cloudflare_Workers-F38020?style=flat-square&logo=cloudflare&logoColor=white" />
   <img src="https://img.shields.io/badge/TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white" />
   <img src="https://img.shields.io/badge/Android-3DDC84?style=flat-square&logo=android&logoColor=white" />
-  <img src="https://img.shields.io/badge/iOS-000000?style=flat-square&logo=apple&logoColor=white" />
+  <img src="https://img.shields.io/badge/macOS-000000?style=flat-square&logo=apple&logoColor=white" />
+  <img src="https://img.shields.io/badge/Web-4285F4?style=flat-square&logo=googlechrome&logoColor=white" />
 </p>
 
 </div>
@@ -34,7 +35,7 @@
 ### Contents
 
 - [⬇ Download](#-download)
-- [🆕 What's New in v1.0.2](#-whats-new-in-v102)
+- [🆕 What's New in v1.0.5-beta.1](#-whats-new-in-v105-beta1)
 - [✨ Highlights](#-highlights)
 - [📋 Features](#-features)
 - [🏗 Architecture](#-architecture)
@@ -47,31 +48,27 @@
 
 ## ⬇ Download
 
-**Current Version:** `v1.0.2` · Android 7.0+ · iOS builds from source
+**Current Version:** `v1.0.5-beta.1` · Android 7.0+ · macOS & iOS build from source · Web
 
-| Build Variant | Device Compatibility         | Download                                                                                                                                                                                                                   |
-| ------------- | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **arm64-v8a** | Modern Android devices       | [![Download arm64-v8a](https://img.shields.io/badge/Download-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://github.com/kaushalkrishnax/flexiyo/releases/download/v1.0.2/Flexiyo-1.0.2-arm64-v8a-RELEASE.apk) |
-| **armeabi-v7a** | Older Android devices      | [![Download armeabi-v7a](https://img.shields.io/badge/Download-5C6BC0?style=for-the-badge&logo=android&logoColor=white)](https://github.com/kaushalkrishnax/flexiyo/releases/download/v1.0.2/Flexiyo-1.0.2-armeabi-v7a-RELEASE.apk) |
-| **x86_64**    | Emulators and x86_64 devices | [![Download x86_64](https://img.shields.io/badge/Download-0288D1?style=for-the-badge&logo=android&logoColor=white)](https://github.com/kaushalkrishnax/flexiyo/releases/download/v1.0.2/Flexiyo-1.0.2-x86_64-RELEASE.apk) |
+| Build Variant | Device Compatibility         | Download                                                                                                                                                                                                                               |
+| ------------- | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **arm64-v8a** | Modern Android devices       | [![Download arm64-v8a](https://img.shields.io/badge/Download-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://github.com/kaushalkrishnax/flexiyo/releases/download/v1.0.5-beta.1/Flexiyo-1.0.5-beta.1-arm64-v8a-RELEASE.apk) |
+| **armeabi-v7a** | Older Android devices      | [![Download armeabi-v7a](https://img.shields.io/badge/Download-5C6BC0?style=for-the-badge&logo=android&logoColor=white)](https://github.com/kaushalkrishnax/flexiyo/releases/download/v1.0.5-beta.1/Flexiyo-1.0.5-beta.1-armeabi-v7a-RELEASE.apk) |
+| **x86_64**    | Emulators and x86_64 devices | [![Download x86_64](https://img.shields.io/badge/Download-0288D1?style=for-the-badge&logo=android&logoColor=white)](https://github.com/kaushalkrishnax/flexiyo/releases/download/v1.0.5-beta.1/Flexiyo-1.0.5-beta.1-x86_64-RELEASE.apk) |
 
-> **Quick Guide:** Not sure? Pick **arm64-v8a**, it covers virtually every phone made since 2017. Emulator users should pick **x86_64**. iOS users can build from source, see [Quick Start](#-quick-start).
+> **Quick Guide:** Not sure? Pick **arm64-v8a**, it covers virtually every phone made since 2017. Emulator users should pick **x86_64**. iOS and macOS users can build from source, see [Quick Start](#-quick-start).
 
 ---
 
-## 🆕 What's New in v1.0.2
+## 🆕 What's New in v1.0.5-beta.1
 
-Compared with v1.0.1, this release adds media messaging and message requests, and substantially improves chat navigation, delivery status, and Android support:
+Building on `v1.0.4` (conversation-key XChaCha20-Poly1305 encryption, pre-login QR/manual device pairing, message editing, KLIPY GIFs, and Message Effects):
 
-- **Encrypted media:** Send photos and voice notes encrypted on-device; set photo view limits, and edit gallery images before sending.
-- **Message requests:** First-contact chats enter a request inbox. Email verification and request controls help manage new conversations.
-- **Better inbox search:** Search existing conversations under **Friends** and find other accounts under **Search Results**, without leaving the chats screen.
-- **Chat controls:** Pin, mute, restrict, block, or delete conversations. Request and unread badges update without requiring a manual refresh.
-- **Delivery clarity:** See relative read receipts in chat and the inbox. Open a conversation directly from its message notification.
-- **Chat gestures:** Replies show a faded quoted parent with a connector; swiping open chat space slides rows left to reveal timestamps aligned in a compact lane.
-- **Polished interface:** Full-bleed adaptive Android launcher/splash icons, a branded inbox header, an enlarged composer with a blue camera action, direct-send/edit gallery flows, and larger voice-note controls.
-- **Loading and recording polish:** The composer stays visible while chats load, restricted/blocked lists avoid empty-state flicker, and paused voice recording has a softer indicator.
-- **Platform fixes:** Android 13 media access, push-notification routing, and more consistent Google sign-in on web and mobile.
+- **KLIPY Stickers (Ad-Free) & GIF Ads:** Browse and send KLIPY stickers in a dedicated ad-free **Stickers** tab alongside **GIFs** with embedded KLIPY ad tiles.
+- **On-Device Sticker Cutout Studio (`edge_sam_3x`):** Cut out subjects from photos locally on-device using EdgeSAM (`~38 MB` on-demand download with **Delete Cutout Pack** in Settings -> Storage). Features a `1:1` square canvas, closed-loop lasso, tap-anywhere positive point restore, a two-mode **Eraser** (**Free Hand** + **Point Eraser**), `6 px` white die-cut sticker border, and a local **My Stickers** shelf.
+- **Polished Message Effects:** Upgraded 60fps `CustomPainter` particle and fluid physics for `hearts`, `fire`, `water`, `pet_fur`, and `sparkle`.
+- **Responsive Desktop & Web Split-Pane Layout:** Wide viewports display a persistent two-pane inbox and active conversation view, while compact screens retain the single-pane mobile stack.
+- **macOS Desktop Compatibility:** Added outbound network, audio-input, and file-access entitlements, microphone usage description, and ad-hoc keychain compatibility.
 
 See [Features](#-features) for the full capability list and [Download](#-download) for Android builds.
 
@@ -434,7 +431,7 @@ flutter run
 
 ## ⚖ Legal Notice
 
-**Flexiyo is an independent project.** It is not affiliated with, endorsed by, or connected to Signal Messenger LLC (formerly Open Whisper Systems). Flexiyo has not been independently audited, so use it accordingly.
+**Flexiyo is an independent open-source project.** Flexiyo has not been independently audited, so use it accordingly.
 
 ---
 

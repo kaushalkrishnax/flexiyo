@@ -36,11 +36,13 @@ class ConversationScreen extends ConsumerStatefulWidget {
     required this.conversationId,
     this.isMessageRequest = false,
     this.browseMode,
+    this.embeddedInSplitPane = false,
   });
 
   final String conversationId;
   final bool isMessageRequest;
   final String? browseMode;
+  final bool embeddedInSplitPane;
 
   @override
   ConsumerState<ConversationScreen> createState() => _ConversationScreenState();
@@ -385,26 +387,37 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
   }
 
   Future<void> _openGifPicker() async {
-    if (!_requireVerifiedEmail('GIFs')) return;
+    if (!_requireVerifiedEmail('GIFs & Stickers')) return;
     final user = ref.read(authProvider).user!;
     final picked = await KlipyGifPickerSheet.show(
       context,
       userId: user.id,
     );
     if (!mounted || picked == null) return;
-    final service = KlipyService();
-    unawaited(service.trackShare(
-      userId: user.id,
-      slug: picked.gif.slug,
-      query: picked.query,
-    ));
-    await ref
-        .read(conversationProvider(widget.conversationId).notifier)
-        .sendMessage(
-          picked.gif.toMessagePayload(),
-          declaredType: 'gif',
+    switch (picked) {
+      case KlipyPickerGifResult(:final gif, :final query):
+        final service = KlipyService();
+        unawaited(service.trackShare(
+          userId: user.id,
+          slug: gif.slug,
+          query: query,
+          isSticker: gif.isSticker,
+        ));
+        await ref
+            .read(conversationProvider(widget.conversationId).notifier)
+            .sendMessage(
+              gif.toMessagePayload(),
+              declaredType: 'gif',
+            );
+        _scrollToBottom();
+      case KlipyPickerLocalStickerResult(:final pngBytes):
+        await _sendMediaEnvelope(
+          pngBytes,
+          MediaKind.image,
+          mimeType: 'image/png',
         );
-    _scrollToBottom();
+        _scrollToBottom();
+    }
   }
 
   Future<void> _openEffectsPicker() async {
@@ -1090,13 +1103,16 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
     return AppBar(
       backgroundColor: colorScheme.surface,
       surfaceTintColor: Colors.transparent,
-      leadingWidth: 40,
-      leading: IconButton(
-        icon:
-            const HugeIcon(icon: HugeIcons.strokeRoundedArrowLeft01, size: 20),
-        onPressed: () => context.pop(),
-        tooltip: 'Back',
-      ),
+      automaticallyImplyLeading: !widget.embeddedInSplitPane,
+      leadingWidth: widget.embeddedInSplitPane ? null : 40,
+      leading: widget.embeddedInSplitPane
+          ? null
+          : IconButton(
+              icon: const HugeIcon(
+                  icon: HugeIcons.strokeRoundedArrowLeft01, size: 20),
+              onPressed: () => context.pop(),
+              tooltip: 'Back',
+            ),
       title: conv == null
           // Chat still loading: avatar + name placeholder keeps the header
           // shape without printing throwaway text like "Conversation".

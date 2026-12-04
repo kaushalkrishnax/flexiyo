@@ -19,6 +19,9 @@ class SecureKeys implements SecureKeyValueStore {
     iOptions: IOSOptions(
       accessibility: KeychainAccessibility.first_unlock_this_device,
     ),
+    mOptions: MacOsOptions(
+      usesDataProtectionKeychain: false,
+    ),
   );
 
   Future<void> saveJwt(String token) async {

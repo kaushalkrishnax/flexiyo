@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>Cutout Tester — EdgeSAM · MobileSAM · EdgeTAM</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <div class="brand">
+          <span class="brand-dot"></span>
+          <h1>ONNX Cutout Tester</h1>
+          <span class="subtitle">EdgeSAM · MobileSAM · EdgeTAM</span>
+        </div>
+
+        <div class="model-switcher" role="group" aria-label="Model selector">
+          <button class="model-btn active" data-model="edgesam">EdgeSAM</button>
+          <button class="model-btn" data-model="mobilesam">MobileSAM</button>
+          <button class="model-btn" data-model="edgetam">EdgeTAM</button>
+        </div>
+
+        <div class="topbar-actions">
+          <select id="backendSelect" title="Execution provider">
+            <option value="auto">Backend: Auto (WebGPU → WASM)</option>
+            <option value="webgpu">Backend: WebGPU</option>
+            <option value="wasm">Backend: WASM</option>
+          </select>
+          <label class="btn btn-secondary file-btn">
+            Upload Image
+            <input id="fileInput" type="file" accept="image/png,image/jpeg,image/webp" hidden />
+          </label>
+          <button id="downloadBtn" class="btn btn-primary" disabled>Download PNG</button>
+        </div>
+      </header>
+
+      <section class="metrics-bar" aria-label="Benchmark metrics">
+        <div class="metric">
+          <span class="metric-label">Status</span>
+          <span id="statusText" class="metric-value status-pill">Initializing…</span>
+        </div>
+        <div class="metric">
+          <span class="metric-label">Bundle Size</span>
+          <span id="metricSize" class="metric-value">—</span>
+        </div>
+        <div class="metric">
+          <span class="metric-label">Encoder</span>
+          <span id="metricEncoder" class="metric-value">—</span>
+        </div>
+        <div class="metric">
+          <span class="metric-label">Decoder + Post</span>
+          <span id="metricDecoder" class="metric-value">—</span>
+        </div>
+        <div class="metric">
+          <span class="metric-label">Backend</span>
+          <span id="metricBackend" class="metric-value">—</span>
+        </div>
+        <div class="metric">
+          <span class="metric-label">Resolution</span>
+          <span id="metricRes" class="metric-value">—</span>
+        </div>
+      </section>
+
+      <main class="workspace">
+        <section class="stage-panel">
+          <div id="dropZone" class="canvas-stage">
+            <canvas id="drawCanvas"></canvas>
+            <div id="hintOverlay" class="hint-overlay hidden">
+              Draw a closed loop around the object you want to cut out.
+            </div>
+            <div id="emptyPrompt" class="empty-prompt">
+              <p>Drop a PNG, JPEG, or WebP photo here</p>
+              <div class="preset-row">
+                <span>Or load a test scene:</span>
+                <button class="btn btn-chip" data-preset="overlapping">Overlapping Shapes</button>
+                <button class="btn btn-chip" data-preset="furry">Stray Hair / Fur</button>
+                <button class="btn btn-chip" data-preset="lowcontrast">Low-Contrast Edge</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="stage-toolbar">
+            <div class="tool-group">
+              <button id="modeLoopBtn" class="btn btn-chip active" title="Draw closed loop">Draw Loop</button>
+              <button id="modePlusBtn" class="btn btn-chip" title="Tap to add positive point" disabled>+ Add Point</button>
+              <button id="modeMinusBtn" class="btn btn-chip" title="Tap to subtract negative point" disabled>- Subtract Point</button>
+            </div>
+            <div class="tool-group">
+              <label class="checkbox-label">
+                <input id="showPromptsChk" type="checkbox" checked />
+                Show SAM Prompts
+              </label>
+              <button id="clearLoopBtn" class="btn btn-secondary" disabled>Clear / Redraw</button>
+              <button id="createCutoutBtn" class="btn btn-primary" disabled>Create Cutout</button>
+            </div>
+          </div>
+        </section>
+
+        <aside class="preview-panel">
+          <div class="preview-header">
+            <h2>Cutout Preview</h2>
+            <div class="preview-modes" role="group" aria-label="Preview mode">
+              <button class="mode-btn active" data-preview="cutout">Cutout</button>
+              <button class="mode-btn" data-preview="overlay">Overlay</button>
+              <button class="mode-btn" data-preview="sticker">Sticker 6px</button>
+            </div>
+          </div>
+
+          <div id="previewBox" class="preview-box checkerboard">
+            <canvas id="previewCanvas"></canvas>
+            <div id="previewPlaceholder" class="preview-placeholder">
+              Draw a loop and click <strong>Create Cutout</strong>
+            </div>
+          </div>
+
+          <div class="controls-card">
+            <div class="slider-row">
+              <div class="slider-head">
+                <label for="featherSlider">Edge Feathering</label>
+                <span id="featherVal">1.5 px</span>
+              </div>
+              <input id="featherSlider" type="range" min="0" max="4" step="0.1" value="1.5" />
+            </div>
+
+            <div class="slider-row">
+              <div class="slider-head">
+                <label for="thresholdSlider">Mask Threshold</label>
+                <span id="thresholdVal">0.00</span>
+              </div>
+              <input id="thresholdSlider" type="range" min="-3" max="3" step="0.05" value="0" />
+            </div>
+
+            <div class="inspector-meta">
+              <div class="meta-title">Dynamic ONNX I/O Inspection</div>
+              <pre id="ioInspect" class="io-inspect">Waiting for model load…</pre>
+            </div>
+          </div>
+        </aside>
+      </main>
+    </div>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

@@ -20,7 +20,9 @@ import 'package:hugeicons/hugeicons.dart';
 import 'package:intl/intl.dart';
 
 class ChatsScreen extends ConsumerStatefulWidget {
-  const ChatsScreen({super.key});
+  const ChatsScreen({super.key, this.selectedConversationId});
+
+  final String? selectedConversationId;
 
   @override
   ConsumerState<ChatsScreen> createState() => _ChatsScreenState();
@@ -425,6 +427,7 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
       conversation: conv,
       currentUserId: userId,
       isDark: isDark,
+      isSelected: widget.selectedConversationId == conv.id,
       onTap: () => context.go('/chats/${conv.id}'),
       onLongPress: () {
         AppPopupMenu.showInboxModal(
@@ -849,12 +852,14 @@ class _ChatTile extends StatelessWidget {
     required this.currentUserId,
     required this.isDark,
     required this.onTap,
+    this.isSelected = false,
     this.onLongPress,
   });
 
   final Conversation conversation;
   final String? currentUserId;
   final bool isDark;
+  final bool isSelected;
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
 
@@ -921,10 +926,14 @@ class _ChatTile extends StatelessWidget {
         : Colors.grey[500]!;
     final timingColor = Colors.grey[500]!;
 
+    final cs = Theme.of(context).colorScheme;
     return InkWell(
       onTap: onTap,
       onLongPress: onLongPress,
-      child: Padding(
+      child: Container(
+        color: isSelected
+            ? cs.primaryContainer.withValues(alpha: 0.35)
+            : Colors.transparent,
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
         child: Row(
           children: [

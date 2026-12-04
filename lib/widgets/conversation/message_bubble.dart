@@ -206,7 +206,7 @@ class MessageBubble extends StatelessWidget {
     final textColor = isMine
         ? Colors.white
         : (isDark ? Colors.white : const Color(0xFF000B13));
-    final metaColor = isMediaMessage
+    final metaColor = (isMediaMessage || isGifMessage)
         ? Colors.grey[400]
         : isMine
             ? Colors.white.withValues(alpha: 0.7)
@@ -230,8 +230,8 @@ class MessageBubble extends StatelessWidget {
             effectId: message.effectId,
             child: Container(
               constraints: BoxConstraints(maxWidth: maxBubbleWidth),
-            padding: isMediaMessage
-                ? const EdgeInsets.all(0)
+            padding: (isMediaMessage || isGifMessage)
+                ? EdgeInsets.zero
                 : const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             decoration: bubbleDecoration,
             child: Column(
@@ -250,27 +250,47 @@ class MessageBubble extends StatelessWidget {
                         maxWidth: 240,
                         maxHeight: 240,
                       ),
-                      child: Image.network(
-                        gifRef.url,
-                        fit: gifRef.isSticker ? BoxFit.contain : BoxFit.cover,
-                        loadingBuilder: (ctx, child, progress) =>
-                            progress == null
-                                ? child
-                                : Container(
-                                    width: 200,
-                                    height: 150,
-                                    color: cs.surfaceContainerHighest,
-                                    child: const Center(
-                                      child: CircularProgressIndicator(
-                                          strokeWidth: 2),
-                                    ),
-                                  ),
-                        errorBuilder: (_, __, ___) => Container(
-                          width: 200,
-                          height: 150,
-                          color: cs.surfaceContainerHighest,
-                          child: const Icon(Icons.broken_image),
-                        ),
+                      child: Stack(
+                        children: [
+                          Image.network(
+                            gifRef.url,
+                            fit: gifRef.isSticker
+                                ? BoxFit.contain
+                                : BoxFit.cover,
+                            loadingBuilder: (ctx, child, progress) =>
+                                progress == null
+                                    ? child
+                                    : Container(
+                                        width: 200,
+                                        height: 150,
+                                        color: cs.surfaceContainerHighest,
+                                        child: const Center(
+                                          child: CircularProgressIndicator(
+                                              strokeWidth: 2),
+                                        ),
+                                      ),
+                            errorBuilder: (_, __, ___) => Container(
+                              width: 200,
+                              height: 150,
+                              color: cs.surfaceContainerHighest,
+                              child: const Icon(Icons.broken_image),
+                            ),
+                          ),
+                          Positioned(
+                            left: 8,
+                            bottom: 6,
+                            child: IgnorePointer(
+                              child: Opacity(
+                                opacity: 0.8,
+                                child: Image.asset(
+                                  'assets/images/klipy_watermark.png',
+                                  height: 12,
+                                  fit: BoxFit.contain,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   )

@@ -17,16 +17,50 @@ enum _EditorTool { restoreTap, eraser }
 
 enum _EraserMode { freeHand, pointEraser }
 
-class CutoutCreatorSheet extends StatefulWidget {
-  const CutoutCreatorSheet({super.key});
+class _HistorySnapshot {
+  const _HistorySnapshot({
+    required this.points1024,
+    required this.eraseMask,
+  });
 
-  static Future<LocalSticker?> show(BuildContext context) {
+  final List<SamPointPrompt> points1024;
+  final Uint8List? eraseMask;
+
+  _HistorySnapshot clone() => _HistorySnapshot(
+        points1024: List<SamPointPrompt>.from(points1024),
+        eraseMask: eraseMask != null ? Uint8List.fromList(eraseMask!) : null,
+      );
+}
+
+class CutoutCreatorSheet extends StatefulWidget {
+  const CutoutCreatorSheet({super.key, this.initialImageBytes});
+
+  final Uint8List? initialImageBytes;
+
+  static Future<Uint8List?> pickSourceImageBytes() async {
+    if (kIsWeb) {
+      return pickImageBytes(fromCamera: false);
+    }
+    final picked = await ImagePicker().pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 1024,
+      maxHeight: 1024,
+      imageQuality: 92,
+    );
+    return picked?.readAsBytes();
+  }
+
+  static Future<LocalSticker?> show(
+    BuildContext context, {
+    Uint8List? initialImageBytes,
+  }) {
     return showModalBottomSheet<LocalSticker>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      showDragHandle: true,
-      builder: (_) => const CutoutCreatorSheet(),
+      enableDrag: false,
+      showDragHandle: false,
+      builder: (_) => CutoutCreatorSheet(initialImageBytes: initialImageBytes),
     );
   }
 
@@ -44,18 +78,17 @@ class _CutoutCreatorSheetState extends State<CutoutCreatorSheet> {
   EdgeSamDecodedLogits? _lastLogits;
   CutoutMaskOutput? _lastMaskOutput;
 
-  List<Offset> _polygonOrig = [];
-  bool _loopClosed = false;
-  bool _isDrawingLoop = false;
-  bool _isErasingStroke = false;
-  final List<SamPointPrompt> _extraPoints1024 = [];
+  List<SamPointPrompt> _points1024 = [];
   Uint8List? _manualEraseMask;
   Offset? _lastEraseOrigPt;
+  bool _isErasingStroke = false;
+
+  final List<_HistorySnapshot> _undoStack = [];
+  final List<_HistorySnapshot> _redoStack = [];
 
   _EditorTool _activeTool = _EditorTool.restoreTap;
   _EraserMode _eraserMode = _EraserMode.freeHand;
   bool _eraserMenuOpen = false;
-  bool _whiteOutline = true;
   bool _busyInferring = false;
   bool _saving = false;
   bool _showHint = true;
@@ -65,6 +98,12 @@ class _CutoutCreatorSheetState extends State<CutoutCreatorSheet> {
   void initState() {
     super.initState();
     _modelManager.initialize();
+    final initial = widget.initialImageBytes;
+    if (initial != null && initial.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _loadImageBytes(initial);
+      });
+    }
   }
 
   @override
@@ -73,6 +112,16 @@ class _CutoutCreatorSheetState extends State<CutoutCreatorSheet> {
     _cutoutUiImage?.dispose();
     _encoded?.dispose();
     super.dispose();
+  }
+
+  void _pushUndoSnapshot() {
+    _undoStack.add(
+      _HistorySnapshot(
+        points1024: _points1024,
+        eraseMask: _manualEraseMask,
+      ).clone(),
+    );
+    _redoStack.clear();
   }
 
   Future<ui.Image> _decodeUiImageFromRgba(
@@ -116,20 +165,12 @@ class _CutoutCreatorSheetState extends State<CutoutCreatorSheet> {
   }
 
   Future<void> _pickImage() async {
-    final Uint8List? bytes;
-    if (kIsWeb) {
-      bytes = await pickImageBytes(fromCamera: false);
-    } else {
-      final picked = await ImagePicker().pickImage(
-        source: ImageSource.gallery,
-        maxWidth: 1024,
-        maxHeight: 1024,
-        imageQuality: 92,
-      );
-      bytes = picked != null ? await picked.readAsBytes() : null;
-    }
+    final bytes = await CutoutCreatorSheet.pickSourceImageBytes();
     if (bytes == null || bytes.isEmpty || !mounted) return;
+    await _loadImageBytes(bytes);
+  }
 
+  Future<void> _loadImageBytes(Uint8List bytes) async {
     final codec = await ui.instantiateImageCodec(bytes, targetWidth: 1024);
     final frame = await codec.getNextFrame();
     final uiImg = frame.image;
@@ -144,10 +185,10 @@ class _CutoutCreatorSheetState extends State<CutoutCreatorSheet> {
       _encoded = null;
       _lastLogits = null;
       _lastMaskOutput = null;
-      _polygonOrig = [];
-      _loopClosed = false;
-      _extraPoints1024.clear();
+      _points1024 = [];
       _manualEraseMask = null;
+      _undoStack.clear();
+      _redoStack.clear();
       _activeTool = _EditorTool.restoreTap;
       _eraserMenuOpen = false;
       _showHint = true;
@@ -162,7 +203,6 @@ class _CutoutCreatorSheetState extends State<CutoutCreatorSheet> {
         await enc.dispose();
         return;
       }
-      // Replace preview ui.Image with baked-orientation exact working resolution
       final exactUi = await _decodeUiImageFromRgba(
         enc.preprocessed.srcRgba,
         enc.preprocessed.origW,
@@ -182,13 +222,22 @@ class _CutoutCreatorSheetState extends State<CutoutCreatorSheet> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _statusMessage = 'Image encode failed: $e';
+        _statusMessage = 'Image prepare failed: $e';
       });
     }
   }
 
-  Future<void> _runExtraction() async {
-    if (_polygonOrig.length < 3) return;
+  Future<void> _runExtraction({Float32List? previousLogits}) async {
+    if (_points1024.isEmpty) {
+      _cutoutUiImage?.dispose();
+      setState(() {
+        _cutoutUiImage = null;
+        _lastLogits = null;
+        _lastMaskOutput = null;
+      });
+      return;
+    }
+
     setState(() {
       _busyInferring = true;
       _statusMessage = null;
@@ -199,14 +248,10 @@ class _CutoutCreatorSheetState extends State<CutoutCreatorSheet> {
       if (enc == null || !mounted) return;
       _encoded = enc;
 
-      final s = enc.preprocessed.scale;
-      final poly1024 =
-          _polygonOrig.map((p) => Offset(p.dx * s, p.dy * s)).toList();
-
-      final decoded = await EdgeSamService.instance.decodePrompts(
+      final decoded = await EdgeSamService.instance.decodeTapPrompts(
         enc,
-        poly1024,
-        extraPoints1024: _extraPoints1024,
+        _points1024,
+        previousLowResLogits: previousLogits,
       );
       if (!mounted) return;
       _lastLogits = decoded;
@@ -229,6 +274,11 @@ class _CutoutCreatorSheetState extends State<CutoutCreatorSheet> {
     if (enc == null || logits == null) return;
 
     final pre = enc.preprocessed;
+    final positiveOrig = _points1024
+        .where((p) => p.label == 1)
+        .map((p) => Offset(p.x / pre.scale, p.y / pre.scale))
+        .toList();
+
     final maskOut = await postprocessCutoutMask(
       logits: logits.logits,
       maskW: logits.maskW,
@@ -238,8 +288,9 @@ class _CutoutCreatorSheetState extends State<CutoutCreatorSheet> {
       origH: pre.origH,
       scaledW: pre.scaledW,
       scaledH: pre.scaledH,
-      whiteOutline: _whiteOutline,
+      whiteOutline: true,
       manualEraseMask: _manualEraseMask,
+      positivePointsOrig: positiveOrig,
     );
     final uiCutout = await _decodeUiImageFromRgba(
       maskOut.rgbaCutout,
@@ -298,7 +349,10 @@ class _CutoutCreatorSheetState extends State<CutoutCreatorSheet> {
     }
   }
 
-  void _onCanvasPointerDown(PointerDownEvent event, Size canvasSize) {
+  Future<void> _onCanvasPointerDown(
+    PointerDownEvent event,
+    Size canvasSize,
+  ) async {
     if (_sourceUiImage == null || _busyInferring) return;
     if (_eraserMenuOpen) {
       setState(() => _eraserMenuOpen = false);
@@ -306,73 +360,49 @@ class _CutoutCreatorSheetState extends State<CutoutCreatorSheet> {
     final origPt = _canvasToOrig(event.localPosition, canvasSize);
     if (origPt == null) return;
 
-    if (!_loopClosed) {
-      setState(() {
-        _showHint = false;
-        _isDrawingLoop = true;
-        _polygonOrig = [origPt];
-      });
-      return;
-    }
+    final enc = _encoded ?? await _encodingFuture;
+    if (enc == null || !mounted) return;
+    _encoded = enc;
+    final s = enc.preprocessed.scale;
 
-    // After initial cutout: either Eraser (Free Hand / Point Eraser) or Tap-Anywhere Restore
-    if (_activeTool == _EditorTool.eraser) {
+    if (_points1024.isNotEmpty && _activeTool == _EditorTool.eraser) {
+      _pushUndoSnapshot();
       if (_eraserMode == _EraserMode.freeHand) {
         _isErasingStroke = true;
         _lastEraseOrigPt = origPt;
         _paintEraseBrushAt(origPt);
         _recomputeCutoutImage();
       } else {
-        final s = _encoded?.preprocessed.scale;
-        if (s == null) return;
-        _extraPoints1024.add(
+        _points1024.add(
           SamPointPrompt(x: origPt.dx * s, y: origPt.dy * s, label: 0),
         );
-        _runExtraction();
+        _runExtraction(previousLogits: _lastLogits?.logits);
       }
       return;
     }
 
-    // Tap anywhere outside/inside to restore with positive prompt (label = 1)
-    final s = _encoded?.preprocessed.scale;
-    if (s == null) return;
-    _extraPoints1024.add(
-      SamPointPrompt(x: origPt.dx * s, y: origPt.dy * s, label: 1),
-    );
-    _runExtraction();
+    // Tap-to-Select (1st tap) or Tap-Anywhere Restore (2nd+ tap)
+    _pushUndoSnapshot();
+    setState(() {
+      _showHint = false;
+      _activeTool = _EditorTool.restoreTap;
+      _points1024.add(
+        SamPointPrompt(x: origPt.dx * s, y: origPt.dy * s, label: 1),
+      );
+    });
+    _runExtraction(previousLogits: _lastLogits?.logits);
   }
 
   void _onCanvasPointerMove(PointerMoveEvent event, Size canvasSize) {
+    if (!_isErasingStroke) return;
     final origPt = _canvasToOrig(event.localPosition, canvasSize);
     if (origPt == null) return;
-
-    if (_isDrawingLoop) {
-      final last = _polygonOrig.isNotEmpty ? _polygonOrig.last : null;
-      if (last == null || (origPt - last).distance >= 5.0) {
-        setState(() => _polygonOrig.add(origPt));
-      }
-      return;
-    }
-
-    if (_isErasingStroke) {
-      _paintEraseBrushAt(origPt, prevOrigPt: _lastEraseOrigPt);
-      _lastEraseOrigPt = origPt;
-      _recomputeCutoutImage();
-    }
+    _paintEraseBrushAt(origPt, prevOrigPt: _lastEraseOrigPt);
+    _lastEraseOrigPt = origPt;
+    _recomputeCutoutImage();
   }
 
   void _onCanvasPointerUp(PointerUpEvent event) {
-    if (_isDrawingLoop) {
-      _isDrawingLoop = false;
-      if (_polygonOrig.length >= 3) {
-        setState(() => _loopClosed = true);
-        _runExtraction();
-      } else {
-        setState(() => _polygonOrig = []);
-      }
-      return;
-    }
-
     if (_isErasingStroke) {
       _isErasingStroke = false;
       _lastEraseOrigPt = null;
@@ -380,15 +410,62 @@ class _CutoutCreatorSheetState extends State<CutoutCreatorSheet> {
     }
   }
 
-  void _redrawLoop() {
+  Future<void> _undo() async {
+    if (_undoStack.isEmpty || _busyInferring) return;
+    _redoStack.add(
+      _HistorySnapshot(
+        points1024: _points1024,
+        eraseMask: _manualEraseMask,
+      ).clone(),
+    );
+    final prev = _undoStack.removeLast();
+    final pointsChanged = prev.points1024.length != _points1024.length;
+    setState(() {
+      _points1024 = prev.points1024;
+      _manualEraseMask = prev.eraseMask;
+      if (_points1024.isEmpty) {
+        _activeTool = _EditorTool.restoreTap;
+        _showHint = true;
+      }
+    });
+    if (pointsChanged) {
+      await _runExtraction();
+    } else {
+      await _recomputeCutoutImage();
+    }
+  }
+
+  Future<void> _redo() async {
+    if (_redoStack.isEmpty || _busyInferring) return;
+    _undoStack.add(
+      _HistorySnapshot(
+        points1024: _points1024,
+        eraseMask: _manualEraseMask,
+      ).clone(),
+    );
+    final next = _redoStack.removeLast();
+    final pointsChanged = next.points1024.length != _points1024.length;
+    setState(() {
+      _points1024 = next.points1024;
+      _manualEraseMask = next.eraseMask;
+      if (_points1024.isNotEmpty) _showHint = false;
+    });
+    if (pointsChanged) {
+      await _runExtraction(previousLogits: _lastLogits?.logits);
+    } else {
+      await _recomputeCutoutImage();
+    }
+  }
+
+  void _resetAll() {
+    if (_points1024.isEmpty && _manualEraseMask == null) return;
+    _pushUndoSnapshot();
     _cutoutUiImage?.dispose();
     setState(() {
       _cutoutUiImage = null;
       _lastLogits = null;
       _lastMaskOutput = null;
-      _polygonOrig = [];
-      _loopClosed = false;
-      _extraPoints1024.clear();
+      _points1024 = [];
       _manualEraseMask = null;
       _activeTool = _EditorTool.restoreTap;
       _eraserMenuOpen = false;
@@ -422,7 +499,7 @@ class _CutoutCreatorSheetState extends State<CutoutCreatorSheet> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
       child: ValueListenableBuilder<CutoutPackState>(
         valueListenable: _modelManager.state,
         builder: (context, packState, _) {
@@ -441,12 +518,23 @@ class _CutoutCreatorSheetState extends State<CutoutCreatorSheet> {
     CutoutPackState packState,
   ) {
     final isDownloading = packState is CutoutPackDownloading;
-    final progress = packState is CutoutPackDownloading ? packState.progress : 0.0;
+    final progress =
+        packState is CutoutPackDownloading ? packState.progress : 0.0;
     final errorMsg = packState is CutoutPackError ? packState.message : null;
 
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
+        Row(
+          children: [
+            IconButton(
+              onPressed: () => Navigator.of(context).pop(),
+              icon: const Icon(Icons.close_rounded),
+              tooltip: 'Close',
+            ),
+            const Spacer(),
+          ],
+        ),
         Container(
           width: double.infinity,
           padding: const EdgeInsets.all(20),
@@ -523,11 +611,17 @@ class _CutoutCreatorSheetState extends State<CutoutCreatorSheet> {
     final hasCutout = _cutoutUiImage != null;
 
     return SingleChildScrollView(
+      physics: const NeverScrollableScrollPhysics(),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           Row(
             children: [
+              IconButton(
+                onPressed: () => Navigator.of(context).pop(),
+                icon: const Icon(Icons.close_rounded),
+                tooltip: 'Close',
+              ),
               Text(
                 'Create Sticker',
                 style: Theme.of(context)
@@ -536,13 +630,23 @@ class _CutoutCreatorSheetState extends State<CutoutCreatorSheet> {
                     ?.copyWith(fontWeight: FontWeight.w700),
               ),
               const Spacer(),
+              IconButton(
+                onPressed: _undoStack.isNotEmpty && !_busyInferring ? _undo : null,
+                icon: const HugeIcon(icon: HugeIcons.strokeRoundedUndo, size: 20),
+                tooltip: 'Undo',
+              ),
+              IconButton(
+                onPressed: _redoStack.isNotEmpty && !_busyInferring ? _redo : null,
+                icon: const HugeIcon(icon: HugeIcons.strokeRoundedRedo, size: 20),
+                tooltip: 'Redo',
+              ),
               TextButton.icon(
                 onPressed: _pickImage,
                 icon: const HugeIcon(
                   icon: HugeIcons.strokeRoundedImage01,
                   size: 18,
                 ),
-                label: Text(_sourceUiImage == null ? 'Pick Photo' : 'Change Photo'),
+                label: Text(_sourceUiImage == null ? 'Pick Photo' : 'Change'),
               ),
             ],
           ),
@@ -596,13 +700,11 @@ class _CutoutCreatorSheetState extends State<CutoutCreatorSheet> {
                                   painter: _CutoutCanvasPainter(
                                     sourceImage: _sourceUiImage!,
                                     cutoutImage: _cutoutUiImage,
-                                    polygonOrig: _polygonOrig,
-                                    loopClosed: _loopClosed,
                                     displayRectFor: _displayRectForCanvas,
                                   ),
                                 ),
                               ),
-                              if (_showHint && !_loopClosed)
+                              if (_showHint && _points1024.isEmpty)
                                 Positioned(
                                   top: 12,
                                   left: 16,
@@ -620,7 +722,7 @@ class _CutoutCreatorSheetState extends State<CutoutCreatorSheet> {
                                             BorderRadius.circular(999),
                                       ),
                                       child: const Text(
-                                        'Draw a closed curve around the object you want to cut out',
+                                        'Tap on an object to cut it out',
                                         textAlign: TextAlign.center,
                                         style: TextStyle(
                                           color: Colors.white,
@@ -656,14 +758,14 @@ class _CutoutCreatorSheetState extends State<CutoutCreatorSheet> {
             Wrap(
               alignment: WrapAlignment.center,
               crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 8,
+              spacing: 10,
               runSpacing: 8,
               children: [
                 OutlinedButton(
-                  onPressed: _polygonOrig.isEmpty && !hasCutout ? null : _redrawLoop,
-                  child: const Text('Redraw'),
+                  onPressed:
+                      _points1024.isEmpty && !hasCutout ? null : _resetAll,
+                  child: const Text('Reset'),
                 ),
-                // Eraser button with bottom-right corner triangle + upward mode popup
                 Stack(
                   clipBehavior: Clip.none,
                   alignment: Alignment.bottomCenter,
@@ -725,16 +827,6 @@ class _CutoutCreatorSheetState extends State<CutoutCreatorSheet> {
                     ),
                   ],
                 ),
-                FilterChip(
-                  label: const Text('White Outline'),
-                  selected: _whiteOutline,
-                  onSelected: hasCutout
-                      ? (v) {
-                          setState(() => _whiteOutline = v);
-                          _recomputeCutoutImage();
-                        }
-                      : null,
-                ),
                 FilledButton(
                   onPressed: hasCutout && !_saving ? _saveSticker : null,
                   child: _saving
@@ -795,7 +887,11 @@ class _EraserToolButton extends StatelessWidget {
             Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.auto_fix_normal, size: 17, color: fg),
+                HugeIcon(
+                  icon: HugeIcons.strokeRoundedEraser,
+                  size: 18,
+                  color: fg,
+                ),
                 const SizedBox(width: 6),
                 Text(
                   label,
@@ -882,15 +978,11 @@ class _CutoutCanvasPainter extends CustomPainter {
   const _CutoutCanvasPainter({
     required this.sourceImage,
     required this.cutoutImage,
-    required this.polygonOrig,
-    required this.loopClosed,
     required this.displayRectFor,
   });
 
   final ui.Image sourceImage;
   final ui.Image? cutoutImage;
-  final List<Offset> polygonOrig;
-  final bool loopClosed;
   final Rect Function(Size canvasSize, int origW, int origH) displayRectFor;
 
   @override
@@ -920,45 +1012,11 @@ class _CutoutCanvasPainter extends CustomPainter {
         cutoutImage!.height.toDouble(),
       );
       canvas.drawImageRect(cutoutImage!, cutSrc, dstRect, Paint());
-      return;
-    }
-
-    // Before extraction: draw freehand lasso curve
-    if (polygonOrig.isNotEmpty) {
-      final scaleX = dstRect.width / sourceImage.width;
-      final scaleY = dstRect.height / sourceImage.height;
-      final path = Path();
-      final p0 = polygonOrig.first;
-      path.moveTo(dstRect.left + p0.dx * scaleX, dstRect.top + p0.dy * scaleY);
-      for (int i = 1; i < polygonOrig.length; i++) {
-        final p = polygonOrig[i];
-        path.lineTo(dstRect.left + p.dx * scaleX, dstRect.top + p.dy * scaleY);
-      }
-      if (loopClosed) {
-        path.close();
-        canvas.drawPath(
-          path,
-          Paint()
-            ..color = const Color(0xFF38BDF8).withValues(alpha: 0.16)
-            ..style = PaintingStyle.fill,
-        );
-      }
-      canvas.drawPath(
-        path,
-        Paint()
-          ..color = loopClosed ? const Color(0xFF38BDF8) : const Color(0xFFFACC15)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.6
-          ..strokeCap = StrokeCap.round
-          ..strokeJoin = StrokeJoin.round,
-      );
     }
   }
 
   @override
   bool shouldRepaint(covariant _CutoutCanvasPainter oldDelegate) =>
       oldDelegate.sourceImage != sourceImage ||
-      oldDelegate.cutoutImage != cutoutImage ||
-      oldDelegate.polygonOrig != polygonOrig ||
-      oldDelegate.loopClosed != loopClosed;
+      oldDelegate.cutoutImage != cutoutImage;
 }

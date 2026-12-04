@@ -99,8 +99,22 @@ class KlipyService {
               baseUrl: 'https://api.klipy.com/api/v1',
               connectTimeout: const Duration(seconds: 10),
               receiveTimeout: const Duration(seconds: 15),
+              headers: _defaultHeaders(),
             )),
         _apiKey = apiKey ?? AppConstants.klipyApiKey;
+
+  static Map<String, dynamic>? _defaultHeaders() {
+    if (kIsWeb) return null;
+    final ua = switch (defaultTargetPlatform) {
+      TargetPlatform.android =>
+        'Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
+      TargetPlatform.iOS =>
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
+      _ =>
+        'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+    };
+    return {'User-Agent': ua};
+  }
 
   final Dio _dio;
   final String _apiKey;

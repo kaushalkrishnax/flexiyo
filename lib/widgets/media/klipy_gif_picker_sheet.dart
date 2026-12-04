@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flexiyo/services/cutout/cutout_model_manager.dart';
 import 'package:flexiyo/services/cutout/local_sticker_store.dart';
 import 'package:flexiyo/services/klipy_service.dart';
 import 'package:flexiyo/widgets/media/compact_search_bar.dart';
@@ -226,7 +227,17 @@ class _KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
   }
 
   Future<void> _openCutoutCreator() async {
-    final created = await CutoutCreatorSheet.show(context);
+    await CutoutModelManager.instance.initialize();
+    Uint8List? initialBytes;
+    if (CutoutModelManager.instance.state.value is CutoutPackReady) {
+      initialBytes = await CutoutCreatorSheet.pickSourceImageBytes();
+      if (initialBytes == null || initialBytes.isEmpty || !mounted) return;
+    }
+    if (!mounted) return;
+    final created = await CutoutCreatorSheet.show(
+      context,
+      initialImageBytes: initialBytes,
+    );
     if (!mounted) return;
     if (created != null) {
       await LocalStickerStore.instance.recordLocalCutout(created);
@@ -262,7 +273,7 @@ class _KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
     final cs = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final drawerBg = isDark ? const Color(0xFF1B1C20) : cs.surfaceContainerLow;
-    final drawerHeight = MediaQuery.sizeOf(context).height * 0.55;
+    final drawerHeight = MediaQuery.sizeOf(context).height * 0.50;
     final effectiveHeight = (drawerHeight - _dragOffset).clamp(0.0, drawerHeight);
 
     return AnimatedContainer(
@@ -321,9 +332,7 @@ class _KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
                     padding: const EdgeInsets.fromLTRB(14, 4, 14, 14),
                     child: CompactSearchBar(
                       controller: _searchController,
-                      hintText: _tab == KlipyDrawerTab.stickers
-                          ? 'Search KLIPY for stickers'
-                          : 'Search KLIPY for GIFs',
+                      hintText: 'Search KLIPY',
                       onChanged: _onQueryChanged,
                       onClear: () => setState(() {}),
                     ),
@@ -364,8 +373,9 @@ class _KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
         if (!isSearching)
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 10, 14, 22),
+              padding: const EdgeInsets.symmetric(vertical: 16),
               child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                 children: [
                   _QuickActionTile(
                     icon: HugeIcons.strokeRoundedVoucher,
@@ -373,7 +383,6 @@ class _KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
                     isDark: isDark,
                     onTap: _openCutoutCreator,
                   ),
-                  const SizedBox(width: 24),
                   _QuickActionTile(
                     icon: HugeIcons.strokeRoundedMusic02,
                     label: 'Music',
@@ -635,11 +644,11 @@ class _QuickActionTile extends StatelessWidget {
             clipBehavior: Clip.none,
             children: [
               Container(
-                width: 66,
-                height: 66,
+                width: 56,
+                height: 56,
                 decoration: BoxDecoration(
                   color: boxColor,
-                  borderRadius: BorderRadius.circular(15),
+                  borderRadius: BorderRadius.circular(14),
                 ),
                 child: Center(
                   child: HugeIcon(

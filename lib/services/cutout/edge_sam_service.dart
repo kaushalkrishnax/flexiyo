@@ -221,17 +221,49 @@ class EdgeSamService {
     }
   }
 
+  Future<EdgeSamDecodedLogits> decodeTapPrompts(
+    EdgeSamEncodedImage encoded,
+    List<SamPointPrompt> points1024, {
+    Float32List? previousLowResLogits,
+  }) async {
+    if (points1024.isEmpty) {
+      throw ArgumentError('At least one tap point is required');
+    }
+    final coords = Float32List(points1024.length * 2);
+    final labels = Float32List(points1024.length);
+    for (int i = 0; i < points1024.length; i++) {
+      coords[i * 2] = points1024[i].x;
+      coords[i * 2 + 1] = points1024[i].y;
+      labels[i] = points1024[i].label.toDouble();
+    }
+    return _runDecoderWithPrompts(
+      encoded,
+      SamPrompts(coords: coords, labels: labels, numPoints: points1024.length),
+      previousLowResLogits: previousLowResLogits,
+    );
+  }
+
   Future<EdgeSamDecodedLogits> decodePrompts(
     EdgeSamEncodedImage encoded,
     List<Offset> polygon1024, {
     List<SamPointPrompt> extraPoints1024 = const [],
-  }) async {
-    await ensureDecoderLoaded();
-    final decoder = _decoder!;
+  }) {
     final prompts = PromptGeometry.buildSamPrompts(
       polygon1024,
       extraPoints1024: extraPoints1024,
     );
+    return _runDecoderWithPrompts(encoded, prompts);
+  }
+
+  Future<EdgeSamDecodedLogits> _runDecoderWithPrompts(
+    EdgeSamEncodedImage encoded,
+    SamPrompts prompts, {
+    Float32List? previousLowResLogits,
+  }) async {
+    await ensureDecoderLoaded();
+    final decoder = _decoder!;
+    final hasPrevMask =
+        previousLowResLogits != null && previousLowResLogits.length == 256 * 256;
 
     final primaryEmbedKey = encoded.embeddings.keys.firstWhere(
       (k) => k.toLowerCase().contains('embed'),
@@ -264,13 +296,18 @@ class EdgeSamService {
           ownedInputs.add(t);
         } else if (name == 'mask_input') {
           final t = await OrtValue.fromList(
-            Float32List(1 * 1 * 256 * 256),
+            hasPrevMask
+                ? previousLowResLogits
+                : Float32List(1 * 1 * 256 * 256),
             [1, 1, 256, 256],
           );
           feeds[name] = t;
           ownedInputs.add(t);
         } else if (name == 'has_mask_input') {
-          final t = await OrtValue.fromList(Float32List.fromList([0.0]), [1]);
+          final t = await OrtValue.fromList(
+            Float32List.fromList([hasPrevMask ? 1.0 : 0.0]),
+            [1],
+          );
           feeds[name] = t;
           ownedInputs.add(t);
         } else if (name == 'orig_im_size') {
@@ -298,6 +335,9 @@ class EdgeSamService {
         final maskH = shape[shape.length - 2];
         final maskW = shape[shape.length - 1];
 
+        final flatMasks = await maskVal.asFlattenedList();
+        final stride = maskH * maskW;
+
         int bestIdx = 0;
         final iouKey = decoder.outputNames.cast<String?>().firstWhere(
               (n) =>
@@ -308,18 +348,39 @@ class EdgeSamService {
             );
         if (iouKey != null && numMasks > 1) {
           final iouFlat = await outputs[iouKey]!.asFlattenedList();
-          double bestScore = double.negativeInfinity;
-          for (int i = 0; i < numMasks && i < iouFlat.length; i++) {
-            final s = (iouFlat[i] as num).toDouble();
-            if (s > bestScore) {
-              bestScore = s;
+          final scores = List<double>.generate(
+            numMasks,
+            (i) => i < iouFlat.length ? (iouFlat[i] as num).toDouble() : 0.0,
+          );
+          final topScore = scores.reduce(math.max);
+
+          // Prefer whole-object foreground subject within 0.08 IoU of top score,
+          // while rejecting masks that cover >75% of the frame (background).
+          int bestArea = -1;
+          int fallbackIdx = 0;
+          double fallbackScore = double.negativeInfinity;
+          for (int i = 0; i < numMasks; i++) {
+            if (scores[i] > fallbackScore) {
+              fallbackScore = scores[i];
+              fallbackIdx = i;
+            }
+            if (scores[i] < topScore - 0.08) continue;
+            int area = 0;
+            final base = i * stride;
+            for (int k = 0; k < stride; k++) {
+              if ((flatMasks[base + k] as num).toDouble() > 0.0) area++;
+            }
+            if (area > stride * 0.75) continue;
+            if (area > bestArea) {
+              bestArea = area;
               bestIdx = i;
             }
           }
+          if (bestArea < 0) {
+            bestIdx = fallbackIdx;
+          }
         }
 
-        final flatMasks = await maskVal.asFlattenedList();
-        final stride = maskH * maskW;
         final offset = bestIdx * stride;
         final logits = Float32List(stride);
         for (int i = 0; i < stride; i++) {

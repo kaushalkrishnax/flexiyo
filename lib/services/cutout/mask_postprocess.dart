@@ -1,5 +1,6 @@
 import 'dart:isolate';
 import 'dart:math' as math;
+import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
 import 'package:image/image.dart' as img;
@@ -273,6 +274,94 @@ Uint8List composeCutoutRgba(
   return dst;
 }
 
+/// Filters out disconnected foreground islands that do not contain any positive
+/// tap point in [positivePointsOrig].
+Uint8List filterDisconnectedIslands(
+  Uint8List alpha,
+  int width,
+  int height,
+  List<Offset> positivePointsOrig,
+) {
+  if (positivePointsOrig.isEmpty) return alpha;
+  final n = width * height;
+  final labels = Int32List(n);
+  final queue = Int32List(n);
+  final keepLabels = <int>{};
+  int currentLabel = 0;
+
+  for (int i = 0; i < n; i++) {
+    if (alpha[i] <= 16 || labels[i] != 0) continue;
+    currentLabel++;
+    int head = 0;
+    int tail = 0;
+    labels[i] = currentLabel;
+    queue[tail++] = i;
+
+    while (head < tail) {
+      final idx = queue[head++];
+      final x = idx % width;
+      final y = idx ~/ width;
+
+      if (x + 1 < width) {
+        final r = idx + 1;
+        if (alpha[r] > 16 && labels[r] == 0) {
+          labels[r] = currentLabel;
+          queue[tail++] = r;
+        }
+      }
+      if (x - 1 >= 0) {
+        final l = idx - 1;
+        if (alpha[l] > 16 && labels[l] == 0) {
+          labels[l] = currentLabel;
+          queue[tail++] = l;
+        }
+      }
+      if (y + 1 < height) {
+        final d = idx + width;
+        if (alpha[d] > 16 && labels[d] == 0) {
+          labels[d] = currentLabel;
+          queue[tail++] = d;
+        }
+      }
+      if (y - 1 >= 0) {
+        final u = idx - width;
+        if (alpha[u] > 16 && labels[u] == 0) {
+          labels[u] = currentLabel;
+          queue[tail++] = u;
+        }
+      }
+    }
+  }
+
+  for (final pt in positivePointsOrig) {
+    final px = pt.dx.round().clamp(0, width - 1);
+    final py = pt.dy.round().clamp(0, height - 1);
+    final direct = labels[py * width + px];
+    if (direct != 0) {
+      keepLabels.add(direct);
+      continue;
+    }
+    // Search small 6px neighborhood in case tap landed on a soft edge
+    for (int dy = -6; dy <= 6; dy++) {
+      final ny = (py + dy).clamp(0, height - 1);
+      for (int dx = -6; dx <= 6; dx++) {
+        final nx = (px + dx).clamp(0, width - 1);
+        final lbl = labels[ny * width + nx];
+        if (lbl != 0) keepLabels.add(lbl);
+      }
+    }
+  }
+
+  if (keepLabels.isEmpty) return alpha;
+  final out = Uint8List(n);
+  for (int i = 0; i < n; i++) {
+    if (keepLabels.contains(labels[i])) {
+      out[i] = alpha[i];
+    }
+  }
+  return out;
+}
+
 CutoutMaskOutput _runPostprocessSync({
   required Float32List logits,
   required int maskW,
@@ -284,6 +373,7 @@ CutoutMaskOutput _runPostprocessSync({
   required int scaledH,
   required bool whiteOutline,
   Uint8List? manualEraseMask,
+  List<Offset> positivePointsOrig = const [],
 }) {
   final upsampled = upsampleLogitsBilinear(
     logits,
@@ -294,7 +384,10 @@ CutoutMaskOutput _runPostprocessSync({
     scaledW,
     scaledH,
   );
-  final soft = logitsToSoftAlpha(upsampled, CutoutPostprocessConfig.threshold);
+  var soft = logitsToSoftAlpha(upsampled, CutoutPostprocessConfig.threshold);
+  if (positivePointsOrig.isNotEmpty) {
+    soft = filterDisconnectedIslands(soft, origW, origH, positivePointsOrig);
+  }
   final feathered = gaussianFeatherAlpha(
     soft,
     origW,
@@ -337,6 +430,7 @@ Future<CutoutMaskOutput> postprocessCutoutMask({
   required int scaledH,
   required bool whiteOutline,
   Uint8List? manualEraseMask,
+  List<Offset> positivePointsOrig = const [],
 }) async {
   if (kIsWeb) {
     return _runPostprocessSync(
@@ -350,6 +444,7 @@ Future<CutoutMaskOutput> postprocessCutoutMask({
       scaledH: scaledH,
       whiteOutline: whiteOutline,
       manualEraseMask: manualEraseMask,
+      positivePointsOrig: positivePointsOrig,
     );
   }
   return Isolate.run(
@@ -364,6 +459,7 @@ Future<CutoutMaskOutput> postprocessCutoutMask({
       scaledH: scaledH,
       whiteOutline: whiteOutline,
       manualEraseMask: manualEraseMask,
+      positivePointsOrig: positivePointsOrig,
     ),
   );
 }

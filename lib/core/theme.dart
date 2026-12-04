@@ -291,7 +291,7 @@ class AppTheme {
         color: bgDarkSurface,
       ),
       dialogTheme: DialogThemeData(
-        backgroundColor: bgDarkSurface,
+        backgroundColor: bgDarkElevated,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
         shape: RoundedRectangleBorder(
@@ -307,7 +307,7 @@ class AppTheme {
         ),
       ),
       popupMenuTheme: PopupMenuThemeData(
-        color: bgDarkSurface,
+        color: bgDarkElevated,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(14),

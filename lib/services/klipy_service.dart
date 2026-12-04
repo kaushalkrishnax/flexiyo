@@ -40,21 +40,39 @@ class KlipyGif extends KlipyGridItem {
         if (isSticker) 'isSticker': true,
       })}';
 
+  String get previewLabel => isSticker ? 'Sent a sticker' : 'Sent a GIF';
+
   static KlipyGif? tryParsePayload(String? text) {
-    if (text == null || !text.startsWith(messagePrefix)) return null;
+    if (text == null) return null;
+    final trimmed = text.trim();
+    final String jsonPart;
+    if (trimmed.startsWith(messagePrefix)) {
+      jsonPart = trimmed.substring(messagePrefix.length);
+    } else if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+      jsonPart = trimmed;
+    } else {
+      return null;
+    }
     try {
-      final map =
-          jsonDecode(text.substring(messagePrefix.length)) as Map<String, dynamic>;
-      final url = map['url'] as String?;
+      final decoded = jsonDecode(jsonPart);
+      if (decoded is! Map<String, dynamic>) return null;
+      final url = decoded['url'] as String?;
       if (url == null || url.isEmpty) return null;
+      // Distinguish Klipy payloads from unrelated JSON objects
+      final looksLikeKlipy = decoded.containsKey('slug') ||
+          decoded.containsKey('previewUrl') ||
+          decoded.containsKey('isSticker') ||
+          trimmed.startsWith(messagePrefix);
+      if (!looksLikeKlipy) return null;
+      final type = decoded['type']?.toString().toLowerCase();
       return KlipyGif(
-        slug: map['slug'] as String? ?? '',
+        slug: decoded['slug'] as String? ?? '',
         url: url,
-        previewUrl: (map['previewUrl'] as String?) ?? url,
-        width: (map['width'] as num?)?.toDouble(),
-        height: (map['height'] as num?)?.toDouble(),
-        title: map['title'] as String?,
-        isSticker: map['isSticker'] == true,
+        previewUrl: (decoded['previewUrl'] as String?) ?? url,
+        width: (decoded['width'] as num?)?.toDouble(),
+        height: (decoded['height'] as num?)?.toDouble(),
+        title: decoded['title'] as String?,
+        isSticker: decoded['isSticker'] == true || type == 'sticker',
       );
     } catch (_) {
       return null;

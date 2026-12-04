@@ -216,16 +216,6 @@ class _VoiceRecorderBarState extends State<VoiceRecorderBar>
     }
   }
 
-  Future<void> _rerecord() async {
-    try {
-      await _previewPlayer.stop();
-    } catch (_) {}
-    _previewing = false;
-    await _deleteCurrentFile();
-    _levels.clear();
-    await _start();
-  }
-
   Future<void> _deleteCurrentFile() async {
     final path = _filePath;
     if (path == null) return;
@@ -371,62 +361,56 @@ class _VoiceRecorderBarState extends State<VoiceRecorderBar>
                     tooltip: 'Discard',
                   ),
                   Expanded(
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        // Paused takes wear a translucent amber halo so the
-                        // hold is obvious; the mic returns on resume.
-                        Container(
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: _phase == _RecPhase.paused
-                                ? const Color(0xFFFFD54F)
-                                    .withValues(alpha: 0.16)
-                                : Colors.transparent,
-                          ),
-                          child: IconButton(
-                            onPressed: _phase == _RecPhase.stopped
-                                ? null
-                                : _togglePause,
-                            icon: HugeIcon(
-                              icon: _phase == _RecPhase.paused
-                                  ? HugeIcons.strokeRoundedMic01
-                                  : HugeIcons.strokeRoundedMicOff01,
-                              color: _phase == _RecPhase.stopped
-                                  ? Colors.grey
-                                  : (isDark ? Colors.white : Colors.black87),
-                              size: 28,
+                    child: Center(
+                      child: InkWell(
+                        onTap: _phase == _RecPhase.stopped ? null : _togglePause,
+                        borderRadius: BorderRadius.circular(20),
+                        child: Opacity(
+                          opacity: _phase == _RecPhase.stopped ? 0.45 : 1.0,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 8,
                             ),
-                            tooltip: _phase == _RecPhase.paused
-                                ? 'Resume listening'
-                                : 'Pause listening',
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        InkWell(
-                          onTap: _phase == _RecPhase.stopped ? _rerecord : null,
-                          borderRadius: BorderRadius.circular(12),
-                          child: Opacity(
-                            opacity: _phase == _RecPhase.stopped ? 1.0 : 0.45,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 10, vertical: 4),
-                              decoration: BoxDecoration(
-                                color: _indigo.withValues(alpha: 0.25),
-                                borderRadius: BorderRadius.circular(12),
-                              ),
-                              child: const Text(
-                                'New',
-                                style: TextStyle(
-                                  color: _indigo,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
+                            decoration: BoxDecoration(
+                              color: _phase == _RecPhase.paused
+                                  ? const Color(0xFFFFD54F)
+                                      .withValues(alpha: 0.18)
+                                  : _indigo.withValues(alpha: 0.16),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                HugeIcon(
+                                  icon: _phase == _RecPhase.paused
+                                      ? HugeIcons.strokeRoundedMic01
+                                      : HugeIcons.strokeRoundedMicOff01,
+                                  color: _phase == _RecPhase.paused
+                                      ? const Color(0xFFFFD54F)
+                                      : (isDark ? Colors.white : Colors.black87),
+                                  size: 18,
                                 ),
-                              ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  _phase == _RecPhase.paused
+                                      ? 'Resume'
+                                      : 'Pause',
+                                  style: TextStyle(
+                                    color: _phase == _RecPhase.paused
+                                        ? const Color(0xFFFFD54F)
+                                        : (isDark
+                                            ? Colors.white
+                                            : Colors.black87),
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ),
-                      ],
+                      ),
                     ),
                   ),
                   SizedBox(

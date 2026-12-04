@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flexiyo/core/image_picker/platform_image_picker.dart';
@@ -9,8 +8,10 @@ import 'package:flexiyo/services/cutout/edge_sam_service.dart';
 import 'package:flexiyo/services/cutout/local_sticker_store.dart';
 import 'package:flexiyo/services/cutout/mask_postprocess.dart';
 import 'package:flexiyo/services/cutout/prompt_geometry.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:hugeicons/hugeicons.dart';
+import 'package:image_picker/image_picker.dart';
 
 enum _EditorTool { restoreTap, eraser }
 
@@ -115,10 +116,21 @@ class _CutoutCreatorSheetState extends State<CutoutCreatorSheet> {
   }
 
   Future<void> _pickImage() async {
-    final bytes = await pickImageBytes(fromCamera: false);
-    if (bytes == null || !mounted) return;
+    final Uint8List? bytes;
+    if (kIsWeb) {
+      bytes = await pickImageBytes(fromCamera: false);
+    } else {
+      final picked = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 1024,
+        maxHeight: 1024,
+        imageQuality: 92,
+      );
+      bytes = picked != null ? await picked.readAsBytes() : null;
+    }
+    if (bytes == null || bytes.isEmpty || !mounted) return;
 
-    final codec = await ui.instantiateImageCodec(bytes);
+    final codec = await ui.instantiateImageCodec(bytes, targetWidth: 1024);
     final frame = await codec.getNextFrame();
     final uiImg = frame.image;
 

@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:flexiyo/models/message.dart';
 import 'package:flexiyo/services/cutout/mask_postprocess.dart';
 import 'package:flexiyo/services/cutout/prompt_geometry.dart';
 import 'package:flexiyo/services/klipy_service.dart';
@@ -83,5 +84,38 @@ void main() {
     final sticker = items.first as KlipyGif;
     expect(sticker.isSticker, isTrue);
     expect(sticker.slug, 'cool-cat');
+  });
+
+  test('Message.formatPreview formats FYGIF and raw JSON sticker/GIF payloads', () {
+    const gifPayload = KlipyGif(
+      slug: 'dance',
+      url: 'https://cdn.example/dance.gif',
+      previewUrl: 'https://cdn.example/dance_sm.gif',
+    );
+    const stickerPayload = KlipyGif(
+      slug: 'wave',
+      url: 'https://cdn.example/wave.webp',
+      previewUrl: 'https://cdn.example/wave_sm.webp',
+      isSticker: true,
+    );
+
+    expect(Message.formatPreview(gifPayload.toMessagePayload()), 'Sent a GIF');
+    expect(
+      Message.formatPreview(stickerPayload.toMessagePayload()),
+      'Sent a sticker',
+    );
+    expect(
+      Message.formatPreview(
+        '{"slug":"legacy","url":"https://cdn.example/a.webp","isSticker":true}',
+      ),
+      'Sent a sticker',
+    );
+    expect(
+      Message.formatPreview(
+        '{"slug":"legacy","url":"https://cdn.example/a.gif"}',
+      ),
+      'Sent a GIF',
+    );
+    expect(Message.formatPreview('Hello world'), 'Hello world');
   });
 }

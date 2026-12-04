@@ -55,6 +55,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
   final _scrollController = ScrollController();
   bool _atBottom = true;
   bool _recordingVoice = false;
+  bool _showMediaDrawer = false;
   String? _selectedEffectId;
   final Set<String> _unseenMessageIds = <String>{};
   bool _loadingOlderFromTop = false;
@@ -96,9 +97,16 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
     super.initState();
     _chatsNotifier = ref.read(chatsProvider.notifier);
     _scrollController.addListener(_onScroll);
+    _composerFocus.addListener(_onComposerFocusChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _initConversation();
     });
+  }
+
+  void _onComposerFocusChanged() {
+    if (_composerFocus.hasFocus && _showMediaDrawer && mounted) {
+      setState(() => _showMediaDrawer = false);
+    }
   }
 
   /// Runs on drag start. Horizontal bars only count travel since this frame.
@@ -386,14 +394,17 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
     return false;
   }
 
-  Future<void> _openGifPicker() async {
-    if (!_requireVerifiedEmail('GIFs & Stickers')) return;
-    final user = ref.read(authProvider).user!;
-    final picked = await KlipyGifPickerSheet.show(
-      context,
-      userId: user.id,
-    );
-    if (!mounted || picked == null) return;
+  void _toggleMediaDrawer() {
+    if (!_requireVerifiedEmail('Stickers & GIFs')) return;
+    if (_composerFocus.hasFocus) {
+      _composerFocus.unfocus();
+    }
+    setState(() => _showMediaDrawer = !_showMediaDrawer);
+  }
+
+  Future<void> _handleMediaDrawerPick(KlipyPickerResult picked) async {
+    final user = ref.read(authProvider).user;
+    if (user == null) return;
     switch (picked) {
       case KlipyPickerGifResult(:final gif, :final query):
         final service = KlipyService();
@@ -565,7 +576,10 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
         notifier.setReplyTo(message);
         _focusComposer();
       },
-      onEdit: isMine && message.isEditEligible
+      onEdit: isMine &&
+              message.isEditEligible &&
+              !message.isMedia &&
+              !message.isGifOrSticker
           ? () {
               notifier.startEdit(message);
               _messageController.text = message.decryptedText ?? '';
@@ -575,25 +589,18 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
               _focusComposer();
             }
           : null,
-      onCopy: () {
-        if (message.isMedia) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text("Media messages can't be copied"),
-              duration: Duration(seconds: 1),
-              behavior: SnackBarBehavior.floating,
-            ),
-          );
-          return;
-        }
-        final text = message.decryptedText;
-        if (text == null) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-                content: Text('Message text is unavailable on this device')),
-          );
-          return;
-        }
+      onCopy: (message.isMedia || message.isGifOrSticker)
+          ? null
+          : () {
+              final text = message.decryptedText;
+              if (text == null) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                      content: Text(
+                          'Message text is unavailable on this device')),
+                );
+                return;
+              }
         Clipboard.setData(ClipboardData(text: text));
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
@@ -668,7 +675,14 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
             ? 'Replying to yourself'
             : 'Replying to ${conv?.otherUsername ?? ''}';
 
-    return Scaffold(
+    return PopScope(
+      canPop: !_showMediaDrawer,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _showMediaDrawer) {
+          setState(() => _showMediaDrawer = false);
+        }
+      },
+      child: Scaffold(
       backgroundColor: colorScheme.surface,
       appBar: _buildAppBar(context, conversationState, colorScheme),
       body: SafeArea(
@@ -954,7 +968,13 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
                   children: [
                     Expanded(
                       child: OutlinedButton(
-                        onPressed: () => context.pop(),
+                        onPressed: () {
+                if (_showMediaDrawer) {
+                  setState(() => _showMediaDrawer = false);
+                  return;
+                }
+                context.pop();
+              },
                         child: const Text('Cancel'),
                       ),
                     ),
@@ -1067,13 +1087,18 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
                 replyToTitle: replyToTitle,
                 editDraft: conversationState.editDraft,
                 selectedEffectId: _selectedEffectId,
+                isMediaDrawerOpen: _showMediaDrawer,
                 onEffectsTap: _openEffectsPicker,
-                onGifTap: _openGifPicker,
+                onStickerTap: _toggleMediaDrawer,
+                onMoreTap: _openEffectsPicker,
                 onCameraTap: _openCamera,
                 onGalleryTap: _openGallery,
                 onMicTap: () {
                   if (!_requireVerifiedEmail('voice notes')) return;
-                  setState(() => _recordingVoice = true);
+                  setState(() {
+                    _showMediaDrawer = false;
+                    _recordingVoice = true;
+                  });
                 },
                 onCancelReply: () => ref
                     .read(conversationProvider(widget.conversationId).notifier)
@@ -1086,9 +1111,22 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
                   _messageController.clear();
                 },
               ),
+            AnimatedSize(
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              child: _showMediaDrawer &&
+                      ref.read(authProvider).user != null
+                  ? KlipyMediaDrawer(
+                      userId: ref.read(authProvider).user!.id,
+                      onPicked: _handleMediaDrawerPick,
+                      onClose: () => setState(() => _showMediaDrawer = false),
+                    )
+                  : const SizedBox.shrink(),
+            ),
           ],
         ),
       ),
+    ),
     );
   }
 
@@ -1110,7 +1148,13 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
           : IconButton(
               icon: const HugeIcon(
                   icon: HugeIcons.strokeRoundedArrowLeft01, size: 20),
-              onPressed: () => context.pop(),
+              onPressed: () {
+                if (_showMediaDrawer) {
+                  setState(() => _showMediaDrawer = false);
+                  return;
+                }
+                context.pop();
+              },
               tooltip: 'Back',
             ),
       title: conv == null
@@ -1207,8 +1251,10 @@ class _ComposerBar extends ConsumerWidget {
     required this.replyToTitle,
     required this.editDraft,
     required this.selectedEffectId,
+    required this.isMediaDrawerOpen,
     required this.onEffectsTap,
-    required this.onGifTap,
+    required this.onStickerTap,
+    required this.onMoreTap,
     required this.onCameraTap,
     required this.onGalleryTap,
     required this.onMicTap,
@@ -1226,8 +1272,10 @@ class _ComposerBar extends ConsumerWidget {
   final String? replyToTitle;
   final EditDraft? editDraft;
   final String? selectedEffectId;
+  final bool isMediaDrawerOpen;
   final VoidCallback onEffectsTap;
-  final VoidCallback onGifTap;
+  final VoidCallback onStickerTap;
+  final VoidCallback onMoreTap;
   final VoidCallback onCameraTap;
   final VoidCallback onGalleryTap;
   final VoidCallback onMicTap;
@@ -1283,9 +1331,7 @@ class _ComposerBar extends ConsumerWidget {
                           decoration: BoxDecoration(
                             color: colorScheme.surfaceContainer,
                             border: Border.all(color: colorScheme.outlineVariant),
-                            borderRadius: BorderRadius.circular(
-                              isMultiline ? 12 : 24,
-                            ),
+                            borderRadius: BorderRadius.circular(24),
                           ),
                           child: Row(
                             crossAxisAlignment: isMultiline
@@ -1295,7 +1341,7 @@ class _ComposerBar extends ConsumerWidget {
                               if (editDraft == null)
                                 _ComposerIconButton(
                                   icon: hasText
-                                      ? HugeIcons.strokeRoundedMagicWand01
+                                      ? HugeIcons.strokeRoundedWand
                                       : HugeIcons.strokeRoundedCamera01,
                                   color: Colors.white,
                                   forceBackgroundColor:
@@ -1376,23 +1422,25 @@ class _ComposerBar extends ConsumerWidget {
                               // above keeps focus).
                               if (!hasText && editDraft == null) ...[
                                 _ComposerIconButton(
-                                  icon: HugeIcons.strokeRoundedGif01,
-                                  color: isDark ? Colors.white : Colors.black,
-                                  tooltip: 'GIF',
-                                  onTap: onGifTap,
-                                ),
-                                _ComposerIconButton(
                                   icon: HugeIcons.strokeRoundedMic01,
                                   color: isDark ? Colors.white : Colors.black,
                                   tooltip: 'Voice note',
                                   onTap: onMicTap,
                                 ),
+                                const SizedBox(width: 4),
                                 _ComposerIconButton(
                                   icon: HugeIcons.strokeRoundedImage01,
                                   color: isDark ? Colors.white : Colors.black,
-                                  extraRight: 8,
                                   tooltip: 'Gallery',
                                   onTap: onGalleryTap,
+                                ),
+                                const SizedBox(width: 4),
+                                _ComposerIconButton(
+                                  icon: HugeIcons.strokeRoundedSticker,
+                                  color: isDark ? Colors.white : Colors.black,
+                                  extraRight: 8,
+                                  tooltip: 'Stickers & GIFs',
+                                  onTap: onStickerTap,
                                 ),
                               ] else ...[
                                 if (isSending) ...[

@@ -507,10 +507,9 @@ class ConversationNotifier extends StateNotifier<ConversationState> {
       state = state.copyWith(newIncomingMessages: state.newIncomingMessages + 1);
     }
 
-    final mediaPreview = plaintext != null ? MediaRef.parse(plaintext) : null;
     _ref.read(chatsProvider.notifier).onNewMessage(
       conversationId: conversationId,
-      preview: mediaPreview?.label ?? (plaintext ?? 'Message'),
+      preview: Message.formatPreview(plaintext) ?? 'Message',
       lastMessageAt: createdAt,
       isIncoming: isIncoming,
     );
@@ -819,10 +818,9 @@ class ConversationNotifier extends StateNotifier<ConversationState> {
     _upsertMessage(optimistic);
     await _cacheMessage(optimistic);
     state = state.copyWith(clearReplyTo: true);
-    final optimisticPreview = MediaRef.parse(text);
     _ref.read(chatsProvider.notifier).onNewMessage(
       conversationId: conversationId,
-      preview: optimisticPreview?.label ?? text,
+      preview: Message.formatPreview(text) ?? text,
       lastMessageAt: now,
     );
     state = state.copyWith(isSending: true);

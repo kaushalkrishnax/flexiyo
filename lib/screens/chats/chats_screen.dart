@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flexiyo/core/app_version.dart';
 import 'package:flexiyo/core/seen_status.dart';
 import 'package:flexiyo/models/conversation.dart';
+import 'package:flexiyo/models/message.dart';
 import 'package:flexiyo/models/user.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/providers/chat/chat_provider.dart';
@@ -10,9 +11,9 @@ import 'package:flexiyo/providers/conversation_crypto_provider.dart';
 import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/widgets/conversation/avatar.dart';
 import 'package:flexiyo/widgets/conversation/app_popup_menu.dart';
-import 'package:flexiyo/widgets/auth/auth_text_field.dart';
 import 'package:flexiyo/widgets/confirm_popup.dart';
 import 'package:flexiyo/widgets/conversation/skeleton.dart';
+import 'package:flexiyo/widgets/media/compact_search_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -284,9 +285,10 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
-                  child: _ChatSearchBar(
+                  child: CompactSearchBar(
                     controller: _searchController,
                     focusNode: _searchFocus,
+                    hintText: 'Search',
                     onChanged: _onSearchChanged,
                   ),
                 ),
@@ -551,62 +553,6 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
     try {
       await ref.read(conversationCryptoProvider).ensureDeviceRegistered(userId: userId);
     } catch (_) {}
-  }
-}
-
-class _ChatSearchBar extends StatefulWidget {
-  const _ChatSearchBar({
-    required this.controller,
-    required this.focusNode,
-    required this.onChanged,
-  });
-
-  final TextEditingController controller;
-  final FocusNode focusNode;
-  final ValueChanged<String> onChanged;
-
-  @override
-  State<_ChatSearchBar> createState() => _ChatSearchBarState();
-}
-
-class _ChatSearchBarState extends State<_ChatSearchBar> {
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-
-    return AuthTextField(
-      controller: widget.controller,
-      focusNode: widget.focusNode,
-      labelType: AuthTextFieldLabelType.none,
-      hintText: 'Search',
-      height: 50,
-      boxColor: cs.surface,
-      borderColor: cs.outlineVariant,
-      borderRadius: BorderRadius.circular(12),
-      leading: HugeIcon(
-        icon: HugeIcons.strokeRoundedSearch01,
-        color: cs.onSurfaceVariant,
-        size: 20,
-      ),
-      trailing: widget.controller.text.isNotEmpty
-          ? GestureDetector(
-              onTap: () {
-                widget.controller.clear();
-                widget.onChanged('');
-                setState(() {});
-              },
-              child: HugeIcon(
-                icon: HugeIcons.strokeRoundedCancel01,
-                color: cs.onSurfaceVariant,
-                size: 18,
-              ),
-            )
-          : null,
-      onChanged: (val) {
-        widget.onChanged(val);
-        setState(() {});
-      },
-    );
   }
 }
 
@@ -881,7 +827,7 @@ class _ChatTile extends StatelessWidget {
     final hasUnread = conversation.unreadCount > 0;
     final isRequestSent = conversation.requestStatus == 'pending' &&
         conversation.initiatedById == currentUserId;
-    final preview = conversation.lastMessagePreview;
+    final preview = Message.formatPreview(conversation.lastMessagePreview);
     final timestamp = _formatSubtitleTimestamp(conversation.lastMessageAt);
 
     // Read receipt replaces the preview while my newest message is the last

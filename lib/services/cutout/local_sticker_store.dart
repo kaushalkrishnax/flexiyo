@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flexiyo/services/klipy_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
@@ -16,12 +17,28 @@ class LocalSticker {
   final int createdAtMs;
 }
 
+sealed class RecentStickerItem {
+  const RecentStickerItem();
+}
+
+class RecentKlipySticker extends RecentStickerItem {
+  const RecentKlipySticker({required this.sticker});
+  final KlipyGif sticker;
+}
+
+class RecentLocalCutout extends RecentStickerItem {
+  const RecentLocalCutout({required this.sticker});
+  final LocalSticker sticker;
+}
+
 class LocalStickerStore {
   LocalStickerStore._();
 
   static final LocalStickerStore instance = LocalStickerStore._();
   static const String _prefsKey = 'flexiyo.local_stickers.v1';
+  static const String _recentsKey = 'flexiyo.recent_stickers.v1';
   static const int _maxStickers = 30;
+  static const int _maxRecents = 18;
 
   Future<List<LocalSticker>> loadAll() async {
     try {
@@ -77,6 +94,89 @@ class LocalStickerStore {
               })
           .toList();
       await prefs.setString(_prefsKey, jsonEncode(payload));
+    } catch (_) {}
+  }
+
+  Future<List<RecentStickerItem>> loadRecents() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_recentsKey);
+      if (raw == null || raw.isEmpty) return const [];
+      final decoded = jsonDecode(raw) as List<dynamic>;
+      final locals = await loadAll();
+      final localById = {for (final l in locals) l.id: l};
+      final out = <RecentStickerItem>[];
+
+      for (final item in decoded) {
+        if (item is! Map<String, dynamic>) continue;
+        final kind = item['kind'] as String?;
+        if (kind == 'cutout') {
+          final id = item['id'] as String?;
+          final match = id != null ? localById[id] : null;
+          if (match != null) {
+            out.add(RecentLocalCutout(sticker: match));
+          }
+        } else if (kind == 'klipy') {
+          final url = item['url'] as String?;
+          if (url == null || url.isEmpty) continue;
+          out.add(RecentKlipySticker(
+            sticker: KlipyGif(
+              slug: item['slug'] as String? ?? '',
+              url: url,
+              previewUrl: (item['previewUrl'] as String?) ?? url,
+              width: (item['width'] as num?)?.toDouble(),
+              height: (item['height'] as num?)?.toDouble(),
+              title: item['title'] as String?,
+              isSticker: true,
+            ),
+          ));
+        }
+      }
+      return out;
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<void> recordKlipySticker(KlipyGif sticker) async {
+    await _prependRecent({
+      'kind': 'klipy',
+      'slug': sticker.slug,
+      'url': sticker.url,
+      'previewUrl': sticker.previewUrl,
+      if (sticker.width != null) 'width': sticker.width,
+      if (sticker.height != null) 'height': sticker.height,
+      if (sticker.title != null) 'title': sticker.title,
+    }, matchKey: 'url', matchValue: sticker.url);
+  }
+
+  Future<void> recordLocalCutout(LocalSticker sticker) async {
+    await _prependRecent({
+      'kind': 'cutout',
+      'id': sticker.id,
+    }, matchKey: 'id', matchValue: sticker.id);
+  }
+
+  Future<void> _prependRecent(
+    Map<String, dynamic> entry, {
+    required String matchKey,
+    required String matchValue,
+  }) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_recentsKey);
+      final list = raw != null && raw.isNotEmpty
+          ? (jsonDecode(raw) as List<dynamic>)
+              .whereType<Map<String, dynamic>>()
+              .toList()
+          : <Map<String, dynamic>>[];
+      list.removeWhere((m) =>
+          m['kind'] == entry['kind'] && m[matchKey] == matchValue);
+      list.insert(0, entry);
+      if (list.length > _maxRecents) {
+        list.removeRange(_maxRecents, list.length);
+      }
+      await prefs.setString(_recentsKey, jsonEncode(list));
     } catch (_) {}
   }
 }

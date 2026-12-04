@@ -1,4 +1,5 @@
 import 'package:flexiyo/models/conversation.dart';
+import 'package:flexiyo/models/message.dart';
 import 'package:flexiyo/widgets/conversation/avatar.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -35,7 +36,7 @@ class ChatTile extends StatelessWidget {
     final tt = Theme.of(context).textTheme;
 
     final hasUnread = conversation.unreadCount > 0;
-    final preview = conversation.lastMessagePreview;
+    final preview = Message.formatPreview(conversation.lastMessagePreview);
     final timestamp = conversation.lastMessageAt;
 
     return InkWell(

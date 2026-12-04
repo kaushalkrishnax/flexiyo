@@ -16,7 +16,7 @@ class AppPopupMenu {
     required Offset tapPosition,
     required VoidCallback onReply,
     VoidCallback? onEdit,
-    required VoidCallback onCopy,
+    VoidCallback? onCopy,
     VoidCallback? onUnsend,
     required VoidCallback onDeleteForMe,
     ValueChanged<String>? onReact,
@@ -219,7 +219,7 @@ class _MessageMenuOverlay extends StatelessWidget {
   final Offset tapPosition;
   final VoidCallback onReply;
   final VoidCallback? onEdit;
-  final VoidCallback onCopy;
+  final VoidCallback? onCopy;
   final VoidCallback? onUnsend;
   final VoidCallback onDeleteForMe;
   final ValueChanged<String>? onReact;
@@ -236,11 +236,14 @@ class _MessageMenuOverlay extends StatelessWidget {
     final screen = MediaQuery.sizeOf(context);
 
     final showEdit = isMine && onEdit != null && message.isEditEligible;
+    final showCopy =
+        onCopy != null && !message.isMedia && !message.isGifOrSticker;
     final showUnsend = isMine && onUnsend != null;
     const reactionBarWidth = 290.0;
     const menuWidth = 216.0;
     const reactionBarHeight = 56.0;
-    final actionCount = 3 + (showEdit ? 1 : 0) + (showUnsend ? 1 : 0);
+    final actionCount =
+        2 + (showEdit ? 1 : 0) + (showCopy ? 1 : 0) + (showUnsend ? 1 : 0);
     final menuHeight = actionCount * 48.0 + 52.0;
     final totalHeight = reactionBarHeight + 12.0 + menuHeight;
 
@@ -392,15 +395,16 @@ class _MessageMenuOverlay extends StatelessWidget {
                             },
                             isDark: isDark,
                           ),
-                        _ActionRow(
-                          label: 'Copy',
-                          icon: HugeIcons.strokeRoundedCopy01,
-                          onTap: () {
-                            Navigator.of(context).pop();
-                            onCopy();
-                          },
-                          isDark: isDark,
-                        ),
+                        if (showCopy)
+                          _ActionRow(
+                            label: 'Copy',
+                            icon: HugeIcons.strokeRoundedCopy01,
+                            onTap: () {
+                              Navigator.of(context).pop();
+                              onCopy!();
+                            },
+                            isDark: isDark,
+                          ),
                         if (showUnsend)
                           _ActionRow(
                             label: 'Unsend',

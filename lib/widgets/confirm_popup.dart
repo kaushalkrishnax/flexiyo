@@ -54,7 +54,7 @@ class ConfirmPopup extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final surface = cs.surface;
+    final surface = cs.surfaceContainerHigh;
     final titleColor = cs.onSurface;
     final bodyColor = cs.onSurfaceVariant;
     final dividerColor = cs.outlineVariant;

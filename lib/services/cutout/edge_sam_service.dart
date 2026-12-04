@@ -63,8 +63,8 @@ EdgeSamPreprocessed _preprocessSync(Uint8List rawBytes) {
   }
   decoded = img.bakeOrientation(decoded);
 
-  // Cap huge camera photos to 1440px max edge for crisp stickers + fast post-process
-  const maxWorkEdge = 1440;
+  // Cap working resolution to 1024px (matches EdgeSAM encoder input, keeps mobile RAM low)
+  const maxWorkEdge = 1024;
   if (math.max(decoded.width, decoded.height) > maxWorkEdge) {
     if (decoded.width >= decoded.height) {
       decoded = img.copyResize(
@@ -155,31 +155,51 @@ class EdgeSamService {
   final OnnxRuntime _ort = OnnxRuntime();
   OrtSession? _encoder;
   OrtSession? _decoder;
-  Future<void>? _initFuture;
+  Future<void>? _encoderInitFuture;
+  Future<void>? _decoderInitFuture;
 
-  Future<void> ensureLoaded() {
-    if (_encoder != null && _decoder != null) return Future.value();
-    if (_initFuture != null) return _initFuture!;
-    final future = _loadSessions();
-    _initFuture = future;
+  OrtSessionOptions? get _sessionOptions => kIsWeb
+      ? null
+      : OrtSessionOptions(
+          intraOpNumThreads: 2,
+          interOpNumThreads: 1,
+          useArena: false,
+        );
+
+  Future<void> ensureEncoderLoaded() {
+    if (_encoder != null) return Future.value();
+    if (_encoderInitFuture != null) return _encoderInitFuture!;
+    final future = () async {
+      await CutoutModelManager.instance.initialize();
+      final encPath = await CutoutModelManager.instance.getEncoderPath();
+      _encoder = await _ort.createSession(encPath, options: _sessionOptions);
+    }();
+    _encoderInitFuture = future;
     return future.whenComplete(() {
-      if (_initFuture == future) {
-        _initFuture = null;
+      if (_encoderInitFuture == future) {
+        _encoderInitFuture = null;
       }
     });
   }
 
-  Future<void> _loadSessions() async {
-    await CutoutModelManager.instance.initialize();
-    final encPath = await CutoutModelManager.instance.getEncoderPath();
-    final decPath = await CutoutModelManager.instance.getDecoderPath();
-
-    _encoder = await _ort.createSession(encPath);
-    _decoder = await _ort.createSession(decPath);
+  Future<void> ensureDecoderLoaded() {
+    if (_decoder != null) return Future.value();
+    if (_decoderInitFuture != null) return _decoderInitFuture!;
+    final future = () async {
+      await CutoutModelManager.instance.initialize();
+      final decPath = await CutoutModelManager.instance.getDecoderPath();
+      _decoder = await _ort.createSession(decPath, options: _sessionOptions);
+    }();
+    _decoderInitFuture = future;
+    return future.whenComplete(() {
+      if (_decoderInitFuture == future) {
+        _decoderInitFuture = null;
+      }
+    });
   }
 
   Future<EdgeSamEncodedImage> encodeImageBytes(Uint8List rawBytes) async {
-    await ensureLoaded();
+    await ensureEncoderLoaded();
     final preprocessed = kIsWeb
         ? _preprocessSync(rawBytes)
         : await Isolate.run(() => _preprocessSync(rawBytes));
@@ -206,7 +226,7 @@ class EdgeSamService {
     List<Offset> polygon1024, {
     List<SamPointPrompt> extraPoints1024 = const [],
   }) async {
-    await ensureLoaded();
+    await ensureDecoderLoaded();
     final decoder = _decoder!;
     final prompts = PromptGeometry.buildSamPrompts(
       polygon1024,

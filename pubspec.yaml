@@ -70,6 +70,7 @@ dependencies:
   mobile_scanner: ^7.5.0
   webview_flutter: ^4.10.0
   flutter_onnxruntime: ^1.10.0
+  image_picker: ^1.2.4
 
 dev_dependencies:
   flutter_test:

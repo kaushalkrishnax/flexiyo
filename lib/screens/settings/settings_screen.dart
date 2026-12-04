@@ -134,6 +134,15 @@ class SettingsScreen extends ConsumerWidget {
                   enabled: isReady,
                   onTap: isReady
                       ? () async {
+                          final confirmed = await ConfirmPopup.show(
+                            context,
+                            title: 'Delete Cutout Pack?',
+                            message:
+                                'This removes the ~38 MB on-device EdgeSAM cutout models. You can re-download them anytime.',
+                            confirmLabel: 'Delete',
+                            cancelLabel: 'Cancel',
+                          );
+                          if (!confirmed || !context.mounted) return;
                           await EdgeSamService.instance.disposeSessions();
                           await CutoutModelManager.instance.deletePack();
                           if (!context.mounted) return;

@@ -80,6 +80,16 @@ class Message {
   /// True when this message carries a camera/gallery image or voice note.
   bool get isMedia => mediaRef != null;
   bool get isVoiceMedia => mediaRef?.kind == MediaKind.voice;
+  bool get isGifOrSticker => gifRef != null;
+
+  static String? formatPreview(String? text) {
+    if (text == null) return null;
+    final media = MediaRef.parse(text);
+    if (media != null) return media.label;
+    final gif = KlipyGif.tryParsePayload(text);
+    if (gif != null) return gif.previewLabel;
+    return text;
+  }
 
   /// Returns true if the message is past its expiry time.
   bool get isExpired => expiresAt != null && DateTime.now().isAfter(expiresAt!);

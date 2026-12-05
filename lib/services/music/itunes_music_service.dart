@@ -219,6 +219,8 @@ class MusicPlaybackState {
   final String? trackId;
   final bool isPlaying;
   final bool isLoading;
+
+  bool get isActive => isPlaying || isLoading;
 }
 
 class MusicPlaybackController {
@@ -226,19 +228,25 @@ class MusicPlaybackController {
     _player.onPlayerStateChanged.listen((s) {
       final cur = state.value;
       if (s == PlayerState.completed || s == PlayerState.stopped) {
-        state.value = const MusicPlaybackState();
+        if (cur.trackId != null && !cur.isLoading) {
+          state.value = const MusicPlaybackState();
+        }
       } else if (s == PlayerState.playing) {
-        state.value = MusicPlaybackState(
-          trackId: cur.trackId,
-          isPlaying: true,
-          isLoading: false,
-        );
+        if (cur.trackId != null) {
+          state.value = MusicPlaybackState(
+            trackId: cur.trackId,
+            isPlaying: true,
+            isLoading: false,
+          );
+        }
       } else if (s == PlayerState.paused) {
-        state.value = MusicPlaybackState(
-          trackId: cur.trackId,
-          isPlaying: false,
-          isLoading: false,
-        );
+        if (cur.trackId != null) {
+          state.value = MusicPlaybackState(
+            trackId: cur.trackId,
+            isPlaying: false,
+            isLoading: false,
+          );
+        }
       }
     });
   }
@@ -248,18 +256,60 @@ class MusicPlaybackController {
   final AudioPlayer _player = AudioPlayer();
   final ValueNotifier<MusicPlaybackState> state =
       ValueNotifier<MusicPlaybackState>(const MusicPlaybackState());
+  int _playSeq = 0;
+
+  /// Plays [track] from 0:00, restarting if it is already loaded.
+  Future<void> playOrRestart(MusicTrackRef track) async {
+    final cur = state.value;
+    if (cur.trackId == track.trackId && !cur.isLoading) {
+      try {
+        await _player.seek(Duration.zero);
+        await _player.resume();
+        state.value = MusicPlaybackState(
+          trackId: track.trackId,
+          isPlaying: true,
+          isLoading: false,
+        );
+        return;
+      } catch (_) {}
+    }
+    await _startTrack(track);
+  }
 
   Future<void> togglePlay(MusicTrackRef track) async {
     final cur = state.value;
-    if (cur.trackId == track.trackId && cur.isPlaying) {
-      await _player.pause();
-      return;
-    }
-    if (cur.trackId == track.trackId && !cur.isPlaying && !cur.isLoading) {
-      await _player.resume();
-      return;
+    if (cur.trackId == track.trackId) {
+      if (cur.isActive) {
+        _playSeq++;
+        state.value = MusicPlaybackState(
+          trackId: track.trackId,
+          isPlaying: false,
+          isLoading: false,
+        );
+        try {
+          await _player.pause();
+        } catch (_) {}
+        return;
+      }
+      state.value = MusicPlaybackState(
+        trackId: track.trackId,
+        isPlaying: true,
+        isLoading: false,
+      );
+      try {
+        await _player.resume();
+        return;
+      } catch (_) {
+        await _startTrack(track);
+        return;
+      }
     }
 
+    await _startTrack(track);
+  }
+
+  Future<void> _startTrack(MusicTrackRef track) async {
+    final seq = ++_playSeq;
     state.value = MusicPlaybackState(
       trackId: track.trackId,
       isPlaying: false,
@@ -268,8 +318,10 @@ class MusicPlaybackController {
 
     try {
       await _player.stop();
+      if (seq != _playSeq) return;
       final cachedPath =
           !kIsWeb ? await getCachedPreviewFilePath(track.trackId) : null;
+      if (seq != _playSeq) return;
       if (cachedPath != null) {
         await _player.play(DeviceFileSource(cachedPath));
       } else {
@@ -278,12 +330,22 @@ class MusicPlaybackController {
           unawaited(cachePreviewAudio(track.trackId, track.previewUrl));
         }
       }
+      if (seq == _playSeq) {
+        state.value = MusicPlaybackState(
+          trackId: track.trackId,
+          isPlaying: true,
+          isLoading: false,
+        );
+      }
     } catch (_) {
-      state.value = const MusicPlaybackState();
+      if (seq == _playSeq) {
+        state.value = const MusicPlaybackState();
+      }
     }
   }
 
   Future<void> stop() async {
+    _playSeq++;
     try {
       await _player.stop();
     } catch (_) {}

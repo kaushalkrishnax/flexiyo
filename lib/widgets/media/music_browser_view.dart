@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flexiyo/services/music/itunes_music_service.dart';
+import 'package:flexiyo/widgets/conversation/skeleton.dart';
 import 'package:flexiyo/widgets/media/compact_search_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:image/image.dart' as img;
@@ -12,10 +13,12 @@ class MusicBrowserView extends StatefulWidget {
     super.key,
     required this.onBack,
     required this.onSend,
+    this.onSearchFocus,
   });
 
   final VoidCallback onBack;
   final ValueChanged<MusicTrackRef> onSend;
+  final VoidCallback? onSearchFocus;
 
   @override
   State<MusicBrowserView> createState() => _MusicBrowserViewState();
@@ -25,6 +28,7 @@ class _MusicBrowserViewState extends State<MusicBrowserView> {
   final _service = ItunesMusicService();
   final _playback = MusicPlaybackController.instance;
   final _searchController = TextEditingController();
+  final _searchFocus = FocusNode();
   Timer? _debounce;
 
   static const _vibeCategories = [
@@ -37,7 +41,6 @@ class _MusicBrowserViewState extends State<MusicBrowserView> {
   ];
 
   String _selectedCategory = 'Trending';
-  ItunesSearchFilter? _searchFilter;
   List<MusicTrackRef> _tracks = const [];
   MusicTrackRef? _selectedTrack;
   Color _miniPlayerTint = const Color(0xFF3E1826);
@@ -47,11 +50,15 @@ class _MusicBrowserViewState extends State<MusicBrowserView> {
   @override
   void initState() {
     super.initState();
+    _searchFocus.addListener(() {
+      if (_searchFocus.hasFocus) widget.onSearchFocus?.call();
+    });
     _loadCategory('Trending');
   }
 
   @override
   void dispose() {
+    _searchFocus.dispose();
     _debounce?.cancel();
     _searchController.dispose();
     super.dispose();
@@ -92,7 +99,6 @@ class _MusicBrowserViewState extends State<MusicBrowserView> {
     setState(() {});
     final trimmed = value.trim();
     if (trimmed.isEmpty) {
-      setState(() => _searchFilter = null);
       _loadCategory(_selectedCategory);
       return;
     }
@@ -101,13 +107,20 @@ class _MusicBrowserViewState extends State<MusicBrowserView> {
     });
   }
 
+  void _clearSearch() {
+    _debounce?.cancel();
+    _searchController.clear();
+    setState(() {});
+    _loadCategory(_selectedCategory);
+  }
+
   Future<void> _runSearch(String query) async {
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      final results = await _service.search(query, filter: _searchFilter);
+      final results = await _service.search(query);
       if (!mounted) return;
       setState(() {
         _tracks = results;
@@ -126,7 +139,7 @@ class _MusicBrowserViewState extends State<MusicBrowserView> {
     setState(() => _selectedTrack = track);
     unawaited(_extractDominantTint(track.coverUrl, track.trackId));
     unawaited(_service.recordRecent(track));
-    await _playback.togglePlay(track);
+    await _playback.playOrRestart(track);
   }
 
   Future<void> _extractDominantTint(String coverUrl, String trackId) async {
@@ -168,118 +181,93 @@ class _MusicBrowserViewState extends State<MusicBrowserView> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final isTyping = _searchController.text.trim().isNotEmpty;
+    final fg = isDark ? Colors.white : Colors.black;
+    final isTyping = _searchController.text.isNotEmpty;
 
     return Column(
       children: [
-        // Top header: < Back + centered "Music"
+        // Top header: < Back + centered "Music" without overlap
         SizedBox(
-          height: 40,
-          child: Stack(
-            alignment: Alignment.center,
+          height: 44,
+          child: Row(
             children: [
-              Positioned(
-                left: 4,
+              SizedBox(
+                width: 48,
                 child: IconButton(
                   onPressed: widget.onBack,
-                  icon: const Icon(Icons.chevron_left_rounded, size: 28),
+                  padding: EdgeInsets.zero,
+                  icon: Icon(Icons.chevron_left_rounded, size: 28, color: fg),
                   tooltip: 'Back to stickers',
                 ),
               ),
-              Text(
-                'Music',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                  color: cs.onSurface,
+              Expanded(
+                child: Center(
+                  child: Text(
+                    'Music',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: fg,
+                    ),
+                  ),
                 ),
               ),
+              const SizedBox(width: 48),
             ],
           ),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(14, 4, 14, 10),
-          child: CompactSearchBar(
-            controller: _searchController,
-            hintText: 'Search...',
-            onChanged: _onQueryChanged,
-            onClear: () {
-              setState(() => _searchFilter = null);
-              _loadCategory(_selectedCategory);
-            },
+          child: Row(
+            children: [
+              if (isTyping) ...[
+                IconButton(
+                  onPressed: _clearSearch,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(Icons.arrow_back_rounded, size: 22, color: fg),
+                  tooltip: 'Clear search',
+                ),
+                const SizedBox(width: 6),
+              ],
+              Expanded(
+                child: CompactSearchBar(
+                  controller: _searchController,
+                  focusNode: _searchFocus,
+                  hintText: 'Search...',
+                  onChanged: _onQueryChanged,
+                  onClear: _clearSearch,
+                ),
+              ),
+            ],
           ),
         ),
-        // Filter pills when typing (Artist / Title) or Vibe pills when idle
-        SizedBox(
-          height: 34,
-          child: isTyping
-              ? ListView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  children: [
-                    _FilterPill(
-                      label: 'Artist',
-                      selected: _searchFilter == ItunesSearchFilter.artist,
-                      isDark: isDark,
-                      onTap: () {
-                        setState(() {
-                          _searchFilter =
-                              _searchFilter == ItunesSearchFilter.artist
-                                  ? null
-                                  : ItunesSearchFilter.artist;
-                        });
-                        _runSearch(_searchController.text.trim());
-                      },
-                    ),
-                    const SizedBox(width: 8),
-                    _FilterPill(
-                      label: 'Title',
-                      selected: _searchFilter == ItunesSearchFilter.title,
-                      isDark: isDark,
-                      onTap: () {
-                        setState(() {
-                          _searchFilter =
-                              _searchFilter == ItunesSearchFilter.title
-                                  ? null
-                                  : ItunesSearchFilter.title;
-                        });
-                        _runSearch(_searchController.text.trim());
-                      },
-                    ),
-                  ],
-                )
-              : ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  itemCount: _vibeCategories.length,
-                  separatorBuilder: (_, __) => const SizedBox(width: 8),
-                  itemBuilder: (context, index) {
-                    final cat = _vibeCategories[index];
-                    final selected = _selectedCategory == cat;
-                    return _FilterPill(
-                      label: cat,
-                      selected: selected,
-                      isDark: isDark,
-                      onTap: () {
-                        if (cat == 'Trending' || cat == 'Recents') {
-                          _loadCategory(cat);
-                        } else {
-                          _searchController.text = cat;
-                          _searchController.selection =
-                              TextSelection.fromPosition(
-                            TextPosition(offset: cat.length),
-                          );
-                          _onQueryChanged(cat);
-                        }
-                      },
-                    );
-                  },
-                ),
-        ),
-        const SizedBox(height: 8),
+        if (!isTyping) ...[
+          SizedBox(
+            height: 34,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              itemCount: _vibeCategories.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 8),
+              itemBuilder: (context, index) {
+                final cat = _vibeCategories[index];
+                final selected = _selectedCategory == cat;
+                return _FilterPill(
+                  label: cat,
+                  selected: selected,
+                  isDark: isDark,
+                  onTap: () => _loadCategory(cat),
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 8),
+        ],
         Expanded(
           child: _loading
-              ? const Center(child: CircularProgressIndicator())
+              ? const _MusicSkeletonList()
               : _error != null
                   ? Center(
                       child: Padding(
@@ -308,12 +296,15 @@ class _MusicBrowserViewState extends State<MusicBrowserView> {
                               itemCount: _tracks.length,
                               itemBuilder: (context, index) {
                                 final track = _tracks[index];
+                                final isSelected =
+                                    _selectedTrack?.trackId == track.trackId;
                                 final isCurrent = pb.trackId == track.trackId;
-                                final isPlaying = isCurrent && pb.isPlaying;
+                                final isActive = isCurrent && pb.isActive;
                                 return _TrackRow(
                                   track: track,
+                                  isSelected: isSelected,
                                   isCurrent: isCurrent,
-                                  isPlaying: isPlaying,
+                                  isPlaying: isActive,
                                   onTap: () => _onTrackTap(track),
                                 );
                               },
@@ -326,11 +317,11 @@ class _MusicBrowserViewState extends State<MusicBrowserView> {
             valueListenable: _playback.state,
             builder: (context, pb, _) {
               final track = _selectedTrack!;
-              final isPlaying = pb.trackId == track.trackId && pb.isPlaying;
+              final isActive = pb.trackId == track.trackId && pb.isActive;
               return _MiniPlayerBar(
                 track: track,
                 tint: _miniPlayerTint,
-                isPlaying: isPlaying,
+                isPlaying: isActive,
                 onTogglePlay: () => _playback.togglePlay(track),
                 onSend: () {
                   _playback.stop();
@@ -395,12 +386,14 @@ class _FilterPill extends StatelessWidget {
 class _TrackRow extends StatelessWidget {
   const _TrackRow({
     required this.track,
+    required this.isSelected,
     required this.isCurrent,
     required this.isPlaying,
     required this.onTap,
   });
 
   final MusicTrackRef track;
+  final bool isSelected;
   final bool isCurrent;
   final bool isPlaying;
   final VoidCallback onTap;
@@ -408,13 +401,22 @@ class _TrackRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final activeBlue = const Color(0xFF38BDF8);
+    const activeBlue = Color(0xFF38BDF8);
+    const highlightAccent = Color(0xFFE1306C);
 
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(10),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 7),
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 1.5),
+      decoration: BoxDecoration(
+        color: isSelected
+            ? highlightAccent.withValues(alpha: 0.14)
+            : Colors.transparent,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
         child: Row(
           children: [
             ClipRRect(
@@ -489,6 +491,7 @@ class _TrackRow extends StatelessWidget {
               ),
             ),
           ],
+        ),
         ),
       ),
     );
@@ -699,6 +702,41 @@ class _MiniPlayerBar extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _MusicSkeletonList extends StatelessWidget {
+  const _MusicSkeletonList();
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+      itemCount: 7,
+      itemBuilder: (context, index) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 7),
+        child: Row(
+          children: [
+            SkeletonBox(
+              width: 48,
+              height: 48,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            const SizedBox(width: 12),
+            const Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SkeletonBox(width: 150, height: 13),
+                  SizedBox(height: 6),
+                  SkeletonBox(width: 105, height: 11),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

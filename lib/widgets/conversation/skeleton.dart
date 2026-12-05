@@ -51,6 +51,7 @@ class _SkeletonState extends State<_Skeleton>
             color: fillColor,
             borderRadius: widget.borderRadius ?? BorderRadius.circular(8),
           ),
+          child: widget.child,
         ),
       ),
     );

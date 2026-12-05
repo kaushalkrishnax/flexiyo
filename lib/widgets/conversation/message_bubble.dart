@@ -4,6 +4,7 @@ import 'package:flexiyo/services/cutout/local_sticker_store.dart';
 import 'package:flexiyo/services/cutout/sticker_cutout_service.dart';
 import 'package:flexiyo/widgets/conversation/avatar.dart';
 import 'package:flexiyo/widgets/conversation/message_effects.dart';
+import 'package:flexiyo/widgets/conversation/skeleton.dart';
 import 'package:flexiyo/widgets/media/media_image_bubble.dart';
 import 'package:flexiyo/widgets/media/media_voice_bubble.dart';
 import 'package:flexiyo/widgets/media/vinyl_music_card.dart';
@@ -127,7 +128,17 @@ class MessageBubble extends StatelessWidget {
     required double maxWidth,
     required bool isDark,
   }) {
-    final quoteText = replied.mediaRef?.label ?? replied.decryptedText ?? '';
+    final quoteText = replied.replyPreviewLabel;
+    final List<List<dynamic>>? quoteIcon;
+    if (replied.musicRef != null) {
+      quoteIcon = HugeIcons.strokeRoundedMusicNote01;
+    } else if (replied.stickerRef != null || (replied.gifRef?.isSticker ?? false)) {
+      quoteIcon = HugeIcons.strokeRoundedSticker;
+    } else if (replied.gifRef != null) {
+      quoteIcon = HugeIcons.strokeRoundedGif01;
+    } else {
+      quoteIcon = null;
+    }
 
     final quoteBg = isMine
         ? const Color(0xFF1572DB).withValues(alpha: 0.38)
@@ -146,15 +157,34 @@ class MessageBubble extends StatelessWidget {
         color: quoteBg,
         borderRadius: BorderRadius.circular(24),
       ),
-      child: Text(
-        quoteText.isEmpty ? 'Message' : quoteText,
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-        style: Theme.of(context)
-            .textTheme
-            .bodyMedium
-            ?.copyWith(color: quoteTextColor),
-      ),
+      child: quoteIcon != null
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                HugeIcon(icon: quoteIcon, size: 15, color: quoteTextColor),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    quoteText,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context)
+                        .textTheme
+                        .bodyMedium
+                        ?.copyWith(color: quoteTextColor),
+                  ),
+                ),
+              ],
+            )
+          : Text(
+              quoteText.isEmpty ? 'Message' : quoteText,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context)
+                  .textTheme
+                  .bodyMedium
+                  ?.copyWith(color: quoteTextColor),
+            ),
     );
   }
 
@@ -268,13 +298,10 @@ class MessageBubble extends StatelessWidget {
                         loadingBuilder: (ctx, child, progress) =>
                             progress == null
                                 ? child
-                                : const SizedBox(
+                                : SkeletonBox(
                                     width: 120,
                                     height: 120,
-                                    child: Center(
-                                      child: CircularProgressIndicator(
-                                          strokeWidth: 2),
-                                    ),
+                                    borderRadius: BorderRadius.circular(14),
                                   ),
                         errorBuilder: (_, __, ___) => const SizedBox(
                           width: 120,
@@ -302,14 +329,10 @@ class MessageBubble extends StatelessWidget {
                             loadingBuilder: (ctx, child, progress) =>
                                 progress == null
                                     ? child
-                                    : Container(
+                                    : SkeletonBox(
                                         width: 200,
                                         height: 150,
-                                        color: cs.surfaceContainerHighest,
-                                        child: const Center(
-                                          child: CircularProgressIndicator(
-                                              strokeWidth: 2),
-                                        ),
+                                        borderRadius: _bubbleRadius(),
                                       ),
                             errorBuilder: (_, __, ___) => Container(
                               width: 200,

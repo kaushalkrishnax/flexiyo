@@ -32,7 +32,6 @@ class ChatsScreen extends ConsumerStatefulWidget {
 class _ChatsScreenState extends ConsumerState<ChatsScreen>
     with WidgetsBindingObserver {
   String? _cryptoWarmupUserId;
-  String _selectedTab = 'recents';
   String _searchQuery = '';
   final _searchController = TextEditingController();
   final _searchFocus = FocusNode();
@@ -63,8 +62,9 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState lifecycle) {
+    // Inbox WebSocket already streams updates; avoid polling conversations on every window focus.
     if (lifecycle == AppLifecycleState.resumed) {
-      ref.read(chatsProvider.notifier).load(forceRefresh: true);
+      ref.read(chatsProvider.notifier).load();
     }
   }
 
@@ -152,15 +152,20 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
     );
     final hasActivityBadge = totalUnread > 0 || chatsState.requestCount > 0;
 
+    final isSearching = _searchQuery.trim().isNotEmpty;
     final conversations = chatsState.conversations.where((conv) {
-      if (_searchQuery.isEmpty) return true;
-      return conv.otherUsername
-          .toLowerCase()
-          .contains(_searchQuery.toLowerCase());
+      if (isSearching) {
+        return conv.otherUsername
+            .toLowerCase()
+            .contains(_searchQuery.toLowerCase());
+      }
+      // Initiated chats without messages live in the top avatar rail only.
+      return conv.lastMessageAt != null || conv.lastMessagePreview != null;
     }).toList();
 
-    final isSearching = _searchQuery.trim().isNotEmpty;
-    final friendIds = {for (final conv in conversations) conv.otherUserId};
+    final friendIds = {
+      for (final conv in chatsState.conversations) conv.otherUserId,
+    };
     final userResults = isSearching
         ? _userResults
             .where((user) => user.id != userId && !friendIds.contains(user.id))
@@ -284,7 +289,7 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
               ),
               SliverToBoxAdapter(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
                   child: CompactSearchBar(
                     controller: _searchController,
                     focusNode: _searchFocus,
@@ -296,7 +301,7 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
               if (_searchQuery.isEmpty)
                 SliverToBoxAdapter(
                   child: Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.only(top: 6, bottom: 10),
                     child: _NotesRail(
                       myUsername: authState.user?.username ?? 'You',
                       conversations: chatsState.conversations,
@@ -308,20 +313,16 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
               if (_searchQuery.isEmpty)
                 SliverToBoxAdapter(
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
                     child: Row(
                       children: [
-                        _FilterTab(
-                          label: 'Recents',
-                          isSelected: _selectedTab == 'recents',
-                          onTap: () => setState(() => _selectedTab = 'recents'),
-                        ),
-                        const SizedBox(width: 24),
-                        _FilterTab(
-                          label: 'Personal',
-                          isSelected: _selectedTab == 'personal',
-                          onTap: () =>
-                              setState(() => _selectedTab = 'personal'),
+                        Text(
+                          'Messages',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: isDark ? Colors.white : Colors.black,
+                          ),
                         ),
                         const Spacer(),
                         GestureDetector(
@@ -650,26 +651,26 @@ class _NotesRail extends StatelessWidget {
     final labelColor = isDark ? Colors.white70 : Colors.black87;
 
     return SizedBox(
-      height: 104,
+      height: 112,
       child: ListView.separated(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
         scrollDirection: Axis.horizontal,
         itemCount: 1 + conversations.length,
         separatorBuilder: (_, __) => const SizedBox(width: 14),
         itemBuilder: (context, index) {
           if (index == 0) {
             return SizedBox(
-              width: 72,
+              width: 78,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Stack(
                     clipBehavior: Clip.none,
                     children: [
-                      UserAvatar(username: myUsername, radius: 29),
+                      UserAvatar(username: myUsername, radius: 34),
                       Positioned(
-                        top: -3,
-                        left: -3,
+                        top: -2,
+                        left: -2,
                         child: Container(
                           width: 24,
                           height: 24,
@@ -716,11 +717,11 @@ class _NotesRail extends StatelessWidget {
           return GestureDetector(
             onTap: () => onSelectConversation(conv),
             child: SizedBox(
-              width: 72,
+              width: 78,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  UserAvatar(username: conv.otherUsername, radius: 29),
+                  UserAvatar(username: conv.otherUsername, radius: 34),
                   const SizedBox(height: 6),
                   Text(
                     conv.otherUsername,
@@ -738,55 +739,6 @@ class _NotesRail extends StatelessWidget {
             ),
           );
         },
-      ),
-    );
-  }
-}
-
-class _FilterTab extends StatelessWidget {
-  const _FilterTab({
-    required this.label,
-    required this.isSelected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool isSelected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final activeColor = isDark ? Colors.white : Colors.black;
-    final inactiveColor = isDark ? Colors.white54 : Colors.black45;
-
-    return GestureDetector(
-      onTap: onTap,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 15,
-              fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
-              color: isSelected ? activeColor : inactiveColor,
-            ),
-          ),
-          const SizedBox(height: 4),
-          if (isSelected)
-            Container(
-              height: 2,
-              width: 32,
-              decoration: BoxDecoration(
-                color: activeColor,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            )
-          else
-            const SizedBox(height: 2),
-        ],
       ),
     );
   }

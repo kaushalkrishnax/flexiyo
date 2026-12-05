@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/images/app_icon.png" alt="Flexiyo app icon" width="104" height="104" />
+<img src="assets/images/logo.png" alt="Flexiyo app icon" width="104" height="104" />
 
 # Flexiyo
 

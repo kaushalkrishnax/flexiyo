@@ -58,6 +58,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
   bool _atBottom = true;
   bool _recordingVoice = false;
   bool _showMediaDrawer = false;
+  bool _mediaDrawerExpanded = false;
   final Set<String> _inFlightStickerIds = <String>{};
   String? _selectedEffectId;
   final Set<String> _unseenMessageIds = <String>{};
@@ -669,6 +670,18 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
 
   @override
   Widget build(BuildContext context) {
+    // Re-initialize if auth finishes loading after direct /chats/:id navigation on Web.
+    ref.listen<String?>(
+      authProvider.select((a) => a.user?.id),
+      (prev, next) {
+        if (next != null && next.isNotEmpty && next != prev) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _initConversation();
+          });
+        }
+      },
+    );
+
     final conversationState =
         ref.watch(conversationProvider(widget.conversationId));
     final authState = ref.watch(authProvider);
@@ -730,10 +743,16 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
       canPop: !_showMediaDrawer,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop && _showMediaDrawer) {
-          setState(() => _showMediaDrawer = false);
+          setState(() {
+            _showMediaDrawer = false;
+            _mediaDrawerExpanded = false;
+          });
         }
       },
-      child: Scaffold(
+      child: Stack(
+        children: [
+          Scaffold(
+      resizeToAvoidBottomInset: !_showMediaDrawer,
       backgroundColor: colorScheme.surface,
       appBar: _buildAppBar(context, conversationState, colorScheme),
       body: SafeArea(
@@ -1163,14 +1182,13 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
                 },
               ),
             AnimatedSize(
-              duration: const Duration(milliseconds: 220),
+              duration: const Duration(milliseconds: 200),
               curve: Curves.easeOutCubic,
               child: _showMediaDrawer &&
+                      !_mediaDrawerExpanded &&
                       ref.read(authProvider).user != null
-                  ? KlipyMediaDrawer(
-                      userId: ref.read(authProvider).user!.id,
-                      onPicked: _handleMediaDrawerPick,
-                      onClose: () => setState(() => _showMediaDrawer = false),
+                  ? SizedBox(
+                      height: MediaQuery.sizeOf(context).height * 0.50,
                     )
                   : const SizedBox.shrink(),
             ),
@@ -1178,6 +1196,27 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
         ),
       ),
     ),
+          if (_showMediaDrawer && ref.read(authProvider).user != null)
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: Material(
+                type: MaterialType.transparency,
+                child: KlipyMediaDrawer(
+                  userId: ref.read(authProvider).user!.id,
+                  onPicked: _handleMediaDrawerPick,
+                  onExpandedChanged: (expanded) =>
+                      setState(() => _mediaDrawerExpanded = expanded),
+                  onClose: () => setState(() {
+                    _showMediaDrawer = false;
+                    _mediaDrawerExpanded = false;
+                  }),
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 
@@ -1604,10 +1643,18 @@ class _ReplyBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final text = message.mediaRef?.label ??
-        message.decryptedText ??
-        message.encryptedPayload ??
-        'Message';
+    final text = message.replyPreviewLabel;
+    final List<List<dynamic>>? icon;
+    if (message.musicRef != null) {
+      icon = HugeIcons.strokeRoundedMusicNote01;
+    } else if (message.stickerRef != null ||
+        (message.gifRef?.isSticker ?? false)) {
+      icon = HugeIcons.strokeRoundedSticker;
+    } else if (message.gifRef != null) {
+      icon = HugeIcons.strokeRoundedGif01;
+    } else {
+      icon = null;
+    }
     final isDark = Theme.of(context).brightness == Brightness.dark;
     // Neutral surface: the themed container colors carry a pink tint from
     // the app seed color, which reads badly behind "Replying to …".
@@ -1639,15 +1686,39 @@ class _ReplyBanner extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 1),
-                Text(
-                  text,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: colorScheme.onSurfaceVariant,
+                if (icon != null)
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      HugeIcon(
+                        icon: icon,
+                        size: 14,
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                      const SizedBox(width: 5),
+                      Flexible(
+                        child: Text(
+                          text,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    ],
+                  )
+                else
+                  Text(
+                    text,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: colorScheme.onSurfaceVariant,
+                    ),
                   ),
-                ),
               ],
             ),
           ),

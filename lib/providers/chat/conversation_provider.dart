@@ -183,6 +183,40 @@ class ConversationNotifier extends StateNotifier<ConversationState> {
       };
       final hydratedMessages = [...state.messages];
 
+      final serverIds = {for (final m in messages) m.id};
+      final oldestServerCreatedAt = messages.isEmpty
+          ? null
+          : messages
+              .map((m) => m.createdAt)
+              .reduce((a, b) => a.isBefore(b) ? a : b);
+      final serverExhaustedHistory = messages.length < 10;
+
+      // Remove locally cached messages that were unsent/deleted on the server
+      // while offline so the local DB stays consistent with backend state.
+      final staleMessages = <Message>[];
+      hydratedMessages.removeWhere((cached) {
+        if (cached.status == MessageStatus.sending ||
+            cached.status == MessageStatus.failed) {
+          return false;
+        }
+        if (serverIds.contains(cached.id)) return false;
+        final withinSyncedWindow = serverExhaustedHistory ||
+            (oldestServerCreatedAt != null &&
+                !cached.createdAt.isBefore(oldestServerCreatedAt));
+        if (withinSyncedWindow) {
+          staleMessages.add(cached);
+          return true;
+        }
+        return false;
+      });
+      for (final stale in staleMessages) {
+        unawaited(LocalDb.instance.deleteMessage(stale.id));
+        final mediaId = stale.mediaRef?.id;
+        if (mediaId != null) {
+          unawaited(_ref.read(mediaServiceProvider).purgeLocal(mediaId));
+        }
+      }
+
       for (final msg in messages) {
         Message hydrated;
         try {
@@ -274,6 +308,34 @@ class ConversationNotifier extends StateNotifier<ConversationState> {
       };
 
       final crypto = _ref.read(conversationCryptoProvider);
+
+      if (remoteFetchSucceeded) {
+        final remoteIds = {for (final m in remoteMessages) m.id};
+        final oldestRemoteAt = remoteMessages.isEmpty
+            ? null
+            : remoteMessages
+                .map((m) => m.createdAt)
+                .reduce((a, b) => a.isBefore(b) ? a : b);
+        final exhausted = remoteMessages.length < 10;
+        final staleIds = <String>[];
+        olderById.removeWhere((id, msg) {
+          if (msg.status == MessageStatus.sending ||
+              msg.status == MessageStatus.failed) {
+            return false;
+          }
+          if (remoteIds.contains(id)) return false;
+          final inSyncedRange = exhausted ||
+              (oldestRemoteAt != null && !msg.createdAt.isBefore(oldestRemoteAt));
+          if (inSyncedRange) {
+            staleIds.add(id);
+            return true;
+          }
+          return false;
+        });
+        for (final id in staleIds) {
+          unawaited(LocalDb.instance.deleteMessage(id));
+        }
+      }
 
       for (final message in remoteMessages) {
         final hydrated = await _hydrateFromServer(

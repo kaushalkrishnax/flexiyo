@@ -88,6 +88,28 @@ class Message {
   bool get isGifOrSticker =>
       gifRef != null || stickerRef != null || musicRef != null;
 
+  /// Human-readable preview for quoted reply banners (never leaks raw payloads).
+  String get replyPreviewLabel {
+    final media = mediaRef;
+    if (media != null) return media.label;
+    final music = musicRef;
+    if (music != null) {
+      return music.title.isNotEmpty ? 'Music • ${music.title}' : 'Music';
+    }
+    if (stickerRef != null) return 'Sticker';
+    final gif = gifRef;
+    if (gif != null) return gif.isSticker ? 'Sticker' : 'GIF';
+    final text = decryptedText?.trim() ?? '';
+    if (text.isEmpty ||
+        text.startsWith('FYGIF:') ||
+        text.startsWith('FYSTK:') ||
+        text.startsWith('FYMUS:') ||
+        text.startsWith('{')) {
+      return 'Message';
+    }
+    return decryptedText!;
+  }
+
   static String? formatPreview(String? text) {
     if (text == null) return null;
     final media = MediaRef.parse(text);

@@ -14,8 +14,6 @@ import 'package:image_picker/image_picker.dart';
 
 enum _EditorTool { restoreTap, eraser }
 
-enum _EraserMode { freeHand, pointEraser }
-
 class _HistorySnapshot {
   const _HistorySnapshot({
     required this.points1024,
@@ -92,8 +90,6 @@ class _CutoutCreatorSheetState extends State<CutoutCreatorSheet> {
   final List<_HistorySnapshot> _redoStack = [];
 
   _EditorTool _activeTool = _EditorTool.restoreTap;
-  _EraserMode _eraserMode = _EraserMode.freeHand;
-  bool _eraserMenuOpen = false;
   bool _busyInferring = false;
   bool _saving = false;
   bool _showHint = true;
@@ -198,7 +194,6 @@ class _CutoutCreatorSheetState extends State<CutoutCreatorSheet> {
       _undoStack.clear();
       _redoStack.clear();
       _activeTool = _EditorTool.restoreTap;
-      _eraserMenuOpen = false;
       _showHint = true;
       _statusMessage = 'Preparing image…';
     });
@@ -368,35 +363,23 @@ class _CutoutCreatorSheetState extends State<CutoutCreatorSheet> {
     Size canvasSize,
   ) async {
     if (_sourceUiImage == null || _busyInferring) return;
-    if (_eraserMenuOpen) {
-      setState(() => _eraserMenuOpen = false);
-    }
     final origPt = _canvasToOrig(event.localPosition, canvasSize);
     if (origPt == null) return;
 
     final enc = _encoded ?? await _encodingFuture;
     if (enc == null || !mounted) return;
     _encoded = enc;
-    final s = enc.preprocessed.scale;
 
     if (_points1024.isNotEmpty && _activeTool == _EditorTool.eraser) {
       _pushUndoSnapshot();
-      if (_eraserMode == _EraserMode.freeHand) {
-        setState(() {
-          _isErasingStroke = true;
-          _activeEraseStrokeOrig = [origPt];
-        });
-      } else {
-        _points1024.add(
-          SamPointPrompt(x: origPt.dx * s, y: origPt.dy * s, label: 0),
-        );
-        _runExtraction(
-          previousLogits: _lastLogits?.logits,
-          unionWithLockedBase: false,
-        );
-      }
+      setState(() {
+        _isErasingStroke = true;
+        _activeEraseStrokeOrig = [origPt];
+      });
       return;
     }
+
+    final s = enc.preprocessed.scale;
 
     // Tap-to-Select (1st tap) or Tap-Anywhere Restore (2nd+ tap)
     _pushUndoSnapshot();
@@ -506,7 +489,6 @@ class _CutoutCreatorSheetState extends State<CutoutCreatorSheet> {
       _lockedBaseMask = null;
       _activeEraseStrokeOrig = [];
       _activeTool = _EditorTool.restoreTap;
-      _eraserMenuOpen = false;
       _showHint = true;
     });
   }
@@ -668,31 +650,28 @@ class _CutoutCreatorSheetState extends State<CutoutCreatorSheet> {
                 icon: const Icon(Icons.close_rounded),
                 tooltip: 'Close',
               ),
-              Text(
-                'Create Sticker',
-                style: Theme.of(context)
-                    .textTheme
-                    .titleMedium
-                    ?.copyWith(fontWeight: FontWeight.w700),
-              ),
-              const Spacer(),
-              IconButton(
-                onPressed: _undoStack.isNotEmpty && !_busyInferring ? _undo : null,
-                icon: const HugeIcon(icon: HugeIcons.strokeRoundedUndo, size: 20),
-                tooltip: 'Undo',
-              ),
-              IconButton(
-                onPressed: _redoStack.isNotEmpty && !_busyInferring ? _redo : null,
-                icon: const HugeIcon(icon: HugeIcons.strokeRoundedRedo, size: 20),
-                tooltip: 'Redo',
+              Expanded(
+                child: Center(
+                  child: Text(
+                    'Create Sticker',
+                    style: Theme.of(context)
+                        .textTheme
+                        .titleMedium
+                        ?.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                ),
               ),
               TextButton.icon(
                 onPressed: _pickImage,
+                style: TextButton.styleFrom(
+                  foregroundColor: cs.primary,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                ),
                 icon: const HugeIcon(
                   icon: HugeIcons.strokeRoundedImage01,
                   size: 18,
                 ),
-                label: Text(_sourceUiImage == null ? 'Pick Photo' : 'Change'),
+                label: Text(_sourceUiImage == null ? 'Pick Photo' : 'Replace'),
               ),
             ],
           ),
@@ -802,90 +781,65 @@ class _CutoutCreatorSheetState extends State<CutoutCreatorSheet> {
           ],
           const SizedBox(height: 12),
           if (_sourceUiImage != null)
-            Wrap(
-              alignment: WrapAlignment.center,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 10,
-              runSpacing: 8,
+            Row(
               children: [
-                OutlinedButton(
+                FilledButton.tonalIcon(
                   onPressed:
                       _points1024.isEmpty && !hasCutout ? null : _resetAll,
-                  child: const Text('Reset'),
-                ),
-                Stack(
-                  clipBehavior: Clip.none,
-                  alignment: Alignment.bottomCenter,
-                  children: [
-                    if (_eraserMenuOpen)
-                      Positioned(
-                        bottom: 48,
-                        child: Material(
-                          elevation: 8,
-                          borderRadius: BorderRadius.circular(12),
-                          color: cs.surfaceContainerHigh,
-                          child: Container(
-                            padding: const EdgeInsets.all(6),
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(color: cs.outlineVariant),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                _EraserModeChip(
-                                  label: 'Free Hand',
-                                  selected:
-                                      _eraserMode == _EraserMode.freeHand,
-                                  onTap: () => setState(() {
-                                    _eraserMode = _EraserMode.freeHand;
-                                    _activeTool = _EditorTool.eraser;
-                                    _eraserMenuOpen = false;
-                                  }),
-                                ),
-                                const SizedBox(width: 6),
-                                _EraserModeChip(
-                                  label: 'Point Eraser',
-                                  selected:
-                                      _eraserMode == _EraserMode.pointEraser,
-                                  onTap: () => setState(() {
-                                    _eraserMode = _EraserMode.pointEraser;
-                                    _activeTool = _EditorTool.eraser;
-                                    _eraserMenuOpen = false;
-                                  }),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    _EraserToolButton(
-                      active: _activeTool == _EditorTool.eraser,
-                      enabled: hasCutout,
-                      label: _eraserMode == _EraserMode.freeHand
-                          ? 'Eraser'
-                          : 'Point Eraser',
-                      onTap: () {
-                        setState(() {
-                          if (_activeTool == _EditorTool.eraser) {
-                            _activeTool = _EditorTool.restoreTap;
-                            _eraserMenuOpen = false;
-                          } else {
-                            _activeTool = _EditorTool.eraser;
-                          }
-                        });
-                      },
-                      onModeMenuTap: () {
-                        setState(() {
-                          _activeTool = _EditorTool.eraser;
-                          _eraserMenuOpen = !_eraserMenuOpen;
-                        });
-                      },
+                  style: FilledButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
                     ),
-                  ],
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  icon: const Icon(Icons.refresh_rounded, size: 18),
+                  label: const Text('Reset'),
                 ),
+                const Spacer(),
+                IconButton(
+                  onPressed:
+                      _undoStack.isNotEmpty && !_busyInferring ? _undo : null,
+                  icon: const HugeIcon(
+                    icon: HugeIcons.strokeRoundedUndo,
+                    size: 20,
+                  ),
+                  tooltip: 'Undo',
+                ),
+                IconButton(
+                  onPressed:
+                      _redoStack.isNotEmpty && !_busyInferring ? _redo : null,
+                  icon: const HugeIcon(
+                    icon: HugeIcons.strokeRoundedRedo,
+                    size: 20,
+                  ),
+                  tooltip: 'Redo',
+                ),
+                _EraserToolButton(
+                  active: _activeTool == _EditorTool.eraser,
+                  enabled: hasCutout,
+                  onTap: () {
+                    setState(() {
+                      _activeTool = _activeTool == _EditorTool.eraser
+                          ? _EditorTool.restoreTap
+                          : _EditorTool.eraser;
+                    });
+                  },
+                ),
+                const Spacer(),
                 FilledButton(
                   onPressed: hasCutout && !_saving ? _saveSticker : null,
+                  style: FilledButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
                   child: _saving
                       ? const SizedBox(
                           width: 16,
@@ -895,7 +849,7 @@ class _CutoutCreatorSheetState extends State<CutoutCreatorSheet> {
                             color: Colors.white,
                           ),
                         )
-                      : const Text('Save & Use'),
+                      : const Text('Save & Send'),
                 ),
               ],
             ),
@@ -909,16 +863,12 @@ class _EraserToolButton extends StatelessWidget {
   const _EraserToolButton({
     required this.active,
     required this.enabled,
-    required this.label,
     required this.onTap,
-    required this.onModeMenuTap,
   });
 
   final bool active;
   final bool enabled;
-  final String label;
   final VoidCallback onTap;
-  final VoidCallback onModeMenuTap;
 
   @override
   Widget build(BuildContext context) {
@@ -930,110 +880,17 @@ class _EraserToolButton extends StatelessWidget {
       onTap: enabled ? onTap : null,
       borderRadius: BorderRadius.circular(10),
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        padding: const EdgeInsets.all(9),
         decoration: BoxDecoration(
           color: active
-              ? cs.primary.withValues(alpha: 0.14)
-              : cs.surfaceContainer,
+              ? cs.primary.withValues(alpha: 0.16)
+              : Colors.transparent,
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: active ? cs.primary : cs.outlineVariant,
-          ),
         ),
-        child: Stack(
-          clipBehavior: Clip.none,
-          children: [
-            Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                HugeIcon(
-                  icon: HugeIcons.strokeRoundedEraser,
-                  size: 18,
-                  color: fg,
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: fg,
-                  ),
-                ),
-              ],
-            ),
-            Positioned(
-              right: -12,
-              bottom: -8,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: enabled ? onModeMenuTap : null,
-                child: Padding(
-                  padding: const EdgeInsets.all(4),
-                  child: CustomPaint(
-                    size: const Size(7, 7),
-                    painter: _CornerTrianglePainter(color: fg),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _CornerTrianglePainter extends CustomPainter {
-  const _CornerTrianglePainter({required this.color});
-
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final path = Path()
-      ..moveTo(size.width, 0)
-      ..lineTo(size.width, size.height)
-      ..lineTo(0, size.height)
-      ..close();
-    canvas.drawPath(path, Paint()..color = color);
-  }
-
-  @override
-  bool shouldRepaint(covariant _CornerTrianglePainter oldDelegate) =>
-      oldDelegate.color != color;
-}
-
-class _EraserModeChip extends StatelessWidget {
-  const _EraserModeChip({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-        decoration: BoxDecoration(
-          color: selected ? cs.primary : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-            color: selected ? Colors.white : cs.onSurface,
-          ),
+        child: HugeIcon(
+          icon: HugeIcons.strokeRoundedEraser,
+          size: 20,
+          color: fg,
         ),
       ),
     );

@@ -12,7 +12,7 @@ import { isPng, resizePngIfNeeded } from '../utils/pngResize.js';
 
 export const stickersRouter = Router({ base: '/api' });
 
-const DEFAULT_AI_NEURONS_PER_DAY = 50;
+const DEFAULT_AI_NEURONS_PER_DAY = 100;
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 const PRIMARY_VISION_MODEL = '@cf/meta/llama-4-scout-17b-16e-instruct';
 const FALLBACK_VISION_MODEL = '@cf/mistralai/mistral-small-3.1-24b-instruct';

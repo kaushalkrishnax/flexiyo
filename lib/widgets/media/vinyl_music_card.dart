@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flexiyo/services/music/itunes_music_service.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -35,7 +33,7 @@ class _VinylMusicCardState extends State<VinylMusicCard>
 
   void _syncSpin() {
     final pb = _playback.state.value;
-    final active = pb.trackId == widget.track.trackId && pb.isPlaying;
+    final active = pb.trackId == widget.track.trackId && pb.isActive;
     if (active && !_spin.isAnimating) {
       _spin.repeat();
     } else if (!active && _spin.isAnimating) {
@@ -69,8 +67,7 @@ class _VinylMusicCardState extends State<VinylMusicCard>
       valueListenable: _playback.state,
       builder: (context, pb, _) {
         final isThis = pb.trackId == widget.track.trackId;
-        final isPlaying = isThis && pb.isPlaying;
-        final isLoading = isThis && pb.isLoading;
+        final isActive = isThis && pb.isActive;
 
         return GestureDetector(
           onTap: widget.onTapOverride ??
@@ -178,32 +175,23 @@ class _VinylMusicCardState extends State<VinylMusicCard>
                         ),
                       ),
 
-                      // Top-left white Play/Pause icon
+                      // Top-left white Play/Pause icon (2 states only)
                       Positioned(
                         top: 10,
                         left: 10,
-                        child: isLoading
-                            ? const SizedBox(
-                                width: 24,
-                                height: 24,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2.2,
-                                  color: Colors.white,
-                                ),
-                              )
-                            : Icon(
-                                isPlaying
-                                    ? Icons.pause_rounded
-                                    : Icons.play_arrow_rounded,
-                                color: Colors.white,
-                                size: 30,
-                                shadows: const [
-                                  Shadow(
-                                    color: Colors.black54,
-                                    blurRadius: 8,
-                                  ),
-                                ],
-                              ),
+                        child: Icon(
+                          isActive
+                              ? Icons.pause_rounded
+                              : Icons.play_arrow_rounded,
+                          color: Colors.white,
+                          size: 30,
+                          shadows: const [
+                            Shadow(
+                              color: Colors.black54,
+                              blurRadius: 8,
+                            ),
+                          ],
+                        ),
                       ),
 
                       // Top-right subtle Apple Music link badge
@@ -212,6 +200,7 @@ class _VinylMusicCardState extends State<VinylMusicCard>
                           top: 10,
                           right: 10,
                           child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
                             onTap: _openStoreUrl,
                             child: Container(
                               padding: const EdgeInsets.symmetric(
@@ -222,13 +211,24 @@ class _VinylMusicCardState extends State<VinylMusicCard>
                                 color: Colors.black.withValues(alpha: 0.55),
                                 borderRadius: BorderRadius.circular(999),
                               ),
-                              child: const Text(
-                                'Apple Music',
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 9.5,
-                                  fontWeight: FontWeight.w600,
-                                ),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.apple_rounded,
+                                    color: Colors.white,
+                                    size: 12,
+                                  ),
+                                  SizedBox(width: 2.5),
+                                  Text(
+                                    'Music',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ),
@@ -310,19 +310,27 @@ class _VinylDiscPainter extends CustomPainter {
       canvas.drawCircle(center, r, groovePaint);
     }
 
-    // Subtle specular sheen arc
-    final sheenPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 10
-      ..color = Colors.white.withValues(alpha: 0.04)
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4);
-    canvas.drawArc(
-      Rect.fromCircle(center: center, radius: radius * 0.74),
-      -math.pi * 0.35,
-      math.pi * 0.45,
-      false,
-      sheenPaint,
+    // Diagonal specular sheen band across the dark vinyl surface
+    canvas.save();
+    canvas.clipPath(Path()..addOval(Rect.fromCircle(center: center, radius: radius)));
+    canvas.drawCircle(
+      center,
+      radius,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Colors.transparent,
+            Colors.white.withValues(alpha: 0.04),
+            Colors.white.withValues(alpha: 0.14),
+            Colors.white.withValues(alpha: 0.04),
+            Colors.transparent,
+          ],
+          stops: const [0.22, 0.40, 0.50, 0.60, 0.78],
+        ).createShader(Offset.zero & size),
     );
+    canvas.restore();
   }
 
   @override

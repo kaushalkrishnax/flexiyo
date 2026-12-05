@@ -55,6 +55,7 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
 
   final ApiService _api;
   bool _initialized = false;
+  DateTime? _lastSyncAt;
   WsService? _inboxWs;
   StreamSubscription<Map<String, dynamic>>? _inboxWsSub;
 
@@ -178,6 +179,7 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
       hasLoaded: true,
       clearError: true,
     );
+    _lastSyncAt = DateTime.now();
 
     // Persist rows + local flags.
     for (final conv in deduped) {
@@ -252,11 +254,14 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
 
   Future<void> _resync() async {
     if (_resyncing) return;
+    if (_lastSyncAt != null &&
+        DateTime.now().difference(_lastSyncAt!) < const Duration(seconds: 30)) {
+      return;
+    }
     _resyncing = true;
     try {
       final seed = await _api.getConversationSeed();
-      final blockedServer = await _api.getConversations(scope: 'blocked');
-      await _applySeed(seed.conversations, seed.requests, blockedServer);
+      await _applySeed(seed.conversations, seed.requests, state.blockedChats);
     } catch (_) {
     } finally {
       _resyncing = false;
@@ -307,7 +312,7 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
         }
         break;
       case 'conversation_refresh':
-        unawaited(load(forceRefresh: true));
+        unawaited(_resync());
         break;
       default:
         break;

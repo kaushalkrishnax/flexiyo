@@ -21,8 +21,10 @@
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
   <meta name="description" content="Flexiyo is a private messaging app for end-to-end encrypted conversations and sharing photos and voice notes.">
   <meta name="robots" content="index, follow">
-  <meta name="theme-color" content="#0175C2">
+  <meta name="theme-color" content="#0B0D10">
   <link rel="canonical" href="https://flexiyo.pages.dev/">
+  <link rel="preconnect" href="https://flexiyo.kaushalkrishnax.workers.dev" crossorigin>
+  <link rel="preload" href="icons/Icon-192.png" as="image">
 
   <meta property="og:type" content="website">
   <meta property="og:title" content="Flexiyo — Private, Encrypted Messaging">
@@ -67,20 +69,21 @@
   <title>Flexiyo — Private, Encrypted Messaging</title>
   <link rel="manifest" href="manifest.json">
   <style>
-    /* Splash screen shown while Flutter loads */
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: #0B0D10;
+      height: 100%;
+    }
     #splash-screen {
       position: fixed;
-      top: 0;
-      left: 0;
-      width: 100vw;
-      height: 100vh;
-      background: #0175C2;
+      inset: 0;
+      background: #0B0D10;
       display: flex;
-      flex-direction: column;
       align-items: center;
       justify-content: center;
       z-index: 9999;
-      transition: opacity 0.3s ease-out, visibility 0.3s ease-out;
+      transition: opacity 0.2s ease-out, visibility 0.2s ease-out;
     }
     #splash-screen.hidden {
       opacity: 0;
@@ -88,62 +91,30 @@
       pointer-events: none;
     }
     .splash-logo {
-      width: 96px;
-      height: 96px;
-      background: white;
-      border-radius: 24px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.2);
-      margin-bottom: 24px;
+      width: 76px;
+      height: 76px;
+      display: block;
+      user-select: none;
+      -webkit-user-drag: none;
     }
-    .splash-logo svg {
-      width: 56px;
-      height: 56px;
-    }
-    .splash-title {
+    .splash-footer {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 32px;
+      text-align: center;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      font-size: 28px;
-      font-weight: 700;
-      color: white;
-      letter-spacing: -0.5px;
-      margin-bottom: 8px;
-    }
-    .splash-subtitle {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      font-size: 15px;
-      font-weight: 400;
-      color: rgba(255, 255, 255, 0.85);
-      margin-bottom: 32px;
-    }
-    .splash-spinner {
-      width: 32px;
-      height: 32px;
-      border: 3px solid rgba(255, 255, 255, 0.3);
-      border-top-color: white;
-      border-radius: 50%;
-      animation: spin 0.8s linear infinite;
-    }
-    @keyframes spin {
-      to { transform: rotate(360deg); }
-    }
-    @media (prefers-reduced-motion: reduce) {
-      .splash-spinner { animation: none; border-top-color: transparent; }
-      .splash-spinner::after { content: "Loading…"; display: block; text-align: center; color: white; margin-top: 8px; }
+      font-size: 13px;
+      font-weight: 500;
+      color: rgba(255, 255, 255, 0.56);
+      letter-spacing: 0.1px;
     }
   </style>
 </head>
 <body>
   <div id="splash-screen">
-    <div class="splash-logo" aria-hidden="true">
-      <svg viewBox="0 0 24 24" fill="none" stroke="#0175C2" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
-      </svg>
-    </div>
-    <div class="splash-title">Flexiyo</div>
-    <div class="splash-subtitle">Private, Encrypted Messaging</div>
-    <div class="splash-spinner" aria-label="Loading"></div>
+    <img class="splash-logo" src="icons/Icon-192.png" alt="Flexiyo" width="76" height="76" />
+    <div class="splash-footer">Developed with ❤️ by Kaushal</div>
   </div>
   <!--
     You can customize the "flutter_bootstrap.js" script.

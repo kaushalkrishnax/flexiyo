@@ -40,7 +40,7 @@ const conversationKeyMessageSchema = z.object({
   mediaId: z.string().uuid('mediaId must be a valid UUID').nullable().optional(),
   replyToId: z.string().uuid().nullable().optional(),
   effectId: z.enum(EFFECT_IDS).nullable().optional(),
-  messageType: z.enum(['signal', 'gif', 'sticker']).optional(),
+  messageType: z.enum(['signal', 'gif', 'sticker', 'music']).optional(),
 });
 
 const conversationKeyEditSchema = z.object({
@@ -306,7 +306,8 @@ messagesRouter.post(
       v2.effectId != null ||
       v2.mediaId != null ||
       v2.messageType === 'gif' ||
-      v2.messageType === 'sticker'
+      v2.messageType === 'sticker' ||
+      v2.messageType === 'music'
     ) {
       if (!(await isEmailVerified(db, userId))) {
         return emailVerificationRequiredResponse(
@@ -316,7 +317,9 @@ messagesRouter.post(
               ? 'gifs'
               : v2.messageType === 'sticker'
                 ? 'stickers'
-                : 'media',
+                : v2.messageType === 'music'
+                  ? 'music'
+                  : 'media',
         );
       }
     }

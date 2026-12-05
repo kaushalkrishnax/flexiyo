@@ -1,0 +1,292 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:audioplayers/audioplayers.dart';
+import 'package:dio/dio.dart';
+import 'package:flexiyo/services/music/itunes_audio_cache.dart';
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+enum ItunesSearchFilter { artist, title }
+
+class MusicTrackRef {
+  const MusicTrackRef({
+    this.provider = 'itunes',
+    required this.trackId,
+    required this.title,
+    required this.artist,
+    required this.coverUrl,
+    required this.previewUrl,
+    required this.storeUrl,
+    required this.durationMs,
+    this.isExplicit = false,
+  });
+
+  static const String messagePrefix = 'FYMUS:';
+
+  final String provider;
+  final String trackId;
+  final String title;
+  final String artist;
+  final String coverUrl;
+  final String previewUrl;
+  final String storeUrl;
+  final int durationMs;
+  final bool isExplicit;
+
+  String get durationLabel {
+    final totalSec = (durationMs / 1000).round().clamp(0, 36000);
+    final m = totalSec ~/ 60;
+    final s = (totalSec % 60).toString().padLeft(2, '0');
+    return '$m:$s';
+  }
+
+  Map<String, dynamic> toJson() => {
+        'provider': provider,
+        'track_id': trackId,
+        'title': title,
+        'artist': artist,
+        'cover_url': coverUrl,
+        'preview_url': previewUrl,
+        'store_url': storeUrl,
+        'duration_ms': durationMs,
+        'is_explicit': isExplicit,
+      };
+
+  String toMessagePayload() => '$messagePrefix${jsonEncode(toJson())}';
+
+  static MusicTrackRef? tryParseJsonMap(Map<String, dynamic> map) {
+    final trackId = (map['track_id'] ?? map['trackId'])?.toString();
+    final title = map['title']?.toString();
+    final artist = map['artist']?.toString();
+    final previewUrl = (map['preview_url'] ?? map['previewUrl'])?.toString();
+    if (trackId == null ||
+        trackId.isEmpty ||
+        title == null ||
+        title.isEmpty ||
+        previewUrl == null ||
+        previewUrl.isEmpty) {
+      return null;
+    }
+    return MusicTrackRef(
+      provider: map['provider']?.toString() ?? 'itunes',
+      trackId: trackId,
+      title: title,
+      artist: artist ?? '',
+      coverUrl: (map['cover_url'] ?? map['coverUrl'])?.toString() ?? '',
+      previewUrl: previewUrl,
+      storeUrl: (map['store_url'] ?? map['storeUrl'])?.toString() ?? '',
+      durationMs: ((map['duration_ms'] ?? map['durationMs']) as num?)?.toInt() ?? 0,
+      isExplicit: (map['is_explicit'] ?? map['isExplicit']) == true,
+    );
+  }
+
+  static MusicTrackRef? tryParsePayload(String? text) {
+    if (text == null) return null;
+    final trimmed = text.trim();
+    final String jsonPart;
+    if (trimmed.startsWith(messagePrefix)) {
+      jsonPart = trimmed.substring(messagePrefix.length);
+    } else if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+      jsonPart = trimmed;
+    } else {
+      return null;
+    }
+    try {
+      final decoded = jsonDecode(jsonPart);
+      if (decoded is! Map<String, dynamic>) return null;
+      if (!trimmed.startsWith(messagePrefix) &&
+          decoded['provider'] != 'itunes' &&
+          !decoded.containsKey('preview_url')) {
+        return null;
+      }
+      return tryParseJsonMap(decoded);
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
+class ItunesMusicService {
+  ItunesMusicService({Dio? dio})
+      : _dio = dio ??
+            Dio(BaseOptions(
+              baseUrl: 'https://itunes.apple.com',
+              connectTimeout: const Duration(seconds: 10),
+              receiveTimeout: const Duration(seconds: 15),
+            ));
+
+  final Dio _dio;
+  static const String _recentsKey = 'flexiyo.music_recents.v1';
+  static const int _maxRecents = 20;
+
+  Future<List<MusicTrackRef>> fetchTrending() => search('trending songs');
+
+  Future<List<MusicTrackRef>> search(
+    String query, {
+    ItunesSearchFilter? filter,
+  }) async {
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) return fetchTrending();
+
+    final resp = await _dio.get<dynamic>(
+      '/search',
+      queryParameters: {
+        'term': trimmed,
+        'media': 'music',
+        'entity': 'song',
+        'country': 'IN',
+        'limit': 25,
+        if (filter == ItunesSearchFilter.artist) 'attribute': 'artistTerm',
+        if (filter == ItunesSearchFilter.title) 'attribute': 'songTerm',
+      },
+    );
+
+    final dynamic rawData = resp.data is String
+        ? jsonDecode(resp.data as String)
+        : resp.data;
+    if (rawData is! Map<String, dynamic>) return const [];
+    return parseSearchResults(rawData);
+  }
+
+  @visibleForTesting
+  static List<MusicTrackRef> parseSearchResults(Map<String, dynamic> root) {
+    final results = root['results'];
+    if (results is! List) return const [];
+    final out = <MusicTrackRef>[];
+    for (final item in results) {
+      if (item is! Map<String, dynamic>) continue;
+      final previewUrl = item['previewUrl']?.toString() ?? '';
+      final trackName = item['trackName']?.toString() ?? '';
+      if (previewUrl.isEmpty || trackName.isEmpty) continue;
+      final rawArt = item['artworkUrl100']?.toString() ?? '';
+      final hiResArt = rawArt.replaceAll('100x100bb', '600x600bb');
+      out.add(MusicTrackRef(
+        trackId: item['trackId']?.toString() ?? '',
+        title: trackName,
+        artist: item['artistName']?.toString() ?? '',
+        coverUrl: hiResArt,
+        previewUrl: previewUrl,
+        storeUrl: item['trackViewUrl']?.toString() ?? '',
+        durationMs: (item['trackTimeMillis'] as num?)?.toInt() ?? 0,
+        isExplicit: item['trackExplicitness']?.toString() == 'explicit',
+      ));
+    }
+    return out;
+  }
+
+  Future<List<MusicTrackRef>> loadRecents() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_recentsKey);
+      if (raw == null || raw.isEmpty) return const [];
+      final decoded = jsonDecode(raw) as List<dynamic>;
+      final out = <MusicTrackRef>[];
+      for (final item in decoded) {
+        if (item is! Map<String, dynamic>) continue;
+        final parsed = MusicTrackRef.tryParseJsonMap(item);
+        if (parsed != null) out.add(parsed);
+      }
+      return out;
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<void> recordRecent(MusicTrackRef track) async {
+    try {
+      final existing = await loadRecents();
+      final updated = [
+        track,
+        ...existing.where((t) => t.trackId != track.trackId),
+      ].take(_maxRecents).toList();
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _recentsKey,
+        jsonEncode(updated.map((t) => t.toJson()).toList()),
+      );
+    } catch (_) {}
+  }
+}
+
+class MusicPlaybackState {
+  const MusicPlaybackState({
+    this.trackId,
+    this.isPlaying = false,
+    this.isLoading = false,
+  });
+
+  final String? trackId;
+  final bool isPlaying;
+  final bool isLoading;
+}
+
+class MusicPlaybackController {
+  MusicPlaybackController._() {
+    _player.onPlayerStateChanged.listen((s) {
+      final cur = state.value;
+      if (s == PlayerState.completed || s == PlayerState.stopped) {
+        state.value = const MusicPlaybackState();
+      } else if (s == PlayerState.playing) {
+        state.value = MusicPlaybackState(
+          trackId: cur.trackId,
+          isPlaying: true,
+          isLoading: false,
+        );
+      } else if (s == PlayerState.paused) {
+        state.value = MusicPlaybackState(
+          trackId: cur.trackId,
+          isPlaying: false,
+          isLoading: false,
+        );
+      }
+    });
+  }
+
+  static final MusicPlaybackController instance = MusicPlaybackController._();
+
+  final AudioPlayer _player = AudioPlayer();
+  final ValueNotifier<MusicPlaybackState> state =
+      ValueNotifier<MusicPlaybackState>(const MusicPlaybackState());
+
+  Future<void> togglePlay(MusicTrackRef track) async {
+    final cur = state.value;
+    if (cur.trackId == track.trackId && cur.isPlaying) {
+      await _player.pause();
+      return;
+    }
+    if (cur.trackId == track.trackId && !cur.isPlaying && !cur.isLoading) {
+      await _player.resume();
+      return;
+    }
+
+    state.value = MusicPlaybackState(
+      trackId: track.trackId,
+      isPlaying: false,
+      isLoading: true,
+    );
+
+    try {
+      await _player.stop();
+      final cachedPath =
+          !kIsWeb ? await getCachedPreviewFilePath(track.trackId) : null;
+      if (cachedPath != null) {
+        await _player.play(DeviceFileSource(cachedPath));
+      } else {
+        await _player.play(UrlSource(track.previewUrl));
+        if (!kIsWeb) {
+          unawaited(cachePreviewAudio(track.trackId, track.previewUrl));
+        }
+      }
+    } catch (_) {
+      state.value = const MusicPlaybackState();
+    }
+  }
+
+  Future<void> stop() async {
+    try {
+      await _player.stop();
+    } catch (_) {}
+    state.value = const MusicPlaybackState();
+  }
+}

@@ -3,9 +3,11 @@ import 'dart:async';
 import 'package:flexiyo/services/cutout/cutout_model_manager.dart';
 import 'package:flexiyo/services/cutout/local_sticker_store.dart';
 import 'package:flexiyo/services/klipy_service.dart';
+import 'package:flexiyo/services/music/itunes_music_service.dart';
 import 'package:flexiyo/widgets/media/compact_search_bar.dart';
 import 'package:flexiyo/widgets/media/cutout_creator_sheet.dart';
 import 'package:flexiyo/widgets/media/klipy_ad_view.dart';
+import 'package:flexiyo/widgets/media/music_browser_view.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:hugeicons/hugeicons.dart';
@@ -23,6 +25,11 @@ class KlipyPickerGifResult extends KlipyPickerResult {
 class KlipyPickerLocalStickerResult extends KlipyPickerResult {
   const KlipyPickerLocalStickerResult({required this.sticker});
   final LocalSticker sticker;
+}
+
+class KlipyPickerMusicResult extends KlipyPickerResult {
+  const KlipyPickerMusicResult({required this.track});
+  final MusicTrackRef track;
 }
 
 enum KlipyDrawerTab { stickers, gifs }
@@ -57,6 +64,7 @@ class _KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
   List<LocalSticker> _localStickers = const [];
   List<RecentStickerItem> _recentStickers = const [];
   bool _loading = true;
+  bool _inMusicView = false;
   String? _error;
   double _dragOffset = 0.0;
 
@@ -328,37 +336,64 @@ class _KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
                       ),
                     ),
                   ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 4, 14, 14),
-                    child: CompactSearchBar(
-                      controller: _searchController,
-                      hintText: 'Search KLIPY',
-                      onChanged: _onQueryChanged,
-                      onClear: () => setState(() {}),
+                  if (!_inMusicView)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 4, 14, 14),
+                      child: CompactSearchBar(
+                        controller: _searchController,
+                        hintText: 'Search KLIPY',
+                        onChanged: _onQueryChanged,
+                        onClear: () => setState(() {}),
+                      ),
                     ),
-                  ),
                 ],
               ),
             ),
             Expanded(
-              child: _loading
-                  ? const Center(child: CircularProgressIndicator())
-                  : _error != null
-                      ? Center(
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 20),
-                            child: Text(
-                              _error!,
-                              textAlign: TextAlign.center,
-                              style: TextStyle(color: cs.error, fontSize: 13),
-                            ),
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 220),
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeInCubic,
+                child: _inMusicView
+                    ? MusicBrowserView(
+                        key: const ValueKey('music_browser'),
+                        onBack: () {
+                          MusicPlaybackController.instance.stop();
+                          setState(() => _inMusicView = false);
+                        },
+                        onSend: (track) => widget.onPicked(
+                          KlipyPickerMusicResult(track: track),
+                        ),
+                      )
+                    : Column(
+                        key: const ValueKey('klipy_browser'),
+                        children: [
+                          Expanded(
+                            child: _loading
+                                ? const Center(
+                                    child: CircularProgressIndicator())
+                                : _error != null
+                                    ? Center(
+                                        child: Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 20),
+                                          child: Text(
+                                            _error!,
+                                            textAlign: TextAlign.center,
+                                            style: TextStyle(
+                                                color: cs.error, fontSize: 13),
+                                          ),
+                                        ),
+                                      )
+                                    : _tab == KlipyDrawerTab.gifs
+                                        ? _buildGifGrid(cs)
+                                        : _buildStickersContent(cs, isDark),
                           ),
-                        )
-                      : _tab == KlipyDrawerTab.gifs
-                          ? _buildGifGrid(cs)
-                          : _buildStickersContent(cs, isDark),
+                          _buildBottomModeBar(cs, isDark),
+                        ],
+                      ),
+              ),
             ),
-            _buildBottomModeBar(cs, isDark),
           ],
         ),
       ),
@@ -387,7 +422,7 @@ class _KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
                     icon: HugeIcons.strokeRoundedMusic02,
                     label: 'Music',
                     isDark: isDark,
-                    disabled: true,
+                    onTap: () => setState(() => _inMusicView = true),
                   ),
                 ],
               ),
@@ -619,14 +654,12 @@ class _QuickActionTile extends StatelessWidget {
     required this.label,
     required this.isDark,
     this.onTap,
-    this.disabled = false,
   });
 
   final List<List<dynamic>> icon;
   final String label;
   final bool isDark;
   final VoidCallback? onTap;
-  final bool disabled;
 
   @override
   Widget build(BuildContext context) {
@@ -635,45 +668,42 @@ class _QuickActionTile extends StatelessWidget {
         ? const Color(0xFF282A30)
         : cs.surfaceContainerHighest.withValues(alpha: 0.75);
 
-    final content = Opacity(
-      opacity: disabled ? 0.55 : 1.0,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Stack(
-            clipBehavior: Clip.none,
-            children: [
-              Container(
-                width: 56,
-                height: 56,
-                decoration: BoxDecoration(
-                  color: boxColor,
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Center(
-                  child: HugeIcon(
-                    icon: icon,
-                    size: 24,
-                    color: isDark ? Colors.white : cs.onSurface,
-                  ),
+    final content = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Container(
+              width: 56,
+              height: 56,
+              decoration: BoxDecoration(
+                color: boxColor,
+                borderRadius: BorderRadius.circular(14),
+              ),
+              child: Center(
+                child: HugeIcon(
+                  icon: icon,
+                  size: 24,
+                  color: isDark ? Colors.white : cs.onSurface,
                 ),
               ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w500,
-              color: cs.onSurface,
             ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w500,
+            color: cs.onSurface,
           ),
-        ],
-      ),
+        ),
+      ],
     );
 
-    if (disabled || onTap == null) return content;
+    if (onTap == null) return content;
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(16),

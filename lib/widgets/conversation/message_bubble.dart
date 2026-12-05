@@ -6,6 +6,7 @@ import 'package:flexiyo/widgets/conversation/avatar.dart';
 import 'package:flexiyo/widgets/conversation/message_effects.dart';
 import 'package:flexiyo/widgets/media/media_image_bubble.dart';
 import 'package:flexiyo/widgets/media/media_voice_bubble.dart';
+import 'package:flexiyo/widgets/media/vinyl_music_card.dart';
 import 'package:flutter/material.dart';
 import 'package:hugeicons/hugeicons.dart';
 
@@ -183,7 +184,10 @@ class MessageBubble extends StatelessWidget {
     final isGifMessage = gifRef != null;
     final stickerRef = message.stickerRef;
     final isStickerMessage = stickerRef != null;
-    final isTransparentVisual = isMediaMessage || isGifMessage || isStickerMessage;
+    final musicRef = message.musicRef;
+    final isMusicMessage = musicRef != null;
+    final isTransparentVisual =
+        isMediaMessage || isGifMessage || isStickerMessage || isMusicMessage;
     final bodyText = message.decryptedText ??
         (!isMine && message.encryptedPayload != null
             ? 'Message could not be decrypted'
@@ -247,6 +251,8 @@ class MessageBubble extends StatelessWidget {
                   message.isVoiceMedia
                       ? MediaVoiceBubble(message: message, isMine: isMine)
                       : MediaImageBubble(message: message, isMine: isMine)
+                else if (isMusicMessage)
+                  VinylMusicCard(track: musicRef, onTapOverride: onTap)
                 else if (isStickerMessage)
                   GestureDetector(
                     onTap: onTap ??

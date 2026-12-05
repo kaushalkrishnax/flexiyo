@@ -457,6 +457,14 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
             SnackBar(content: Text('$e')),
           );
         }
+      case KlipyPickerMusicResult(:final track):
+        await ref
+            .read(conversationProvider(widget.conversationId).notifier)
+            .sendMessage(
+              track.toMessagePayload(),
+              declaredType: 'music',
+            );
+        _scrollToBottom();
     }
   }
 

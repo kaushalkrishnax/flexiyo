@@ -1,6 +1,7 @@
 import 'package:flexiyo/services/cutout/sticker_cutout_service.dart';
 import 'package:flexiyo/services/klipy_service.dart';
 import 'package:flexiyo/services/media/media_service.dart';
+import 'package:flexiyo/services/music/itunes_music_service.dart';
 import 'package:flutter/foundation.dart';
 
 /// Status of a message in the send pipeline.
@@ -79,11 +80,13 @@ class Message {
   KlipyGif? get gifRef => KlipyGif.tryParsePayload(decryptedText);
   StickerCutoutRef? get stickerRef =>
       StickerCutoutRef.tryParsePayload(decryptedText);
+  MusicTrackRef? get musicRef => MusicTrackRef.tryParsePayload(decryptedText);
 
   /// True when this message carries a camera/gallery image or voice note.
   bool get isMedia => mediaRef != null;
   bool get isVoiceMedia => mediaRef?.kind == MediaKind.voice;
-  bool get isGifOrSticker => gifRef != null || stickerRef != null;
+  bool get isGifOrSticker =>
+      gifRef != null || stickerRef != null || musicRef != null;
 
   static String? formatPreview(String? text) {
     if (text == null) return null;
@@ -93,6 +96,8 @@ class Message {
     if (sticker != null) return 'Sent a sticker';
     final gif = KlipyGif.tryParsePayload(text);
     if (gif != null) return gif.previewLabel;
+    final music = MusicTrackRef.tryParsePayload(text);
+    if (music != null) return 'Sent a song';
     return text;
   }
 

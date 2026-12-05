@@ -5,6 +5,7 @@ import 'package:flexiyo/services/cutout/mask_postprocess.dart';
 import 'package:flexiyo/services/cutout/prompt_geometry.dart';
 import 'package:flexiyo/services/cutout/sticker_cutout_service.dart';
 import 'package:flexiyo/services/klipy_service.dart';
+import 'package:flexiyo/services/music/itunes_music_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -147,5 +148,69 @@ void main() {
     // 1px boundary has anti-aliased intermediate alpha
     expect(smoothed[5 * 20 + 10], greaterThan(0));
     expect(smoothed[5 * 20 + 10], lessThan(255));
+  });
+
+  test('ItunesMusicService.parseSearchResults upgrades artwork and parses explicit/duration', () {
+    final parsed = ItunesMusicService.parseSearchResults({
+      'results': [
+        {
+          'trackId': 1440857781,
+          'trackName': 'Starboy (feat. Daft Punk)',
+          'artistName': 'The Weeknd',
+          'artworkUrl100': 'https://is1-ssl.mzstatic.com/image/thumb/100x100bb.jpg',
+          'previewUrl': 'https://audio-ssl.itunes.apple.com/preview.m4a',
+          'trackViewUrl': 'https://music.apple.com/in/album/starboy/1440857781',
+          'trackTimeMillis': 230000,
+          'trackExplicitness': 'explicit',
+        },
+        {
+          'trackId': 999,
+          'trackName': 'No Preview Track',
+          'artistName': 'Unknown',
+          'previewUrl': '',
+        },
+      ],
+    });
+
+    expect(parsed.length, 1);
+    final track = parsed.first;
+    expect(track.trackId, '1440857781');
+    expect(track.title, 'Starboy (feat. Daft Punk)');
+    expect(track.artist, 'The Weeknd');
+    expect(
+      track.coverUrl,
+      'https://is1-ssl.mzstatic.com/image/thumb/600x600bb.jpg',
+    );
+    expect(track.durationLabel, '3:50');
+    expect(track.isExplicit, isTrue);
+  });
+
+  test('MusicTrackRef FYMUS payload round-trips and Message.formatPreview returns Sent a song', () {
+    const track = MusicTrackRef(
+      trackId: '1440857781',
+      title: 'Starboy (feat. Daft Punk)',
+      artist: 'The Weeknd',
+      coverUrl: 'https://is1-ssl.mzstatic.com/image/thumb/600x600bb.jpg',
+      previewUrl: 'https://audio-ssl.itunes.apple.com/preview.m4a',
+      storeUrl: 'https://music.apple.com/in/album/starboy/1440857781',
+      durationMs: 230000,
+      isExplicit: true,
+    );
+
+    final payload = track.toMessagePayload();
+    expect(payload.startsWith('FYMUS:'), isTrue);
+
+    final decoded = MusicTrackRef.tryParsePayload(payload);
+    expect(decoded, isNotNull);
+    expect(decoded!.trackId, track.trackId);
+    expect(decoded.title, track.title);
+    expect(decoded.artist, track.artist);
+    expect(decoded.coverUrl, track.coverUrl);
+    expect(decoded.previewUrl, track.previewUrl);
+    expect(decoded.storeUrl, track.storeUrl);
+    expect(decoded.durationMs, track.durationMs);
+    expect(decoded.isExplicit, isTrue);
+
+    expect(Message.formatPreview(payload), 'Sent a song');
   });
 }

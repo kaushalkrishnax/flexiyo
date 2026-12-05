@@ -1,0 +1,875 @@
+import { IRequest, Router } from 'itty-router';
+import { z } from 'zod';
+import { getSqlDb, type SqlDatabase } from '../database/turso.js';
+import { authMiddleware } from '../middleware/auth.js';
+import { rateLimitMiddleware } from '../middleware/rateLimit.js';
+import { checkImageSafetyWithBudget } from '../services/imageSafety.js';
+import type { AuthenticatedRequest, BioLink, Env, PublicProfileDto, SelfProfileDto } from '../types.js';
+import { generateId } from '../utils/crypto.js';
+import { readJsonBody } from '../utils/http.js';
+import { verifyJWT } from '../utils/jwt.js';
+
+export const profilesRouter = Router({ base: '/api' });
+
+const USERNAME_REGEX = /^[a-z0-9._]{3,24}$/;
+const MAX_PROFILE_IMAGE_BYTES = 5 * 1024 * 1024;
+
+const PUBLIC_PROFILE_COLUMNS = `
+  id,
+  username,
+  name,
+  pronouns,
+  designation,
+  bio_text,
+  bio_links,
+  avatar_url,
+  banner_url,
+  posts_count,
+  followers_count,
+  following_count,
+  origin_country,
+  profile_number,
+  created_at,
+  updated_at
+`;
+
+const SELF_PROFILE_COLUMNS = `
+  id,
+  user_id,
+  username,
+  name,
+  pronouns,
+  designation,
+  bio_text,
+  bio_links,
+  avatar_url,
+  banner_url,
+  posts_count,
+  followers_count,
+  following_count,
+  origin_country,
+  profile_number,
+  created_at,
+  updated_at
+`;
+
+interface RawProfileRow {
+  id: string;
+  user_id?: string;
+  username: string;
+  name: string | null;
+  pronouns: string | null;
+  designation: string | null;
+  bio_text: string | null;
+  bio_links: string | null;
+  avatar_url: string | null;
+  banner_url: string | null;
+  posts_count: number;
+  followers_count: number;
+  following_count: number;
+  origin_country: string | null;
+  profile_number: number;
+  created_at: number;
+  updated_at: number;
+}
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+function parseJsonArray<T>(raw: string | null): T[] | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as T[]) : null;
+  } catch {
+    return null;
+  }
+}
+
+function mapPublicProfile(
+  row: RawProfileRow,
+  extras: { is_following?: boolean; mates_count?: number } = {},
+): PublicProfileDto {
+  return {
+    id: row.id,
+    username: row.username,
+    name: row.name ?? null,
+    pronouns: parseJsonArray<string>(row.pronouns),
+    designation: row.designation ?? null,
+    bio_text: row.bio_text ?? null,
+    bio_links: parseJsonArray<BioLink>(row.bio_links),
+    avatar_url: row.avatar_url ?? null,
+    banner_url: row.banner_url ?? null,
+    posts_count: Number(row.posts_count ?? 0),
+    followers_count: Number(row.followers_count ?? 0),
+    following_count: Number(row.following_count ?? 0),
+    origin_country: row.origin_country ?? null,
+    profile_number: Number(row.profile_number),
+    created_at: Number(row.created_at),
+    updated_at: Number(row.updated_at),
+    ...(extras.is_following !== undefined ? { is_following: extras.is_following } : {}),
+    ...(extras.mates_count !== undefined ? { mates_count: extras.mates_count } : {}),
+  };
+}
+
+function mapSelfProfile(row: RawProfileRow, matesCount?: number): SelfProfileDto {
+  return {
+    ...mapPublicProfile(row, matesCount !== undefined ? { mates_count: matesCount } : {}),
+    user_id: row.user_id ?? '',
+  };
+}
+
+const bioLinkSchema = z.object({
+  label: z.string().trim().min(1).max(40),
+  url: z
+    .string()
+    .trim()
+    .url()
+    .max(300)
+    .refine((v) => v.startsWith('https://') || v.startsWith('http://'), {
+      message: 'URL must start with http:// or https://',
+    }),
+});
+
+const createProfileSchema = z.object({
+  username: z.string().trim().regex(USERNAME_REGEX, 'Username must be 3-24 lowercase characters (a-z, 0-9, ., _)'),
+  name: z.string().trim().max(60).nullable().optional(),
+  pronouns: z.array(z.string().trim().min(1).max(20)).max(5).nullable().optional(),
+  designation: z.string().trim().max(80).nullable().optional(),
+  bio_text: z.string().trim().max(500).nullable().optional(),
+  bio_links: z.array(bioLinkSchema).max(5).nullable().optional(),
+  origin_country: z.string().trim().max(60).nullable().optional(),
+});
+
+const updateProfileSchema = createProfileSchema.partial();
+
+async function getOptionalCallerUserId(request: Request, env: Env): Promise<string | null> {
+  const authHeader = request.headers.get('Authorization');
+  if (!authHeader?.startsWith('Bearer ')) return null;
+  const token = authHeader.slice(7).trim();
+  if (!token) return null;
+  try {
+    const payload = await verifyJWT(token, env.JWT_SECRET);
+    return typeof payload?.sub === 'string' ? payload.sub : null;
+  } catch {
+    return null;
+  }
+}
+
+async function resolveCallerProfileId(
+  db: SqlDatabase,
+  callerUserId: string,
+  headerProfileId: string | null,
+): Promise<string | null> {
+  if (headerProfileId) {
+    const owned = await db
+      .prepare('SELECT id FROM user_profiles WHERE id = ? AND user_id = ? LIMIT 1')
+      .bind(headerProfileId, callerUserId)
+      .first<{ id: string }>();
+    if (owned) return owned.id;
+    return null;
+  }
+  const primary = await db
+    .prepare(
+      'SELECT id FROM user_profiles WHERE user_id = ? ORDER BY profile_number ASC LIMIT 1',
+    )
+    .bind(callerUserId)
+    .first<{ id: string }>();
+  return primary?.id ?? null;
+}
+
+async function getMatesCount(db: SqlDatabase, profileId: string): Promise<number> {
+  const row = await db
+    .prepare(
+      `SELECT COUNT(*) AS cnt
+       FROM followers f1
+       INNER JOIN followers f2
+         ON f1.follower_profile_id = f2.following_profile_id
+        AND f1.following_profile_id = f2.follower_profile_id
+       WHERE f1.follower_profile_id = ?`,
+    )
+    .bind(profileId)
+    .first<{ cnt: number }>();
+  return Number(row?.cnt ?? 0);
+}
+
+function isWebP(bytes: Uint8Array): boolean {
+  if (bytes.length < 12) return false;
+  return (
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  );
+}
+
+async function readImageBytesFromRequest(
+  request: Request,
+): Promise<{ ok: true; bytes: Uint8Array } | { ok: false; response: Response }> {
+  const contentType = request.headers.get('Content-Type') ?? '';
+  let bytes: Uint8Array;
+
+  if (contentType.includes('multipart/form-data')) {
+    const form = await request.formData();
+    const file = form.get('file');
+    if (!file || typeof file === 'string') {
+      return { ok: false, response: jsonResponse({ error: 'Missing file field' }, 400) };
+    }
+    if (file.size === 0 || file.size > MAX_PROFILE_IMAGE_BYTES) {
+      return { ok: false, response: jsonResponse({ error: 'Image must be between 1 byte and 5 MB' }, 400) };
+    }
+    bytes = new Uint8Array(await file.arrayBuffer());
+  } else {
+    const buf = await request.arrayBuffer();
+    if (buf.byteLength === 0 || buf.byteLength > MAX_PROFILE_IMAGE_BYTES) {
+      return { ok: false, response: jsonResponse({ error: 'Image must be between 1 byte and 5 MB' }, 400) };
+    }
+    bytes = new Uint8Array(buf);
+  }
+
+  if (!isWebP(bytes)) {
+    return { ok: false, response: jsonResponse({ error: 'Image must be WebP encoded' }, 400) };
+  }
+
+  return { ok: true, bytes };
+}
+
+function extractR2KeyFromUrl(urlStr: string | null, expectedPrefix: string): string | null {
+  if (!urlStr) return null;
+  const marker = `/api/profiles/media/${expectedPrefix}`;
+  const idx = urlStr.indexOf(marker);
+  if (idx === -1) return null;
+  const key = `${expectedPrefix}${urlStr.slice(idx + marker.length)}`;
+  if (key.includes('..')) return null;
+  return key;
+}
+
+profilesRouter.get(
+  '/profiles/username-available',
+  rateLimitMiddleware({ limit: 60, windowMs: 60_000 }),
+  // @ts-ignore — itty-router v5 handler arity
+  async (request: IRequest, env: Env): Promise<Response> => {
+    const url = new URL(request.url);
+    const username = (url.searchParams.get('username') ?? '').trim();
+    const excludeProfileId = (url.searchParams.get('excludeProfileId') ?? '').trim();
+
+    if (!USERNAME_REGEX.test(username)) {
+      return jsonResponse({
+        available: false,
+        message: 'Username must be 3-24 characters using lowercase letters, numbers, dots, or underscores.',
+      });
+    }
+
+    const db = getSqlDb(env, request as unknown as Request);
+    const existing = excludeProfileId
+      ? await db
+          .prepare(
+            'SELECT id FROM user_profiles WHERE username = ? COLLATE NOCASE AND id != ? LIMIT 1',
+          )
+          .bind(username, excludeProfileId)
+          .first<{ id: string }>()
+      : await db
+          .prepare('SELECT id FROM user_profiles WHERE username = ? COLLATE NOCASE LIMIT 1')
+          .bind(username)
+          .first<{ id: string }>();
+
+    if (existing) {
+      return jsonResponse({
+        available: false,
+        message: `The username @${username} is not available.`,
+      });
+    }
+
+    return jsonResponse({ available: true, message: 'Username is available' });
+  },
+);
+
+profilesRouter.get(
+  '/profiles/media/:kind/:profileId/:filename',
+  async (request: IRequest, env: Env): Promise<Response> => {
+    const { kind, profileId, filename } = request.params as {
+      kind: string;
+      profileId: string;
+      filename: string;
+    };
+    if (
+      (kind !== 'avatars' && kind !== 'banners') ||
+      !filename.endsWith('.webp') ||
+      profileId.includes('..') ||
+      filename.includes('..')
+    ) {
+      return jsonResponse({ error: 'Invalid media path' }, 400);
+    }
+
+    const obj = await env.MEDIA.get(`${kind}/${profileId}/${filename}`);
+    if (!obj) {
+      return jsonResponse({ error: 'Media not found' }, 404);
+    }
+
+    return new Response(obj.body, {
+      status: 200,
+      headers: {
+        'Content-Type': 'image/webp',
+        'Cache-Control': 'public, max-age=31536000, immutable',
+      },
+    });
+  },
+);
+
+profilesRouter.get(
+  '/users/me/profiles',
+  // @ts-ignore — itty-router v5 handler arity
+  (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
+  // @ts-ignore — itty-router v5 handler arity
+  async (request: IRequest, env: Env): Promise<Response> => {
+    const authReq = request as unknown as AuthenticatedRequest;
+    const db = getSqlDb(env, request as unknown as Request);
+
+    const rs = await db
+      .prepare(
+        `SELECT ${SELF_PROFILE_COLUMNS}
+         FROM user_profiles
+         WHERE user_id = ?
+         ORDER BY profile_number ASC`,
+      )
+      .bind(authReq.user.sub)
+      .all<RawProfileRow>();
+
+    const rows = rs.results ?? [];
+    const profiles = await Promise.all(
+      rows.map(async (row) => {
+        const matesCount = await getMatesCount(db, row.id);
+        return mapSelfProfile(row, matesCount);
+      }),
+    );
+
+    return jsonResponse({ profiles });
+  },
+);
+
+profilesRouter.post(
+  '/users/me/profiles',
+  rateLimitMiddleware({ limit: 10, windowMs: 60_000 }),
+  // @ts-ignore — itty-router v5 handler arity
+  (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
+  // @ts-ignore — itty-router v5 handler arity
+  async (request: IRequest, env: Env): Promise<Response> => {
+    const authReq = request as unknown as AuthenticatedRequest;
+    const bodyResult = await readJsonBody(request as unknown as Request);
+    if (!bodyResult.ok) return bodyResult.response;
+
+    const parsed = createProfileSchema.safeParse(bodyResult.body);
+    if (!parsed.success) {
+      return jsonResponse(
+        { error: 'Validation failed', details: parsed.error.flatten() },
+        400,
+      );
+    }
+
+    const db = getSqlDb(env, request as unknown as Request);
+    const data = parsed.data;
+    const existing = await db
+      .prepare('SELECT id FROM user_profiles WHERE username = ? COLLATE NOCASE LIMIT 1')
+      .bind(data.username)
+      .first<{ id: string }>();
+
+    if (existing) {
+      return jsonResponse({ error: 'Username already taken' }, 409);
+    }
+
+    const profileId = generateId();
+    const now = Math.floor(Date.now() / 1000);
+    const pronounsJson = data.pronouns ? JSON.stringify(data.pronouns) : null;
+    const bioLinksJson = data.bio_links ? JSON.stringify(data.bio_links) : null;
+
+    const inserted = await db
+      .prepare(
+        `INSERT INTO user_profiles (
+           id, user_id, username, name, pronouns, designation,
+           bio_text, bio_links, origin_country, profile_number,
+           created_at, updated_at
+         )
+         VALUES (
+           ?, ?, ?, ?, ?, ?,
+           ?, ?, ?,
+           COALESCE((SELECT MAX(profile_number) FROM user_profiles WHERE user_id = ?), 0) + 1,
+           ?, ?
+         )
+         RETURNING ${SELF_PROFILE_COLUMNS}`,
+      )
+      .bind(
+        profileId,
+        authReq.user.sub,
+        data.username,
+        data.name ?? null,
+        pronounsJson,
+        data.designation ?? null,
+        data.bio_text ?? null,
+        bioLinksJson,
+        data.origin_country ?? null,
+        authReq.user.sub,
+        now,
+        now,
+      )
+      .first<RawProfileRow>();
+
+    if (!inserted) {
+      return jsonResponse({ error: 'Failed to create profile' }, 500);
+    }
+
+    return jsonResponse(mapSelfProfile(inserted, 0), 201);
+  },
+);
+
+profilesRouter.get(
+  '/profiles/:profileId',
+  async (request: IRequest, env: Env): Promise<Response> => {
+    const { profileId } = request.params as { profileId: string };
+    const db = getSqlDb(env, request as unknown as Request);
+
+    const row = await db
+      .prepare(`SELECT ${PUBLIC_PROFILE_COLUMNS} FROM user_profiles WHERE id = ? LIMIT 1`)
+      .bind(profileId)
+      .first<RawProfileRow>();
+
+    if (!row) {
+      return jsonResponse({ error: 'Profile not found' }, 404);
+    }
+
+    const callerUserId = await getOptionalCallerUserId(request as unknown as Request, env);
+    let isFollowing = false;
+    if (callerUserId) {
+      const callerProfileId = await resolveCallerProfileId(
+        db,
+        callerUserId,
+        request.headers.get('X-Profile-Id'),
+      );
+      if (callerProfileId && callerProfileId !== profileId) {
+        const followRow = await db
+          .prepare(
+            'SELECT 1 AS ok FROM followers WHERE follower_profile_id = ? AND following_profile_id = ? LIMIT 1',
+          )
+          .bind(callerProfileId, profileId)
+          .first<{ ok: number }>();
+        isFollowing = Boolean(followRow);
+      }
+    }
+
+    const matesCount = await getMatesCount(db, profileId);
+    return jsonResponse(
+      mapPublicProfile(row, { is_following: isFollowing, mates_count: matesCount }),
+    );
+  },
+);
+
+profilesRouter.patch(
+  '/profiles/:profileId',
+  // @ts-ignore — itty-router v5 handler arity
+  (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
+  // @ts-ignore — itty-router v5 handler arity
+  async (request: IRequest, env: Env): Promise<Response> => {
+    const authReq = request as unknown as AuthenticatedRequest;
+    const { profileId } = request.params as { profileId: string };
+    const db = getSqlDb(env, request as unknown as Request);
+
+    const owner = await db
+      .prepare('SELECT id, user_id FROM user_profiles WHERE id = ? LIMIT 1')
+      .bind(profileId)
+      .first<{ id: string; user_id: string }>();
+
+    if (!owner) return jsonResponse({ error: 'Profile not found' }, 404);
+    if (owner.user_id !== authReq.user.sub) {
+      return jsonResponse({ error: 'Forbidden' }, 403);
+    }
+
+    const bodyResult = await readJsonBody(request as unknown as Request);
+    if (!bodyResult.ok) return bodyResult.response;
+
+    const parsed = updateProfileSchema.safeParse(bodyResult.body);
+    if (!parsed.success) {
+      return jsonResponse(
+        { error: 'Validation failed', details: parsed.error.flatten() },
+        400,
+      );
+    }
+
+    const data = parsed.data;
+    if (data.username !== undefined) {
+      const conflict = await db
+        .prepare(
+          'SELECT id FROM user_profiles WHERE username = ? COLLATE NOCASE AND id != ? LIMIT 1',
+        )
+        .bind(data.username, profileId)
+        .first<{ id: string }>();
+      if (conflict) {
+        return jsonResponse({ error: 'Username already taken' }, 409);
+      }
+    }
+
+    const setClauses: string[] = [];
+    const args: unknown[] = [];
+
+    if (data.username !== undefined) {
+      setClauses.push('username = ?');
+      args.push(data.username);
+    }
+    if (data.name !== undefined) {
+      setClauses.push('name = ?');
+      args.push(data.name);
+    }
+    if (data.pronouns !== undefined) {
+      setClauses.push('pronouns = ?');
+      args.push(data.pronouns ? JSON.stringify(data.pronouns) : null);
+    }
+    if (data.designation !== undefined) {
+      setClauses.push('designation = ?');
+      args.push(data.designation);
+    }
+    if (data.bio_text !== undefined) {
+      setClauses.push('bio_text = ?');
+      args.push(data.bio_text);
+    }
+    if (data.bio_links !== undefined) {
+      setClauses.push('bio_links = ?');
+      args.push(data.bio_links ? JSON.stringify(data.bio_links) : null);
+    }
+    if (data.origin_country !== undefined) {
+      setClauses.push('origin_country = ?');
+      args.push(data.origin_country);
+    }
+
+    const now = Math.floor(Date.now() / 1000);
+    setClauses.push('updated_at = ?');
+    args.push(now, profileId);
+
+    const updated = await db
+      .prepare(
+        `UPDATE user_profiles
+         SET ${setClauses.join(', ')}
+         WHERE id = ?
+         RETURNING ${PUBLIC_PROFILE_COLUMNS}`,
+      )
+      .bind(...args)
+      .first<RawProfileRow>();
+
+    if (!updated) {
+      return jsonResponse({ error: 'Profile not found' }, 404);
+    }
+
+    const matesCount = await getMatesCount(db, profileId);
+    return jsonResponse(mapPublicProfile(updated, { is_following: false, mates_count: matesCount }));
+  },
+);
+
+async function handleProfileImageUpload(
+  request: IRequest,
+  env: Env,
+  kind: 'avatars' | 'banners',
+): Promise<Response> {
+  const authReq = request as unknown as AuthenticatedRequest;
+  const { profileId } = request.params as { profileId: string };
+  const db = getSqlDb(env, request as unknown as Request);
+
+  const existing = await db
+    .prepare('SELECT id, user_id, avatar_url, banner_url FROM user_profiles WHERE id = ? LIMIT 1')
+    .bind(profileId)
+    .first<{
+      id: string;
+      user_id: string;
+      avatar_url: string | null;
+      banner_url: string | null;
+    }>();
+
+  if (!existing) return jsonResponse({ error: 'Profile not found' }, 404);
+  if (existing.user_id !== authReq.user.sub) {
+    return jsonResponse({ error: 'Forbidden' }, 403);
+  }
+
+  const imageResult = await readImageBytesFromRequest(request as unknown as Request);
+  if (!imageResult.ok) return imageResult.response;
+
+  const safety = await checkImageSafetyWithBudget(
+    env,
+    db,
+    authReq.user.sub,
+    imageResult.bytes,
+    'image/webp',
+    kind === 'avatars' ? 'profile avatar image' : 'profile banner image',
+  );
+  if (!safety.ok) {
+    return jsonResponse({ error: safety.error }, safety.status);
+  }
+
+  const ts = Date.now();
+  const r2Key = `${kind}/${profileId}/${ts}.webp`;
+  await env.MEDIA.put(r2Key, imageResult.bytes, {
+    httpMetadata: { contentType: 'image/webp' },
+  });
+
+  const previousUrl = kind === 'avatars' ? existing.avatar_url : existing.banner_url;
+  const oldKey = extractR2KeyFromUrl(previousUrl, `${kind}/${profileId}/`);
+  if (oldKey && oldKey !== r2Key) {
+    try {
+      await env.MEDIA.delete(oldKey);
+    } catch (error) {
+      console.error('Failed to delete previous profile image from R2:', error);
+    }
+  }
+
+  const origin = new URL(request.url).origin;
+  const assetUrl = `${origin}/api/profiles/media/${r2Key}`;
+  const column = kind === 'avatars' ? 'avatar_url' : 'banner_url';
+  const now = Math.floor(Date.now() / 1000);
+
+  const updated = await db
+    .prepare(
+      `UPDATE user_profiles
+       SET ${column} = ?, updated_at = ?
+       WHERE id = ?
+       RETURNING ${PUBLIC_PROFILE_COLUMNS}`,
+    )
+    .bind(assetUrl, now, profileId)
+    .first<RawProfileRow>();
+
+  if (!updated) {
+    return jsonResponse({ error: 'Profile not found' }, 404);
+  }
+
+  const matesCount = await getMatesCount(db, profileId);
+  return jsonResponse({
+    profile: mapPublicProfile(updated, { is_following: false, mates_count: matesCount }),
+    url: assetUrl,
+  });
+}
+
+profilesRouter.post(
+  '/profiles/:profileId/avatar',
+  rateLimitMiddleware({ limit: 10, windowMs: 60_000 }),
+  // @ts-ignore — itty-router v5 handler arity
+  (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
+  // @ts-ignore — itty-router v5 handler arity
+  (req: IRequest, env: Env) => handleProfileImageUpload(req, env, 'avatars'),
+);
+
+profilesRouter.post(
+  '/profiles/:profileId/banner',
+  rateLimitMiddleware({ limit: 10, windowMs: 60_000 }),
+  // @ts-ignore — itty-router v5 handler arity
+  (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
+  // @ts-ignore — itty-router v5 handler arity
+  (req: IRequest, env: Env) => handleProfileImageUpload(req, env, 'banners'),
+);
+
+async function handleFollowChange(
+  request: IRequest,
+  env: Env,
+  follow: boolean,
+): Promise<Response> {
+  const authReq = request as unknown as AuthenticatedRequest;
+  const { profileId: targetProfileId } = request.params as { profileId: string };
+  const callerProfileId = request.headers.get('X-Profile-Id')?.trim();
+
+  if (!callerProfileId) {
+    return jsonResponse({ error: 'X-Profile-Id header is required' }, 400);
+  }
+
+  const db = getSqlDb(env, request as unknown as Request);
+  const callerRow = await db
+    .prepare('SELECT id FROM user_profiles WHERE id = ? AND user_id = ? LIMIT 1')
+    .bind(callerProfileId, authReq.user.sub)
+    .first<{ id: string }>();
+
+  if (!callerRow) {
+    return jsonResponse({ error: 'Invalid or unauthorized X-Profile-Id' }, 403);
+  }
+
+  if (callerProfileId === targetProfileId) {
+    return jsonResponse({ error: 'Cannot follow yourself' }, 400);
+  }
+
+  const targetRow = await db
+    .prepare('SELECT id FROM user_profiles WHERE id = ? LIMIT 1')
+    .bind(targetProfileId)
+    .first<{ id: string }>();
+
+  if (!targetRow) {
+    return jsonResponse({ error: 'Profile not found' }, 404);
+  }
+
+  if (follow) {
+    await db
+      .prepare(
+        'INSERT OR IGNORE INTO followers (follower_profile_id, following_profile_id) VALUES (?, ?)',
+      )
+      .bind(callerProfileId, targetProfileId)
+      .run();
+  } else {
+    await db
+      .prepare(
+        'DELETE FROM followers WHERE follower_profile_id = ? AND following_profile_id = ?',
+      )
+      .bind(callerProfileId, targetProfileId)
+      .run();
+  }
+
+  const updated = await db
+    .prepare('SELECT followers_count, following_count FROM user_profiles WHERE id = ? LIMIT 1')
+    .bind(targetProfileId)
+    .first<{ followers_count: number; following_count: number }>();
+
+  const matesCount = await getMatesCount(db, targetProfileId);
+
+  return jsonResponse({
+    is_following: follow,
+    followers_count: Number(updated?.followers_count ?? 0),
+    following_count: Number(updated?.following_count ?? 0),
+    mates_count: matesCount,
+  });
+}
+
+profilesRouter.post(
+  '/profiles/:profileId/follow',
+  rateLimitMiddleware({ limit: 60, windowMs: 60_000 }),
+  // @ts-ignore — itty-router v5 handler arity
+  (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
+  // @ts-ignore — itty-router v5 handler arity
+  (req: IRequest, env: Env) => handleFollowChange(req, env, true),
+);
+
+profilesRouter.delete(
+  '/profiles/:profileId/follow',
+  rateLimitMiddleware({ limit: 60, windowMs: 60_000 }),
+  // @ts-ignore — itty-router v5 handler arity
+  (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
+  // @ts-ignore — itty-router v5 handler arity
+  (req: IRequest, env: Env) => handleFollowChange(req, env, false),
+);
+
+async function listFollowRelation(
+  request: IRequest,
+  env: Env,
+  mode: 'followers' | 'following' | 'mates',
+): Promise<Response> {
+  const { profileId } = request.params as { profileId: string };
+  const url = new URL(request.url);
+  const rawLimit = parseInt(url.searchParams.get('limit') ?? '20', 10);
+  const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(rawLimit, 1), 50) : 20;
+  const cursorRaw = url.searchParams.get('cursor');
+
+  let cursorCreatedAt: number | null = null;
+  let cursorId: string | null = null;
+  if (cursorRaw) {
+    const parts = cursorRaw.split(':');
+    const ts = Number(parts[0]);
+    if (Number.isFinite(ts) && parts[1]) {
+      cursorCreatedAt = ts;
+      cursorId = parts[1];
+    }
+  }
+
+  const db = getSqlDb(env, request as unknown as Request);
+  const callerUserId = await getOptionalCallerUserId(request as unknown as Request, env);
+  const callerProfileId = callerUserId
+    ? await resolveCallerProfileId(db, callerUserId, request.headers.get('X-Profile-Id'))
+    : null;
+
+  const isFollowingExpr = callerProfileId
+    ? `EXISTS (SELECT 1 FROM followers cf WHERE cf.follower_profile_id = ? AND cf.following_profile_id = p.id)`
+    : '0';
+
+  const binds: unknown[] = [];
+  if (callerProfileId) binds.push(callerProfileId);
+
+  let joinClause = '';
+  let whereClause = '';
+  let orderTs = 'f.created_at';
+
+  if (mode === 'followers') {
+    joinClause = 'INNER JOIN followers f ON f.follower_profile_id = p.id';
+    whereClause = 'f.following_profile_id = ?';
+    binds.push(profileId);
+  } else if (mode === 'following') {
+    joinClause = 'INNER JOIN followers f ON f.following_profile_id = p.id';
+    whereClause = 'f.follower_profile_id = ?';
+    binds.push(profileId);
+  } else {
+    joinClause = `
+      INNER JOIN followers f ON f.follower_profile_id = p.id AND f.following_profile_id = ?
+      INNER JOIN followers f2 ON f2.follower_profile_id = ? AND f2.following_profile_id = p.id`;
+    whereClause = '1 = 1';
+    binds.push(profileId, profileId);
+  }
+
+  if (cursorCreatedAt !== null && cursorId !== null) {
+    whereClause += ` AND (${orderTs} < ? OR (${orderTs} = ? AND p.id < ?))`;
+    binds.push(cursorCreatedAt, cursorCreatedAt, cursorId);
+  }
+
+  binds.push(limit + 1);
+
+  const sql = `
+    SELECT
+      p.id,
+      p.username,
+      p.name,
+      p.designation,
+      p.avatar_url,
+      ${orderTs} AS rel_created_at,
+      ${isFollowingExpr} AS is_following
+    FROM user_profiles p
+    ${joinClause}
+    WHERE ${whereClause}
+    ORDER BY ${orderTs} DESC, p.id DESC
+    LIMIT ?`;
+
+  const rs = await db.prepare(sql).bind(...binds).all<{
+    id: string;
+    username: string;
+    name: string | null;
+    designation: string | null;
+    avatar_url: string | null;
+    rel_created_at: number;
+    is_following: number;
+  }>();
+
+  const rows = rs.results ?? [];
+  const hasMore = rows.length > limit;
+  const page = hasMore ? rows.slice(0, limit) : rows;
+  const last = page[page.length - 1];
+  const nextCursor = hasMore && last ? `${last.rel_created_at}:${last.id}` : null;
+
+  return jsonResponse({
+    profiles: page.map((r) => ({
+      id: r.id,
+      username: r.username,
+      name: r.name ?? null,
+      designation: r.designation ?? null,
+      avatar_url: r.avatar_url ?? null,
+      is_following: r.is_following === 1,
+    })),
+    next_cursor: nextCursor,
+  });
+}
+
+profilesRouter.get(
+  '/profiles/:profileId/followers',
+  (req: IRequest, env: Env) => listFollowRelation(req, env, 'followers'),
+);
+
+profilesRouter.get(
+  '/profiles/:profileId/following',
+  (req: IRequest, env: Env) => listFollowRelation(req, env, 'following'),
+);
+
+profilesRouter.get(
+  '/profiles/:profileId/mates',
+  (req: IRequest, env: Env) => listFollowRelation(req, env, 'mates'),
+);

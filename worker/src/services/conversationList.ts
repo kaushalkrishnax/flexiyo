@@ -88,12 +88,12 @@ export function conversationListQuery(
         WHEN c.last_message_sender_id = ? THEN 1
         ELSE 0
       END AS last_message_is_mine,
-      CASE WHEN c.user_a_id = ? THEN ub.username ELSE ua.username END AS conversant_username,
+      CASE WHEN c.user_a_id = ? THEN COALESCE(ubp.username, 'unknown') ELSE COALESCE(uap.username, 'unknown') END AS conversant_username,
       CASE WHEN c.user_a_id = ? THEN c.user_b_id ELSE c.user_a_id END AS conversant_id
     FROM conversation_user_state cus
     JOIN conversations c ON c.id = cus.conversation_id
-    JOIN users ua ON ua.id = c.user_a_id
-    JOIN users ub ON ub.id = c.user_b_id
+    LEFT JOIN user_profiles uap ON uap.user_id = c.user_a_id AND uap.profile_number = 1
+    LEFT JOIN user_profiles ubp ON ubp.user_id = c.user_b_id AND ubp.profile_number = 1
     LEFT JOIN user_blocks blk
       ON blk.blocker_id = ?
      AND blk.blocked_id = CASE WHEN c.user_a_id = ? THEN c.user_b_id ELSE c.user_a_id END

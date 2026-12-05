@@ -44,6 +44,18 @@ class SecureKeys implements SecureKeyValueStore {
     } catch (_) {}
   }
 
+  Future<void> saveActiveProfileId(String profileId) async {
+    await _storage.write(key: 'flexiyo.active_profile_id', value: profileId);
+  }
+
+  Future<String?> getActiveProfileId() async {
+    return _storage.read(key: 'flexiyo.active_profile_id');
+  }
+
+  Future<void> clearActiveProfileId() async {
+    await _storage.delete(key: 'flexiyo.active_profile_id');
+  }
+
   @override
   Future<void> saveString(String key, String value) async {
     await _storage.write(key: key, value: value);

@@ -1,18 +1,15 @@
 import 'package:flutter/foundation.dart';
 
-/// Represents a user account.
 @immutable
 class User {
   const User({
     required this.id,
-    required this.username,
     this.email,
     this.emailVerified = false,
     this.createdAt,
   });
 
   final String id;
-  final String username;
   final String? email;
   final bool emailVerified;
   final DateTime? createdAt;
@@ -33,7 +30,6 @@ class User {
 
     return User(
       id: json['id'] as String? ?? 'unknown-user',
-      username: json['username'] as String? ?? 'Unknown user',
       email: json['email'] as String?,
       emailVerified: isVerified,
       createdAt: parsedCreatedAt,
@@ -42,7 +38,6 @@ class User {
 
   Map<String, dynamic> toJson() => {
         'id': id,
-        'username': username,
         if (email != null) 'email': email,
         'emailVerified': emailVerified,
         if (createdAt != null) 'created_at': createdAt!.toIso8601String(),
@@ -50,14 +45,12 @@ class User {
 
   User copyWith({
     String? id,
-    String? username,
     String? email,
     bool? emailVerified,
     DateTime? createdAt,
   }) {
     return User(
       id: id ?? this.id,
-      username: username ?? this.username,
       email: email ?? this.email,
       emailVerified: emailVerified ?? this.emailVerified,
       createdAt: createdAt ?? this.createdAt,
@@ -72,5 +65,5 @@ class User {
   int get hashCode => id.hashCode;
 
   @override
-  String toString() => 'User(id: $id, username: $username)';
+  String toString() => 'User(id: $id)';
 }

@@ -42,7 +42,7 @@ class LocalDb {
 
     final database = await openDatabase(
       path,
-      version: 11,
+      version: 12,
       onCreate: _createSchema,
       onUpgrade: _onUpgrade,
     );
@@ -109,6 +109,36 @@ class LocalDb {
     ''');
     await database.execute(
       'CREATE UNIQUE INDEX idx_conversation_settings_conversation ON conversation_settings(conversation_id);',
+    );
+    await _createUserProfilesTable(database);
+  }
+
+  Future<void> _createUserProfilesTable(Database database) async {
+    await database.execute('''
+      CREATE TABLE IF NOT EXISTS user_profiles (
+        id TEXT PRIMARY KEY,
+        user_id TEXT,
+        username TEXT NOT NULL,
+        name TEXT,
+        pronouns TEXT,
+        designation TEXT,
+        bio_text TEXT,
+        bio_links TEXT,
+        avatar_url TEXT,
+        banner_url TEXT,
+        posts_count INTEGER NOT NULL DEFAULT 0,
+        followers_count INTEGER NOT NULL DEFAULT 0,
+        following_count INTEGER NOT NULL DEFAULT 0,
+        mates_count INTEGER NOT NULL DEFAULT 0,
+        is_following INTEGER NOT NULL DEFAULT 0,
+        origin_country TEXT,
+        profile_number INTEGER NOT NULL DEFAULT 1,
+        created_at INTEGER,
+        updated_at INTEGER
+      );
+    ''');
+    await database.execute(
+      'CREATE INDEX IF NOT EXISTS idx_user_profiles_user_id ON user_profiles(user_id, profile_number);',
     );
   }
 
@@ -240,6 +270,9 @@ class LocalDb {
       try {
         await database.execute('ALTER TABLE messages ADD COLUMN effect_id TEXT;');
       } catch (_) {}
+    }
+    if (oldVersion < 12) {
+      await _createUserProfilesTable(database);
     }
   }
 
@@ -537,12 +570,57 @@ class LocalDb {
     );
   }
 
+  Future<void> upsertUserProfile(Map<String, dynamic> row) async {
+    final database = await db;
+    await database.insert(
+      'user_profiles',
+      row,
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<void> upsertUserProfiles(List<Map<String, dynamic>> rows) async {
+    if (rows.isEmpty) return;
+    final database = await db;
+    await database.transaction((txn) async {
+      for (final row in rows) {
+        await txn.insert(
+          'user_profiles',
+          row,
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+    });
+  }
+
+  Future<Map<String, dynamic>?> getUserProfile(String profileId) async {
+    final database = await db;
+    final rows = await database.query(
+      'user_profiles',
+      where: 'id = ?',
+      whereArgs: [profileId],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : rows.first;
+  }
+
+  Future<List<Map<String, dynamic>>> getOwnUserProfiles(String userId) async {
+    final database = await db;
+    return database.query(
+      'user_profiles',
+      where: 'user_id = ?',
+      whereArgs: [userId],
+      orderBy: 'profile_number ASC',
+    );
+  }
+
   Future<void> clearAllUserData() async {
     final database = await db;
     await database.transaction((txn) async {
       await txn.delete('messages');
       await txn.delete('conversations');
       await txn.delete('conversation_settings');
+      await txn.delete('user_profiles');
     });
   }
 }

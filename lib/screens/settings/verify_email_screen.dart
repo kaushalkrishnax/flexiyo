@@ -39,7 +39,7 @@ class VerifyEmailScreen extends ConsumerWidget {
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 400),
                 child: EmailVerificationForm(
-                  username: user?.username ?? '',
+                  username: ref.watch(authProvider).activeProfile?.username ?? '',
                   initialEmail: user?.email,
                   onVerified: () {
                     if (!context.mounted) return;

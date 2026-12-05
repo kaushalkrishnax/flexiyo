@@ -23,7 +23,7 @@ class FakeAuthController extends AuthController {
     }
     state = state.copyWith(
       token: 'mock-jwt-token',
-      user: User(id: 'u1', username: username),
+      user: const User(id: 'u1'),
       isLoading: false,
     );
   }

@@ -62,12 +62,41 @@ export interface AuthenticatedRequest extends Request {
 
 export interface UserRow {
   id: string;
-  username: string;
   password_hash: string;
   email?: string | null;
   google_id?: string | null;
   email_verified?: number;
   created_at: number;
+}
+
+export interface BioLink {
+  label: string;
+  url: string;
+}
+
+export interface PublicProfileDto {
+  id: string;
+  username: string;
+  name: string | null;
+  pronouns: string[] | null;
+  designation: string | null;
+  bio_text: string | null;
+  bio_links: BioLink[] | null;
+  avatar_url: string | null;
+  banner_url: string | null;
+  posts_count: number;
+  followers_count: number;
+  following_count: number;
+  origin_country: string | null;
+  profile_number: number;
+  created_at: number;
+  updated_at: number;
+  is_following?: boolean;
+  mates_count?: number;
+}
+
+export interface SelfProfileDto extends PublicProfileDto {
+  user_id: string;
 }
 
 export interface TokenRevocationRow {

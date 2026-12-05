@@ -6,7 +6,6 @@ export const users = sqliteTable(
   'users',
   {
     id: text('id').primaryKey(),
-    username: text('username').notNull().unique(),
     passwordHash: text('password_hash').notNull(),
     email: text('email'),
     googleId: text('google_id'),
@@ -14,9 +13,34 @@ export const users = sqliteTable(
     createdAt: integer('created_at').notNull().default(0),
   },
   (table) => ({
-    usernameIdx: index('idx_users_username').on(table.username),
     emailIdx: index('idx_users_email').on(table.email),
     googleIdIdx: index('idx_users_google_id').on(table.googleId),
+  }),
+);
+
+export const userProfiles = sqliteTable(
+  'user_profiles',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    username: text('username').notNull(),
+    name: text('name'),
+    pronouns: text('pronouns'),
+    designation: text('designation'),
+    bioText: text('bio_text'),
+    bioLinks: text('bio_links'),
+    avatarUrl: text('avatar_url'),
+    bannerUrl: text('banner_url'),
+    postsCount: integer('posts_count').notNull().default(0),
+    followersCount: integer('followers_count').notNull().default(0),
+    followingCount: integer('following_count').notNull().default(0),
+    originCountry: text('origin_country'),
+    profileNumber: integer('profile_number').notNull(),
+    createdAt: integer('created_at').notNull().default(0),
+    updatedAt: integer('updated_at').notNull().default(0),
+  },
+  (table) => ({
+    userIdIdx: index('idx_user_profiles_user_id').on(table.userId, table.profileNumber),
   }),
 );
 

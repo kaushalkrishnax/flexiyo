@@ -4,7 +4,7 @@ import 'package:flexiyo/core/app_version.dart';
 import 'package:flexiyo/core/seen_status.dart';
 import 'package:flexiyo/models/conversation.dart';
 import 'package:flexiyo/models/message.dart';
-import 'package:flexiyo/models/user.dart';
+import 'package:flexiyo/models/user_profile.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/providers/chat/chat_provider.dart';
 import 'package:flexiyo/providers/conversation_crypto_provider.dart';
@@ -36,9 +36,8 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
   final _searchController = TextEditingController();
   final _searchFocus = FocusNode();
 
-  List<User> _userResults = const [];
+  List<UserProfile> _userResults = const [];
   bool _searchingUsers = false;
-  bool _openingChat = false;
   Timer? _userSearchDebounce;
   int _userSearchSeq = 0;
 
@@ -107,28 +106,9 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
     }
   }
 
-  Future<void> _openUser(User user) async {
-    if (_openingChat) return;
-    _openingChat = true;
-    try {
-      final service = ref.read(apiServiceProvider);
-      final conversation = await service.getOrCreateConversation(user.id);
-      await ref.read(chatsProvider.notifier).upsertConversation(conversation);
-      if (!mounted) return;
-      final currentUserId = ref.read(authProvider).user?.id;
-      final isIncomingRequest = conversation.requestStatus == 'pending' &&
-          conversation.initiatedById != currentUserId;
-      context.go(
-        '/chats/${conversation.id}${isIncomingRequest ? '?request=true' : ''}',
-      );
-    } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not start chat: $error')),
-      );
-    } finally {
-      _openingChat = false;
-    }
+  Future<void> _openUser(UserProfile profile) async {
+    if (!mounted) return;
+    context.push('/profile/${profile.id}');
   }
 
   @override
@@ -168,9 +148,9 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
     };
     final userResults = isSearching
         ? _userResults
-            .where((user) => user.id != userId && !friendIds.contains(user.id))
+            .where((p) => p.userId != userId && !friendIds.contains(p.userId))
             .toList()
-        : const <User>[];
+        : const <UserProfile>[];
 
     return Scaffold(
       backgroundColor: colorScheme.surface,
@@ -252,6 +232,14 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
                           ),
                         ),
                         IconButton(
+                          onPressed: () => context.push('/profile'),
+                          tooltip: 'Profile',
+                          icon: UserAvatar(
+                            username: authState.activeProfile?.username ?? 'U',
+                            radius: 14,
+                          ),
+                        ),
+                        IconButton(
                           onPressed: () => context.go('/settings'),
                           icon: Stack(
                             clipBehavior: Clip.none,
@@ -303,7 +291,7 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
                   child: Padding(
                     padding: const EdgeInsets.only(top: 6, bottom: 10),
                     child: _NotesRail(
-                      myUsername: authState.user?.username ?? 'You',
+                      myUsername: authState.activeProfile?.username ?? 'You',
                       conversations: chatsState.conversations,
                       onSelectConversation: (conv) =>
                           context.go('/chats/${conv.id}'),
@@ -487,7 +475,7 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
   List<Widget> _searchSlivers(
     BuildContext context,
     List<Conversation> friends,
-    List<User> results, {
+    List<UserProfile> results, {
     required String? userId,
     required bool isDark,
   }) {
@@ -585,7 +573,7 @@ class _SearchSectionHeader extends StatelessWidget {
 class _UserTile extends StatelessWidget {
   const _UserTile({required this.user, required this.onTap});
 
-  final User user;
+  final UserProfile user;
   final VoidCallback onTap;
 
   @override
@@ -605,7 +593,7 @@ class _UserTile extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    user.username,
+                    user.name?.isNotEmpty == true ? user.name! : user.username,
                     style: TextStyle(
                       fontSize: 16,
                       fontWeight: FontWeight.w600,
@@ -616,7 +604,7 @@ class _UserTile extends StatelessWidget {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    'Start a new chat',
+                    '@${user.username}',
                     style: TextStyle(fontSize: 13, color: Colors.grey[500]),
                   ),
                 ],

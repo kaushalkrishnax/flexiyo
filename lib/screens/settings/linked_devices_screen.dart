@@ -126,7 +126,7 @@ class _LinkedDevicesScreenState extends ConsumerState<LinkedDevicesScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final username = ref.watch(authProvider).user?.username;
+    final username = ref.watch(authProvider).activeProfile?.username;
 
     return Scaffold(
       appBar: AppBar(

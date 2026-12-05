@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flexiyo/core/constants.dart';
@@ -7,6 +8,7 @@ import 'package:flexiyo/core/exceptions.dart';
 import 'package:flexiyo/models/conversation.dart';
 import 'package:flexiyo/models/message.dart';
 import 'package:flexiyo/models/user.dart';
+import 'package:flexiyo/models/user_profile.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/services/device_fingerprint_service.dart';
 import 'package:flexiyo/storage/secure_keys.dart';
@@ -30,6 +32,10 @@ class ApiService {
           final token = await _secureKeys.getJwt();
           if (token != null) {
             options.headers['Authorization'] = 'Bearer $token';
+          }
+          final activeProfileId = await _secureKeys.getActiveProfileId();
+          if (activeProfileId != null && activeProfileId.isNotEmpty) {
+            options.headers['X-Profile-Id'] = activeProfileId;
           }
           final installationId =
               await _secureKeys.readString('flexiyo.installation_id');
@@ -265,13 +271,164 @@ class ApiService {
     });
   }
 
-  Future<List<User>> searchUsers(String query) async {
+  Future<List<UserProfile>> searchUsers(String query) async {
     final data = await _get('/api/users/search', params: {'q': query});
     final List<dynamic> rawList =
         data is List ? data : data['users'] as List<dynamic>? ?? const [];
-    return rawList
-        .map((u) => User.fromJson(u as Map<String, dynamic>))
+    return rawList.map((u) {
+      final map = u as Map<String, dynamic>;
+      return UserProfile(
+        id: (map['profile_id'] ?? map['id'] ?? '') as String,
+        userId: map['id'] as String?,
+        username: (map['username'] ?? '') as String,
+        name: map['name'] as String?,
+        avatarUrl: map['avatar_url'] as String?,
+      );
+    }).toList();
+  }
+
+  Future<Map<String, dynamic>> checkProfileUsernameAvailable(
+    String username, {
+    String? excludeProfileId,
+  }) async {
+    final data = await _get(
+      '/api/profiles/username-available',
+      params: {
+        'username': username,
+        if (excludeProfileId != null && excludeProfileId.isNotEmpty)
+          'excludeProfileId': excludeProfileId,
+      },
+    );
+    return data as Map<String, dynamic>;
+  }
+
+  Future<List<UserProfile>> getMyProfiles() async {
+    final data = await _get('/api/users/me/profiles') as Map<String, dynamic>;
+    final list = (data['profiles'] as List<dynamic>?) ?? const [];
+    return list
+        .whereType<Map<String, dynamic>>()
+        .map(UserProfile.fromJson)
         .toList();
+  }
+
+  Future<UserProfile> createMyProfile({
+    required String username,
+    String? name,
+    String? designation,
+    String? bioText,
+    String? originCountry,
+  }) async {
+    final data = await _post('/api/users/me/profiles', {
+      'username': username,
+      if (name != null) 'name': name,
+      if (designation != null) 'designation': designation,
+      if (bioText != null) 'bio_text': bioText,
+      if (originCountry != null) 'origin_country': originCountry,
+    });
+    return UserProfile.fromJson(data);
+  }
+
+  Future<UserProfile> getProfile(String profileId) async {
+    final data = await _get('/api/profiles/$profileId') as Map<String, dynamic>;
+    return UserProfile.fromJson(data);
+  }
+
+  Future<UserProfile> updateProfile(
+    String profileId,
+    Map<String, dynamic> fields,
+  ) async {
+    final data = await _patch('/api/profiles/$profileId', fields);
+    return UserProfile.fromJson(data);
+  }
+
+  Future<UserProfile> uploadProfileAvatar(
+    String profileId,
+    Uint8List webpBytes,
+  ) async {
+    return _uploadProfileImage('/api/profiles/$profileId/avatar', webpBytes);
+  }
+
+  Future<UserProfile> uploadProfileBanner(
+    String profileId,
+    Uint8List webpBytes,
+  ) async {
+    return _uploadProfileImage('/api/profiles/$profileId/banner', webpBytes);
+  }
+
+  Future<UserProfile> _uploadProfileImage(
+    String path,
+    Uint8List webpBytes,
+  ) async {
+    try {
+      final resp = await _dio.post<dynamic>(
+        path,
+        data: Stream.fromIterable([webpBytes]),
+        options: Options(
+          headers: {
+            'Content-Type': 'image/webp',
+            'Content-Length': webpBytes.length,
+          },
+        ),
+      );
+      final map = _unwrap(resp);
+      final profileMap = (map['profile'] as Map<String, dynamic>?) ?? map;
+      return UserProfile.fromJson(profileMap);
+    } on DioException catch (e) {
+      throw _mapDioError(e);
+    }
+  }
+
+  Future<Map<String, dynamic>> followProfile(String profileId) =>
+      _post('/api/profiles/$profileId/follow', const {});
+
+  Future<Map<String, dynamic>> unfollowProfile(String profileId) async {
+    try {
+      final resp = await _dio.delete<dynamic>('/api/profiles/$profileId/follow');
+      return _unwrap(resp);
+    } on DioException catch (e) {
+      throw _mapDioError(e);
+    }
+  }
+
+  Future<FollowListPage> getProfileFollowers(
+    String profileId, {
+    String? cursor,
+  }) =>
+      _getFollowList('/api/profiles/$profileId/followers', cursor: cursor);
+
+  Future<FollowListPage> getProfileFollowing(
+    String profileId, {
+    String? cursor,
+  }) =>
+      _getFollowList('/api/profiles/$profileId/following', cursor: cursor);
+
+  Future<FollowListPage> getProfileMates(
+    String profileId, {
+    String? cursor,
+  }) =>
+      _getFollowList('/api/profiles/$profileId/mates', cursor: cursor);
+
+  Future<FollowListPage> _getFollowList(String path, {String? cursor}) async {
+    final data = await _get(
+      path,
+      params: {
+        'limit': 20,
+        if (cursor != null && cursor.isNotEmpty) 'cursor': cursor,
+      },
+    ) as Map<String, dynamic>;
+    final raw = (data['profiles'] as List<dynamic>?) ?? const [];
+    return FollowListPage(
+      profiles:
+          raw.whereType<Map<String, dynamic>>().map(UserProfile.fromJson).toList(),
+      nextCursor: data['next_cursor'] as String?,
+    );
+  }
+
+  Future<Conversation> createConversationWithProfile(String profileId) async {
+    final data = await _post('/api/conversations', {
+      'participantProfileId': profileId,
+    });
+    return Conversation.fromJson(data);
   }
 
   /// One-seed REST payload: accepted chats + request queue in a single call.

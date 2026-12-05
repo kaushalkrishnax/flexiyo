@@ -2,16 +2,71 @@ import { IRequest, Router } from 'itty-router';
 import { and, like, ne } from 'drizzle-orm';
 import type { Env, AuthenticatedRequest } from '../types.js';
 import { getDb } from '../database/db.js';
-import { users } from '../database/schema.js';
+import { getSqlDb } from '../database/turso.js';
+import { userProfiles } from '../database/schema.js';
 import { authMiddleware } from '../middleware/auth.js';
 import { rateLimitMiddleware } from '../middleware/rateLimit.js';
 
 export const usersRouter = Router({ base: '/api/users' });
 
 usersRouter.get(
+  '/me',
+  // @ts-ignore — itty-router v5 handler arity
+  (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
+  // @ts-ignore — itty-router v5 handler arity
+  async (request: IRequest, env: Env, _ctx: ExecutionContext): Promise<Response> => {
+    const authReq = request as unknown as AuthenticatedRequest;
+    const sqlDb = getSqlDb(env);
+    const user = await sqlDb
+      .prepare(
+        `SELECT
+           u.id AS id,
+           up.id AS profile_id,
+           up.username AS username,
+           u.email AS email,
+           u.email_verified AS email_verified,
+           u.created_at AS created_at
+         FROM users u
+         LEFT JOIN user_profiles up
+           ON up.user_id = u.id AND up.profile_number = 1
+         WHERE u.id = ?
+         LIMIT 1`,
+      )
+      .bind(authReq.user.sub)
+      .first<{
+        id: string;
+        profile_id: string | null;
+        username: string | null;
+        email: string | null;
+        email_verified: number;
+        created_at: number;
+      }>();
+
+    if (!user) {
+      return new Response(JSON.stringify({ error: 'User not found' }), {
+        status: 404,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
+    return new Response(
+      JSON.stringify({
+        id: user.id,
+        profile_id: user.profile_id,
+        username: user.username ?? 'user',
+        email: user.email ?? null,
+        emailVerified: user.email_verified === 1,
+        createdAt: user.created_at,
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } },
+    );
+  },
+);
+
+usersRouter.get(
   '/search',
   rateLimitMiddleware({ limit: 30, windowMs: 60_000 }),
-  // @ts-ignore — itty-router v5 handler arity: auth middleware is (Request, Env)
+  // @ts-ignore — itty-router v5 handler arity
   (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
   // @ts-ignore — itty-router v5 handler arity
   async (request: IRequest, env: Env, _ctx: ExecutionContext): Promise<Response> => {
@@ -36,15 +91,19 @@ usersRouter.get(
     const db = getDb(env);
     const pattern = `${q}%`;
     const rows = await db
-      .select({ id: users.id, username: users.username })
-      .from(users)
-      .where(and(like(users.username, pattern), ne(users.id, authReq.user.sub)))
+      .select({
+        id: userProfiles.userId,
+        profile_id: userProfiles.id,
+        username: userProfiles.username,
+        name: userProfiles.name,
+        avatar_url: userProfiles.avatarUrl,
+      })
+      .from(userProfiles)
+      .where(and(like(userProfiles.username, pattern), ne(userProfiles.userId, authReq.user.sub)))
       .limit(20)
       .all();
 
-    const results = rows;
-
-    return new Response(JSON.stringify(results), {
+    return new Response(JSON.stringify(rows), {
       status: 200,
       headers: { 'Content-Type': 'application/json' },
     });

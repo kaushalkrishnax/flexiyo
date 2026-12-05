@@ -170,8 +170,10 @@ pairingRouter.post(
 
     const user = await db
       .prepare(
-        `SELECT id, username, email, email_verified, created_at
-         FROM users WHERE id = ? LIMIT 1`,
+        `SELECT u.id, COALESCE(up.username, 'user') AS username, u.email, u.email_verified, u.created_at
+         FROM users u
+         LEFT JOIN user_profiles up ON up.user_id = u.id AND up.profile_number = 1
+         WHERE u.id = ? LIMIT 1`,
       )
       .bind(claimed.user_id)
       .first<{

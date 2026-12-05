@@ -42,11 +42,13 @@ class SettingsScreen extends ConsumerWidget {
                 leading: const HugeIcon(icon: HugeIcons.strokeRoundedUserCircle),
                 title: const Text('Account'),
                 subtitle: Text(
-                  user.emailVerified
-                      ? (user.email != null
-                          ? '${user.username} • ${user.email}'
-                          : user.username)
-                      : '${user.username} • Tap to verify email',
+                  () {
+                    final handle =
+                        ref.watch(authProvider).activeProfile?.username ?? 'User';
+                    return user.emailVerified
+                        ? (user.email != null ? '$handle • ${user.email}' : handle)
+                        : '$handle • Tap to verify email';
+                  }(),
                 ),
                 onTap: () => context.push('/settings/verify-email'),
                 trailing: user.emailVerified

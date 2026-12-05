@@ -45,13 +45,20 @@ function getCurrentVersion() {
   return match[1].trim().split('+')[0];
 }
 
-// versionCode = major*10000 + minor*100 + patch (monotonic across releases).
+function getCurrentBuildNumber() {
+  const pubspec = fs.readFileSync(PUBSPEC, 'utf8');
+  const match = pubspec.match(/^version:\s*[^+]+\+(\d+)$/m);
+  return match ? parseInt(match[1], 10) : 0;
+}
+
+// versionCode = max(major*10000 + minor*100 + patch, currentBuild + 1) so beta bumps stay monotonic.
 function getVersionCode(version) {
   const [major, minor, patch] = version
     .replace(/-beta\.\d+$/, '')
     .split('.')
     .map(Number);
-  return major * 10000 + minor * 100 + patch;
+  const base = major * 10000 + minor * 100 + patch;
+  return Math.max(base, getCurrentBuildNumber() + 1);
 }
 
 function setVersion(newVersion) {

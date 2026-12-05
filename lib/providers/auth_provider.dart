@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flexiyo/core/exceptions.dart';
 import 'package:flexiyo/models/user.dart';
+import 'package:flexiyo/models/user_profile.dart';
 import 'package:flexiyo/providers/chat/chat_provider.dart';
 import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/services/device_fingerprint_service.dart';
@@ -15,6 +16,8 @@ class AuthState {
   const AuthState({
     this.token,
     this.user,
+    this.activeProfileId,
+    this.ownProfiles = const [],
     this.isLoading = false,
     this.isInitialized = false,
     this.isOnboarding = false,
@@ -22,15 +25,29 @@ class AuthState {
 
   final String? token;
   final User? user;
+  final String? activeProfileId;
+  final List<UserProfile> ownProfiles;
   final bool isLoading;
   final bool isInitialized;
   final bool isOnboarding;
 
   bool get isAuthenticated => token != null && token!.isNotEmpty;
 
+  UserProfile? get activeProfile {
+    if (ownProfiles.isEmpty) return null;
+    if (activeProfileId != null) {
+      for (final p in ownProfiles) {
+        if (p.id == activeProfileId) return p;
+      }
+    }
+    return ownProfiles.first;
+  }
+
   AuthState copyWith({
     String? token,
     User? user,
+    String? activeProfileId,
+    List<UserProfile>? ownProfiles,
     bool? isLoading,
     bool? isInitialized,
     bool? isOnboarding,
@@ -38,6 +55,8 @@ class AuthState {
     return AuthState(
       token: token ?? this.token,
       user: user ?? this.user,
+      activeProfileId: activeProfileId ?? this.activeProfileId,
+      ownProfiles: ownProfiles ?? this.ownProfiles,
       isLoading: isLoading ?? this.isLoading,
       isInitialized: isInitialized ?? this.isInitialized,
       isOnboarding: isOnboarding ?? this.isOnboarding,
@@ -63,12 +82,15 @@ class AuthController extends StateNotifier<AuthState> {
       final service =
           ApiService(_secureKeys, onServerRejected: invalidateSession);
       final me = await service.getMe();
+      final savedProfileId = await _secureKeys.getActiveProfileId();
       state = state.copyWith(
         token: token,
         user: me,
+        activeProfileId: savedProfileId,
         isLoading: false,
         isInitialized: true,
       );
+      unawaited(_syncOwnProfiles(preferredProfileId: savedProfileId));
       unawaited(_registerForPush());
     } on UnauthorizedException {
       await invalidateSession();
@@ -90,6 +112,7 @@ class AuthController extends StateNotifier<AuthState> {
         sessionDeviceHash: deviceHash,
       );
       final token = result['token'] as String?;
+      final profileId = result['profile_id'] as String?;
       final userMap = (result['user'] as Map<String, dynamic>?) ?? const {};
       if (token == null || token.isEmpty) {
         throw Exception('Authentication failed.');
@@ -97,15 +120,20 @@ class AuthController extends StateNotifier<AuthState> {
 
       final user = userMap.containsKey('id')
           ? User.fromJson(userMap)
-          : User(id: 'local-user', username: username);
+          : const User(id: 'local-user');
 
       await _secureKeys.saveJwt(token);
+      if (profileId != null && profileId.isNotEmpty) {
+        await _secureKeys.saveActiveProfileId(profileId);
+      }
       state = state.copyWith(
         token: token,
         user: user,
+        activeProfileId: profileId,
         isLoading: false,
         isInitialized: true,
       );
+      unawaited(_syncOwnProfiles(preferredProfileId: profileId));
       unawaited(_registerForPush());
     } catch (error) {
       state = state.copyWith(isLoading: false);
@@ -130,6 +158,7 @@ class AuthController extends StateNotifier<AuthState> {
         sessionDeviceHash: deviceHash,
       );
       final token = result['token'] as String?;
+      final profileId = result['profile_id'] as String?;
       final userMap = (result['user'] as Map<String, dynamic>?) ?? const {};
       if (token == null || token.isEmpty) {
         throw Exception('Registration failed.');
@@ -137,16 +166,21 @@ class AuthController extends StateNotifier<AuthState> {
 
       final user = userMap.containsKey('id')
           ? User.fromJson(userMap)
-          : User(id: 'local-user', username: username, email: email);
+          : User(id: 'local-user', email: email);
 
       await _secureKeys.saveJwt(token);
+      if (profileId != null && profileId.isNotEmpty) {
+        await _secureKeys.saveActiveProfileId(profileId);
+      }
       state = state.copyWith(
         token: token,
         user: user,
+        activeProfileId: profileId,
         isLoading: false,
         isInitialized: true,
         isOnboarding: true,
       );
+      unawaited(_syncOwnProfiles(preferredProfileId: profileId));
       unawaited(_registerForPush());
     } catch (error) {
       state = state.copyWith(isLoading: false);
@@ -167,6 +201,7 @@ class AuthController extends StateNotifier<AuthState> {
         sessionDeviceHash: deviceHash,
       );
       final token = result['token'] as String?;
+      final profileId = result['profile_id'] as String?;
       final userMap = (result['user'] as Map<String, dynamic>?) ?? const {};
       if (token == null || token.isEmpty) {
         throw Exception('Google authentication failed.');
@@ -174,15 +209,20 @@ class AuthController extends StateNotifier<AuthState> {
 
       final user = userMap.containsKey('id')
           ? User.fromJson(userMap)
-          : const User(id: 'google-user', username: 'Google User');
+          : const User(id: 'google-user');
 
       await _secureKeys.saveJwt(token);
+      if (profileId != null && profileId.isNotEmpty) {
+        await _secureKeys.saveActiveProfileId(profileId);
+      }
       state = state.copyWith(
         token: token,
         user: user,
+        activeProfileId: profileId,
         isLoading: false,
         isInitialized: true,
       );
+      unawaited(_syncOwnProfiles(preferredProfileId: profileId));
       unawaited(_registerForPush());
     } catch (error) {
       state = state.copyWith(isLoading: false);
@@ -226,7 +266,53 @@ class AuthController extends StateNotifier<AuthState> {
       isInitialized: true,
       isOnboarding: false,
     );
+    unawaited(_syncOwnProfiles());
     unawaited(_registerForPush());
+  }
+
+  Future<void> _syncOwnProfiles({String? preferredProfileId}) async {
+    try {
+      final service =
+          ApiService(_secureKeys, onServerRejected: invalidateSession);
+      final profiles = await service.getMyProfiles();
+      if (profiles.isEmpty) return;
+      await LocalDb.instance
+          .upsertUserProfiles(profiles.map((p) => p.toDbRow()).toList());
+
+      final resolvedId = preferredProfileId != null &&
+              profiles.any((p) => p.id == preferredProfileId)
+          ? preferredProfileId
+          : (state.activeProfileId != null &&
+                  profiles.any((p) => p.id == state.activeProfileId)
+              ? state.activeProfileId!
+              : profiles.first.id);
+
+      await _secureKeys.saveActiveProfileId(resolvedId);
+      state = state.copyWith(
+        ownProfiles: profiles,
+        activeProfileId: resolvedId,
+      );
+    } catch (_) {}
+  }
+
+  Future<void> refreshOwnProfiles() =>
+      _syncOwnProfiles(preferredProfileId: state.activeProfileId);
+
+  Future<void> switchProfile(String profileId) async {
+    await _secureKeys.saveActiveProfileId(profileId);
+    state = state.copyWith(activeProfileId: profileId);
+  }
+
+  void updateCachedProfile(UserProfile updated) {
+    final next = [
+      for (final p in state.ownProfiles)
+        if (p.id == updated.id) updated else p,
+    ];
+    if (!next.any((p) => p.id == updated.id)) {
+      next.add(updated);
+    }
+    state = state.copyWith(ownProfiles: next);
+    unawaited(LocalDb.instance.upsertUserProfile(updated.toDbRow()));
   }
 
   Future<void> logout() async {
@@ -249,6 +335,7 @@ class AuthController extends StateNotifier<AuthState> {
 
   Future<void> invalidateSession() async {
     await _secureKeys.clearJwt();
+    await _secureKeys.clearActiveProfileId();
     await _ref?.read(chatsProvider.notifier).reset();
     await LocalDb.instance.clearAllUserData();
     state = const AuthState(isInitialized: true);

@@ -1,4 +1,4 @@
 const String appVersion = String.fromEnvironment(
   'APP_VERSION',
-  defaultValue: '1.0.5-beta.2',
+  defaultValue: '1.0.5-beta.3',
 );

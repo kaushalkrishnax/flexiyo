@@ -2,8 +2,8 @@ import { IRequest, Router } from 'itty-router';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { getDb } from '../database/db.js';
-import { tokenRevocations, users } from '../database/schema.js';
-import type { Env, AuthenticatedRequest, UserRow } from '../types.js';
+import { tokenRevocations, userProfiles, users } from '../database/schema.js';
+import type { Env, AuthenticatedRequest } from '../types.js';
 import { hashPassword, verifyPassword, generateId } from '../utils/crypto.js';
 import { signJWT } from '../utils/jwt.js';
 import { authMiddleware } from '../middleware/auth.js';
@@ -62,12 +62,14 @@ authRouter.post(
     }
 
     const { username, password } = parsed.data;
-    const db = getDb(env);
+    const sqlDb = getSqlDb(env);
 
-    // Check for existing username
-    const existing = await db.select().from(users).where(eq(users.username, username)).limit(1).all();
+    const existing = await sqlDb
+      .prepare('SELECT id FROM user_profiles WHERE username = ? COLLATE NOCASE LIMIT 1')
+      .bind(username)
+      .first<{ id: string }>();
 
-    if (existing.length > 0) {
+    if (existing) {
       return new Response(JSON.stringify({ error: 'Username already taken' }), {
         status: 409,
         headers: { 'Content-Type': 'application/json' },
@@ -75,23 +77,29 @@ authRouter.post(
     }
 
     const userId = generateId();
+    const profileId = generateId();
     const passwordHash = await hashPassword(password);
     const now = Math.floor(Date.now() / 1000);
 
-    await db.insert(users).values({
-      id: userId,
-      username,
-      passwordHash,
-      createdAt: now,
-    }).run();
+    await sqlDb.batch([
+      sqlDb
+        .prepare('INSERT INTO users (id, password_hash, created_at) VALUES (?, ?, ?)')
+        .bind(userId, passwordHash, now),
+      sqlDb
+        .prepare(
+          `INSERT INTO user_profiles (id, user_id, username, profile_number, created_at, updated_at)
+           VALUES (?, ?, ?, 1, ?, ?)`,
+        )
+        .bind(profileId, userId, username, now, now),
+    ]);
 
     const jti = generateId();
     const token = await signJWT(
       { sub: userId, username, jti },
       env.JWT_SECRET,
-      604800, // 7 days
+      604800,
     );
-    await createSession(getSqlDb(env), {
+    await createSession(sqlDb, {
       userId,
       jti,
       sessionDeviceHash: parsed.data.sessionDeviceHash?.trim() || `legacy:${jti}`,
@@ -101,6 +109,7 @@ authRouter.post(
     return new Response(
       JSON.stringify({
         token,
+        profile_id: profileId,
         user: { id: userId, username, emailVerified: false, createdAt: now },
       }),
       { status: 201, headers: { 'Content-Type': 'application/json' } },
@@ -126,24 +135,33 @@ authRouter.post(
     }
 
     const { username, password } = parsed.data;
-    const db = getDb(env);
+    const sqlDb = getSqlDb(env);
 
-    const userRows = await db
-      .select({
-        id: users.id,
-        username: users.username,
-        password_hash: users.passwordHash,
-        email: users.email,
-        email_verified: users.emailVerified,
-        created_at: users.createdAt,
-      })
-      .from(users)
-      .where(eq(users.username, username))
-      .limit(1)
-      .all();
-    const user = userRows[0] as
-      | (UserRow & { email?: string | null; email_verified?: number })
-      | undefined;
+    const user = await sqlDb
+      .prepare(
+        `SELECT
+           u.id AS id,
+           up.id AS profile_id,
+           up.username AS username,
+           u.password_hash AS password_hash,
+           u.email AS email,
+           u.email_verified AS email_verified,
+           u.created_at AS created_at
+         FROM user_profiles up
+         INNER JOIN users u ON u.id = up.user_id
+         WHERE up.username = ? COLLATE NOCASE
+         LIMIT 1`,
+      )
+      .bind(username)
+      .first<{
+        id: string;
+        profile_id: string;
+        username: string;
+        password_hash: string;
+        email: string | null;
+        email_verified: number;
+        created_at: number;
+      }>();
 
     if (!user) {
       // Perform a dummy hash to prevent timing attacks leaking whether the user exists
@@ -168,7 +186,7 @@ authRouter.post(
       env.JWT_SECRET,
       604800,
     );
-    await enforceSingleSessionOnLogin(env, getSqlDb(env), {
+    await enforceSingleSessionOnLogin(env, sqlDb, {
       userId: user.id,
       newJti: jti,
       sessionDeviceHash: parsed.data.sessionDeviceHash,
@@ -177,6 +195,7 @@ authRouter.post(
     return new Response(
       JSON.stringify({
         token,
+        profile_id: user.profile_id,
         user: {
           id: user.id,
           username: user.username,
@@ -225,28 +244,31 @@ authRouter.get(
     const authReq = request as unknown as AuthenticatedRequest;
     const { sub } = authReq.user;
 
-    const db = getDb(env);
-    const userRows = await db
-      .select({
-        id: users.id,
-        username: users.username,
-        email: users.email,
-        email_verified: users.emailVerified,
-        created_at: users.createdAt,
-      })
-      .from(users)
-      .where(eq(users.id, sub))
-      .limit(1)
-      .all();
-    const user = userRows[0] as
-      | {
-          id: string;
-          username: string;
-          email: string | null;
-          email_verified: number;
-          created_at: number;
-        }
-      | undefined;
+    const sqlDb = getSqlDb(env);
+    const user = await sqlDb
+      .prepare(
+        `SELECT
+           u.id AS id,
+           up.id AS profile_id,
+           up.username AS username,
+           u.email AS email,
+           u.email_verified AS email_verified,
+           u.created_at AS created_at
+         FROM users u
+         LEFT JOIN user_profiles up
+           ON up.user_id = u.id AND up.profile_number = 1
+         WHERE u.id = ?
+         LIMIT 1`,
+      )
+      .bind(sub)
+      .first<{
+        id: string;
+        profile_id: string | null;
+        username: string | null;
+        email: string | null;
+        email_verified: number;
+        created_at: number;
+      }>();
 
     if (!user) {
       return new Response(JSON.stringify({ error: 'User not found' }), {
@@ -258,7 +280,8 @@ authRouter.get(
     return new Response(
       JSON.stringify({
         id: user.id,
-        username: user.username,
+        profile_id: user.profile_id,
+        username: user.username ?? 'user',
         email: user.email ?? null,
         emailVerified: user.email_verified === 1,
         createdAt: user.created_at,
@@ -304,15 +327,13 @@ authRouter.get(
       );
     }
 
-    const db = getDb(env);
-    const existing = await db
-      .select({ id: users.id })
-      .from(users)
-      .where(eq(users.username, username))
-      .limit(1)
-      .all();
+    const sqlDb = getSqlDb(env);
+    const existing = await sqlDb
+      .prepare('SELECT id FROM user_profiles WHERE username = ? COLLATE NOCASE LIMIT 1')
+      .bind(username)
+      .first<{ id: string }>();
 
-    if (existing.length > 0) {
+    if (existing) {
       return new Response(
         JSON.stringify({ available: false, message: `The username ${username} is not available.` }),
         { status: 200, headers: { 'Content-Type': 'application/json' } },
@@ -405,12 +426,43 @@ export const handleGoogleOAuth = async (request: IRequest, env: Env): Promise<Re
   }
 
   const now = Math.floor(Date.now() / 1000);
+  const sqlDb = getSqlDb(env);
   let userId: string;
+  let profileId: string;
   let username: string;
 
   if (existingUser) {
     userId = existingUser.id;
-    username = existingUser.username;
+    const primaryProfile = await sqlDb
+      .prepare(
+        `SELECT id, username FROM user_profiles
+         WHERE user_id = ?
+         ORDER BY profile_number ASC
+         LIMIT 1`,
+      )
+      .bind(userId)
+      .first<{ id: string; username: string }>();
+    if (primaryProfile) {
+      profileId = primaryProfile.id;
+      username = primaryProfile.username;
+    } else {
+      const base = (displayName || verifiedEmail?.split('@')[0] || 'user')
+        .toLowerCase()
+        .replace(/[^a-z0-9_.]/g, '')
+        .slice(0, 15);
+      const suffix = Math.floor(100000 + Math.random() * 900000);
+      username = `${base}.${suffix}`;
+      profileId = generateId();
+      await db.insert(userProfiles).values({
+        id: profileId,
+        userId,
+        username,
+        name: displayName ?? null,
+        profileNumber: 1,
+        createdAt: now,
+        updatedAt: now,
+      }).run();
+    }
     const updates: Partial<typeof users.$inferInsert> = {};
     if (existingUser.emailVerified !== 1) updates.emailVerified = 1;
     if (!existingUser.email && verifiedEmail) updates.email = verifiedEmail;
@@ -419,7 +471,6 @@ export const handleGoogleOAuth = async (request: IRequest, env: Env): Promise<Re
       await db.update(users).set(updates).where(eq(users.id, existingUser.id)).run();
     }
   } else {
-    // Generate clean username from name or email
     const base = (displayName || verifiedEmail?.split('@')[0] || 'user')
       .toLowerCase()
       .replace(/[^a-z0-9_.]/g, '')
@@ -427,16 +478,22 @@ export const handleGoogleOAuth = async (request: IRequest, env: Env): Promise<Re
     const suffix = Math.floor(100000 + Math.random() * 900000);
     username = `${base}.${suffix}`;
     userId = generateId();
+    profileId = generateId();
 
-    await db.insert(users).values({
-      id: userId,
-      username,
-      email: verifiedEmail || null,
-      googleId: verifiedGoogleId || null,
-      emailVerified: 1,
-      passwordHash: '',
-      createdAt: now,
-    }).run();
+    await sqlDb.batch([
+      sqlDb
+        .prepare(
+          `INSERT INTO users (id, email, google_id, email_verified, password_hash, created_at)
+           VALUES (?, ?, ?, 1, '', ?)`,
+        )
+        .bind(userId, verifiedEmail || null, verifiedGoogleId || null, now),
+      sqlDb
+        .prepare(
+          `INSERT INTO user_profiles (id, user_id, username, name, profile_number, created_at, updated_at)
+           VALUES (?, ?, ?, ?, 1, ?, ?)`,
+        )
+        .bind(profileId, userId, username, displayName ?? null, now, now),
+    ]);
   }
 
   const jti = generateId();
@@ -445,7 +502,7 @@ export const handleGoogleOAuth = async (request: IRequest, env: Env): Promise<Re
     env.JWT_SECRET,
     604800,
   );
-  await enforceSingleSessionOnLogin(env, getSqlDb(env), {
+  await enforceSingleSessionOnLogin(env, sqlDb, {
     userId,
     newJti: jti,
     sessionDeviceHash: parsed.data.sessionDeviceHash,
@@ -454,6 +511,7 @@ export const handleGoogleOAuth = async (request: IRequest, env: Env): Promise<Re
   return new Response(
     JSON.stringify({
       token,
+      profile_id: profileId,
       user: {
         id: userId,
         username,

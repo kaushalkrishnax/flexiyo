@@ -5,21 +5,31 @@ import { db, resetDatabase, tokenFor } from './support.js';
 const SEEKER = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const USER_COUNT = 3000;
 
-// Mirrors `usersRouter.get('/search')` after Drizzle compiles the builder call.
-const SEARCH_SQL = `SELECT id, username FROM users WHERE username LIKE ? AND id != ? LIMIT 20`;
+const SEARCH_SQL = `SELECT user_id AS id, id AS profile_id, username, name, avatar_url FROM user_profiles WHERE username LIKE ? AND user_id != ? LIMIT 20`;
 
 type ExplainRow = { detail: string };
 
 async function seedUsers(): Promise<void> {
-  const statements = [db.prepare(
-    `INSERT INTO users (id, username, password_hash, created_at) VALUES (?, ?, 'x', 0)`,
-  ).bind(SEEKER, 'seeker')];
+  const statements = [
+    db.prepare(`INSERT INTO users (id, password_hash, created_at) VALUES (?, 'x', 0)`).bind(SEEKER),
+    db
+      .prepare(
+        `INSERT INTO user_profiles (id, user_id, username, profile_number, created_at, updated_at)
+         VALUES (?, ?, ?, 1, 0, 0)`,
+      )
+      .bind(`profile-${SEEKER}`, SEEKER, 'seeker'),
+  ];
   for (let index = 0; index < USER_COUNT; index += 1) {
     const suffix = String(index).padStart(4, '0');
+    const uid = `member-${suffix}`;
     statements.push(
-      db.prepare(
-        `INSERT INTO users (id, username, password_hash, created_at) VALUES (?, ?, 'x', 0)`,
-      ).bind(`member-${suffix}`, `member${suffix}`),
+      db.prepare(`INSERT INTO users (id, password_hash, created_at) VALUES (?, 'x', 0)`).bind(uid),
+      db
+        .prepare(
+          `INSERT INTO user_profiles (id, user_id, username, profile_number, created_at, updated_at)
+           VALUES (?, ?, ?, 1, 0, 0)`,
+        )
+        .bind(`profile-${uid}`, uid, `member${suffix}`),
     );
   }
   for (let index = 0; index < statements.length; index += 100) {
@@ -48,8 +58,8 @@ describe('user prefix search plan', () => {
       .all<ExplainRow>();
     const details = (plan.results ?? []).map((row) => row.detail).join('\n');
 
-    expect(details).toContain('idx_users_username_nocase');
-    expect(details).not.toMatch(/SCAN users/);
+    expect(details).toContain('idx_user_profiles_username_nocase');
+    expect(details).not.toMatch(/SCAN user_profiles/);
   });
 
   it('reads a bounded number of rows for a prefix that matches nothing', async () => {

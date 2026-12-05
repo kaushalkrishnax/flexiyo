@@ -22,9 +22,14 @@ import { getSqlDb, type SqlDatabase } from '../database/turso.js';
 
 export const conversationsRouter = Router({ base: '/api/conversations' });
 
-const createConversationSchema = z.object({
-  participantId: z.string().uuid('participantId must be a valid UUID'),
-});
+const createConversationSchema = z
+  .object({
+    participantId: z.string().uuid('participantId must be a valid UUID').optional(),
+    participantProfileId: z.string().min(1).optional(),
+  })
+  .refine((data) => Boolean(data.participantId || data.participantProfileId), {
+    message: 'participantId or participantProfileId is required',
+  });
 const requestDecisionSchema = z.object({
   action: z.enum(['accept', 'reject']),
 });
@@ -104,9 +109,22 @@ conversationsRouter.post(
       );
     }
 
-    const { participantId } = parsed.data;
+    let participantId = parsed.data.participantId;
+    if (!participantId && parsed.data.participantProfileId) {
+      const targetProfile = await db
+        .prepare('SELECT user_id FROM user_profiles WHERE id = ? LIMIT 1')
+        .bind(parsed.data.participantProfileId)
+        .first<{ user_id: string }>();
+      if (!targetProfile) {
+        return new Response(JSON.stringify({ error: 'Participant profile not found' }), {
+          status: 404,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      participantId = targetProfile.user_id;
+    }
 
-    if (participantId === userId) {
+    if (!participantId || participantId === userId) {
       return new Response(JSON.stringify({ error: 'Cannot start a conversation with yourself' }), {
         status: 400,
         headers: { 'Content-Type': 'application/json' },
@@ -114,7 +132,10 @@ conversationsRouter.post(
     }
 
     const participant = await db.prepare(
-      'SELECT id, username FROM users WHERE id = ?',
+      `SELECT u.id, COALESCE(up.username, 'unknown') AS username
+       FROM users u
+       LEFT JOIN user_profiles up ON up.user_id = u.id AND up.profile_number = 1
+       WHERE u.id = ?`,
     )
       .bind(participantId)
       .first<{ id: string; username: string }>();
@@ -186,7 +207,8 @@ conversationsRouter.post(
       ).bind(convId, userB),
     ]);
 
-    const myUser = await db.prepare('SELECT username FROM users WHERE id = ?')
+    const myUser = await db
+      .prepare('SELECT username FROM user_profiles WHERE user_id = ? AND profile_number = 1 LIMIT 1')
       .bind(userId)
       .first<{ username: string }>();
 
@@ -320,7 +342,10 @@ conversationsRouter.patch(
       const otherId =
         conversation.user_a_id === userId ? conversation.user_b_id : conversation.user_a_id;
       const [namesResult, stateResult] = await db.batch([
-        db.prepare(`SELECT id, username FROM users WHERE id IN (?, ?)`).bind(userId, otherId),
+        db.prepare(
+          `SELECT user_id AS id, username FROM user_profiles
+           WHERE user_id IN (?, ?) AND profile_number = 1`,
+        ).bind(userId, otherId),
         db.prepare(
           `SELECT user_id, unread_count FROM conversation_user_state
            WHERE conversation_id = ? AND user_id IN (?, ?)`,
@@ -421,10 +446,12 @@ conversationsRouter.get(
          COALESCE(cus.unread_count, 0) AS unread_count,
          cus.peer_seen_at,
          u.id AS conversant_id,
-         u.username AS conversant_username
+         COALESCE(up.username, 'unknown') AS conversant_username
        FROM conversations c
        JOIN users u
          ON u.id = CASE WHEN c.user_a_id = ? THEN c.user_b_id ELSE c.user_a_id END
+       LEFT JOIN user_profiles up
+         ON up.user_id = u.id AND up.profile_number = 1
        LEFT JOIN conversation_user_state cus
          ON cus.conversation_id = c.id AND cus.user_id = ?
        WHERE c.id = ? AND (c.user_a_id = ? OR c.user_b_id = ?)`,

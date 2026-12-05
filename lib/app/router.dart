@@ -4,6 +4,7 @@ import 'package:flexiyo/screens/auth/register_screen.dart';
 import 'package:flexiyo/screens/chats/chat_state_lists_screen.dart';
 import 'package:flexiyo/screens/chats/message_requests_screen.dart';
 import 'package:flexiyo/screens/chats/responsive_chats_shell.dart';
+import 'package:flexiyo/screens/profile/profile_screen.dart';
 import 'package:flexiyo/screens/settings/linked_devices_screen.dart';
 import 'package:flexiyo/screens/settings/pair_device_screen.dart';
 import 'package:flexiyo/screens/settings/scan_pairing_screen.dart';
@@ -182,6 +183,20 @@ final routerProvider = Provider<GoRouter>((ref) {
                 browseMode: state.uri.queryParameters['browse'],
               );
             },
+          ),
+        ],
+      ),
+      GoRoute(
+        path: '/profile',
+        name: 'my-profile',
+        builder: (context, state) => const ProfileScreen(),
+        routes: [
+          GoRoute(
+            path: ':profileId',
+            name: 'user-profile',
+            builder: (context, state) => ProfileScreen(
+              profileId: state.pathParameters['profileId'],
+            ),
           ),
         ],
       ),

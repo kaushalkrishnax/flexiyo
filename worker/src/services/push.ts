@@ -363,7 +363,8 @@ export async function sendMessagePush(
   }
   try {
     const db = getSqlDb(env);
-    const sender = await db.prepare('SELECT username FROM users WHERE id = ?')
+    const sender = await db
+      .prepare('SELECT username FROM user_profiles WHERE user_id = ? AND profile_number = 1 LIMIT 1')
       .bind(params.senderId)
       .first<{ username: string }>();
     await sendPushToUser(env, params.recipientId, {

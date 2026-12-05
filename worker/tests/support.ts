@@ -32,6 +32,8 @@ export async function resetDatabase(): Promise<void> {
     'token_revocations',
     'user_blocks',
     'user_sessions',
+    'followers',
+    'user_profiles',
     'users',
     'worker_meta',
   ];
@@ -39,10 +41,17 @@ export async function resetDatabase(): Promise<void> {
 }
 
 export async function seedUser(id: string): Promise<void> {
-  await db
-    .prepare(`INSERT INTO users (id, username, password_hash, created_at) VALUES (?, ?, 'x', 0)`)
-    .bind(id, `user-${id}`)
-    .run();
+  await db.batch([
+    db
+      .prepare(`INSERT INTO users (id, password_hash, created_at) VALUES (?, 'x', 0)`)
+      .bind(id),
+    db
+      .prepare(
+        `INSERT INTO user_profiles (id, user_id, username, profile_number, created_at, updated_at)
+         VALUES (?, ?, ?, 1, 0, 0)`,
+      )
+      .bind(`profile-${id}`, id, `user-${id}`),
+  ]);
 }
 
 const DEFAULT_IDENTITY_PUB = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';

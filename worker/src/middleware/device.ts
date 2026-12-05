@@ -12,7 +12,7 @@ export async function resolveRequestDevice(
   if (!installationId) return null;
   const db = getSqlDb(env, request);
   const device = await db.prepare(
-    `SELECT * FROM devices WHERE user_id = ? AND installation_id = ?`,
+    `SELECT * FROM user_sessions WHERE user_id = ? AND installation_id = ?`,
   )
     .bind(userId, installationId)
     .first<DeviceRow>();
@@ -35,7 +35,7 @@ export async function deviceIdsFor(
   const db = getSqlDb(env);
   const placeholders = statuses.map(() => '?').join(', ');
   const rows = await db.prepare(
-    `SELECT id FROM devices WHERE user_id = ? AND status IN (${placeholders}) ORDER BY id`,
+    `SELECT id FROM user_sessions WHERE user_id = ? AND status IN (${placeholders}) AND identity_public_key IS NOT NULL ORDER BY id`,
   )
     .bind(userId, ...statuses)
     .all<{ id: number }>();

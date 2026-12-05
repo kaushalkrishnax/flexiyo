@@ -1,27 +1,9 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
+import 'package:flexiyo/services/cutout/sticker_cutout_service.dart';
 import 'package:flexiyo/services/klipy_service.dart';
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:uuid/uuid.dart';
-
-class LocalSticker {
-  const LocalSticker({
-    required this.id,
-    required this.pngBytes,
-    required this.createdAtMs,
-    this.remoteId,
-    this.title,
-    this.cutoutUrl,
-  });
-
-  final String id;
-  final Uint8List pngBytes;
-  final int createdAtMs;
-  final String? remoteId;
-  final String? title;
-  final String? cutoutUrl;
-}
 
 sealed class RecentStickerItem {
   const RecentStickerItem();
@@ -32,136 +14,56 @@ class RecentKlipySticker extends RecentStickerItem {
   final KlipyGif sticker;
 }
 
-class RecentLocalCutout extends RecentStickerItem {
-  const RecentLocalCutout({required this.sticker});
-  final LocalSticker sticker;
+class RecentCutoutSticker extends RecentStickerItem {
+  const RecentCutoutSticker({required this.cutout});
+  final StickerCutoutRef cutout;
 }
 
+/// Stores only recent sticker IDs/refs in SharedPreferences (no PNG byte caching).
 class LocalStickerStore {
   LocalStickerStore._();
 
   static final LocalStickerStore instance = LocalStickerStore._();
-  static const String _prefsKey = 'flexiyo.local_stickers.v1';
+
+  static const String _legacyLocalKey = 'flexiyo.local_stickers.v1';
   static const String _recentsKey = 'flexiyo.recent_stickers.v1';
-  static const int _maxStickers = 30;
   static const int _maxRecents = 18;
 
-  Future<List<LocalSticker>> loadAll() async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(_prefsKey);
-      if (raw == null || raw.isEmpty) return const [];
-      final decoded = jsonDecode(raw) as List<dynamic>;
-      final out = <LocalSticker>[];
-      for (final item in decoded) {
-        if (item is! Map<String, dynamic>) continue;
-        final id = item['id'] as String?;
-        final b64 = item['b64'] as String?;
-        final ts = (item['ts'] as num?)?.toInt() ?? 0;
-        if (id == null || b64 == null) continue;
-        out.add(LocalSticker(
-          id: id,
-          pngBytes: base64Decode(b64),
-          createdAtMs: ts,
-          remoteId: item['remoteId'] as String?,
-          title: item['title'] as String?,
-          cutoutUrl: item['cutoutUrl'] as String?,
-        ));
-      }
-      return out;
-    } catch (_) {
-      return const [];
-    }
-  }
-
-  Future<LocalSticker> saveSticker(
-    Uint8List pngBytes, {
-    String? remoteId,
-    String? title,
-    String? cutoutUrl,
-  }) async {
-    final existing = await loadAll();
-    if (remoteId != null && remoteId.isNotEmpty) {
-      final existingRemote =
-          existing.where((s) => s.remoteId == remoteId).firstOrNull;
-      if (existingRemote != null) return existingRemote;
-    }
-    final created = LocalSticker(
-      id: const Uuid().v4(),
-      pngBytes: pngBytes,
-      createdAtMs: DateTime.now().millisecondsSinceEpoch,
-      remoteId: remoteId,
-      title: title,
-      cutoutUrl: cutoutUrl,
-    );
-    final updated = [created, ...existing].take(_maxStickers).toList();
-    await _persist(updated);
-    return created;
-  }
-
-  Future<void> updateRemoteMetadata(
-    String localId, {
-    required String remoteId,
-    required String title,
-    required String cutoutUrl,
-  }) async {
-    final existing = await loadAll();
-    final updated = existing
-        .map((s) => s.id == localId
-            ? LocalSticker(
-                id: s.id,
-                pngBytes: s.pngBytes,
-                createdAtMs: s.createdAtMs,
-                remoteId: remoteId,
-                title: title,
-                cutoutUrl: cutoutUrl,
-              )
-            : s)
-        .toList();
-    await _persist(updated);
-  }
-
-  Future<void> deleteSticker(String id) async {
-    final existing = await loadAll();
-    final updated = existing.where((s) => s.id != id).toList();
-    await _persist(updated);
-  }
-
-  Future<void> _persist(List<LocalSticker> stickers) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final payload = stickers
-          .map((s) => {
-                'id': s.id,
-                'ts': s.createdAtMs,
-                'b64': base64Encode(s.pngBytes),
-                if (s.remoteId != null) 'remoteId': s.remoteId,
-                if (s.title != null) 'title': s.title,
-                if (s.cutoutUrl != null) 'cutoutUrl': s.cutoutUrl,
-              })
-          .toList();
-      await prefs.setString(_prefsKey, jsonEncode(payload));
-    } catch (_) {}
-  }
+  final ValueNotifier<int> revision = ValueNotifier<int>(0);
 
   Future<List<RecentStickerItem>> loadRecents() async {
     try {
       final prefs = await SharedPreferences.getInstance();
+      // Drop any legacy base64-cached stickers from older builds.
+      if (prefs.containsKey(_legacyLocalKey)) {
+        await prefs.remove(_legacyLocalKey);
+      }
       final raw = prefs.getString(_recentsKey);
       if (raw == null || raw.isEmpty) return const [];
       final decoded = jsonDecode(raw) as List<dynamic>;
-      final locals = await loadAll();
-      final localById = {for (final l in locals) l.id: l};
-      final out = <RecentStickerItem>[];
+      final entries = decoded.whereType<Map<String, dynamic>>().toList();
 
-      for (final item in decoded) {
-        if (item is! Map<String, dynamic>) continue;
+      final cutoutIds = <String>[];
+      for (final item in entries) {
+        if (item['kind'] == 'cutout') {
+          final id = item['id']?.toString();
+          if (id != null && id.isNotEmpty) cutoutIds.add(id);
+        }
+      }
+
+      final fetchedCutouts = cutoutIds.isEmpty
+          ? const <StickerCutoutRef>[]
+          : await StickerCutoutService.instance.fetchCutoutsByIds(cutoutIds);
+      final cutoutById = {for (final c in fetchedCutouts) c.id: c};
+
+      final out = <RecentStickerItem>[];
+      for (final item in entries) {
         final kind = item['kind'] as String?;
         if (kind == 'cutout') {
-          final id = item['id'] as String?;
-          final match = id != null ? localById[id] : null;
+          final id = item['id']?.toString();
+          final match = id != null ? cutoutById[id] : null;
           if (match != null) {
-            out.add(RecentLocalCutout(sticker: match));
+            out.add(RecentCutoutSticker(cutout: match));
           }
         } else if (kind == 'klipy') {
           final url = item['url'] as String?;
@@ -197,11 +99,12 @@ class LocalStickerStore {
     }, matchKey: 'url', matchValue: sticker.url);
   }
 
-  Future<void> recordLocalCutout(LocalSticker sticker) async {
+  Future<void> recordCutoutRecent(String cutoutId) async {
+    if (cutoutId.isEmpty) return;
     await _prependRecent({
       'kind': 'cutout',
-      'id': sticker.id,
-    }, matchKey: 'id', matchValue: sticker.id);
+      'id': cutoutId,
+    }, matchKey: 'id', matchValue: cutoutId);
   }
 
   Future<void> _prependRecent(
@@ -217,13 +120,14 @@ class LocalStickerStore {
               .whereType<Map<String, dynamic>>()
               .toList()
           : <Map<String, dynamic>>[];
-      list.removeWhere((m) =>
-          m['kind'] == entry['kind'] && m[matchKey] == matchValue);
+      list.removeWhere(
+          (m) => m['kind'] == entry['kind'] && m[matchKey] == matchValue);
       list.insert(0, entry);
       if (list.length > _maxRecents) {
         list.removeRange(_maxRecents, list.length);
       }
       await prefs.setString(_recentsKey, jsonEncode(list));
+      revision.value++;
     } catch (_) {}
   }
 }

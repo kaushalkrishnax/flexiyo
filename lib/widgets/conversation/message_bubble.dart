@@ -526,19 +526,10 @@ class MessageBubble extends StatelessWidget {
   ) async {
     final messenger = ScaffoldMessenger.of(context);
     try {
-      final pngBytes = await StickerCutoutService.instance
-          .downloadStickerPng(stickerRef.url);
-      if (pngBytes.isEmpty) return;
-      final saved = await LocalStickerStore.instance.saveSticker(
-        pngBytes,
-        remoteId: stickerRef.id,
-        title: stickerRef.title,
-        cutoutUrl: stickerRef.url,
-      );
-      await LocalStickerStore.instance.recordLocalCutout(saved);
+      await LocalStickerStore.instance.recordCutoutRecent(stickerRef.id);
       messenger.showSnackBar(
         const SnackBar(
-          content: Text('Saved to Your Stickers'),
+          content: Text('Added to Recents'),
           duration: Duration(seconds: 2),
         ),
       );

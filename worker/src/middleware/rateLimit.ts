@@ -1,5 +1,6 @@
 import type { Env } from '../types.js';
 import { getSqlDb } from '../database/turso.js';
+import { reserveLimit } from '../services/limits.js';
 
 interface RateLimitEntry {
   count: number;
@@ -89,25 +90,9 @@ export async function checkRateLimitDistributed(
   const db = getSqlDb(env);
   const limit = options.limit ?? 20;
   const windowMs = options.windowMs ?? 60_000;
-  const now = Date.now();
-  const windowStart = Math.floor(now / windowMs) * windowMs;
-
-  const claimed = await db.prepare(
-    `INSERT INTO rate_limit_buckets (key, window_start, count)
-     VALUES (?, ?, 1)
-     ON CONFLICT(key) DO UPDATE SET
-       count = CASE
-         WHEN rate_limit_buckets.window_start = excluded.window_start
-           THEN rate_limit_buckets.count + 1
-         ELSE 1
-       END,
-       window_start = excluded.window_start
-     WHERE rate_limit_buckets.window_start <> excluded.window_start
-        OR rate_limit_buckets.count < ?
-     RETURNING count`,
-  )
-    .bind(identifier, windowStart, limit)
-    .first<{ count: number }>();
-
-  return claimed != null;
+  const windowStart = Math.floor(Date.now() / windowMs) * windowMs;
+  return (
+    (await reserveLimit(db, 'rate_limit', identifier, String(windowStart), 1, limit)) !=
+    null
+  );
 }

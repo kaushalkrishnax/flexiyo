@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flexiyo/services/cutout/cutout_model_manager.dart';
 import 'package:flexiyo/services/cutout/local_sticker_store.dart';
+import 'package:flexiyo/services/cutout/sticker_cutout_service.dart';
 import 'package:flexiyo/services/klipy_service.dart';
 import 'package:flexiyo/services/music/itunes_music_service.dart';
 import 'package:flexiyo/widgets/media/compact_search_bar.dart';
@@ -22,9 +23,14 @@ class KlipyPickerGifResult extends KlipyPickerResult {
   final String query;
 }
 
-class KlipyPickerLocalStickerResult extends KlipyPickerResult {
-  const KlipyPickerLocalStickerResult({required this.sticker});
-  final LocalSticker sticker;
+class KlipyPickerCutoutBytesResult extends KlipyPickerResult {
+  const KlipyPickerCutoutBytesResult({required this.pngBytes});
+  final Uint8List pngBytes;
+}
+
+class KlipyPickerCutoutRefResult extends KlipyPickerResult {
+  const KlipyPickerCutoutRefResult({required this.cutout});
+  final StickerCutoutRef cutout;
 }
 
 class KlipyPickerMusicResult extends KlipyPickerResult {
@@ -61,7 +67,7 @@ class _KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
   late KlipyDrawerTab _tab = widget.initialTab;
   List<KlipyGridItem> _gifItems = const [];
   List<KlipyGif> _stickerItems = const [];
-  List<LocalSticker> _localStickers = const [];
+  List<StickerCutoutRef> _ownCutouts = const [];
   List<RecentStickerItem> _recentStickers = const [];
   bool _loading = true;
   bool _inMusicView = false;
@@ -83,6 +89,7 @@ class _KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
   @override
   void initState() {
     super.initState();
+    LocalStickerStore.instance.revision.addListener(_loadLocalSections);
     _loadLocalSections();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _loadCurrentTab();
@@ -100,18 +107,21 @@ class _KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
 
   @override
   void dispose() {
+    LocalStickerStore.instance.revision.removeListener(_loadLocalSections);
     _debounce?.cancel();
     _searchController.dispose();
     super.dispose();
   }
 
   Future<void> _loadLocalSections() async {
-    final locals = await LocalStickerStore.instance.loadAll();
-    final recents = await LocalStickerStore.instance.loadRecents();
+    final results = await Future.wait<dynamic>([
+      StickerCutoutService.instance.fetchOwnCutouts(),
+      LocalStickerStore.instance.loadRecents(),
+    ]);
     if (!mounted) return;
     setState(() {
-      _localStickers = locals;
-      _recentStickers = recents;
+      _ownCutouts = results[0] as List<StickerCutoutRef>;
+      _recentStickers = results[1] as List<RecentStickerItem>;
     });
   }
 
@@ -246,16 +256,12 @@ class _KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
       context,
       initialImageBytes: initialBytes,
     );
+    final createdPng = created;
     if (!mounted) return;
-    if (created != null) {
-      await LocalStickerStore.instance.recordLocalCutout(created);
-      await _loadLocalSections();
-      if (!mounted) return;
+    if (createdPng != null && createdPng.isNotEmpty) {
       widget.onPicked(
-        KlipyPickerLocalStickerResult(sticker: created),
+        KlipyPickerCutoutBytesResult(pngBytes: createdPng),
       );
-    } else {
-      await _loadLocalSections();
     }
   }
 
@@ -269,10 +275,10 @@ class _KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
     );
   }
 
-  Future<void> _pickLocalSticker(LocalSticker sticker) async {
-    unawaited(LocalStickerStore.instance.recordLocalCutout(sticker));
+  Future<void> _pickCutoutSticker(StickerCutoutRef cutout) async {
+    unawaited(LocalStickerStore.instance.recordCutoutRecent(cutout.id));
     widget.onPicked(
-      KlipyPickerLocalStickerResult(sticker: sticker),
+      KlipyPickerCutoutRefResult(cutout: cutout),
     );
   }
 
@@ -452,11 +458,13 @@ class _KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
                               const Icon(Icons.broken_image),
                         ),
                       ),
-                    RecentLocalCutout(:final sticker) => _StickerGridTile(
-                        onTap: () => _pickLocalSticker(sticker),
-                        child: Image.memory(
-                          sticker.pngBytes,
+                    RecentCutoutSticker(:final cutout) => _StickerGridTile(
+                        onTap: () => _pickCutoutSticker(cutout),
+                        child: Image.network(
+                          cutout.url,
                           fit: BoxFit.contain,
+                          errorBuilder: (_, __, ___) =>
+                              const Icon(Icons.broken_image),
                         ),
                       ),
                   };
@@ -466,7 +474,7 @@ class _KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
             ),
           ),
         ],
-        if (!isSearching && _localStickers.isNotEmpty) ...[
+        if (!isSearching && _ownCutouts.isNotEmpty) ...[
           _sectionHeader('Your Stickers', cs),
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
@@ -479,13 +487,18 @@ class _KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
               ),
               delegate: SliverChildBuilderDelegate(
                 (context, index) {
-                  final st = _localStickers[index];
+                  final st = _ownCutouts[index];
                   return _StickerGridTile(
-                    onTap: () => _pickLocalSticker(st),
-                    child: Image.memory(st.pngBytes, fit: BoxFit.contain),
+                    onTap: () => _pickCutoutSticker(st),
+                    child: Image.network(
+                      st.url,
+                      fit: BoxFit.contain,
+                      errorBuilder: (_, __, ___) =>
+                          const Icon(Icons.broken_image),
+                    ),
                   );
                 },
-                childCount: _localStickers.length,
+                childCount: _ownCutouts.length,
               ),
             ),
           ),

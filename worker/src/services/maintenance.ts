@@ -6,7 +6,7 @@ const PRUNE_LIMIT = 1000;
 export async function pruneOperationalData(env: Env): Promise<void> {
   const db = getSqlDb(env);
   const nowSeconds = Math.floor(Date.now() / 1000);
-  const bucketCutoff = Date.now() - 60 * 60 * 1000;
+  const bucketCutoffSec = nowSeconds - 60 * 60;
 
   await db.batch([
     db.prepare(
@@ -15,10 +15,12 @@ export async function pruneOperationalData(env: Env): Promise<void> {
        )`,
     ).bind(nowSeconds, PRUNE_LIMIT),
     db.prepare(
-      `DELETE FROM rate_limit_buckets WHERE key IN (
-         SELECT key FROM rate_limit_buckets WHERE window_start < ? LIMIT ?
+      `DELETE FROM user_limits WHERE rowid IN (
+         SELECT rowid FROM user_limits
+         WHERE scope = 'rate_limit' AND updated_at < ?
+         LIMIT ?
        )`,
-    ).bind(bucketCutoff, PRUNE_LIMIT),
+    ).bind(bucketCutoffSec, PRUNE_LIMIT),
     db.prepare(
       `DELETE FROM email_verification_codes WHERE id IN (
          SELECT id FROM email_verification_codes WHERE expires_at <= ? LIMIT ?

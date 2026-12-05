@@ -5,6 +5,7 @@ import { decideView, viewLimit } from '../services/mediaViews.js';
 import { generateId } from '../utils/crypto.js';
 import { getConversationForMember } from './conversations.js';
 import { getSqlDb, type SqlDatabase } from '../database/turso.js';
+import { releaseLimit, reserveLimit } from '../services/limits.js';
 import {
   emailVerificationRequiredResponse,
   isEmailVerified,
@@ -76,17 +77,8 @@ async function reserveDailyBytes(
   size: number,
   cap: number,
 ): Promise<boolean> {
-  const result = await db.prepare(
-    `INSERT INTO daily_usage (user_id, day, bytes_up, bytes_down)
-     SELECT ?, ?, ?, ? WHERE ? <= ?
-     ON CONFLICT(user_id, day) DO UPDATE SET
-       ${column} = daily_usage.${column} + excluded.${column}
-     WHERE daily_usage.${column} + excluded.${column} <= ?
-     RETURNING ${column}`,
-  )
-    .bind(userId, day, column === 'bytes_up' ? size : 0, column === 'bytes_down' ? size : 0, size, cap, cap)
-    .first<{ bytes_up?: number; bytes_down?: number }>();
-  return result != null;
+  const scope = column === 'bytes_up' ? 'media_up' : 'media_down';
+  return (await reserveLimit(db, scope, userId, day, size, cap)) != null;
 }
 
 async function releaseDailyBytes(
@@ -96,9 +88,8 @@ async function releaseDailyBytes(
   column: 'bytes_up' | 'bytes_down',
   size: number,
 ): Promise<void> {
-  await db.prepare(
-    `UPDATE daily_usage SET ${column} = MAX(0, ${column} - ?) WHERE user_id = ? AND day = ?`,
-  ).bind(size, userId, day).run();
+  const scope = column === 'bytes_up' ? 'media_up' : 'media_down';
+  await releaseLimit(db, scope, userId, day, size);
 }
 
 function utcDayKey(): string {

@@ -5,22 +5,30 @@ import {
   emailVerificationRequiredResponse,
   isEmailVerified,
 } from '../services/userVerification.js';
+import { addLimitUsage, getLimitUsed, utcDayString } from '../services/limits.js';
 import type { AuthenticatedRequest, Env } from '../types.js';
 import { generateId } from '../utils/crypto.js';
 import { isPng, resizePngIfNeeded } from '../utils/pngResize.js';
 
 export const stickersRouter = Router({ base: '/api' });
 
-const DAILY_CUTOUT_LIMIT = 5;
+const DEFAULT_AI_NEURONS_PER_DAY = 50;
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
 const PRIMARY_VISION_MODEL = '@cf/meta/llama-4-scout-17b-16e-instruct';
 const FALLBACK_VISION_MODEL = '@cf/mistralai/mistral-small-3.1-24b-instruct';
 const AI_TIMEOUT_MS = 12_000;
 
+// Cloudflare Workers AI published rates (neurons per 1M tokens).
+const MODEL_NEURON_RATES: Record<string, { inputPerM: number; outputPerM: number }> = {
+  [PRIMARY_VISION_MODEL]: { inputPerM: 24_454, outputPerM: 77_273 },
+  [FALLBACK_VISION_MODEL]: { inputPerM: 31_876, outputPerM: 50_488 },
+};
+
 interface ModerationResult {
   safe: boolean;
   reason: string;
   title: string;
+  neurons: number;
 }
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -30,10 +38,11 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
-function utcDayStartUnixSec(now = new Date()): number {
-  return Math.floor(
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) / 1000,
-  );
+function dailyNeuronLimit(env: Env): number {
+  const raw = env.USER_WORKERS_AI_PER_DAY_LIMIT;
+  if (raw == null) return DEFAULT_AI_NEURONS_PER_DAY;
+  const parsed = parseInt(raw, 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_AI_NEURONS_PER_DAY;
 }
 
 function toBase64(bytes: Uint8Array): string {
@@ -51,7 +60,32 @@ function clampTitleWords(raw: string, maxWords = 30): string {
   return words.slice(0, maxWords).join(' ');
 }
 
-function parseAiJson(raw: unknown): ModerationResult {
+function computeNeurons(model: string, raw: unknown): number {
+  const rates = MODEL_NEURON_RATES[model] ?? { inputPerM: 24_454, outputPerM: 77_273 };
+  if (raw && typeof raw === 'object') {
+    const usage = (raw as Record<string, unknown>).usage as
+      | Record<string, unknown>
+      | undefined;
+    if (usage && typeof usage === 'object') {
+      const promptTokens = Number(usage.prompt_tokens ?? 0);
+      const completionTokens = Number(usage.completion_tokens ?? 0);
+      if (promptTokens > 0 || completionTokens > 0) {
+        const exact =
+          (promptTokens * rates.inputPerM + completionTokens * rates.outputPerM) /
+          1_000_000;
+        return Math.max(1, Math.ceil(exact));
+      }
+      const totalTokens = Number(usage.total_tokens ?? 0);
+      if (totalTokens > 0) {
+        return Math.max(1, Math.ceil((totalTokens * rates.inputPerM) / 1_000_000));
+      }
+    }
+  }
+  return 1;
+}
+
+function parseAiJson(raw: unknown, model: string): ModerationResult {
+  const neurons = computeNeurons(model, raw);
   let text = '';
   if (typeof raw === 'string') {
     text = raw;
@@ -64,6 +98,7 @@ function parseAiJson(raw: unknown): ModerationResult {
         title: clampTitleWords(
           typeof obj.title === 'string' ? obj.title : 'Custom sticker cutout',
         ),
+        neurons,
       };
     }
     if (typeof obj.response === 'string') {
@@ -90,6 +125,7 @@ function parseAiJson(raw: unknown): ModerationResult {
     title: clampTitleWords(
       typeof parsed.title === 'string' ? parsed.title : 'Custom sticker cutout',
     ),
+    neurons,
   };
 }
 
@@ -127,7 +163,7 @@ async function runSinglePassModeration(
       setTimeout(() => reject(new Error('AI_TIMEOUT')), AI_TIMEOUT_MS),
     );
     const result = await Promise.race([runPromise, timeoutPromise]);
-    return parseAiJson(result);
+    return parseAiJson(result, model);
   };
 
   try {
@@ -165,23 +201,7 @@ stickersRouter.post('/stickers/cutouts', authMiddleware, async (request: IReques
     return emailVerificationRequiredResponse('sticker cutouts');
   }
 
-  // Step 1: Per-user daily quota enforcement (5 cutouts/UTC day)
-  const dayStart = utcDayStartUnixSec();
-  const countRow = await db
-    .prepare(
-      'SELECT COUNT(*) AS cnt FROM sticker_cutouts WHERE creator_id = ? AND created_at >= ?',
-    )
-    .bind(userId, dayStart)
-    .first<{ cnt: number | string }>();
-  const usedToday = Number(countRow?.cnt ?? 0);
-  if (usedToday >= DAILY_CUTOUT_LIMIT) {
-    return jsonResponse(
-      { error: 'Daily sticker limit reached (5/day). Come back tomorrow!' },
-      429,
-    );
-  }
-
-  // Step 2: Validate & aspect-preserving resize to <= 512 px
+  // Step 1: Validate & aspect-preserving resize to <= 512 px before spending AI neurons
   const rawBytes = await extractUploadedPng(request);
   if (!rawBytes || !isPng(rawBytes)) {
     return jsonResponse({ error: 'Valid PNG file (<= 5 MB) is required' }, 400);
@@ -197,11 +217,22 @@ stickersRouter.post('/stickers/cutouts', authMiddleware, async (request: IReques
     );
   }
 
-  // Step 3: Single-pass safety & <=30-word title generation via Workers AI
   if (!env.AI) {
     return jsonResponse({ error: 'Workers AI binding is not configured' }, 503);
   }
 
+  // Step 2: Enforce per-user daily Workers AI neuron quota (default 50 neurons/day)
+  const day = utcDayString();
+  const neuronCap = dailyNeuronLimit(env);
+  const usedBefore = await getLimitUsed(db, 'ai_neurons', userId, day);
+  if (usedBefore >= neuronCap) {
+    return jsonResponse(
+      { error: `Daily AI limit reached (${neuronCap} neurons/day). Come back tomorrow!` },
+      429,
+    );
+  }
+
+  // Step 3: Single-pass safety & <=30-word title generation via Workers AI
   let moderation: ModerationResult;
   try {
     moderation = await runSinglePassModeration(env.AI, resizedPng);
@@ -212,6 +243,14 @@ stickersRouter.post('/stickers/cutouts', authMiddleware, async (request: IReques
       502,
     );
   }
+
+  const neuronsUsedToday = await addLimitUsage(
+    db,
+    'ai_neurons',
+    userId,
+    day,
+    moderation.neurons,
+  );
 
   if (!moderation.safe) {
     return jsonResponse(
@@ -246,7 +285,9 @@ stickersRouter.post('/stickers/cutouts', authMiddleware, async (request: IReques
       title: moderation.title,
       cutout_url: cutoutUrl,
       created_at: createdAt,
-      remaining_today: Math.max(0, DAILY_CUTOUT_LIMIT - (usedToday + 1)),
+      neurons_charged: moderation.neurons,
+      neurons_used_today: neuronsUsedToday,
+      neurons_limit_today: neuronCap,
     },
     201,
   );
@@ -255,6 +296,45 @@ stickersRouter.post('/stickers/cutouts', authMiddleware, async (request: IReques
 stickersRouter.get('/stickers/cutouts', authMiddleware, async (request: IRequest, env: Env) => {
   const authed = request as unknown as AuthenticatedRequest;
   const db = getSqlDb(env, request);
+  const url = new URL(request.url);
+  const rawIds = url.searchParams.get('ids');
+
+  if (rawIds != null) {
+    const ids = Array.from(
+      new Set(
+        rawIds
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .slice(0, 30),
+      ),
+    );
+    if (ids.length === 0) {
+      return jsonResponse({ cutouts: [] });
+    }
+    const placeholders = ids.map(() => '?').join(', ');
+    const { results } = await db
+      .prepare(
+        `SELECT id, creator_id, title, cutout_url, created_at
+         FROM sticker_cutouts
+         WHERE id IN (${placeholders})`,
+      )
+      .bind(...ids)
+      .all<{
+        id: string;
+        creator_id: string;
+        title: string;
+        cutout_url: string;
+        created_at: number;
+      }>();
+
+    const byId = new Map((results ?? []).map((r) => [r.id, r]));
+    const ordered = ids
+      .map((id) => byId.get(id))
+      .filter((r): r is NonNullable<typeof r> => r != null);
+    return jsonResponse({ cutouts: ordered });
+  }
+
   const { results } = await db
     .prepare(
       `SELECT id, creator_id, title, cutout_url, created_at
@@ -266,7 +346,7 @@ stickersRouter.get('/stickers/cutouts', authMiddleware, async (request: IRequest
     .bind(authed.user.sub)
     .all();
 
-  return jsonResponse({ cutouts: results });
+  return jsonResponse({ cutouts: results ?? [] });
 });
 
 stickersRouter.get('/stickers/cutouts/:id', async (request: IRequest, env: Env) => {

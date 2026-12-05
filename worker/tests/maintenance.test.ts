@@ -120,25 +120,29 @@ describe('purgeExpiredMedia', () => {
     const recentDay = day(2);
     await db.batch([
       db
-        .prepare('INSERT INTO daily_usage (user_id, day, bytes_up, bytes_down) VALUES (?, ?, 1, 1)')
+        .prepare("INSERT INTO user_limits (scope, user_id, period, used) VALUES ('media_up', ?, ?, 1)")
         .bind(ALICE, oldDay),
       db
-        .prepare('INSERT INTO daily_usage (user_id, day, bytes_up, bytes_down) VALUES (?, ?, 2, 2)')
+        .prepare("INSERT INTO user_limits (scope, user_id, period, used) VALUES ('media_up', ?, ?, 2)")
         .bind(ALICE, recentDay),
     ]);
 
     await purgeExpiredMedia(db, testEnv);
 
-    expect(await countRows('SELECT COUNT(*) AS n FROM daily_usage WHERE day = ?', oldDay)).toBe(0);
-    expect(await countRows('SELECT COUNT(*) AS n FROM daily_usage WHERE day = ?', recentDay)).toBe(1);
+    expect(
+      await countRows("SELECT COUNT(*) AS n FROM user_limits WHERE scope = 'media_up' AND period = ?", oldDay),
+    ).toBe(0);
+    expect(
+      await countRows("SELECT COUNT(*) AS n FROM user_limits WHERE scope = 'media_up' AND period = ?", recentDay),
+    ).toBe(1);
   });
 });
 
 describe('pruneOperationalData', () => {
   it('removes expired auth bookkeeping while keeping live rows', async () => {
     const nowSeconds = now();
-    const staleBucket = Date.now() - 2 * 60 * 60 * 1000;
-    const recentBucket = Date.now() - 60 * 1000;
+    const staleBucket = nowSeconds - 2 * 60 * 60;
+    const recentBucket = nowSeconds - 60;
 
     await db.batch([
       db
@@ -148,10 +152,14 @@ describe('pruneOperationalData', () => {
         .prepare('INSERT INTO token_revocations (jti, user_id, expires_at) VALUES (?, ?, ?)')
         .bind('live-jti', ALICE, nowSeconds + 3_600),
       db
-        .prepare('INSERT INTO rate_limit_buckets (key, window_start, count) VALUES (?, ?, 1)')
+        .prepare(
+          "INSERT INTO user_limits (scope, user_id, period, used, updated_at) VALUES ('rate_limit', ?, '1', 1, ?)",
+        )
         .bind('stale-bucket', staleBucket),
       db
-        .prepare('INSERT INTO rate_limit_buckets (key, window_start, count) VALUES (?, ?, 1)')
+        .prepare(
+          "INSERT INTO user_limits (scope, user_id, period, used, updated_at) VALUES ('rate_limit', ?, '1', 1, ?)",
+        )
         .bind('recent-bucket', recentBucket),
       db
         .prepare(
@@ -177,12 +185,12 @@ describe('pruneOperationalData', () => {
     ).toBe(1);
     expect(
       await countRows(
-        "SELECT COUNT(*) AS n FROM rate_limit_buckets WHERE key = 'stale-bucket'",
+        "SELECT COUNT(*) AS n FROM user_limits WHERE scope = 'rate_limit' AND user_id = 'stale-bucket'",
       ),
     ).toBe(0);
     expect(
       await countRows(
-        "SELECT COUNT(*) AS n FROM rate_limit_buckets WHERE key = 'recent-bucket'",
+        "SELECT COUNT(*) AS n FROM user_limits WHERE scope = 'rate_limit' AND user_id = 'recent-bucket'",
       ),
     ).toBe(1);
     expect(

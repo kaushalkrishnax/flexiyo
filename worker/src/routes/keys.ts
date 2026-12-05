@@ -54,7 +54,7 @@ function parseEnvelopes(
 async function activeDeviceIds(db: SqlDatabase, userIds: string[]): Promise<number[]> {
   const placeholders = userIds.map(() => '?').join(', ');
   const rows = await db.prepare(
-    `SELECT id FROM devices
+    `SELECT id FROM user_sessions
      WHERE user_id IN (${placeholders})
        AND status = 'active'
        AND identity_public_key IS NOT NULL
@@ -133,9 +133,9 @@ keysRouter.post(
       conversation.user_a_id === userId ? conversation.user_b_id : conversation.user_a_id;
     const participantDeviceCounts = await db.prepare(
       `SELECT
-         (SELECT COUNT(*) FROM devices
+         (SELECT COUNT(*) FROM user_sessions
           WHERE user_id = ? AND status = 'active' AND identity_public_key IS NOT NULL) AS own_count,
-         (SELECT COUNT(*) FROM devices
+         (SELECT COUNT(*) FROM user_sessions
           WHERE user_id = ? AND status = 'active' AND identity_public_key IS NOT NULL) AS peer_count`,
     )
       .bind(userId, peerId)
@@ -268,7 +268,7 @@ keysRouter.post(
     if (!epochExists) return json({ error: 'epoch_not_found' }, 404);
 
     const allowedRows = await db.prepare(
-      `SELECT id FROM devices
+      `SELECT id FROM user_sessions
        WHERE user_id = ? AND status = 'active' AND identity_public_key IS NOT NULL`,
     )
       .bind(userId)

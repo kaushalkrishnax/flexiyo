@@ -5,7 +5,6 @@ import 'dart:ui' as ui;
 import 'package:flexiyo/core/image_picker/platform_image_picker.dart';
 import 'package:flexiyo/services/cutout/cutout_model_manager.dart';
 import 'package:flexiyo/services/cutout/edge_sam_service.dart';
-import 'package:flexiyo/services/cutout/local_sticker_store.dart';
 import 'package:flexiyo/services/cutout/mask_postprocess.dart';
 import 'package:flexiyo/services/cutout/prompt_geometry.dart';
 import 'package:flutter/foundation.dart';
@@ -55,11 +54,11 @@ class CutoutCreatorSheet extends StatefulWidget {
     return picked?.readAsBytes();
   }
 
-  static Future<LocalSticker?> show(
+  static Future<Uint8List?> show(
     BuildContext context, {
     Uint8List? initialImageBytes,
   }) {
-    return showModalBottomSheet<LocalSticker>(
+    return showModalBottomSheet<Uint8List>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -531,9 +530,8 @@ class _CutoutCreatorSheetState extends State<CutoutCreatorSheet> {
         out.width,
         out.height,
       );
-      final saved = await LocalStickerStore.instance.saveSticker(pngBytes);
       if (!mounted) return;
-      Navigator.of(context).pop(saved);
+      Navigator.of(context).pop(pngBytes);
     } catch (e) {
       if (!mounted) return;
       setState(() {

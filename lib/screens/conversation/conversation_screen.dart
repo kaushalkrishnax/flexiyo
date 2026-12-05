@@ -58,6 +58,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
   bool _atBottom = true;
   bool _recordingVoice = false;
   bool _showMediaDrawer = false;
+  final Set<String> _inFlightStickerIds = <String>{};
   String? _selectedEffectId;
   final Set<String> _unseenMessageIds = <String>{};
   bool _loadingOlderFromTop = false;
@@ -423,31 +424,26 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
               declaredType: 'gif',
             );
         _scrollToBottom();
-      case KlipyPickerLocalStickerResult(:final sticker):
+      case KlipyPickerCutoutBytesResult(:final pngBytes):
+        final dedupeKey =
+            '${pngBytes.length}:${pngBytes.take(64).fold<int>(0, (a, b) => (a * 31 + b) & 0x7fffffff)}';
+        if (!_inFlightStickerIds.add(dedupeKey)) return;
+        if (_showMediaDrawer) {
+          setState(() => _showMediaDrawer = false);
+        }
         try {
-          final StickerCutoutRef refPayload;
-          if (sticker.cutoutUrl != null && sticker.cutoutUrl!.isNotEmpty) {
-            refPayload = StickerCutoutRef(
-              id: sticker.remoteId ?? sticker.id,
-              title: sticker.title ?? 'Custom sticker',
-              url: sticker.cutoutUrl!,
-            );
-          } else {
-            final uploaded = await StickerCutoutService.instance
-                .uploadCutout(sticker.pngBytes);
-            await LocalStickerStore.instance.updateRemoteMetadata(
-              sticker.id,
-              remoteId: uploaded.ref.id,
-              title: uploaded.ref.title,
-              cutoutUrl: uploaded.ref.url,
-            );
-            refPayload = uploaded.ref;
-          }
+          final uploaded = await StickerCutoutService.instance.uploadCutout(
+            pngBytes,
+            dedupeKey: dedupeKey,
+          );
+          unawaited(
+            LocalStickerStore.instance.recordCutoutRecent(uploaded.ref.id),
+          );
           if (!mounted) return;
           await ref
               .read(conversationProvider(widget.conversationId).notifier)
               .sendMessage(
-                refPayload.toMessagePayload(),
+                uploaded.ref.toMessagePayload(),
                 declaredType: 'sticker',
               );
           _scrollToBottom();
@@ -456,6 +452,24 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(content: Text('$e')),
           );
+        } finally {
+          _inFlightStickerIds.remove(dedupeKey);
+        }
+      case KlipyPickerCutoutRefResult(:final cutout):
+        if (!_inFlightStickerIds.add(cutout.id)) return;
+        if (_showMediaDrawer) {
+          setState(() => _showMediaDrawer = false);
+        }
+        try {
+          await ref
+              .read(conversationProvider(widget.conversationId).notifier)
+              .sendMessage(
+                cutout.toMessagePayload(),
+                declaredType: 'sticker',
+              );
+          _scrollToBottom();
+        } finally {
+          _inFlightStickerIds.remove(cutout.id);
         }
       case KlipyPickerMusicResult(:final track):
         await ref

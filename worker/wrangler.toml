@@ -31,6 +31,7 @@ MEDIA_DAILY_UPLOAD_BYTES = "52428800"
 MEDIA_MAX_UPLOAD_BYTES = "26214400"
 MEDIA_TTL_DAYS = "14"
 TURSO_DB_URL = "libsql://flexiyo-db-kaushalkrishnax.aws-ap-south-1.turso.io"
+USER_WORKERS_AI_PER_DAY_LIMIT = "50"
 
 [dev]
 port = 8787

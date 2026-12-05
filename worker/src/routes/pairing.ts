@@ -152,8 +152,8 @@ pairingRouter.post(
 
     const activeCountRow = await db
       .prepare(
-        `SELECT COUNT(*) AS cnt FROM devices
-         WHERE user_id = ? AND status IN ('active', 'pending')`,
+        `SELECT COUNT(*) AS cnt FROM user_sessions
+         WHERE user_id = ? AND status IN ('active', 'pending') AND identity_public_key IS NOT NULL`,
       )
       .bind(claimed.user_id)
       .first<{ cnt: number }>();
@@ -188,23 +188,19 @@ pairingRouter.post(
 
     const deviceRow = await db
       .prepare(
-        `INSERT INTO devices
-           (user_id, installation_id, status, created_at, last_seen_at,
-            identity_public_key, session_device_hash, revalidation_required)
-         VALUES (?, ?, 'active', ?, ?, ?, ?, 0)
+        `INSERT INTO user_sessions
+           (user_id, installation_id, status, created_at, identity_public_key, session_device_hash)
+         VALUES (?, ?, 'active', ?, ?, ?)
          ON CONFLICT(user_id, installation_id) DO UPDATE SET
            status = 'active',
            revoked_at = NULL,
-           last_seen_at = excluded.last_seen_at,
            identity_public_key = excluded.identity_public_key,
-           session_device_hash = excluded.session_device_hash,
-           revalidation_required = 0
+           session_device_hash = excluded.session_device_hash
          RETURNING id`,
       )
       .bind(
         user.id,
         parsed.data.installationId,
-        now,
         now,
         parsed.data.identityPublicKey,
         parsed.data.sessionDeviceHash,
@@ -342,7 +338,7 @@ pairingRouter.post(
     if (!session) return json({ error: 'Pairing session not found or expired' }, 404);
 
     const existing = await db.prepare(
-      `SELECT id FROM devices WHERE user_id = ? AND installation_id = ?`,
+      `SELECT id FROM user_sessions WHERE user_id = ? AND installation_id = ?`,
     )
       .bind(userId, value.installationId)
       .first<{ id: number }>();
@@ -449,7 +445,7 @@ pairingRouter.post(
 
     const joinedInstallation = session.joined_installation_id;
     const existing = await db.prepare(
-      `SELECT id FROM devices WHERE user_id = ? AND installation_id = ?`,
+      `SELECT id FROM user_sessions WHERE user_id = ? AND installation_id = ?`,
     )
       .bind(userId, joinedInstallation)
       .first<{ id: number }>();
@@ -460,20 +456,19 @@ pairingRouter.post(
 
     const results = await db.batch([
       db.prepare(
-        `INSERT INTO devices
-           (user_id, installation_id, status, created_at, last_seen_at, identity_public_key)
-         SELECT ?, ?, 'active', ?, ?, ?
+        `INSERT INTO user_sessions
+           (user_id, installation_id, status, created_at, identity_public_key)
+         SELECT ?, ?, 'active', ?, ?
          WHERE EXISTS (
            SELECT 1 FROM pairing_sessions
            WHERE id = ? AND user_id = ? AND status = 'joined' AND expires_at > ?
          )
-         AND (SELECT COUNT(*) FROM devices
-              WHERE user_id = ? AND status IN ('active', 'pending')) < ?
+         AND (SELECT COUNT(*) FROM user_sessions
+              WHERE user_id = ? AND status IN ('active', 'pending') AND identity_public_key IS NOT NULL) < ?
          RETURNING id`,
       ).bind(
         userId,
         joinedInstallation,
-        now,
         now,
         session.joined_identity_public,
         id,
@@ -486,7 +481,7 @@ pairingRouter.post(
         `UPDATE pairing_sessions
          SET status = 'approved',
              approved_device_id = (
-               SELECT id FROM devices WHERE user_id = ? AND installation_id = ?
+               SELECT id FROM user_sessions WHERE user_id = ? AND installation_id = ?
              ),
              approved_at = ?
          WHERE id = ? AND user_id = ? AND status = 'joined' AND expires_at > ?`,

@@ -29,9 +29,9 @@ function deviceToJson(d: DeviceRow) {
     status: d.status,
     identityPublicKey: d.identity_public_key,
     createdAt: d.created_at,
-    lastSeenAt: d.last_seen_at,
+    lastSeenAt: null,
     revokedAt: d.revoked_at,
-    revalidationRequired: d.revalidation_required === 1,
+    revalidationRequired: false,
     encryptionVersion: 2,
   };
 }
@@ -43,7 +43,9 @@ devicesRouter.get(
     const userId = (request as unknown as AuthenticatedRequest).user.sub;
     const db = getSqlDb(env, request as unknown as Request);
     const rows = await db.prepare(
-      `SELECT * FROM devices WHERE user_id = ? ORDER BY created_at ASC`,
+      `SELECT * FROM user_sessions
+       WHERE user_id = ? AND installation_id NOT LIKE 'pending:%'
+       ORDER BY created_at ASC`,
     )
       .bind(userId)
       .all<DeviceRow>();
@@ -55,7 +57,9 @@ devicesRouter.post(
   '/v2/register',
   (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
   async (request: IRequest, env: Env): Promise<Response> => {
-    const userId = (request as unknown as AuthenticatedRequest).user.sub;
+    const authed = request as unknown as AuthenticatedRequest;
+    const userId = authed.user.sub;
+    const jti = authed.user.jti;
     const db = getSqlDb(env, request as unknown as Request);
     const bodyResult = await readJsonBody(request);
     if (!bodyResult.ok) return bodyResult.response;
@@ -77,32 +81,42 @@ devicesRouter.post(
 
     const existing = await db.prepare(
       `SELECT id, status, identity_public_key
-       FROM devices WHERE user_id = ? AND installation_id = ?`,
+       FROM user_sessions WHERE user_id = ? AND installation_id = ?`,
     )
       .bind(userId, installationId)
       .first<Pick<DeviceRow, 'id' | 'status' | 'identity_public_key'>>();
-    const now = Math.floor(Date.now() / 1000);
+    const pendingKey = `pending:${jti}`;
     if (existing) {
       if (existing.status === 'active' && existing.identity_public_key === identityPublicKey) {
+        await db.batch([
+          db
+            .prepare(
+              `UPDATE user_sessions SET jti = COALESCE(?, jti) WHERE id = ? AND user_id = ?`,
+            )
+            .bind(jti, existing.id, userId),
+          db
+            .prepare(`DELETE FROM user_sessions WHERE user_id = ? AND installation_id = ?`)
+            .bind(userId, pendingKey),
+        ]);
         return json({ deviceId: existing.id, status: existing.status, encryptionVersion: 2 });
       }
       if (existing.status === 'logged_out') {
         const reactivated = await db.prepare(
-          `UPDATE devices
+          `UPDATE user_sessions
            SET status = 'active',
                revoked_at = NULL,
-               last_seen_at = ?,
+               jti = ?,
                identity_public_key = ?,
-               session_device_hash = COALESCE(?, session_device_hash),
-               revalidation_required = 0
+               session_device_hash = COALESCE(?, session_device_hash)
            WHERE id = ? AND user_id = ?
              AND NOT EXISTS (
-               SELECT 1 FROM devices WHERE user_id = ? AND status = 'active' AND id <> ?
+               SELECT 1 FROM user_sessions
+               WHERE user_id = ? AND status = 'active' AND id <> ? AND installation_id NOT LIKE 'pending:%'
              )
            RETURNING id`,
         )
           .bind(
-            now,
+            jti,
             identityPublicKey,
             sessionDeviceHash,
             existing.id,
@@ -112,6 +126,10 @@ devicesRouter.post(
           )
           .first<{ id: number }>();
         if (reactivated) {
+          await db
+            .prepare(`DELETE FROM user_sessions WHERE user_id = ? AND installation_id = ?`)
+            .bind(userId, pendingKey)
+            .run();
           return json({ deviceId: reactivated.id, status: 'active', encryptionVersion: 2 });
         }
         return json(
@@ -125,16 +143,39 @@ devicesRouter.post(
       return json({ error: 'installation_already_registered' }, 409);
     }
 
+    // Claim the pre-device placeholder row created at login/signup if present.
+    const claimed = await db.prepare(
+      `UPDATE user_sessions
+       SET installation_id = ?,
+           identity_public_key = ?,
+           session_device_hash = COALESCE(?, session_device_hash),
+           status = 'active',
+           revoked_at = NULL
+       WHERE user_id = ? AND installation_id = ?
+         AND NOT EXISTS (
+           SELECT 1 FROM user_sessions
+           WHERE user_id = ? AND status = 'active' AND installation_id NOT LIKE 'pending:%'
+         )
+       RETURNING id`,
+    )
+      .bind(installationId, identityPublicKey, sessionDeviceHash, userId, pendingKey, userId)
+      .first<{ id: number }>();
+    if (claimed) {
+      return json({ deviceId: claimed.id, status: 'active', encryptionVersion: 2 }, 201);
+    }
+
+    const now = Math.floor(Date.now() / 1000);
     const inserted = await db.prepare(
-      `INSERT INTO devices
-         (user_id, installation_id, status, created_at, last_seen_at, identity_public_key, session_device_hash)
-       SELECT ?, ?, 'active', ?, ?, ?, ?
+      `INSERT INTO user_sessions
+         (user_id, installation_id, jti, status, created_at, identity_public_key, session_device_hash)
+       SELECT ?, ?, ?, 'active', ?, ?, ?
        WHERE NOT EXISTS (
-         SELECT 1 FROM devices WHERE user_id = ? AND status = 'active'
+         SELECT 1 FROM user_sessions
+         WHERE user_id = ? AND status = 'active' AND installation_id NOT LIKE 'pending:%'
        )
        RETURNING id`,
     )
-      .bind(userId, installationId, now, now, identityPublicKey, sessionDeviceHash, userId)
+      .bind(userId, installationId, jti, now, identityPublicKey, sessionDeviceHash, userId)
       .first<{ id: number }>();
 
     if (!inserted) {
@@ -168,7 +209,7 @@ devicesRouter.get(
 
     const rows = await db.prepare(
       `SELECT id, installation_id, identity_public_key
-       FROM devices
+       FROM user_sessions
        WHERE user_id = ? AND status = 'active' AND identity_public_key IS NOT NULL
        ORDER BY id`,
     )
@@ -224,7 +265,7 @@ async function findOwnDevice(
   const deviceId = Number.parseInt(rawId, 10);
   if (!Number.isInteger(deviceId)) return null;
   const device = await db.prepare(
-    `SELECT * FROM devices WHERE id = ? AND user_id = ?`,
+    `SELECT * FROM user_sessions WHERE id = ? AND user_id = ?`,
   )
     .bind(deviceId, userId)
     .first<DeviceRow>();
@@ -245,9 +286,9 @@ devicesRouter.post(
 
     await closeRevokedDeviceSockets(env, db, userId, device.id);
     await db.prepare(
-      `UPDATE devices SET status = 'disabled', last_seen_at = ? WHERE id = ?`,
+      `UPDATE user_sessions SET status = 'disabled' WHERE id = ?`,
     )
-      .bind(Math.floor(Date.now() / 1000), device.id)
+      .bind(device.id)
       .run();
 
     const updated = await findOwnDevice(db, userId, id);
@@ -267,16 +308,16 @@ devicesRouter.post(
     if (!device) return json({ error: 'Device not found' }, 404);
 
     const result = await db.prepare(
-      `UPDATE devices
-       SET status = 'active', revoked_at = NULL, last_seen_at = ?
+      `UPDATE user_sessions
+       SET status = 'active', revoked_at = NULL
        WHERE id = ? AND user_id = ? AND status <> 'active'
          AND (status = 'pending'
               OR (
-                SELECT COUNT(*) FROM devices
-                WHERE user_id = ? AND status IN ('active', 'pending')
+                SELECT COUNT(*) FROM user_sessions
+                WHERE user_id = ? AND status IN ('active', 'pending') AND identity_public_key IS NOT NULL
               ) < ?)`,
     )
-      .bind(Math.floor(Date.now() / 1000), device.id, userId, userId, MAX_ACTIVE_DEVICES)
+      .bind(device.id, userId, userId, MAX_ACTIVE_DEVICES)
       .run();
 
     if (result.meta.changes === 0) {
@@ -312,17 +353,15 @@ devicesRouter.delete(
       initiatingDevice && initiatingDevice.id !== device.id ? initiatingDevice.id : null;
 
     await closeRevokedDeviceSockets(env, db, userId, device.id);
-    await db.prepare(`DELETE FROM devices WHERE id = ? AND user_id = ?`)
+    await db.prepare(`DELETE FROM user_sessions WHERE id = ? AND user_id = ?`)
       .bind(device.id, userId)
       .run();
 
-    // Revocation cascade: mark all other paired devices as revalidation_required,
-    // revoke their session tokens, and require key_epoch rotation on all active chats.
     const otherRows = await db
       .prepare(
         keepDeviceId != null
-          ? `SELECT id FROM devices WHERE user_id = ? AND id <> ? AND status = 'active'`
-          : `SELECT id FROM devices WHERE user_id = ? AND status = 'active'`,
+          ? `SELECT id FROM user_sessions WHERE user_id = ? AND id <> ? AND status = 'active'`
+          : `SELECT id FROM user_sessions WHERE user_id = ? AND status = 'active'`,
       )
       .bind(...(keepDeviceId != null ? [userId, keepDeviceId] : [userId]))
       .all<{ id: number }>();
@@ -339,8 +378,8 @@ devicesRouter.delete(
       ...otherDeviceIds.map((otherId) =>
         db
           .prepare(
-            `UPDATE devices
-             SET status = 'disabled', revalidation_required = 1, revoked_at = ?
+            `UPDATE user_sessions
+             SET status = 'disabled', revoked_at = ?
              WHERE id = ? AND user_id = ?`,
           )
           .bind(now, otherId, userId),

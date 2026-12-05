@@ -362,14 +362,14 @@ messagesRouter.post(
         : db.prepare('SELECT NULL AS id WHERE 0'),
       db.prepare(
         `SELECT
-           (SELECT COUNT(*) FROM devices
+           (SELECT COUNT(*) FROM user_sessions
             WHERE user_id IN (?, ?) AND status = 'active' AND identity_public_key IS NOT NULL) AS active_count,
-           (SELECT COUNT(*) FROM devices
+           (SELECT COUNT(*) FROM user_sessions
             WHERE user_id = ? AND status = 'active' AND identity_public_key IS NOT NULL) AS sender_count,
-           (SELECT COUNT(*) FROM devices
+           (SELECT COUNT(*) FROM user_sessions
             WHERE user_id = ? AND status = 'active' AND identity_public_key IS NOT NULL) AS recipient_count,
            (SELECT COUNT(*) FROM device_key_envelopes e
-            JOIN devices d ON d.id = e.recipient_device_id
+            JOIN user_sessions d ON d.id = e.recipient_device_id
             WHERE e.conversation_id = ? AND e.epoch = ?
               AND d.user_id IN (?, ?) AND d.status = 'active'
               AND d.identity_public_key IS NOT NULL) AS envelope_count`,

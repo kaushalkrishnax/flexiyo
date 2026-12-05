@@ -80,7 +80,25 @@ class StickerCutoutService {
     ),
   );
 
-  Future<StickerCutoutUploadResult> uploadCutout(Uint8List pngBytes) async {
+  final Map<String, Future<StickerCutoutUploadResult>> _inFlightUploads = {};
+
+  Future<StickerCutoutUploadResult> uploadCutout(
+    Uint8List pngBytes, {
+    String? dedupeKey,
+  }) {
+    final key = dedupeKey ??
+        '${pngBytes.length}:${pngBytes.take(64).fold<int>(0, (a, b) => (a * 31 + b) & 0x7fffffff)}';
+    final existing = _inFlightUploads[key];
+    if (existing != null) return existing;
+
+    final future = _performUpload(pngBytes).whenComplete(() {
+      _inFlightUploads.remove(key);
+    });
+    _inFlightUploads[key] = future;
+    return future;
+  }
+
+  Future<StickerCutoutUploadResult> _performUpload(Uint8List pngBytes) async {
     final jwt = await SecureKeys.instance.getJwt();
     if (jwt == null || jwt.isEmpty) {
       throw StateError('Authentication required');
@@ -117,11 +135,50 @@ class StickerCutoutService {
     }
   }
 
-  Future<Uint8List> downloadStickerPng(String url) async {
-    final resp = await _dio.get<List<int>>(
-      url,
-      options: Options(responseType: ResponseType.bytes),
-    );
-    return Uint8List.fromList(resp.data ?? const []);
+  Future<List<StickerCutoutRef>> fetchOwnCutouts() async {
+    final jwt = await SecureKeys.instance.getJwt();
+    if (jwt == null || jwt.isEmpty) return const [];
+    try {
+      final resp = await _dio.get<Map<String, dynamic>>(
+        '/api/stickers/cutouts',
+        options: Options(headers: {'Authorization': 'Bearer $jwt'}),
+      );
+      return _parseCutoutList(resp.data);
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<List<StickerCutoutRef>> fetchCutoutsByIds(List<String> ids) async {
+    final unique = ids.map((s) => s.trim()).where((s) => s.isNotEmpty).toSet();
+    if (unique.isEmpty) return const [];
+    final jwt = await SecureKeys.instance.getJwt();
+    if (jwt == null || jwt.isEmpty) return const [];
+    try {
+      final resp = await _dio.get<Map<String, dynamic>>(
+        '/api/stickers/cutouts',
+        queryParameters: {'ids': unique.take(30).join(',')},
+        options: Options(headers: {'Authorization': 'Bearer $jwt'}),
+      );
+      return _parseCutoutList(resp.data);
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  List<StickerCutoutRef> _parseCutoutList(Map<String, dynamic>? data) {
+    final raw = data?['cutouts'];
+    if (raw is! List) return const [];
+    final out = <StickerCutoutRef>[];
+    for (final item in raw) {
+      if (item is! Map) continue;
+      final map = Map<String, dynamic>.from(item);
+      final id = map['id']?.toString() ?? '';
+      final url = (map['cutout_url'] ?? map['url'])?.toString() ?? '';
+      final title = map['title']?.toString() ?? 'Custom sticker';
+      if (id.isEmpty || url.isEmpty) continue;
+      out.add(StickerCutoutRef(id: id, title: title, url: url));
+    }
+    return out;
   }
 }

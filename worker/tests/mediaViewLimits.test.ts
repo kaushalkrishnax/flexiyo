@@ -74,8 +74,8 @@ describe('view-limited media', () => {
     const day = new Date().toISOString().slice(0, 10);
     await db
       .prepare(
-        `INSERT INTO daily_usage (user_id, day, bytes_up, bytes_down)
-         VALUES (?, ?, 0, ?)`,
+        `INSERT INTO user_limits (scope, user_id, period, used)
+         VALUES ('media_down', ?, ?, ?)`,
       )
       .bind(BOB, day, 300 * 1024 * 1024)
       .run();

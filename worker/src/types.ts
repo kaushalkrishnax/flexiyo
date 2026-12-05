@@ -13,6 +13,7 @@ export interface Env {
   FCM_SERVICE_ACCOUNT?: string;
   MEDIA: R2Bucket;
   AI?: Ai;
+  USER_WORKERS_AI_PER_DAY_LIMIT?: string;
   MEDIA_TTL_DAYS?: string;
   MEDIA_DAILY_UPLOAD_BYTES?: string;
   MEDIA_DAILY_DOWNLOAD_BYTES?: string;
@@ -79,29 +80,17 @@ export interface DeviceRow {
   id: number;
   user_id: string;
   installation_id: string;
+  jti?: string | null;
   status: DeviceStatus;
   created_at: number;
-  last_seen_at: number | null;
   revoked_at: number | null;
   identity_public_key: string | null;
   session_device_hash?: string | null;
-  revalidation_required?: number;
 }
 
 export type DeviceStatus = 'active' | 'pending' | 'disabled' | 'logged_out';
 
 export type MessageEffectId = 'hearts' | 'fire' | 'water' | 'pet_fur' | 'sparkle';
-
-export interface SessionRow {
-  id: string;
-  user_id: string;
-  jti: string;
-  device_id: number | null;
-  session_device_hash: string;
-  is_paired: number;
-  created_at: number;
-  revoked_at: number | null;
-}
 
 export interface PairingTokenRow {
   id: string;

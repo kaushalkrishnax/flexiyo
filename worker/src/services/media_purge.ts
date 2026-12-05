@@ -41,11 +41,12 @@ export async function purgeExpiredMedia(db: SqlDatabase, env: Env): Promise<void
 
   await db
     .prepare(
-      `DELETE FROM daily_usage
+      `DELETE FROM user_limits
        WHERE rowid IN (
-         SELECT rowid FROM daily_usage
-         WHERE day < date('now', '-30 days')
-         ORDER BY day ASC
+         SELECT rowid FROM user_limits
+         WHERE scope IN ('media_up', 'media_down', 'ai_neurons')
+           AND period < date('now', '-30 days')
+         ORDER BY period ASC
          LIMIT ?
        )`,
     )

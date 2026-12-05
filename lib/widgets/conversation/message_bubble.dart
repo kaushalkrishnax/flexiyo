@@ -1,5 +1,7 @@
 import 'package:flexiyo/core/seen_status.dart';
 import 'package:flexiyo/models/message.dart';
+import 'package:flexiyo/services/cutout/local_sticker_store.dart';
+import 'package:flexiyo/services/cutout/sticker_cutout_service.dart';
 import 'package:flexiyo/widgets/conversation/avatar.dart';
 import 'package:flexiyo/widgets/conversation/message_effects.dart';
 import 'package:flexiyo/widgets/media/media_image_bubble.dart';
@@ -179,14 +181,17 @@ class MessageBubble extends StatelessWidget {
     final isMediaMessage = message.isMedia;
     final gifRef = message.gifRef;
     final isGifMessage = gifRef != null;
+    final stickerRef = message.stickerRef;
+    final isStickerMessage = stickerRef != null;
+    final isTransparentVisual = isMediaMessage || isGifMessage || isStickerMessage;
     final bodyText = message.decryptedText ??
         (!isMine && message.encryptedPayload != null
             ? 'Message could not be decrypted'
             : 'Message unavailable on this device');
 
     final BoxDecoration bubbleDecoration;
-    if (isMediaMessage || isGifMessage) {
-      // Media and GIF bubbles paint their own surface.
+    if (isTransparentVisual) {
+      // Media, GIF, and sticker bubbles paint their own surface.
       bubbleDecoration = BoxDecoration(
         color: Colors.transparent,
         borderRadius: _bubbleRadius(),
@@ -206,7 +211,7 @@ class MessageBubble extends StatelessWidget {
     final textColor = isMine
         ? Colors.white
         : (isDark ? Colors.white : const Color(0xFF000B13));
-    final metaColor = (isMediaMessage || isGifMessage)
+    final metaColor = isTransparentVisual
         ? Colors.grey[400]
         : isMine
             ? Colors.white.withValues(alpha: 0.7)
@@ -230,7 +235,7 @@ class MessageBubble extends StatelessWidget {
             effectId: message.effectId,
             child: Container(
               constraints: BoxConstraints(maxWidth: maxBubbleWidth),
-            padding: (isMediaMessage || isGifMessage)
+            padding: isTransparentVisual
                 ? EdgeInsets.zero
                 : const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             decoration: bubbleDecoration,
@@ -242,6 +247,37 @@ class MessageBubble extends StatelessWidget {
                   message.isVoiceMedia
                       ? MediaVoiceBubble(message: message, isMine: isMine)
                       : MediaImageBubble(message: message, isMine: isMine)
+                else if (isStickerMessage)
+                  GestureDetector(
+                    onTap: onTap ??
+                        () => _saveReceivedCutoutSticker(context, stickerRef),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        maxWidth: 160,
+                        maxHeight: 160,
+                      ),
+                      child: Image.network(
+                        stickerRef.url,
+                        fit: BoxFit.contain,
+                        loadingBuilder: (ctx, child, progress) =>
+                            progress == null
+                                ? child
+                                : const SizedBox(
+                                    width: 120,
+                                    height: 120,
+                                    child: Center(
+                                      child: CircularProgressIndicator(
+                                          strokeWidth: 2),
+                                    ),
+                                  ),
+                        errorBuilder: (_, __, ___) => const SizedBox(
+                          width: 120,
+                          height: 120,
+                          child: Icon(Icons.broken_image),
+                        ),
+                      ),
+                    ),
+                  )
                 else if (isGifMessage)
                   ClipRRect(
                     borderRadius: _bubbleRadius(),
@@ -476,6 +512,38 @@ class MessageBubble extends StatelessWidget {
       timesLabel: _compactTime(message.createdAt),
       child: rowChild,
     );
+  }
+
+  Future<void> _saveReceivedCutoutSticker(
+    BuildContext context,
+    StickerCutoutRef stickerRef,
+  ) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final pngBytes = await StickerCutoutService.instance
+          .downloadStickerPng(stickerRef.url);
+      if (pngBytes.isEmpty) return;
+      final saved = await LocalStickerStore.instance.saveSticker(
+        pngBytes,
+        remoteId: stickerRef.id,
+        title: stickerRef.title,
+        cutoutUrl: stickerRef.url,
+      );
+      await LocalStickerStore.instance.recordLocalCutout(saved);
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Saved to Your Stickers'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+    } catch (_) {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Could not save sticker'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+    }
   }
 }
 

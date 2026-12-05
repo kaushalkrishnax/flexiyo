@@ -8,6 +8,8 @@ import 'package:flexiyo/providers/chat/conversation_provider.dart';
 import 'package:flexiyo/screens/media/camera_screen.dart';
 import 'package:flexiyo/screens/conversation/scroll_metrics.dart';
 import 'package:flexiyo/services/api_service.dart';
+import 'package:flexiyo/services/cutout/local_sticker_store.dart';
+import 'package:flexiyo/services/cutout/sticker_cutout_service.dart';
 import 'package:flexiyo/services/klipy_service.dart';
 import 'package:flexiyo/services/media/media_service.dart';
 import 'package:flexiyo/widgets/conversation/avatar.dart';
@@ -421,13 +423,40 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
               declaredType: 'gif',
             );
         _scrollToBottom();
-      case KlipyPickerLocalStickerResult(:final pngBytes):
-        await _sendMediaEnvelope(
-          pngBytes,
-          MediaKind.image,
-          mimeType: 'image/png',
-        );
-        _scrollToBottom();
+      case KlipyPickerLocalStickerResult(:final sticker):
+        try {
+          final StickerCutoutRef refPayload;
+          if (sticker.cutoutUrl != null && sticker.cutoutUrl!.isNotEmpty) {
+            refPayload = StickerCutoutRef(
+              id: sticker.remoteId ?? sticker.id,
+              title: sticker.title ?? 'Custom sticker',
+              url: sticker.cutoutUrl!,
+            );
+          } else {
+            final uploaded = await StickerCutoutService.instance
+                .uploadCutout(sticker.pngBytes);
+            await LocalStickerStore.instance.updateRemoteMetadata(
+              sticker.id,
+              remoteId: uploaded.ref.id,
+              title: uploaded.ref.title,
+              cutoutUrl: uploaded.ref.url,
+            );
+            refPayload = uploaded.ref;
+          }
+          if (!mounted) return;
+          await ref
+              .read(conversationProvider(widget.conversationId).notifier)
+              .sendMessage(
+                refPayload.toMessagePayload(),
+                declaredType: 'sticker',
+              );
+          _scrollToBottom();
+        } catch (e) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('$e')),
+          );
+        }
     }
   }
 

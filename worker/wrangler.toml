@@ -15,6 +15,9 @@ new_sqlite_classes = ["ChatRoom"]
 binding = "MEDIA"
 bucket_name = "flexiyo-media"
 
+[ai]
+binding = "AI"
+
 [triggers]
 crons = ["0 * * * *"]
 

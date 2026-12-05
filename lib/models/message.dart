@@ -1,3 +1,4 @@
+import 'package:flexiyo/services/cutout/sticker_cutout_service.dart';
 import 'package:flexiyo/services/klipy_service.dart';
 import 'package:flexiyo/services/media/media_service.dart';
 import 'package:flutter/foundation.dart';
@@ -76,16 +77,20 @@ class Message {
   }
 
   KlipyGif? get gifRef => KlipyGif.tryParsePayload(decryptedText);
+  StickerCutoutRef? get stickerRef =>
+      StickerCutoutRef.tryParsePayload(decryptedText);
 
   /// True when this message carries a camera/gallery image or voice note.
   bool get isMedia => mediaRef != null;
   bool get isVoiceMedia => mediaRef?.kind == MediaKind.voice;
-  bool get isGifOrSticker => gifRef != null;
+  bool get isGifOrSticker => gifRef != null || stickerRef != null;
 
   static String? formatPreview(String? text) {
     if (text == null) return null;
     final media = MediaRef.parse(text);
     if (media != null) return media.label;
+    final sticker = StickerCutoutRef.tryParsePayload(text);
+    if (sticker != null) return 'Sent a sticker';
     final gif = KlipyGif.tryParsePayload(text);
     if (gif != null) return gif.previewLabel;
     return text;

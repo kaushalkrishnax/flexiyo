@@ -10,11 +10,17 @@ class LocalSticker {
     required this.id,
     required this.pngBytes,
     required this.createdAtMs,
+    this.remoteId,
+    this.title,
+    this.cutoutUrl,
   });
 
   final String id;
   final Uint8List pngBytes;
   final int createdAtMs;
+  final String? remoteId;
+  final String? title;
+  final String? cutoutUrl;
 }
 
 sealed class RecentStickerItem {
@@ -57,6 +63,9 @@ class LocalStickerStore {
           id: id,
           pngBytes: base64Decode(b64),
           createdAtMs: ts,
+          remoteId: item['remoteId'] as String?,
+          title: item['title'] as String?,
+          cutoutUrl: item['cutoutUrl'] as String?,
         ));
       }
       return out;
@@ -65,16 +74,51 @@ class LocalStickerStore {
     }
   }
 
-  Future<LocalSticker> saveSticker(Uint8List pngBytes) async {
+  Future<LocalSticker> saveSticker(
+    Uint8List pngBytes, {
+    String? remoteId,
+    String? title,
+    String? cutoutUrl,
+  }) async {
     final existing = await loadAll();
+    if (remoteId != null && remoteId.isNotEmpty) {
+      final existingRemote =
+          existing.where((s) => s.remoteId == remoteId).firstOrNull;
+      if (existingRemote != null) return existingRemote;
+    }
     final created = LocalSticker(
       id: const Uuid().v4(),
       pngBytes: pngBytes,
       createdAtMs: DateTime.now().millisecondsSinceEpoch,
+      remoteId: remoteId,
+      title: title,
+      cutoutUrl: cutoutUrl,
     );
     final updated = [created, ...existing].take(_maxStickers).toList();
     await _persist(updated);
     return created;
+  }
+
+  Future<void> updateRemoteMetadata(
+    String localId, {
+    required String remoteId,
+    required String title,
+    required String cutoutUrl,
+  }) async {
+    final existing = await loadAll();
+    final updated = existing
+        .map((s) => s.id == localId
+            ? LocalSticker(
+                id: s.id,
+                pngBytes: s.pngBytes,
+                createdAtMs: s.createdAtMs,
+                remoteId: remoteId,
+                title: title,
+                cutoutUrl: cutoutUrl,
+              )
+            : s)
+        .toList();
+    await _persist(updated);
   }
 
   Future<void> deleteSticker(String id) async {
@@ -91,6 +135,9 @@ class LocalStickerStore {
                 'id': s.id,
                 'ts': s.createdAtMs,
                 'b64': base64Encode(s.pngBytes),
+                if (s.remoteId != null) 'remoteId': s.remoteId,
+                if (s.title != null) 'title': s.title,
+                if (s.cutoutUrl != null) 'cutoutUrl': s.cutoutUrl,
               })
           .toList();
       await prefs.setString(_prefsKey, jsonEncode(payload));

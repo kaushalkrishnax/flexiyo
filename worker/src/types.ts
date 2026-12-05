@@ -12,6 +12,7 @@ export interface Env {
   GITHUB_TOKEN?: string;
   FCM_SERVICE_ACCOUNT?: string;
   MEDIA: R2Bucket;
+  AI?: Ai;
   MEDIA_TTL_DAYS?: string;
   MEDIA_DAILY_UPLOAD_BYTES?: string;
   MEDIA_DAILY_DOWNLOAD_BYTES?: string;

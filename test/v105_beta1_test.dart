@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flexiyo/models/message.dart';
 import 'package:flexiyo/services/cutout/mask_postprocess.dart';
 import 'package:flexiyo/services/cutout/prompt_geometry.dart';
+import 'package:flexiyo/services/cutout/sticker_cutout_service.dart';
 import 'package:flexiyo/services/klipy_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -117,5 +118,34 @@ void main() {
       'Sent a GIF',
     );
     expect(Message.formatPreview('Hello world'), 'Hello world');
+
+    const cutoutRef = StickerCutoutRef(
+      id: 'stk-1',
+      title: 'Happy orange cat waving',
+      url: 'https://api.example/api/stickers/cutouts/stk-1',
+    );
+    final payload = cutoutRef.toMessagePayload();
+    final parsed = StickerCutoutRef.tryParsePayload(payload);
+    expect(parsed, isNotNull);
+    expect(parsed!.id, 'stk-1');
+    expect(parsed.title, 'Happy orange cat waving');
+    expect(Message.formatPreview(payload), 'Sent a sticker');
+  });
+
+  test('smoothBoundaryOnly keeps interior 255, exterior 0, and smooths contour', () {
+    final binary = Uint8List(20 * 20);
+    for (int y = 5; y < 15; y++) {
+      for (int x = 5; x < 15; x++) {
+        binary[y * 20 + x] = 255;
+      }
+    }
+    final smoothed = smoothBoundaryOnly(binary, 20, 20);
+    // Deep interior stays solid 255
+    expect(smoothed[10 * 20 + 10], 255);
+    // Deep exterior stays 0
+    expect(smoothed[0], 0);
+    // 1px boundary has anti-aliased intermediate alpha
+    expect(smoothed[5 * 20 + 10], greaterThan(0));
+    expect(smoothed[5 * 20 + 10], lessThan(255));
   });
 }

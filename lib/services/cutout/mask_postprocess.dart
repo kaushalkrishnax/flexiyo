@@ -17,12 +17,14 @@ class CutoutPostprocessConfig {
 class CutoutMaskOutput {
   const CutoutMaskOutput({
     required this.alpha,
+    required this.binaryMask,
     required this.rgbaCutout,
     required this.width,
     required this.height,
   });
 
   final Uint8List alpha;
+  final Uint8List binaryMask;
   final Uint8List rgbaCutout;
   final int width;
   final int height;
@@ -362,6 +364,54 @@ Uint8List filterDisconnectedIslands(
   return out;
 }
 
+/// Snaps interior pixels to 255 and exterior pixels to 0, preserving 1.0px
+/// anti-aliased smoothing strictly along the 1px boundary contour.
+Uint8List smoothBoundaryOnly(
+  Uint8List binary,
+  int width,
+  int height,
+) {
+  final feathered = gaussianFeatherAlpha(
+    binary,
+    width,
+    height,
+    CutoutPostprocessConfig.featherPx,
+  );
+  final out = Uint8List(binary.length);
+  for (int y = 0; y < height; y++) {
+    final row = y * width;
+    for (int x = 0; x < width; x++) {
+      final idx = row + x;
+      final center = binary[idx];
+      bool isBoundary = false;
+      for (int dy = -1; dy <= 1 && !isBoundary; dy++) {
+        final ny = y + dy;
+        if (ny < 0 || ny >= height) {
+          if (center != 0) isBoundary = true;
+          continue;
+        }
+        final nRow = ny * width;
+        for (int dx = -1; dx <= 1; dx++) {
+          final nx = x + dx;
+          if (nx < 0 || nx >= width) {
+            if (center != 0) {
+              isBoundary = true;
+              break;
+            }
+            continue;
+          }
+          if (binary[nRow + nx] != center) {
+            isBoundary = true;
+            break;
+          }
+        }
+      }
+      out[idx] = isBoundary ? feathered[idx] : center;
+    }
+  }
+  return out;
+}
+
 CutoutMaskOutput _runPostprocessSync({
   required Float32List logits,
   required int maskW,
@@ -373,6 +423,7 @@ CutoutMaskOutput _runPostprocessSync({
   required int scaledH,
   required bool whiteOutline,
   Uint8List? manualEraseMask,
+  Uint8List? lockedBaseMask,
   List<Offset> positivePointsOrig = const [],
 }) {
   final upsampled = upsampleLogitsBilinear(
@@ -384,35 +435,41 @@ CutoutMaskOutput _runPostprocessSync({
     scaledW,
     scaledH,
   );
-  var soft = logitsToSoftAlpha(upsampled, CutoutPostprocessConfig.threshold);
-  if (positivePointsOrig.isNotEmpty) {
-    soft = filterDisconnectedIslands(soft, origW, origH, positivePointsOrig);
+  // Hard threshold at -1.00 for solid opaque interior + transparent exterior
+  var binary = Uint8List(upsampled.length);
+  for (int i = 0; i < upsampled.length; i++) {
+    binary[i] = upsampled[i] >= CutoutPostprocessConfig.threshold ? 255 : 0;
   }
-  final feathered = gaussianFeatherAlpha(
-    soft,
-    origW,
-    origH,
-    CutoutPostprocessConfig.featherPx,
-  );
+  if (positivePointsOrig.isNotEmpty) {
+    binary = filterDisconnectedIslands(binary, origW, origH, positivePointsOrig);
+  }
+  if (lockedBaseMask != null && lockedBaseMask.length == binary.length) {
+    for (int i = 0; i < binary.length; i++) {
+      if (lockedBaseMask[i] > 0) binary[i] = 255;
+    }
+  }
 
-  if (manualEraseMask != null && manualEraseMask.length == feathered.length) {
-    for (int i = 0; i < feathered.length; i++) {
+  final smoothed = smoothBoundaryOnly(binary, origW, origH);
+
+  if (manualEraseMask != null && manualEraseMask.length == smoothed.length) {
+    for (int i = 0; i < smoothed.length; i++) {
       if (manualEraseMask[i] > 0) {
         final keep = 1.0 - (manualEraseMask[i] / 255.0);
-        feathered[i] = (feathered[i] * keep).round().clamp(0, 255);
+        smoothed[i] = (smoothed[i] * keep).round().clamp(0, 255);
       }
     }
   }
 
   final rgba = composeCutoutRgba(
     srcRgba,
-    feathered,
+    smoothed,
     origW,
     origH,
     whiteOutline: whiteOutline,
   );
   return CutoutMaskOutput(
-    alpha: feathered,
+    alpha: smoothed,
+    binaryMask: binary,
     rgbaCutout: rgba,
     width: origW,
     height: origH,
@@ -430,6 +487,7 @@ Future<CutoutMaskOutput> postprocessCutoutMask({
   required int scaledH,
   required bool whiteOutline,
   Uint8List? manualEraseMask,
+  Uint8List? lockedBaseMask,
   List<Offset> positivePointsOrig = const [],
 }) async {
   if (kIsWeb) {
@@ -444,6 +502,7 @@ Future<CutoutMaskOutput> postprocessCutoutMask({
       scaledH: scaledH,
       whiteOutline: whiteOutline,
       manualEraseMask: manualEraseMask,
+      lockedBaseMask: lockedBaseMask,
       positivePointsOrig: positivePointsOrig,
     );
   }
@@ -459,6 +518,7 @@ Future<CutoutMaskOutput> postprocessCutoutMask({
       scaledH: scaledH,
       whiteOutline: whiteOutline,
       manualEraseMask: manualEraseMask,
+      lockedBaseMask: lockedBaseMask,
       positivePointsOrig: positivePointsOrig,
     ),
   );

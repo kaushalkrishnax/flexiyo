@@ -21,8 +21,8 @@ class KlipyPickerGifResult extends KlipyPickerResult {
 }
 
 class KlipyPickerLocalStickerResult extends KlipyPickerResult {
-  const KlipyPickerLocalStickerResult({required this.pngBytes});
-  final Uint8List pngBytes;
+  const KlipyPickerLocalStickerResult({required this.sticker});
+  final LocalSticker sticker;
 }
 
 enum KlipyDrawerTab { stickers, gifs }
@@ -244,7 +244,7 @@ class _KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
       await _loadLocalSections();
       if (!mounted) return;
       widget.onPicked(
-        KlipyPickerLocalStickerResult(pngBytes: created.pngBytes),
+        KlipyPickerLocalStickerResult(sticker: created),
       );
     } else {
       await _loadLocalSections();
@@ -264,7 +264,7 @@ class _KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
   Future<void> _pickLocalSticker(LocalSticker sticker) async {
     unawaited(LocalStickerStore.instance.recordLocalCutout(sticker));
     widget.onPicked(
-      KlipyPickerLocalStickerResult(pngBytes: sticker.pngBytes),
+      KlipyPickerLocalStickerResult(sticker: sticker),
     );
   }
 

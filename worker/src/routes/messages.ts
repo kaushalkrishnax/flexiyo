@@ -40,7 +40,7 @@ const conversationKeyMessageSchema = z.object({
   mediaId: z.string().uuid('mediaId must be a valid UUID').nullable().optional(),
   replyToId: z.string().uuid().nullable().optional(),
   effectId: z.enum(EFFECT_IDS).nullable().optional(),
-  messageType: z.enum(['signal', 'gif']).optional(),
+  messageType: z.enum(['signal', 'gif', 'sticker']).optional(),
 });
 
 const conversationKeyEditSchema = z.object({
@@ -302,14 +302,21 @@ messagesRouter.post(
       });
     }
 
-    if (v2.effectId != null || v2.mediaId != null || v2.messageType === 'gif') {
+    if (
+      v2.effectId != null ||
+      v2.mediaId != null ||
+      v2.messageType === 'gif' ||
+      v2.messageType === 'sticker'
+    ) {
       if (!(await isEmailVerified(db, userId))) {
         return emailVerificationRequiredResponse(
           v2.effectId != null
             ? 'message_effects'
             : v2.messageType === 'gif'
               ? 'gifs'
-              : 'media',
+              : v2.messageType === 'sticker'
+                ? 'stickers'
+                : 'media',
         );
       }
     }

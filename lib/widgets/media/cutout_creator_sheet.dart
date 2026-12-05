@@ -21,14 +21,19 @@ class _HistorySnapshot {
   const _HistorySnapshot({
     required this.points1024,
     required this.eraseMask,
+    required this.lockedBaseMask,
   });
 
   final List<SamPointPrompt> points1024;
   final Uint8List? eraseMask;
+  final Uint8List? lockedBaseMask;
 
   _HistorySnapshot clone() => _HistorySnapshot(
         points1024: List<SamPointPrompt>.from(points1024),
         eraseMask: eraseMask != null ? Uint8List.fromList(eraseMask!) : null,
+        lockedBaseMask: lockedBaseMask != null
+            ? Uint8List.fromList(lockedBaseMask!)
+            : null,
       );
 }
 
@@ -80,7 +85,8 @@ class _CutoutCreatorSheetState extends State<CutoutCreatorSheet> {
 
   List<SamPointPrompt> _points1024 = [];
   Uint8List? _manualEraseMask;
-  Offset? _lastEraseOrigPt;
+  Uint8List? _lockedBaseMask;
+  List<Offset> _activeEraseStrokeOrig = [];
   bool _isErasingStroke = false;
 
   final List<_HistorySnapshot> _undoStack = [];
@@ -119,6 +125,7 @@ class _CutoutCreatorSheetState extends State<CutoutCreatorSheet> {
       _HistorySnapshot(
         points1024: _points1024,
         eraseMask: _manualEraseMask,
+        lockedBaseMask: _lockedBaseMask,
       ).clone(),
     );
     _redoStack.clear();
@@ -187,6 +194,8 @@ class _CutoutCreatorSheetState extends State<CutoutCreatorSheet> {
       _lastMaskOutput = null;
       _points1024 = [];
       _manualEraseMask = null;
+      _lockedBaseMask = null;
+      _activeEraseStrokeOrig = [];
       _undoStack.clear();
       _redoStack.clear();
       _activeTool = _EditorTool.restoreTap;
@@ -227,13 +236,17 @@ class _CutoutCreatorSheetState extends State<CutoutCreatorSheet> {
     }
   }
 
-  Future<void> _runExtraction({Float32List? previousLogits}) async {
+  Future<void> _runExtraction({
+    Float32List? previousLogits,
+    bool unionWithLockedBase = true,
+  }) async {
     if (_points1024.isEmpty) {
       _cutoutUiImage?.dispose();
       setState(() {
         _cutoutUiImage = null;
         _lastLogits = null;
         _lastMaskOutput = null;
+        _lockedBaseMask = null;
       });
       return;
     }
@@ -255,7 +268,7 @@ class _CutoutCreatorSheetState extends State<CutoutCreatorSheet> {
       );
       if (!mounted) return;
       _lastLogits = decoded;
-      await _recomputeCutoutImage();
+      await _recomputeCutoutImage(unionWithLockedBase: unionWithLockedBase);
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -268,7 +281,7 @@ class _CutoutCreatorSheetState extends State<CutoutCreatorSheet> {
     }
   }
 
-  Future<void> _recomputeCutoutImage() async {
+  Future<void> _recomputeCutoutImage({bool unionWithLockedBase = true}) async {
     final enc = _encoded;
     final logits = _lastLogits;
     if (enc == null || logits == null) return;
@@ -290,8 +303,10 @@ class _CutoutCreatorSheetState extends State<CutoutCreatorSheet> {
       scaledH: pre.scaledH,
       whiteOutline: true,
       manualEraseMask: _manualEraseMask,
+      lockedBaseMask: unionWithLockedBase ? _lockedBaseMask : null,
       positivePointsOrig: positiveOrig,
     );
+    _lockedBaseMask = maskOut.binaryMask;
     final uiCutout = await _decodeUiImageFromRgba(
       maskOut.rgbaCutout,
       maskOut.width,
@@ -368,15 +383,18 @@ class _CutoutCreatorSheetState extends State<CutoutCreatorSheet> {
     if (_points1024.isNotEmpty && _activeTool == _EditorTool.eraser) {
       _pushUndoSnapshot();
       if (_eraserMode == _EraserMode.freeHand) {
-        _isErasingStroke = true;
-        _lastEraseOrigPt = origPt;
-        _paintEraseBrushAt(origPt);
-        _recomputeCutoutImage();
+        setState(() {
+          _isErasingStroke = true;
+          _activeEraseStrokeOrig = [origPt];
+        });
       } else {
         _points1024.add(
           SamPointPrompt(x: origPt.dx * s, y: origPt.dy * s, label: 0),
         );
-        _runExtraction(previousLogits: _lastLogits?.logits);
+        _runExtraction(
+          previousLogits: _lastLogits?.logits,
+          unionWithLockedBase: false,
+        );
       }
       return;
     }
@@ -390,22 +408,34 @@ class _CutoutCreatorSheetState extends State<CutoutCreatorSheet> {
         SamPointPrompt(x: origPt.dx * s, y: origPt.dy * s, label: 1),
       );
     });
-    _runExtraction(previousLogits: _lastLogits?.logits);
+    _runExtraction(
+      previousLogits: _lastLogits?.logits,
+      unionWithLockedBase: true,
+    );
   }
 
   void _onCanvasPointerMove(PointerMoveEvent event, Size canvasSize) {
     if (!_isErasingStroke) return;
     final origPt = _canvasToOrig(event.localPosition, canvasSize);
     if (origPt == null) return;
-    _paintEraseBrushAt(origPt, prevOrigPt: _lastEraseOrigPt);
-    _lastEraseOrigPt = origPt;
-    _recomputeCutoutImage();
+    setState(() {
+      _activeEraseStrokeOrig.add(origPt);
+    });
   }
 
   void _onCanvasPointerUp(PointerUpEvent event) {
     if (_isErasingStroke) {
-      _isErasingStroke = false;
-      _lastEraseOrigPt = null;
+      final stroke = List<Offset>.from(_activeEraseStrokeOrig);
+      setState(() {
+        _isErasingStroke = false;
+        _activeEraseStrokeOrig = [];
+      });
+      for (int i = 0; i < stroke.length; i++) {
+        _paintEraseBrushAt(
+          stroke[i],
+          prevOrigPt: i > 0 ? stroke[i - 1] : null,
+        );
+      }
       _recomputeCutoutImage();
     }
   }
@@ -416,6 +446,7 @@ class _CutoutCreatorSheetState extends State<CutoutCreatorSheet> {
       _HistorySnapshot(
         points1024: _points1024,
         eraseMask: _manualEraseMask,
+        lockedBaseMask: _lockedBaseMask,
       ).clone(),
     );
     final prev = _undoStack.removeLast();
@@ -423,15 +454,16 @@ class _CutoutCreatorSheetState extends State<CutoutCreatorSheet> {
     setState(() {
       _points1024 = prev.points1024;
       _manualEraseMask = prev.eraseMask;
+      _lockedBaseMask = prev.lockedBaseMask;
       if (_points1024.isEmpty) {
         _activeTool = _EditorTool.restoreTap;
         _showHint = true;
       }
     });
     if (pointsChanged) {
-      await _runExtraction();
+      await _runExtraction(unionWithLockedBase: false);
     } else {
-      await _recomputeCutoutImage();
+      await _recomputeCutoutImage(unionWithLockedBase: false);
     }
   }
 
@@ -441,6 +473,7 @@ class _CutoutCreatorSheetState extends State<CutoutCreatorSheet> {
       _HistorySnapshot(
         points1024: _points1024,
         eraseMask: _manualEraseMask,
+        lockedBaseMask: _lockedBaseMask,
       ).clone(),
     );
     final next = _redoStack.removeLast();
@@ -448,12 +481,16 @@ class _CutoutCreatorSheetState extends State<CutoutCreatorSheet> {
     setState(() {
       _points1024 = next.points1024;
       _manualEraseMask = next.eraseMask;
+      _lockedBaseMask = next.lockedBaseMask;
       if (_points1024.isNotEmpty) _showHint = false;
     });
     if (pointsChanged) {
-      await _runExtraction(previousLogits: _lastLogits?.logits);
+      await _runExtraction(
+        previousLogits: _lastLogits?.logits,
+        unionWithLockedBase: false,
+      );
     } else {
-      await _recomputeCutoutImage();
+      await _recomputeCutoutImage(unionWithLockedBase: false);
     }
   }
 
@@ -467,6 +504,8 @@ class _CutoutCreatorSheetState extends State<CutoutCreatorSheet> {
       _lastMaskOutput = null;
       _points1024 = [];
       _manualEraseMask = null;
+      _lockedBaseMask = null;
+      _activeEraseStrokeOrig = [];
       _activeTool = _EditorTool.restoreTap;
       _eraserMenuOpen = false;
       _showHint = true;
@@ -475,11 +514,20 @@ class _CutoutCreatorSheetState extends State<CutoutCreatorSheet> {
 
   Future<void> _saveSticker() async {
     final out = _lastMaskOutput;
-    if (out == null || _saving) return;
+    final pre = _encoded?.preprocessed;
+    if (out == null || pre == null || _saving) return;
     setState(() => _saving = true);
     try {
+      // Export borderless PNG (whiteOutline: false) — white stroke is editor-only
+      final borderlessRgba = composeCutoutRgba(
+        pre.srcRgba,
+        out.alpha,
+        out.width,
+        out.height,
+        whiteOutline: false,
+      );
       final pngBytes = await encodeCutoutStickerPng(
-        out.rgbaCutout,
+        borderlessRgba,
         out.width,
         out.height,
       );
@@ -700,6 +748,7 @@ class _CutoutCreatorSheetState extends State<CutoutCreatorSheet> {
                                   painter: _CutoutCanvasPainter(
                                     sourceImage: _sourceUiImage!,
                                     cutoutImage: _cutoutUiImage,
+                                    eraseStrokeOrig: _activeEraseStrokeOrig,
                                     displayRectFor: _displayRectForCanvas,
                                   ),
                                 ),
@@ -820,6 +869,16 @@ class _CutoutCreatorSheetState extends State<CutoutCreatorSheet> {
                           : 'Point Eraser',
                       onTap: () {
                         setState(() {
+                          if (_activeTool == _EditorTool.eraser) {
+                            _activeTool = _EditorTool.restoreTap;
+                            _eraserMenuOpen = false;
+                          } else {
+                            _activeTool = _EditorTool.eraser;
+                          }
+                        });
+                      },
+                      onModeMenuTap: () {
+                        setState(() {
                           _activeTool = _EditorTool.eraser;
                           _eraserMenuOpen = !_eraserMenuOpen;
                         });
@@ -854,12 +913,14 @@ class _EraserToolButton extends StatelessWidget {
     required this.enabled,
     required this.label,
     required this.onTap,
+    required this.onModeMenuTap,
   });
 
   final bool active;
   final bool enabled;
   final String label;
   final VoidCallback onTap;
+  final VoidCallback onModeMenuTap;
 
   @override
   Widget build(BuildContext context) {
@@ -904,11 +965,18 @@ class _EraserToolButton extends StatelessWidget {
               ],
             ),
             Positioned(
-              right: -8,
-              bottom: -5,
-              child: CustomPaint(
-                size: const Size(7, 7),
-                painter: _CornerTrianglePainter(color: fg),
+              right: -12,
+              bottom: -8,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: enabled ? onModeMenuTap : null,
+                child: Padding(
+                  padding: const EdgeInsets.all(4),
+                  child: CustomPaint(
+                    size: const Size(7, 7),
+                    painter: _CornerTrianglePainter(color: fg),
+                  ),
+                ),
               ),
             ),
           ],
@@ -978,11 +1046,13 @@ class _CutoutCanvasPainter extends CustomPainter {
   const _CutoutCanvasPainter({
     required this.sourceImage,
     required this.cutoutImage,
+    required this.eraseStrokeOrig,
     required this.displayRectFor,
   });
 
   final ui.Image sourceImage;
   final ui.Image? cutoutImage;
+  final List<Offset> eraseStrokeOrig;
   final Rect Function(Size canvasSize, int origW, int origH) displayRectFor;
 
   @override
@@ -1013,10 +1083,44 @@ class _CutoutCanvasPainter extends CustomPainter {
       );
       canvas.drawImageRect(cutoutImage!, cutSrc, dstRect, Paint());
     }
+
+    // 4. Live pink/coral highlighter trail while dragging Free Hand eraser
+    if (eraseStrokeOrig.isNotEmpty) {
+      final scaleX = dstRect.width / sourceImage.width;
+      final scaleY = dstRect.height / sourceImage.height;
+      final radiusOrig = math.max(
+        10.0,
+        math.max(sourceImage.width, sourceImage.height) * 0.022,
+      );
+      final strokePaint = Paint()
+        ..color = const Color(0xFFF43F5E).withValues(alpha: 0.55)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = radiusOrig * 2 * scaleX
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round;
+
+      final path = Path();
+      final p0 = eraseStrokeOrig.first;
+      path.moveTo(dstRect.left + p0.dx * scaleX, dstRect.top + p0.dy * scaleY);
+      for (int i = 1; i < eraseStrokeOrig.length; i++) {
+        final p = eraseStrokeOrig[i];
+        path.lineTo(dstRect.left + p.dx * scaleX, dstRect.top + p.dy * scaleY);
+      }
+      if (eraseStrokeOrig.length == 1) {
+        canvas.drawCircle(
+          Offset(dstRect.left + p0.dx * scaleX, dstRect.top + p0.dy * scaleY),
+          radiusOrig * scaleX,
+          Paint()..color = const Color(0xFFF43F5E).withValues(alpha: 0.55),
+        );
+      } else {
+        canvas.drawPath(path, strokePaint);
+      }
+    }
   }
 
   @override
   bool shouldRepaint(covariant _CutoutCanvasPainter oldDelegate) =>
       oldDelegate.sourceImage != sourceImage ||
-      oldDelegate.cutoutImage != cutoutImage;
+      oldDelegate.cutoutImage != cutoutImage ||
+      oldDelegate.eraseStrokeOrig != eraseStrokeOrig;
 }

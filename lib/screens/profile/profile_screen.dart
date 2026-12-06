@@ -68,7 +68,19 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   Future<void> _loadProfile() async {
     final id = _resolvedProfileId;
     if (id == null) {
-      await ref.read(authProvider.notifier).refreshOwnProfiles();
+      try {
+        await ref
+            .read(authProvider.notifier)
+            .refreshOwnProfiles(rethrowErrors: true);
+      } catch (e) {
+        if (mounted) {
+          setState(() {
+            _error = e.toString();
+            _loading = false;
+          });
+        }
+        return;
+      }
       final fallbackId = ref.read(authProvider).activeProfile?.id;
       if (fallbackId == null) {
         if (mounted) setState(() => _loading = false);

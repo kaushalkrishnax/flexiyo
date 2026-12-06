@@ -35,7 +35,7 @@
 ### Contents
 
 - [⬇ Download](#-download)
-- [🆕 What's New in v1.0.5-beta.1](#-whats-new-in-v105-beta1)
+- [🆕 What's New in v1.0.5-beta.3](#-whats-new-in-v105-beta3)
 - [✨ Highlights](#-highlights)
 - [📋 Features](#-features)
 - [🏗 Architecture](#-architecture)
@@ -48,27 +48,28 @@
 
 ## ⬇ Download
 
-**Current Version:** `v1.0.5-beta.1` · Android 7.0+ · macOS & iOS build from source · Web
+**Current Version:** `v1.0.5-beta.3` · Android 7.0+ · macOS & iOS build from source · Web
 
 | Build Variant | Device Compatibility         | Download                                                                                                                                                                                                                               |
 | ------------- | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **arm64-v8a** | Modern Android devices       | [![Download arm64-v8a](https://img.shields.io/badge/Download-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://github.com/kaushalkrishnax/flexiyo/releases/download/v1.0.5-beta.1/Flexiyo-1.0.5-beta.1-arm64-v8a-RELEASE.apk) |
-| **armeabi-v7a** | Older Android devices      | [![Download armeabi-v7a](https://img.shields.io/badge/Download-5C6BC0?style=for-the-badge&logo=android&logoColor=white)](https://github.com/kaushalkrishnax/flexiyo/releases/download/v1.0.5-beta.1/Flexiyo-1.0.5-beta.1-armeabi-v7a-RELEASE.apk) |
-| **x86_64**    | Emulators and x86_64 devices | [![Download x86_64](https://img.shields.io/badge/Download-0288D1?style=for-the-badge&logo=android&logoColor=white)](https://github.com/kaushalkrishnax/flexiyo/releases/download/v1.0.5-beta.1/Flexiyo-1.0.5-beta.1-x86_64-RELEASE.apk) |
+| **arm64-v8a** | Modern Android devices       | [![Download arm64-v8a](https://img.shields.io/badge/Download-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://github.com/kaushalkrishnax/flexiyo/releases/download/v1.0.5-beta.3/Flexiyo-1.0.5-beta.3-arm64-v8a-RELEASE.apk) |
+| **armeabi-v7a** | Older Android devices      | [![Download armeabi-v7a](https://img.shields.io/badge/Download-5C6BC0?style=for-the-badge&logo=android&logoColor=white)](https://github.com/kaushalkrishnax/flexiyo/releases/download/v1.0.5-beta.3/Flexiyo-1.0.5-beta.3-armeabi-v7a-RELEASE.apk) |
+| **x86_64**    | Emulators and x86_64 devices | [![Download x86_64](https://img.shields.io/badge/Download-0288D1?style=for-the-badge&logo=android&logoColor=white)](https://github.com/kaushalkrishnax/flexiyo/releases/download/v1.0.5-beta.3/Flexiyo-1.0.5-beta.3-x86_64-RELEASE.apk) |
 
 > **Quick Guide:** Not sure? Pick **arm64-v8a**, it covers virtually every phone made since 2017. Emulator users should pick **x86_64**. iOS and macOS users can build from source, see [Quick Start](#-quick-start).
 
 ---
 
-## 🆕 What's New in v1.0.5-beta.1
+## 🆕 What's New in v1.0.5-beta.3
 
-Building on `v1.0.4` (conversation-key XChaCha20-Poly1305 encryption, pre-login QR/manual device pairing, message editing, KLIPY GIFs, and Message Effects):
+Building on `v1.0.5-beta.2` (iTunes music picker & `FYMUS` Vinyl Music Cards, AI-moderated R2 custom sticker cutouts, unified `user_limits` / `user_sessions`, and inbox/web routing polish) and `v1.0.5-beta.1` (KLIPY stickers, EdgeSAM cutouts, message effects, and split-pane layout):
 
-- **KLIPY Stickers (Ad-Free) & GIF Ads:** Browse and send KLIPY stickers in a dedicated ad-free **Stickers** tab alongside **GIFs** with embedded KLIPY ad tiles.
-- **On-Device Sticker Cutout Studio (`edge_sam_3x`):** Cut out subjects from photos locally on-device using EdgeSAM (`~38 MB` on-demand download with **Delete Cutout Pack** in Settings -> Storage). Features a `1:1` square canvas, closed-loop lasso, tap-anywhere positive point restore, a two-mode **Eraser** (**Free Hand** + **Point Eraser**), `6 px` white die-cut sticker border, and a local **My Stickers** shelf.
-- **Polished Message Effects:** Upgraded 60fps `CustomPainter` particle and fluid physics for `hearts`, `fire`, `water`, `pet_fur`, and `sparkle`.
-- **Responsive Desktop & Web Split-Pane Layout:** Wide viewports display a persistent two-pane inbox and active conversation view, while compact screens retain the single-pane mobile stack.
-- **macOS Desktop Compatibility:** Added outbound network, audio-input, and file-access entitlements, microphone usage description, and ad-hoc keychain compatibility.
+- **Multi-Profile System (`user_profiles` & `followers`):** Create and switch between multiple profiles per user (`profile_number`), with case-insensitive handle checks, `bio_work`, searchable all-countries `based_in`, inline pronouns, `bio_links`, and atomic follower/following counts. Public profile endpoints strictly omit `user_id` and `users` columns.
+- **Apple Glass Profile UI & Media Croppers:** Translucent dark/light frosted glass profile card centered over the banner edge with `104px` avatar, `Posts` / `Followers` / `Following` lists, `Follow` / `Follow Back` / `Following` + `Message` actions, and client-side 1:1 avatar & 3:1 banner WebP croppers with Workers AI safety checks and R2 storage.
+- **Chat Info Page & Shared Media/Links:** Tap a chat header to open the Chat Info screen with `Profile`, `Mute/Unmute`, `Options`, `Disappearing messages`, a 3-column **Shared Media** photo grid, and **Shared Links** cards; tapping the header avatar jumps straight to the profile.
+- **Clickable Links & OG Metadata Previews:** Links (with or without `https://`) are bolded in chat bubbles and open in the browser, with background Open Graph cover/title/description cards rendered above the bubble.
+- **Unified `FlexiyoContextMenu` & People Search:** Replicated dark/light context menu with destructive red states across profile 3-dot, message long-press, inbox, and requests menus, plus a single **People** search section with quick-message action.
+- **Security & UX Polish:** `FLAG_SECURE` + explicit view-ping media viewer, always-on notifications, manual scroll & reply jump, and 3-state email verification screen.
 
 See [Features](#-features) for the full capability list and [Download](#-download) for Android builds.
 

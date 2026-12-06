@@ -1363,36 +1363,52 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
             )
           : Row(
               children: [
-                UserAvatar(username: conv.otherUsername, radius: 18),
+                GestureDetector(
+                  onTap: () => context.push('/profile/${conv.otherUserId}'),
+                  child: UserAvatar(username: conv.otherUsername, radius: 18),
+                ),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        conv.otherUsername,
-                        style:
-                            Theme.of(context).textTheme.titleMedium?.copyWith(
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: () =>
+                        context.push('/chats/${widget.conversationId}/info'),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            conv.otherUsername,
+                            style: Theme.of(context)
+                                .textTheme
+                                .titleMedium
+                                ?.copyWith(
                                   fontWeight: FontWeight.w700,
                                   letterSpacing: -0.3,
                                 ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          Text(
+                            isTyping ? 'typing…' : 'Tap for more info',
+                            style: Theme.of(context)
+                                .textTheme
+                                .bodySmall
+                                ?.copyWith(
+                                  color: isTyping
+                                      ? colorScheme.primary
+                                      : colorScheme.onSurfaceVariant,
+                                  fontStyle: isTyping
+                                      ? FontStyle.italic
+                                      : FontStyle.normal,
+                                  fontSize: 11,
+                                ),
+                          ),
+                        ],
                       ),
-                      Text(
-                        isTyping ? 'typing…' : 'Tap for more info',
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                              color: isTyping
-                                  ? colorScheme.primary
-                                  : colorScheme.onSurfaceVariant,
-                              fontStyle: isTyping
-                                  ? FontStyle.italic
-                                  : FontStyle.normal,
-                              fontSize: 11,
-                            ),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
               ],

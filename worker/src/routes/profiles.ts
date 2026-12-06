@@ -436,15 +436,26 @@ profilesRouter.get(
     const { profileId } = request.params as { profileId: string };
     const db = getSqlDb(env, request as unknown as Request);
 
-    const row = await db
+    let row = await db
       .prepare(`SELECT ${PUBLIC_PROFILE_COLUMNS} FROM user_profiles WHERE id = ? LIMIT 1`)
       .bind(profileId)
       .first<RawProfileRow>();
 
     if (!row) {
+      row = await db
+        .prepare(
+          `SELECT ${PUBLIC_PROFILE_COLUMNS} FROM user_profiles
+           WHERE user_id = ? AND profile_number = 1 LIMIT 1`,
+        )
+        .bind(profileId)
+        .first<RawProfileRow>();
+    }
+
+    if (!row) {
       return jsonResponse({ error: 'Profile not found' }, 404);
     }
 
+    const resolvedProfileId = row.id;
     const callerUserId = await getOptionalCallerUserId(request as unknown as Request, env);
     let isFollowing = false;
     let isFollowedBy = false;
@@ -454,19 +465,19 @@ profilesRouter.get(
         callerUserId,
         request.headers.get('X-Profile-Id'),
       );
-      if (callerProfileId && callerProfileId !== profileId) {
+      if (callerProfileId && callerProfileId !== resolvedProfileId) {
         const [followRow, followedByRow] = await Promise.all([
           db
             .prepare(
               'SELECT 1 AS ok FROM followers WHERE follower_profile_id = ? AND following_profile_id = ? LIMIT 1',
             )
-            .bind(callerProfileId, profileId)
+            .bind(callerProfileId, resolvedProfileId)
             .first<{ ok: number }>(),
           db
             .prepare(
               'SELECT 1 AS ok FROM followers WHERE follower_profile_id = ? AND following_profile_id = ? LIMIT 1',
             )
-            .bind(profileId, callerProfileId)
+            .bind(resolvedProfileId, callerProfileId)
             .first<{ ok: number }>(),
         ]);
         isFollowing = Boolean(followRow);
@@ -474,7 +485,7 @@ profilesRouter.get(
       }
     }
 
-    const matesCount = await getMatesCount(db, profileId);
+    const matesCount = await getMatesCount(db, resolvedProfileId);
     return jsonResponse(
       mapPublicProfile(row, {
         is_following: isFollowing,

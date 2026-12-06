@@ -270,7 +270,10 @@ class AuthController extends StateNotifier<AuthState> {
     unawaited(_registerForPush());
   }
 
-  Future<void> _syncOwnProfiles({String? preferredProfileId}) async {
+  Future<void> _syncOwnProfiles({
+    String? preferredProfileId,
+    bool rethrowErrors = false,
+  }) async {
     try {
       final service =
           ApiService(_secureKeys, onServerRejected: invalidateSession);
@@ -292,11 +295,16 @@ class AuthController extends StateNotifier<AuthState> {
         ownProfiles: profiles,
         activeProfileId: resolvedId,
       );
-    } catch (_) {}
+    } catch (_) {
+      if (rethrowErrors) rethrow;
+    }
   }
 
-  Future<void> refreshOwnProfiles() =>
-      _syncOwnProfiles(preferredProfileId: state.activeProfileId);
+  Future<void> refreshOwnProfiles({bool rethrowErrors = false}) =>
+      _syncOwnProfiles(
+        preferredProfileId: state.activeProfileId,
+        rethrowErrors: rethrowErrors,
+      );
 
   Future<void> switchProfile(String profileId) async {
     await _secureKeys.saveActiveProfileId(profileId);

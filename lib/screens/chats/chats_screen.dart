@@ -111,6 +111,30 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
     context.push('/profile/${profile.id}');
   }
 
+  Future<void> _startChatWithProfile(UserProfile profile) async {
+    final existingConv = ref
+        .read(chatsProvider)
+        .conversations
+        .where((c) => c.otherUserId == (profile.userId ?? profile.id))
+        .firstOrNull;
+    if (existingConv != null) {
+      if (mounted) context.go('/chats/${existingConv.id}');
+      return;
+    }
+    try {
+      final api = ref.read(apiServiceProvider);
+      final conv = await api.createConversationWithProfile(profile.id);
+      await ref.read(chatsProvider.notifier).upsertConversation(conv);
+      if (!mounted) return;
+      context.go('/chats/${conv.id}');
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not start chat: $error')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final authState = ref.watch(authProvider);
@@ -143,13 +167,8 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
       return conv.lastMessageAt != null || conv.lastMessagePreview != null;
     }).toList();
 
-    final friendIds = {
-      for (final conv in chatsState.conversations) conv.otherUserId,
-    };
     final userResults = isSearching
-        ? _userResults
-            .where((p) => p.userId != userId && !friendIds.contains(p.userId))
-            .toList()
+        ? _userResults.where((p) => p.userId != userId).toList()
         : const <UserProfile>[];
 
     return Scaffold(
@@ -471,7 +490,6 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
     await ref.read(chatsProvider.notifier).removeConversation(conversationId);
   }
 
-  /// Friends first, then matching accounts that are not in the inbox yet.
   List<Widget> _searchSlivers(
     BuildContext context,
     List<Conversation> friends,
@@ -479,39 +497,36 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
     required String? userId,
     required bool isDark,
   }) {
-    final slivers = <Widget>[];
-
-    if (friends.isNotEmpty) {
-      slivers
-        ..add(const SliverToBoxAdapter(child: _SearchSectionHeader('Friends')))
-        ..add(
-          SliverList(
-            delegate: SliverChildBuilderDelegate(
-              (context, index) => _chatTile(
-                context,
-                friends[index],
-                userId: userId,
-                isDark: isDark,
-              ),
-              childCount: friends.length,
-            ),
+    final seenUserIds = <String>{
+      for (final r in results)
+        if (r.userId != null) r.userId!,
+    };
+    final people = <UserProfile>[
+      ...results,
+      for (final f in friends)
+        if (!seenUserIds.contains(f.otherUserId))
+          UserProfile(
+            id: f.otherUserId,
+            userId: f.otherUserId,
+            username: f.otherUsername,
           ),
-        );
-    }
+    ];
 
-    if (results.isNotEmpty) {
+    final slivers = <Widget>[];
+    if (people.isNotEmpty) {
       slivers
         ..add(const SliverToBoxAdapter(
-          child: _SearchSectionHeader('Search Results'),
+          child: _SearchSectionHeader('People'),
         ))
         ..add(
           SliverList(
             delegate: SliverChildBuilderDelegate(
               (context, index) => _UserTile(
-                user: results[index],
-                onTap: () => _openUser(results[index]),
+                user: people[index],
+                onTap: () => _openUser(people[index]),
+                onStartChat: () => _startChatWithProfile(people[index]),
               ),
-              childCount: results.length,
+              childCount: people.length,
             ),
           ),
         );
@@ -569,12 +584,16 @@ class _SearchSectionHeader extends StatelessWidget {
   }
 }
 
-/// Account that is not in the inbox yet; tapping starts the conversation.
 class _UserTile extends StatelessWidget {
-  const _UserTile({required this.user, required this.onTap});
+  const _UserTile({
+    required this.user,
+    required this.onTap,
+    required this.onStartChat,
+  });
 
   final UserProfile user;
   final VoidCallback onTap;
+  final VoidCallback onStartChat;
 
   @override
   Widget build(BuildContext context) {
@@ -610,10 +629,14 @@ class _UserTile extends StatelessWidget {
                 ],
               ),
             ),
-            HugeIcon(
-              icon: HugeIcons.strokeRoundedBubbleChat,
-              size: 20,
-              color: Colors.grey[500],
+            IconButton(
+              onPressed: onStartChat,
+              tooltip: 'Message',
+              icon: HugeIcon(
+                icon: HugeIcons.strokeRoundedPencilEdit02,
+                size: 20,
+                color: Colors.grey[500],
+              ),
             ),
           ],
         ),

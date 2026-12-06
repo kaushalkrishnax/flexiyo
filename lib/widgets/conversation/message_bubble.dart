@@ -2,7 +2,9 @@ import 'package:flexiyo/core/seen_status.dart';
 import 'package:flexiyo/models/message.dart';
 import 'package:flexiyo/services/cutout/local_sticker_store.dart';
 import 'package:flexiyo/services/cutout/sticker_cutout_service.dart';
+import 'package:flexiyo/services/link_preview_service.dart';
 import 'package:flexiyo/widgets/conversation/avatar.dart';
+import 'package:flexiyo/widgets/conversation/link_preview_card.dart';
 import 'package:flexiyo/widgets/conversation/message_effects.dart';
 import 'package:flexiyo/widgets/conversation/skeleton.dart';
 import 'package:flexiyo/widgets/media/media_image_bubble.dart';
@@ -261,6 +263,11 @@ class MessageBubble extends StatelessWidget {
 
     final maxBubbleWidth = screenWidth * (isMediaMessage ? 0.78 : 0.7);
 
+    final links = (!isTransparentVisual && message.decryptedText != null)
+        ? LinkPreviewService.extractLinks(message.decryptedText!)
+        : const <String>[];
+    final firstLink = links.isNotEmpty ? links.first : null;
+
     final bubbleCore = GestureDetector(
       onTap: onTap,
       onLongPress: onLongPress,
@@ -363,8 +370,8 @@ class MessageBubble extends StatelessWidget {
                     ),
                   )
                 else
-                  Text(
-                    bodyText,
+                  LinkifiedMessageText(
+                    text: bodyText,
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                           color: textColor,
                         ),
@@ -452,10 +459,25 @@ class MessageBubble extends StatelessWidget {
       ),
     );
 
+    final bubbleWithPreview = firstLink != null
+        ? Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment:
+                isMine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+            children: [
+              BubbleLinkPreview(
+                url: firstLink,
+                maxWidth: maxBubbleWidth,
+              ),
+              bubbleCore,
+            ],
+          )
+        : bubbleCore;
+
     // A reply is drawn as a grey caption naming the reply, the faded parent
     // bubble with a pipe on the reply's side, then the answer itself.
     final bubble = replyToMessage == null
-        ? bubbleCore
+        ? bubbleWithPreview
         : Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment:
@@ -504,7 +526,7 @@ class MessageBubble extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 4),
-              bubbleCore,
+              bubbleWithPreview,
             ],
           );
 

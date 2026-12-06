@@ -125,13 +125,13 @@ class AppPopupMenu {
         id: 'mute',
         label: conversation.isMuted ? 'Unmute' : 'Mute',
         icon: conversation.isMuted
-            ? HugeIcons.strokeRoundedNotification01
-            : HugeIcons.strokeRoundedNotificationOff01,
+            ? HugeIcons.strokeRoundedBellOff
+            : HugeIcons.strokeRoundedBell,
       ),
       const FlexiyoContextMenuItem(
         id: 'timer',
         label: 'Disappearing messages',
-        icon: HugeIcons.strokeRoundedClock01,
+        icon: HugeIcons.strokeRoundedClock05,
       ),
       FlexiyoContextMenuItem(
         id: 'restrict',

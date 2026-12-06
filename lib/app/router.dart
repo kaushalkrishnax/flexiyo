@@ -1,6 +1,7 @@
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/screens/auth/login_screen.dart';
 import 'package:flexiyo/screens/auth/register_screen.dart';
+import 'package:flexiyo/screens/chats/chat_info_screen.dart';
 import 'package:flexiyo/screens/chats/chat_state_lists_screen.dart';
 import 'package:flexiyo/screens/chats/message_requests_screen.dart';
 import 'package:flexiyo/screens/chats/responsive_chats_shell.dart';
@@ -183,6 +184,15 @@ final routerProvider = Provider<GoRouter>((ref) {
                 browseMode: state.uri.queryParameters['browse'],
               );
             },
+            routes: [
+              GoRoute(
+                path: 'info',
+                name: 'chat-info',
+                builder: (context, state) => ChatInfoScreen(
+                  conversationId: state.pathParameters['conversationId']!,
+                ),
+              ),
+            ],
           ),
         ],
       ),

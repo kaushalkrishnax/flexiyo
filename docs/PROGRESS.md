@@ -2,31 +2,31 @@
 
 ## Project status
 
-Flexiyo (`v1.0.5-beta.1`) is a working end-to-end encrypted messenger across Flutter (Android, macOS, iOS, Web) and Cloudflare Workers / Durable Objects / Turso (libSQL). New messages use conversation-key encryption (XChaCha20-Poly1305) with per-device key envelopes.
+Flexiyo (`v1.0.5-beta.3`) is a working end-to-end encrypted messenger across Flutter (Android, macOS, iOS, Web) and Cloudflare Workers / Durable Objects / Turso (libSQL). New messages use conversation-key encryption (XChaCha20-Poly1305) with per-device key envelopes.
 
 ## Verified project state
 
 Last verified locally:
 
-- `flutter analyze` — no issues.
-- `flutter test test/v104_beta3_test.dart test/v105_beta1_test.dart` — 7 tests passed.
+- `flutter analyze --no-pub` — no issues.
 - `bun run type-check` — clean (`tsc --noEmit`).
-- `flutter build web --release --dart-define-from-file=.env` — builds `build/web`.
+- `bun run build:android` — builds `dist/release-apks/Flexiyo-1.0.5-beta.3-*-RELEASE.apk`.
 
 Remote deployment uses Turso migrations (`bun run db:migrate:remote` via `scripts/migrate-turso.js`), `bun run worker:deploy`, and `bun run build:web && bun run pages:deploy`.
 
-## Implemented areas (`v1.0.5-beta.1`)
+## Implemented areas (`v1.0.5-beta.2` – `v1.0.5-beta.3`)
 
-- **KLIPY Stickers & GIF Ads:** Ad-free **Stickers** tab (`/stickers/trending`, `/stickers/search`, `/stickers/share/{slug}`) alongside **GIFs** with embedded HTML/WebView `type == 'ad'` tiles and `"Search KLIPY"` 500ms debounced search.
-- **On-device `edge_sam_3x` Sticker Cutouts:** Dynamic model delivery (`CutoutModelManager`) caching `edge_sam_3x_encoder.onnx` and `edge_sam_3x_decoder.onnx` (~38 MB) on demand (`ApplicationSupport/models/edge_sam_3x/` on native, `CacheStorage` on Web), with **Delete Cutout Pack** in Settings -> Storage. Strict `1:1` square `BoxFit.contain` cutout studio with closed-loop lasso, in-place dimmed background + aligned cutout overlay, tap-anywhere positive point restore, two-mode **Eraser** (**Free Hand** brush + **Point Eraser**), `6 px` white die-cut outline, and **My Stickers** shelf.
-- **Upgraded Message Effects:** Smoother 60fps `CustomPainter` particle/fluid physics (`hearts`, `fire`, `water`, `pet_fur`, `sparkle`) with rounded-perimeter tangent sampling, glow layers, and eased motion.
-- **Responsive Desktop/Web Split-Pane & macOS Setup:** Width-adaptive two-pane inbox + conversation layout (`ResponsiveChatsShell`) on wide screens while keeping single-pane navigation on compact screens; updated macOS entitlements (`network.client`, `audio-input`, `files.user-selected.read-only`), `NSMicrophoneUsageDescription`, `14.0` deployment target, and `MacOsOptions(usesDataProtectionKeychain: false)` for ad-hoc signed builds.
-- **Standalone ONNX Cutout Benchmark (`tool/cutout-tester/`):** Browser-based EdgeSAM / MobileSAM / EdgeTAM tester with IndexedDB model caching, `PointerEvents` loop drawing, and real-time post-processing controls.
-- **Conversation-key encryption (v2), Pre-login QR/manual pairing, Spam/Rate limiting, Edit/Reply/Reactions, and Email Verification:** Carried forward from `v1.0.4-beta.3`.
+- **Multi-Profile & Followers System (`0021` & `0022`):** `user_profiles` (sequential `profile_number`, case-insensitive `username`, `bio_work`, `based_in`, JSON `pronouns` & `bio_links`) and `followers` with atomic insert/delete counter triggers. Public profile routes enforce a strict privacy boundary (never returning `user_id` or `users` columns).
+- **Apple Glass Profile UI & R2 Media:** Dark/light frosted glass profile card centered on the banner edge, `104px` avatar, `Posts` / `Followers` / `Following` cursor-paginated lists, `Follow` / `Follow Back` / `Following` + `Message` actions, profile switcher, and client-side 1:1 avatar & 3:1 banner WebP croppers moderated by Workers AI (within the 100 Neurons/day user budget) and stored in R2.
+- **Chat Info Page & Link Previews:** Titleless `ChatInfoScreen` with `Profile`, `Mute/Unmute`, `Options`, `Disappearing messages`, 3-column **Shared Media** photo grid, and **Shared Links** cards; boldened clickable links in bubbles with background Open Graph metadata preview cards above the bubble.
+- **Unified `FlexiyoContextMenu` & People Search:** Shared context menu (dark/light, destructive red states) across profile 3-dot, message long-press, inbox, and requests menus; merged **People** search results with profile tap and quick-message icon.
+- **iTunes Music Picker & Vinyl Cards (`v1.0.5-beta.2`):** In-drawer Music browser with 20-track local `.m4a` LRU cache, dominant-color mini-player, and interactive `FYMUS` Vinyl Music Cards.
+- **Unified Limits & Sessions (`0018`–`0020`):** Consolidated `user_limits` (`media_up`, `media_down`, `ai_neurons`, `rate_limit`) and `user_sessions` tables, R2-backed AI-moderated `sticker_cutouts`, `FLAG_SECURE` media viewer with explicit view-ping, and 3-state email verification.
+- **Carried forward from `v1.0.5-beta.1` / `v1.0.4`:** KLIPY Stickers & GIFs, on-device `edge_sam_3x` cutout studio, 60fps message effects, responsive split-pane layout, conversation-key encryption (v2), and pre-login QR/manual pairing.
 
 ## Deferred to future releases
 
-- Group Chats, Group Roles/Voting, User Profiles, Friend Relationships, Music (Spotify/YouTube Music), and Reporting System.
+- Group Chats, Group Roles/Voting, Posts Feed, and full Reporting moderation backend.
 
 ## Current notes
 

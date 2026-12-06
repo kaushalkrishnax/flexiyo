@@ -1,0 +1,725 @@
+import 'dart:typed_data';
+
+import 'package:flexiyo/core/theme.dart';
+import 'package:flexiyo/models/conversation.dart';
+import 'package:flexiyo/models/message.dart';
+import 'package:flexiyo/providers/auth_provider.dart';
+import 'package:flexiyo/providers/chat/chat_provider.dart';
+import 'package:flexiyo/services/link_preview_service.dart';
+import 'package:flexiyo/services/media/media_service.dart';
+import 'package:flexiyo/storage/local_db.dart';
+import 'package:flexiyo/widgets/context_menu.dart';
+import 'package:flexiyo/widgets/conversation/app_popup_menu.dart';
+import 'package:flexiyo/widgets/conversation/avatar.dart';
+import 'package:flexiyo/widgets/conversation/link_preview_card.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:hugeicons/hugeicons.dart';
+
+class ChatInfoScreen extends ConsumerStatefulWidget {
+  const ChatInfoScreen({super.key, required this.conversationId});
+
+  final String conversationId;
+
+  @override
+  ConsumerState<ChatInfoScreen> createState() => _ChatInfoScreenState();
+}
+
+class _ChatInfoScreenState extends ConsumerState<ChatInfoScreen> {
+  int _activeTab = 0;
+  List<Message> _messages = const [];
+  bool _loadingMessages = true;
+  final GlobalKey _optionsKey = GlobalKey();
+
+  @override
+  void initState() {
+    super.initState();
+    _loadMessages();
+  }
+
+  Future<void> _loadMessages() async {
+    try {
+      final rows = await LocalDb.instance.getMessages(
+        widget.conversationId,
+        limit: 300,
+      );
+      final list = rows.map(Message.fromDbJson).toList()
+        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      if (!mounted) return;
+      setState(() {
+        _messages = list;
+        _loadingMessages = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loadingMessages = false);
+    }
+  }
+
+  String _timerSubtitle(int seconds) {
+    return switch (seconds) {
+      0 => 'Off',
+      3600 => 'After 1 hour',
+      21600 => 'After 6 hours',
+      86400 => 'After 24 hours',
+      604800 => 'After 7 days',
+      _ => 'After reading',
+    };
+  }
+
+  Future<void> _openDisappearingPicker(Conversation conv) async {
+    final seconds = await AppPopupMenu.showDisappearingTimerPicker(
+      context,
+      currentSeconds: conv.disappearingTimer,
+    );
+    if (seconds == null || !mounted) return;
+    try {
+      await ref
+          .read(chatsProvider.notifier)
+          .updateDisappearingTimer(conv.id, seconds);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not update timer: $e')),
+      );
+    }
+  }
+
+  Future<void> _openOptionsMenu(Conversation conv) async {
+    final anchorCtx = _optionsKey.currentContext ?? context;
+    final anchor = FlexiyoContextMenuAnchor.fromContext(anchorCtx);
+
+    final selected = await showFlexiyoContextMenu(
+      context: context,
+      anchor: anchor,
+      align: FlexiyoContextMenuAlign.right,
+      items: [
+        FlexiyoContextMenuItem(
+          id: 'restrict',
+          label: conv.isRestricted ? 'Unrestrict' : 'Restrict',
+          icon: HugeIcons.strokeRoundedUserBlock01,
+        ),
+        const FlexiyoContextMenuItem(
+          id: 'block',
+          label: 'Block',
+          icon: HugeIcons.strokeRoundedCircleSlash2,
+          destructive: true,
+        ),
+        const FlexiyoContextMenuItem(
+          id: 'report',
+          label: 'Report',
+          icon: HugeIcons.strokeRoundedMessageSquareWarning,
+          destructive: true,
+        ),
+      ],
+    );
+    if (!mounted || selected == null) return;
+
+    switch (selected) {
+      case 'restrict':
+        await ref.read(chatsProvider.notifier).toggleRestrict(conv.id);
+      case 'block':
+        await ref.read(chatsProvider.notifier).toggleBlock(conv.id);
+      case 'report':
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Reported ${conv.otherUsername}')),
+        );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final chatsState = ref.watch(chatsProvider);
+    final conv = chatsState.conversations
+            .where((c) => c.id == widget.conversationId)
+            .firstOrNull ??
+        chatsState.restrictedChats
+            .where((c) => c.id == widget.conversationId)
+            .firstOrNull ??
+        chatsState.blockedChats
+            .where((c) => c.id == widget.conversationId)
+            .firstOrNull;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bgColor = isDark ? const Color(0xFF0A1017) : const Color(0xFFF8FAFC);
+    final fgColor = isDark ? Colors.white : const Color(0xFF0F172A);
+    final mutedColor =
+        isDark ? const Color(0xFF8B98A5) : const Color(0xFF64748B);
+
+    final mediaMessages = _messages
+        .where((m) => m.isMedia && !m.isVoiceMedia && m.mediaRef != null)
+        .toList();
+
+    final sharedLinks = <String>[];
+    final seenLinks = <String>{};
+    for (final m in _messages) {
+      final text = m.decryptedText;
+      if (text == null || text.isEmpty) continue;
+      for (final raw in LinkPreviewService.extractLinks(text)) {
+        final normalized = LinkPreviewService.normalizeUrl(raw);
+        if (seenLinks.add(normalized)) {
+          sharedLinks.add(normalized);
+        }
+      }
+    }
+
+    return Scaffold(
+      backgroundColor: bgColor,
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        leading: IconButton(
+          icon: Icon(Icons.arrow_back, color: fgColor),
+          onPressed: () =>
+              context.canPop() ? context.pop() : context.go('/chats/${widget.conversationId}'),
+        ),
+      ),
+      body: conv == null
+          ? Center(
+              child: Text(
+                'Conversation not found',
+                style: TextStyle(color: mutedColor),
+              ),
+            )
+          : Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 680),
+                child: ListView(
+                  children: [
+                    const SizedBox(height: 6),
+                    Center(
+                      child: UserAvatar(
+                        username: conv.otherUsername,
+                        radius: 44,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Center(
+                      child: Text(
+                        conv.otherUsername,
+                        style: TextStyle(
+                          color: fgColor,
+                          fontSize: 20,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                        children: [
+                          _QuickAction(
+                            icon: HugeIcons.strokeRoundedUser,
+                            label: 'Profile',
+                            color: fgColor,
+                            onTap: () =>
+                                context.push('/profile/${conv.otherUserId}'),
+                          ),
+                          _QuickAction(
+                            icon: HugeIcons.strokeRoundedSearch01,
+                            label: 'Search',
+                            color: mutedColor,
+                            disabled: true,
+                            onTap: null,
+                          ),
+                          _QuickAction(
+                            icon: conv.isMuted
+                                ? HugeIcons.strokeRoundedBellOff
+                                : HugeIcons.strokeRoundedBell,
+                            label: conv.isMuted ? 'Unmute' : 'Mute',
+                            color: fgColor,
+                            onTap: () => ref
+                                .read(chatsProvider.notifier)
+                                .toggleMute(conv.id),
+                          ),
+                          _QuickAction(
+                            key: _optionsKey,
+                            icon: HugeIcons.strokeRoundedEllipsis,
+                            label: 'Options',
+                            color: fgColor,
+                            onTap: () => _openOptionsMenu(conv),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 22),
+                    ListTile(
+                      enabled: false,
+                      leading: Container(
+                        width: 24,
+                        height: 24,
+                        decoration: const BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [AppTheme.primary, AppTheme.cyan],
+                          ),
+                        ),
+                      ),
+                      title: Text(
+                        'Customize',
+                        style: TextStyle(
+                          color: fgColor.withValues(alpha: 0.45),
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      subtitle: Text(
+                        'Theme and font',
+                        style: TextStyle(
+                          color: mutedColor.withValues(alpha: 0.6),
+                        ),
+                      ),
+                    ),
+                    ListTile(
+                      leading: HugeIcon(
+                        icon: HugeIcons.strokeRoundedClock05,
+                        color: fgColor,
+                        size: 24,
+                      ),
+                      title: Text(
+                        'Disappearing messages',
+                        style: TextStyle(
+                          color: fgColor,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      subtitle: Text(
+                        _timerSubtitle(conv.disappearingTimer),
+                        style: TextStyle(color: mutedColor),
+                      ),
+                      onTap: () => _openDisappearingPicker(conv),
+                    ),
+                    ListTile(
+                      enabled: false,
+                      leading: HugeIcon(
+                        icon: HugeIcons.strokeRoundedLockKeyhole,
+                        color: fgColor.withValues(alpha: 0.45),
+                        size: 24,
+                      ),
+                      title: Text(
+                        'Privacy & safety',
+                        style: TextStyle(
+                          color: fgColor.withValues(alpha: 0.45),
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    ListTile(
+                      enabled: false,
+                      leading: HugeIcon(
+                        icon: HugeIcons.strokeRoundedUserEdit01,
+                        color: fgColor.withValues(alpha: 0.45),
+                        size: 24,
+                      ),
+                      title: Text(
+                        'Nicknames',
+                        style: TextStyle(
+                          color: fgColor.withValues(alpha: 0.45),
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    ListTile(
+                      enabled: false,
+                      leading: HugeIcon(
+                        icon: HugeIcons.strokeRoundedAddTeam,
+                        color: fgColor.withValues(alpha: 0.45),
+                        size: 24,
+                      ),
+                      title: Text(
+                        'Create a group chat',
+                        style: TextStyle(
+                          color: fgColor.withValues(alpha: 0.45),
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _TabButton(
+                            icon: HugeIcons.strokeRoundedImageToVideo,
+                            tooltip: 'Shared Media',
+                            selected: _activeTab == 0,
+                            activeColor: fgColor,
+                            inactiveColor: mutedColor,
+                            onTap: () => setState(() => _activeTab = 0),
+                          ),
+                        ),
+                        Expanded(
+                          child: _TabButton(
+                            icon: HugeIcons.strokeRoundedLink04,
+                            tooltip: 'Shared Links',
+                            selected: _activeTab == 1,
+                            activeColor: fgColor,
+                            inactiveColor: mutedColor,
+                            onTap: () => setState(() => _activeTab = 1),
+                          ),
+                        ),
+                      ],
+                    ),
+                    Divider(
+                      height: 1,
+                      color: isDark ? Colors.white12 : Colors.black12,
+                    ),
+                    if (_loadingMessages)
+                      const Padding(
+                        padding: EdgeInsets.all(32),
+                        child: Center(child: CircularProgressIndicator()),
+                      )
+                    else if (_activeTab == 0)
+                      _buildMediaGrid(mediaMessages, mutedColor)
+                    else
+                      _buildLinksList(sharedLinks, isDark, fgColor, mutedColor),
+                  ],
+                ),
+              ),
+            ),
+    );
+  }
+
+  Widget _buildMediaGrid(List<Message> mediaMessages, Color mutedColor) {
+    if (mediaMessages.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 48),
+        child: Center(
+          child: Text(
+            'No shared media yet',
+            style: TextStyle(color: mutedColor),
+          ),
+        ),
+      );
+    }
+    final myUserId = ref.read(authProvider).user?.id ?? '';
+    return GridView.builder(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      padding: const EdgeInsets.only(top: 2),
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 3,
+        crossAxisSpacing: 2,
+        mainAxisSpacing: 2,
+      ),
+      itemCount: mediaMessages.length,
+      itemBuilder: (context, index) {
+        final m = mediaMessages[index];
+        return _SharedMediaTile(
+          message: m,
+          isMine: m.senderId == myUserId,
+        );
+      },
+    );
+  }
+
+  Widget _buildLinksList(
+    List<String> links,
+    bool isDark,
+    Color fgColor,
+    Color mutedColor,
+  ) {
+    if (links.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 48),
+        child: Center(
+          child: Text(
+            'No shared links yet',
+            style: TextStyle(color: mutedColor),
+          ),
+        ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
+      child: Column(
+        children: links
+            .map(
+              (url) => Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: _SharedLinkTile(
+                  url: url,
+                  isDark: isDark,
+                  fgColor: fgColor,
+                  mutedColor: mutedColor,
+                ),
+              ),
+            )
+            .toList(),
+      ),
+    );
+  }
+}
+
+class _QuickAction extends StatelessWidget {
+  const _QuickAction({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.color,
+    required this.onTap,
+    this.disabled = false,
+  });
+
+  final List<List<dynamic>> icon;
+  final String label;
+  final Color color;
+  final VoidCallback? onTap;
+  final bool disabled;
+
+  @override
+  Widget build(BuildContext context) {
+    return Opacity(
+      opacity: disabled ? 0.45 : 1.0,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: disabled ? null : onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              HugeIcon(icon: icon, color: color, size: 24),
+              const SizedBox(height: 6),
+              Text(
+                label,
+                style: TextStyle(
+                  color: color,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TabButton extends StatelessWidget {
+  const _TabButton({
+    required this.icon,
+    required this.tooltip,
+    required this.selected,
+    required this.activeColor,
+    required this.inactiveColor,
+    required this.onTap,
+  });
+
+  final List<List<dynamic>> icon;
+  final String tooltip;
+  final bool selected;
+  final Color activeColor;
+  final Color inactiveColor;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        onTap: onTap,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: HugeIcon(
+                icon: icon,
+                size: 24,
+                color: selected ? activeColor : inactiveColor,
+              ),
+            ),
+            Container(
+              height: 2,
+              color: selected ? activeColor : Colors.transparent,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SharedMediaTile extends ConsumerStatefulWidget {
+  const _SharedMediaTile({required this.message, required this.isMine});
+
+  final Message message;
+  final bool isMine;
+
+  @override
+  ConsumerState<_SharedMediaTile> createState() => _SharedMediaTileState();
+}
+
+class _SharedMediaTileState extends ConsumerState<_SharedMediaTile> {
+  Uint8List? _bytes;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final mediaRef = widget.message.mediaRef;
+    if (mediaRef == null) return;
+    final locked = !widget.isMine && mediaRef.policy != ViewPolicy.unlimited;
+    final service = ref.read(mediaServiceProvider);
+    final cached = await service.cachedBytes(mediaRef);
+    if (cached != null && mounted) {
+      setState(() => _bytes = cached);
+      return;
+    }
+    if (locked) return;
+    try {
+      final bytes = await service.fetchAndDecrypt(mediaRef);
+      if (mounted) setState(() => _bytes = bytes);
+    } catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bg = isDark ? const Color(0xFF1C222B) : const Color(0xFFE2E8F0);
+    if (_bytes == null) {
+      return Container(
+        color: bg,
+        child: Center(
+          child: HugeIcon(
+            icon: HugeIcons.strokeRoundedImageToVideo,
+            size: 24,
+            color: isDark ? Colors.white24 : Colors.black26,
+          ),
+        ),
+      );
+    }
+    return Image.memory(_bytes!, fit: BoxFit.cover);
+  }
+}
+
+class _SharedLinkTile extends StatefulWidget {
+  const _SharedLinkTile({
+    required this.url,
+    required this.isDark,
+    required this.fgColor,
+    required this.mutedColor,
+  });
+
+  final String url;
+  final bool isDark;
+  final Color fgColor;
+  final Color mutedColor;
+
+  @override
+  State<_SharedLinkTile> createState() => _SharedLinkTileState();
+}
+
+class _SharedLinkTileState extends State<_SharedLinkTile> {
+  LinkMetadata? _meta;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final cached = LinkPreviewService.instance.getCached(widget.url);
+    if (cached != null) {
+      if (mounted) setState(() => _meta = cached);
+      return;
+    }
+    final fetched = await LinkPreviewService.instance.fetchMetadata(widget.url);
+    if (mounted && fetched != null) {
+      setState(() => _meta = fetched);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cardColor =
+        widget.isDark ? const Color(0xFF171A1F) : const Color(0xFFF1F5F9);
+    final uri = Uri.tryParse(widget.url);
+    final domain =
+        _meta?.domain ?? uri?.host.replaceFirst(RegExp(r'^www\.'), '') ?? widget.url;
+    final title = (_meta?.title?.isNotEmpty ?? false) ? _meta!.title! : domain;
+    final thumbUrl = (_meta?.faviconUrl?.isNotEmpty ?? false)
+        ? _meta!.faviconUrl!
+        : _meta?.imageUrl;
+
+    return Material(
+      color: cardColor,
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: () => openLinkInBrowser(widget.url),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: Container(
+                  width: 52,
+                  height: 52,
+                  color: widget.isDark
+                      ? const Color(0xFF232832)
+                      : const Color(0xFFE2E8F0),
+                  child: thumbUrl != null
+                      ? Image.network(
+                          thumbUrl,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) => Center(
+                            child: HugeIcon(
+                              icon: HugeIcons.strokeRoundedLink04,
+                              size: 22,
+                              color: widget.mutedColor,
+                            ),
+                          ),
+                        )
+                      : Center(
+                          child: HugeIcon(
+                            icon: HugeIcons.strokeRoundedLink04,
+                            size: 22,
+                            color: widget.mutedColor,
+                          ),
+                        ),
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: widget.fgColor,
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      domain,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: widget.mutedColor,
+                        fontSize: 12.5,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

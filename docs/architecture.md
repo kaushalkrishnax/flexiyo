@@ -56,7 +56,7 @@ flexiyo/
 │   ├── models/               # Data models
 │   ├── services/             # API, WebSocket, conversation-key and ConversationKey services
 │   ├── providers/            # Riverpod state
-│   ├── screens/              # UI screens (auth, chats, conversation, settings, media)
+│   ├── screens/              # UI screens (auth, chats, chat info, conversation, profile, settings, media)
 │   ├── widgets/              # Reusable widgets
 │   ├── storage/              # Local DB, secure storage, conversation-key store
 │   └── main.dart
@@ -68,7 +68,7 @@ flexiyo/
 │   │   ├── services/         # Business logic
 │   │   ├── sockets/          # Durable Object (ChatRoom)
 │   │   └── utils/            # JWT, crypto helpers
-│   ├── migrations/           # D1 SQL migrations
+│   ├── migrations/           # Turso/libSQL SQL migrations
 │   └── tests/                # Backend tests (Vitest)
 ├── test/                     # Flutter tests
 ├── docs/                     # Documentation

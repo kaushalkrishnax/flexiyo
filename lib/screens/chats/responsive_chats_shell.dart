@@ -19,7 +19,7 @@ class ResponsiveChatsShell extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final leftWidth = (constraints.maxWidth * 0.34).clamp(300.0, 380.0);
+        final leftWidth = (constraints.maxWidth * 0.36).clamp(320.0, 420.0);
         final remainingWidth = constraints.maxWidth - leftWidth;
         final showSplitPane = remainingWidth >= 420.0;
 
@@ -37,6 +37,7 @@ class ResponsiveChatsShell extends StatelessWidget {
         }
 
         final cs = Theme.of(context).colorScheme;
+        final isDark = Theme.of(context).brightness == Brightness.dark;
         return Scaffold(
           body: Row(
             children: [
@@ -47,7 +48,9 @@ class ResponsiveChatsShell extends StatelessWidget {
               VerticalDivider(
                 width: 1,
                 thickness: 1,
-                color: cs.outlineVariant.withValues(alpha: 0.6),
+                color: isDark
+                    ? const Color(0xFF262B32)
+                    : const Color(0xFFDDE3EA),
               ),
               Expanded(
                 child: chatId != null

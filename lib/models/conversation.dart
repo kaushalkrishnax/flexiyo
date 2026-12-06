@@ -5,8 +5,10 @@ import 'package:flutter/foundation.dart';
 class Chat {
   const Chat({
     required this.id,
-    required this.otherUserId,
+    required this.otherProfileId,
     required this.otherUsername,
+    this.otherName,
+    this.otherAvatarUrl,
     required this.disappearingTimer,
     this.lastMessageAt,
     this.lastMessagePreview,
@@ -21,8 +23,10 @@ class Chat {
   });
 
   final String id;
-  final String otherUserId;
+  final String otherProfileId;
   final String otherUsername;
+  final String? otherName;
+  final String? otherAvatarUrl;
 
   /// Timer after a recipient reads a message; -1 means immediately, 0 disabled.
   final int disappearingTimer;
@@ -44,10 +48,18 @@ class Chat {
   factory Chat.fromJson(Map<String, dynamic> json) {
     final otherUser =
         json['conversant'] is Map ? json['conversant'] as Map : const {};
-    final otherUserId =
-        (json['otherUserId'] ?? otherUser['id'] ?? '') as String;
+    final otherProfileId =
+        (json['otherProfileId'] ??
+                otherUser['profile_id'] ??
+                otherUser['id'] ??
+                '')
+            as String;
     final otherUsername =
         (json['otherUsername'] ?? otherUser['username'] ?? 'Unknown') as String;
+    final otherName =
+        (json['otherName'] ?? otherUser['name']) as String?;
+    final otherAvatarUrl =
+        (json['otherAvatarUrl'] ?? otherUser['avatar_url']) as String?;
 
     final lastMessageAtValue = json['lastMessageAt'];
     DateTime? parsedLastMessageAt;
@@ -60,8 +72,10 @@ class Chat {
 
     return Chat(
       id: json['id'] as String,
-      otherUserId: otherUserId,
+      otherProfileId: otherProfileId,
       otherUsername: otherUsername,
+      otherName: otherName,
+      otherAvatarUrl: otherAvatarUrl,
       disappearingTimer: (json['disappearingTimer'] as int?) ?? 0,
       lastMessageAt: parsedLastMessageAt,
       lastMessagePreview: json['lastMessagePreview'] as String?,
@@ -91,8 +105,10 @@ class Chat {
     final lastMessageAt = row['last_message_at'] as int?;
     return Chat(
       id: row['id'] as String,
-      otherUserId: row['other_user_id'] as String,
+      otherProfileId: row['other_profile_id'] as String,
       otherUsername: row['other_username'] as String,
+      otherName: row['other_name'] as String?,
+      otherAvatarUrl: row['other_avatar_url'] as String?,
       disappearingTimer: (row['disappearing_timer'] as int?) ?? 0,
       lastMessageAt: lastMessageAt == null
           ? null
@@ -104,8 +120,10 @@ class Chat {
 
   Map<String, dynamic> toJson() => {
         'id': id,
-        'other_user_id': otherUserId,
+        'other_profile_id': otherProfileId,
         'other_username': otherUsername,
+        if (otherName != null) 'other_name': otherName,
+        if (otherAvatarUrl != null) 'other_avatar_url': otherAvatarUrl,
         'disappearing_timer': disappearingTimer,
         if (lastMessageAt != null)
           'last_message_at': lastMessageAt!.millisecondsSinceEpoch,
@@ -121,8 +139,10 @@ class Chat {
 
   Chat copyWith({
     String? id,
-    String? otherUserId,
+    String? otherProfileId,
     String? otherUsername,
+    String? otherName,
+    String? otherAvatarUrl,
     int? disappearingTimer,
     DateTime? lastMessageAt,
     String? lastMessagePreview,
@@ -138,8 +158,10 @@ class Chat {
   }) {
     return Chat(
       id: id ?? this.id,
-      otherUserId: otherUserId ?? this.otherUserId,
+      otherProfileId: otherProfileId ?? this.otherProfileId,
       otherUsername: otherUsername ?? this.otherUsername,
+      otherName: otherName ?? this.otherName,
+      otherAvatarUrl: otherAvatarUrl ?? this.otherAvatarUrl,
       disappearingTimer: disappearingTimer ?? this.disappearingTimer,
       lastMessageAt: lastMessageAt ?? this.lastMessageAt,
       lastMessagePreview: lastMessagePreview ?? this.lastMessagePreview,
@@ -163,5 +185,5 @@ class Chat {
 
   @override
   String toString() =>
-      'Chat(id: $id, otherUsername: $otherUsername, isPinned: $isPinned, isMuted: $isMuted, isRestricted: $isRestricted)';
+      'Chat(id: $id, otherUsername: $otherUsername, otherProfileId: $otherProfileId, isPinned: $isPinned, isMuted: $isMuted, isRestricted: $isRestricted)';
 }

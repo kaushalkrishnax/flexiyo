@@ -2,10 +2,11 @@ import type { Env } from '../types.js';
 import { notifyInboxes } from './inbox.js';
 import { runBatched } from '../utils/d1.js';
 import { postChatRoomJson } from '../utils/durableObject.js';
+import { profileUserMap } from './profileIdentity.js';
 import { getSqlDb, type SqlStatement } from '../database/turso.js';
 
 interface DeletionImpactRow {
-  sender_id: string;
+  sender_profile_id: string;
   unread_deleted: number;
   read_deleted: number;
 }
@@ -30,15 +31,14 @@ export async function deleteMessages(
     ).bind(idSet, chatId),
     db.prepare(
       `SELECT
-         m.sender_id AS sender_id,
+         m.sender_profile_id AS sender_profile_id,
          SUM(CASE WHEN m.read_at IS NULL THEN 1 ELSE 0 END) AS unread_deleted,
          SUM(CASE WHEN m.read_at IS NOT NULL THEN 1 ELSE 0 END) AS read_deleted
        FROM json_each(?) ids
        CROSS JOIN messages m
        WHERE m.id = ids.value
          AND m.chat_id = ?
-         AND m.is_unsent = 0
-       GROUP BY m.sender_id`,
+       GROUP BY m.sender_profile_id`,
     ).bind(idSet, chatId),
     db.prepare(
       `DELETE FROM messages
@@ -76,48 +76,48 @@ export async function deleteMessages(
   }
 
   const [chatResult, latestResult] = await db.batch([
-    db.prepare('SELECT user_a_id, user_b_id FROM chats WHERE id = ?').bind(
+    db.prepare('SELECT profile_a_id, profile_b_id FROM chats WHERE id = ?').bind(
       chatId,
     ),
     db.prepare(
-      `SELECT created_at, sender_id
+      `SELECT created_at, sender_profile_id
        FROM messages
-       WHERE chat_id = ? AND is_unsent = 0
+       WHERE chat_id = ?
        ORDER BY created_at DESC, id DESC
        LIMIT 1`,
     ).bind(chatId),
   ]);
 
   const chat = chatResult.results?.[0] as
-    | { user_a_id: string; user_b_id: string }
+    | { profile_a_id: string; profile_b_id: string }
     | undefined;
   const latest = latestResult.results?.[0] as
-    | { created_at: number; sender_id: string }
+    | { created_at: number; sender_profile_id: string }
     | undefined;
 
   const stateStatements: SqlStatement[] = [
     db.prepare(
       `UPDATE chats
-       SET last_message_at = ?, last_message_sender_id = ?
+       SET last_message_at = ?, last_message_sender_profile_id = ?
        WHERE id = ?`,
-    ).bind(latest?.created_at ?? null, latest?.sender_id ?? null, chatId),
+    ).bind(latest?.created_at ?? null, latest?.sender_profile_id ?? null, chatId),
   ];
 
   if (chat) {
     const impacts = (deletionImpacts.results ?? []) as unknown as DeletionImpactRow[];
     for (const impact of impacts) {
-      const recipientId =
-        impact.sender_id === chat.user_a_id
-          ? chat.user_b_id
-          : chat.user_a_id;
+      const recipientProfileId =
+        impact.sender_profile_id === chat.profile_a_id
+          ? chat.profile_b_id
+          : chat.profile_a_id;
 
       if (impact.unread_deleted > 0) {
         stateStatements.push(
           db.prepare(
             `UPDATE chat_user_state
              SET unread_count = MAX(0, unread_count - ?)
-             WHERE chat_id = ? AND user_id = ?`,
-          ).bind(impact.unread_deleted, chatId, recipientId),
+             WHERE chat_id = ? AND profile_id = ?`,
+          ).bind(impact.unread_deleted, chatId, recipientProfileId),
         );
       }
 
@@ -127,10 +127,10 @@ export async function deleteMessages(
             `UPDATE chat_user_state
              SET peer_seen_at = (
                SELECT MAX(read_at) FROM messages
-               WHERE chat_id = ? AND sender_id = ? AND is_unsent = 0 AND read_at IS NOT NULL
+               WHERE chat_id = ? AND sender_profile_id = ? AND read_at IS NOT NULL
              )
-             WHERE chat_id = ? AND user_id = ?`,
-          ).bind(chatId, impact.sender_id, chatId, impact.sender_id),
+             WHERE chat_id = ? AND profile_id = ?`,
+          ).bind(chatId, impact.sender_profile_id, chatId, impact.sender_profile_id),
         );
       }
     }
@@ -147,7 +147,8 @@ export async function deleteMessages(
   });
 
   if (chat) {
-    await notifyInboxes(env, [chat.user_a_id, chat.user_b_id], () => [
+    const owners = await profileUserMap(db, [chat.profile_a_id, chat.profile_b_id]);
+    await notifyInboxes(env, [...new Set(owners.values())], () => [
       { type: 'chat_refresh', chatId },
     ]);
   }

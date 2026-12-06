@@ -16,6 +16,7 @@ import { readJsonBody } from '../utils/http.js';
 import { postChatRoomJson } from '../utils/durableObject.js';
 import { runBatched } from '../utils/d1.js';
 import { validateChatEnvelope } from '../services/conversationKeys.js';
+import { profileUserMap } from '../services/profileIdentity.js';
 import { getSqlDb } from '../database/turso.js';
 import { workerMessageRateLimiter } from '../utils/messageRateLimit.js';
 import {
@@ -64,7 +65,7 @@ function rowToResponse(row: MessageRow) {
   return {
     id: row.id,
     chatId: row.chat_id,
-    senderId: row.sender_id,
+    senderId: row.sender_profile_id,
     senderDeviceId: row.sender_device_id ?? null,
     encryptedPayload: row.ciphertext ?? null,
     encryptionVersion: 2,
@@ -72,14 +73,10 @@ function rowToResponse(row: MessageRow) {
     nonce: row.nonce ?? null,
     authTag: row.auth_tag ?? null,
     keyEpoch: row.key_epoch ?? null,
-    messageType: row.message_type,
+    messageType: row.type,
     replyToId: row.reply_to_id,
-    version: row.version,
-    isUnsent: row.is_unsent === 1,
     createdAt: row.created_at,
     expiresAt: row.expires_at,
-    editedAt: row.edited_at,
-    systemData: row.system_data,
     deliveredAt: row.delivered_at ?? null,
     readAt: row.read_at ?? null,
     effectId: row.effect_id ?? null,
@@ -94,10 +91,11 @@ messagesRouter.get(
   async (request: IRequest, env: Env): Promise<Response> => {
     const authReq = request as unknown as AuthenticatedRequest;
     const userId = authReq.user.sub;
+    const profileId = authReq.profileId;
     const { id: chatId } = request.params as { id: string };
     const db = getSqlDb(env, request as unknown as Request);
 
-    const conv = await getChatForMember(chatId, userId, db);
+    const conv = await getChatForMember(chatId, profileId, db);
     if (!conv) {
       return new Response(JSON.stringify({ error: 'Chat not found' }), {
         status: 404,
@@ -148,17 +146,13 @@ messagesRouter.get(
 
       rows = await db.prepare(
         `SELECT m.*,
-           me.effect_id AS effect_id,
-           (m.sender_id = ?) AS is_sent_by_me
+           (SELECT json_group_object(mr.profile_id, mr.emoji)
+            FROM message_reactions mr
+            WHERE mr.message_id = m.id) AS reaction,
+           (m.sender_profile_id = ?) AS is_sent_by_me
          FROM messages m
-         LEFT JOIN message_effects me
-           ON me.message_id = m.id
-         LEFT JOIN local_deletions ld
-           ON ld.message_id = m.id AND ld.user_id = ?
          WHERE m.chat_id = ?
-           AND ld.id IS NULL
-           AND m.is_unsent = 0
-           AND m.message_type != 'system'
+           AND m.type != 'system'
            AND (m.expires_at IS NULL OR m.expires_at > ?)
            AND (? IS NULL OR m.created_at >= ?)
            AND (m.created_at < ? OR (m.created_at = ? AND m.id < ?) OR (m.created_at = ? AND ? = 1))
@@ -166,8 +160,7 @@ messagesRouter.get(
          LIMIT ?`,
       )
         .bind(
-          userId,
-          userId,
+          profileId,
           chatId,
           now,
           after,
@@ -183,23 +176,19 @@ messagesRouter.get(
     } else {
       rows = await db.prepare(
         `SELECT m.*,
-           me.effect_id AS effect_id,
-           (m.sender_id = ?) AS is_sent_by_me
+           (SELECT json_group_object(mr.profile_id, mr.emoji)
+            FROM message_reactions mr
+            WHERE mr.message_id = m.id) AS reaction,
+           (m.sender_profile_id = ?) AS is_sent_by_me
          FROM messages m
-         LEFT JOIN message_effects me
-           ON me.message_id = m.id
-         LEFT JOIN local_deletions ld
-           ON ld.message_id = m.id AND ld.user_id = ?
          WHERE m.chat_id = ?
-           AND ld.id IS NULL
-           AND m.is_unsent = 0
-           AND m.message_type != 'system'
+           AND m.type != 'system'
            AND (m.expires_at IS NULL OR m.expires_at > ?)
            AND (? IS NULL OR m.created_at >= ?)
          ORDER BY m.created_at DESC, m.id DESC
          LIMIT ?`,
       )
-        .bind(userId, userId, chatId, now, after, after, limit)
+        .bind(profileId, chatId, now, after, after, limit)
         .all<MessageRow>();
     }
 
@@ -217,10 +206,11 @@ messagesRouter.post(
   async (request: IRequest, env: Env): Promise<Response> => {
     const authReq = request as unknown as AuthenticatedRequest;
     const userId = authReq.user.sub;
+    const profileId = authReq.profileId;
     const { id: chatId } = request.params as { id: string };
     const db = getSqlDb(env, request as unknown as Request);
 
-    const conv = await getChatAccess(chatId, userId, db);
+    const conv = await getChatAccess(chatId, profileId, db);
     if (!conv) {
       return new Response(JSON.stringify({ error: 'Chat not found' }), {
         status: 404,
@@ -229,26 +219,13 @@ messagesRouter.post(
     }
 
     const expectedRecipient =
-      conv.user_a_id === userId ? conv.user_b_id : conv.user_a_id;
-
-    let hasExistingMessage = false;
-    if (conv.request_status === 'pending' && conv.initiated_by_id === userId) {
-      hasExistingMessage = conv.last_message_at != null;
-      if (!hasExistingMessage) {
-        const existingMessage = await db.prepare(
-          'SELECT id FROM messages WHERE chat_id = ? LIMIT 1',
-        )
-          .bind(chatId)
-          .first<{ id: string }>();
-        hasExistingMessage = existingMessage != null;
-      }
-    }
+      conv.profile_a_id === profileId ? conv.profile_b_id : conv.profile_a_id;
 
     const sendDenial = getMessageSendDenial({
-      requestStatus: conv.request_status,
-      initiatedById: conv.initiated_by_id,
-      userId,
-      hasExistingMessage,
+      requestStatus: 'accepted',
+      initiatedById: conv.initiated_by_profile_id,
+      userId: profileId,
+      hasExistingMessage: false,
       isBlocked: conv.is_blocked === 1,
     });
     if (
@@ -350,15 +327,25 @@ messagesRouter.post(
       });
     }
 
+    const owners = await profileUserMap(db, [profileId, expectedRecipient]);
+    const senderUserId = owners.get(profileId) ?? userId;
+    const recipientUserId = owners.get(expectedRecipient);
+    if (!recipientUserId) {
+      return new Response(JSON.stringify({ error: 'Recipient profile not found' }), {
+        status: 400,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
     const [existingResult, mediaResult, coverageResult] = await db.batch([
       db.prepare(
-        'SELECT id, sender_id, chat_id FROM messages WHERE id = ?',
+        'SELECT id, sender_profile_id, chat_id FROM messages WHERE id = ?',
       ).bind(v2.id),
       v2.mediaId
         ? db.prepare(
             `SELECT id FROM media
-             WHERE id = ? AND chat_id = ? AND sender_id = ? AND consumed = 0`,
-          ).bind(v2.mediaId, chatId, userId)
+             WHERE id = ? AND chat_id = ? AND sender_profile_id = ? AND attached = 0`,
+          ).bind(v2.mediaId, chatId, profileId)
         : db.prepare('SELECT NULL AS id WHERE 0'),
       db.prepare(
         `SELECT
@@ -374,23 +361,23 @@ messagesRouter.post(
               AND d.user_id IN (?, ?) AND d.status = 'active'
               AND d.identity_public_key IS NOT NULL) AS envelope_count`,
       ).bind(
-        userId,
-        expectedRecipient,
-        userId,
-        expectedRecipient,
+        senderUserId,
+        recipientUserId,
+        senderUserId,
+        recipientUserId,
         chatId,
         v2.keyEpoch,
-        userId,
-        expectedRecipient,
+        senderUserId,
+        recipientUserId,
       ),
     ]);
 
     const existingMessage = existingResult.results?.[0] as
-      | { id: string; sender_id: string; chat_id: string }
+      | { id: string; sender_profile_id: string; chat_id: string }
       | undefined;
     if (existingMessage) {
       if (
-        existingMessage.sender_id !== userId ||
+        existingMessage.sender_profile_id !== profileId ||
         existingMessage.chat_id !== chatId
       ) {
         return new Response(JSON.stringify({ error: 'Message id conflict' }), {
@@ -452,16 +439,17 @@ messagesRouter.post(
       await db.batch([
         db.prepare(
           `INSERT INTO messages
-             (id, chat_id, sender_id, sender_device_id, message_type,
-              reply_to_id, media_id, version, is_unsent, created_at, expires_at,
+             (id, chat_id, sender_profile_id, sender_device_id, type,
+              reply_to_id, effect_id, media_id, created_at, expires_at,
               ciphertext, nonce, auth_tag, key_epoch)
-           VALUES (?, ?, ?, ?, 'signal', ?, ?, 1, 0, ?, ?, ?, ?, ?, ?)`,
+           VALUES (?, ?, ?, ?, 'signal', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         ).bind(
           v2.id,
           chatId,
-          userId,
+          profileId,
           device.id,
           v2.replyToId ?? null,
+          v2.effectId ?? null,
           v2.mediaId ?? null,
           now,
           expiresAt,
@@ -471,41 +459,33 @@ messagesRouter.post(
           v2.keyEpoch,
         ),
         db.prepare(
-          'UPDATE chats SET last_message_at = ?, last_message_sender_id = ? WHERE id = ?',
-        ).bind(now, userId, chatId),
+          'UPDATE chats SET last_message_at = ?, last_message_sender_profile_id = ? WHERE id = ?',
+        ).bind(now, profileId, chatId),
         db.prepare(
-          `INSERT INTO chat_user_state (chat_id, user_id, unread_count)
+          `INSERT INTO chat_user_state (chat_id, profile_id, unread_count)
            VALUES (?, ?, 1)
-           ON CONFLICT(chat_id, user_id) DO UPDATE SET
+           ON CONFLICT(chat_id, profile_id) DO UPDATE SET
              unread_count = chat_user_state.unread_count + 1`,
         ).bind(chatId, expectedRecipient),
         db.prepare(
-          `INSERT OR IGNORE INTO chat_user_state (chat_id, user_id, unread_count)
+          `INSERT OR IGNORE INTO chat_user_state (chat_id, profile_id, unread_count)
            VALUES (?, ?, 0)`,
-        ).bind(chatId, userId),
-        ...(v2.effectId
-          ? [
-              db.prepare(
-                `INSERT INTO message_effects (message_id, effect_id, sender_id, created_at)
-                 VALUES (?, ?, ?, ?)`,
-              ).bind(v2.id, v2.effectId, userId, now),
-            ]
-          : []),
+        ).bind(chatId, profileId),
         ...(v2.mediaId
           ? [
               db.prepare(
-                'UPDATE media SET consumed = 1 WHERE id = ? AND chat_id = ? AND sender_id = ?',
-              ).bind(v2.mediaId, chatId, userId),
+                'UPDATE media SET attached = 1 WHERE id = ? AND chat_id = ? AND sender_profile_id = ?',
+              ).bind(v2.mediaId, chatId, profileId),
             ]
           : []),
       ]);
     } catch {
       const duplicate = await db.prepare(
-        'SELECT sender_id, chat_id FROM messages WHERE id = ?',
+        'SELECT sender_profile_id, chat_id FROM messages WHERE id = ?',
       )
         .bind(v2.id)
-        .first<{ sender_id: string; chat_id: string }>();
-      if (duplicate?.sender_id === userId && duplicate.chat_id === chatId) {
+        .first<{ sender_profile_id: string; chat_id: string }>();
+      if (duplicate?.sender_profile_id === profileId && duplicate.chat_id === chatId) {
         return new Response(JSON.stringify({ id: v2.id, status: 'already_committed' }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
@@ -521,9 +501,9 @@ messagesRouter.post(
       type: 'new_message' as const,
       messageId: v2.id,
       chatId,
-      senderId: userId,
+      senderId: profileId,
       senderDeviceId: device.id,
-      recipients: [userId, expectedRecipient],
+      recipients: [profileId, expectedRecipient],
       encryptionVersion: 2,
       ciphertext: v2.ciphertext,
       nonce: v2.nonce,
@@ -537,28 +517,29 @@ messagesRouter.post(
     };
     await postChatRoomJson(env, chatId, '/broadcast', { events: [event] });
 
-    const activeUsers = await notifyInboxes(env, [userId, expectedRecipient], (targetUserId) => [
+    const inboxUsers = [...new Set([senderUserId, recipientUserId])];
+    const activeUsers = await notifyInboxes(env, inboxUsers, (targetUserId) => [
       {
         type: 'inbox_message',
         chatId,
-        senderId: userId,
+        senderId: profileId,
         preview: 'New message',
         lastMessageAt: now,
-        isIncoming: targetUserId !== userId,
+        isIncoming: targetUserId !== senderUserId,
       },
     ]);
     await sendMessagePush(env, {
-      senderId: userId,
-      recipientId: expectedRecipient,
+      senderProfileId: profileId,
+      recipientProfileId: expectedRecipient,
       chatId,
-      recipientHasActiveSocket: activeUsers.has(expectedRecipient),
+      recipientHasActiveSocket: activeUsers.has(recipientUserId),
     });
 
     return new Response(
       JSON.stringify({
         id: v2.id,
         chatId,
-        senderId: userId,
+        senderId: profileId,
         senderDeviceId: device.id,
         encryptedPayload: v2.ciphertext,
         ciphertext: v2.ciphertext,
@@ -589,10 +570,10 @@ messagesRouter.post(
   (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
   async (request: IRequest, env: Env): Promise<Response> => {
     const authReq = request as unknown as AuthenticatedRequest;
-    const userId = authReq.user.sub;
+    const profileId = authReq.profileId;
     const { id: chatId } = request.params as { id: string };
     const db = getSqlDb(env, request as unknown as Request);
-    const chat = await getChatForMember(chatId, userId, db);
+    const chat = await getChatForMember(chatId, profileId, db);
     if (!chat) {
       return new Response(JSON.stringify({ error: 'Chat not found' }), {
         status: 404,
@@ -626,17 +607,6 @@ messagesRouter.post(
       });
     }
 
-    const now = Math.floor(Date.now() / 1000);
-    await runBatched(
-      db,
-      messageIds.map((messageId) =>
-        db.prepare(
-          `INSERT OR IGNORE INTO local_deletions (id, user_id, message_id, deleted_at)
-           VALUES (?, ?, ?, ?)`,
-        ).bind(generateId(), userId, messageId, now),
-      ),
-    );
-
     return new Response(JSON.stringify({ deleted: messageIds.length, scope: 'local' }), {
       status: 200,
       headers: { 'Content-Type': 'application/json' },
@@ -650,19 +620,13 @@ messagesRouter.post(
   async (request: IRequest, env: Env): Promise<Response> => {
     const authReq = request as unknown as AuthenticatedRequest;
     const userId = authReq.user.sub;
+    const profileId = authReq.profileId;
     const { id: chatId } = request.params as { id: string };
     const db = getSqlDb(env, request as unknown as Request);
-    const chat = await getChatAccess(chatId, userId, db);
+    const chat = await getChatAccess(chatId, profileId, db);
     if (!chat) {
       return new Response(JSON.stringify({ error: 'Chat not found' }), {
         status: 404,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    }
-
-    if (chat.request_status === 'pending') {
-      return new Response(JSON.stringify({ read: false, reason: 'pending_request' }), {
-        status: 200,
         headers: { 'Content-Type': 'application/json' },
       });
     }
@@ -675,16 +639,16 @@ messagesRouter.post(
     }
 
     const now = Math.floor(Date.now() / 1000);
-    const peerId =
-      chat.user_a_id === userId ? chat.user_b_id : chat.user_a_id;
+    const peerProfileId =
+      chat.profile_a_id === profileId ? chat.profile_b_id : chat.profile_a_id;
 
     const newlyRead = await db.prepare(
       `UPDATE messages
        SET delivered_at = COALESCE(delivered_at, ?), read_at = ?
-       WHERE chat_id = ? AND sender_id = ? AND is_unsent = 0 AND read_at IS NULL
+       WHERE chat_id = ? AND sender_profile_id = ? AND read_at IS NULL
        RETURNING id`,
     )
-      .bind(now, now, chatId, peerId)
+      .bind(now, now, chatId, peerProfileId)
       .all<{ id: string }>();
 
     const newlyReadMessageIds = (newlyRead.results ?? []).map((row) => row.id);
@@ -692,18 +656,18 @@ messagesRouter.post(
     if (newlyReadMessageIds.length > 0) {
       await db.batch([
         db.prepare(
-          `INSERT INTO chat_user_state (chat_id, user_id, unread_count, last_read_at)
+          `INSERT INTO chat_user_state (chat_id, profile_id, unread_count, last_read_at)
            VALUES (?, ?, 0, ?)
-           ON CONFLICT(chat_id, user_id) DO UPDATE SET
+           ON CONFLICT(chat_id, profile_id) DO UPDATE SET
              unread_count = 0,
              last_read_at = MAX(COALESCE(chat_user_state.last_read_at, 0), excluded.last_read_at)`,
-        ).bind(chatId, userId, now),
+        ).bind(chatId, profileId, now),
         db.prepare(
-          `INSERT INTO chat_user_state (chat_id, user_id, unread_count, peer_seen_at)
+          `INSERT INTO chat_user_state (chat_id, profile_id, unread_count, peer_seen_at)
            VALUES (?, ?, 0, ?)
-           ON CONFLICT(chat_id, user_id) DO UPDATE SET
+           ON CONFLICT(chat_id, profile_id) DO UPDATE SET
              peer_seen_at = MAX(COALESCE(chat_user_state.peer_seen_at, 0), excluded.peer_seen_at)`,
-        ).bind(chatId, peerId, now),
+        ).bind(chatId, peerProfileId, now),
       ]);
 
       await postChatRoomJson(env, chatId, '/broadcast', {
@@ -711,7 +675,7 @@ messagesRouter.post(
           {
             type: 'messages_read',
             chatId,
-            readBy: userId,
+            readBy: profileId,
             readAt: now,
           },
         ],
@@ -737,9 +701,9 @@ messagesRouter.post(
     } else {
       await db.prepare(
         `UPDATE chat_user_state SET unread_count = 0
-         WHERE chat_id = ? AND user_id = ? AND unread_count != 0`,
+         WHERE chat_id = ? AND profile_id = ? AND unread_count != 0`,
       )
-        .bind(chatId, userId)
+        .bind(chatId, profileId)
         .run();
     }
 
@@ -756,13 +720,14 @@ messagesRouter.patch(
   async (request: IRequest, env: Env): Promise<Response> => {
     const authReq = request as unknown as AuthenticatedRequest;
     const userId = authReq.user.sub;
+    const profileId = authReq.profileId;
     const { id: chatId, messageId } = request.params as {
       id: string;
       messageId: string;
     };
     const db = getSqlDb(env, request as unknown as Request);
 
-    const conv = await getChatForMember(chatId, userId, db);
+    const conv = await getChatForMember(chatId, profileId, db);
     if (!conv) {
       return new Response(JSON.stringify({ error: 'Chat not found' }), {
         status: 404,
@@ -785,9 +750,9 @@ messagesRouter.patch(
 
     const now = Math.floor(Date.now() / 1000);
     const editDenial = getMessageEditDenial({
-      senderId: message.sender_id,
-      userId,
-      isUnsent: message.is_unsent === 1,
+      senderId: message.sender_profile_id,
+      userId: profileId,
+      isUnsent: false,
       createdAt: message.created_at,
       now,
     });
@@ -831,57 +796,20 @@ messagesRouter.patch(
         headers: { 'Content-Type': 'application/json' },
       });
     }
-    if (message.version !== parsedV2.data.version) {
-      return new Response(
-        JSON.stringify({
-          error: 'Conflict: message has been modified. Fetch latest and retry.',
-          currentVersion: message.version,
-        }),
-        { status: 409, headers: { 'Content-Type': 'application/json' } },
-      );
-    }
-
-    const device = await resolveRequestDevice(request, env, userId);
-    if (!isActiveV2Device(device)) {
-      return new Response(JSON.stringify({ error: 'Active chat-key device required' }), {
-        status: 403,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    }
-    if (conv.key_rotation_required === 1) {
-      return new Response(JSON.stringify({ error: 'key_rotation_required' }), {
-        status: 409,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    }
-    if (parsedV2.data.keyEpoch !== conv.key_epoch || parsedV2.data.keyEpoch < 1) {
-      return new Response(
-        JSON.stringify({
-          error: 'key_epoch_conflict',
-          currentEpoch: conv.key_epoch,
-        }),
-        { status: 409, headers: { 'Content-Type': 'application/json' } },
-      );
-    }
-
     const nextVersion = parsedV2.data.version + 1;
     const updated = await db.prepare(
       `UPDATE messages
-       SET ciphertext = ?, nonce = ?, auth_tag = ?, key_epoch = ?,
-           version = ?, edited_at = ?
-       WHERE id = ? AND chat_id = ? AND sender_id = ? AND version = ?`,
+       SET ciphertext = ?, nonce = ?, auth_tag = ?, key_epoch = ?
+       WHERE id = ? AND chat_id = ? AND sender_profile_id = ?`,
     )
       .bind(
         parsedV2.data.ciphertext,
         parsedV2.data.nonce,
         parsedV2.data.authTag,
         parsedV2.data.keyEpoch,
-        nextVersion,
-        now,
         messageId,
         chatId,
-        userId,
-        parsedV2.data.version,
+        profileId,
       )
       .run();
 
@@ -892,14 +820,15 @@ messagesRouter.patch(
       });
     }
 
-    const recipientId = conv.user_a_id === userId ? conv.user_b_id : conv.user_a_id;
+    const recipientId =
+      conv.profile_a_id === profileId ? conv.profile_b_id : conv.profile_a_id;
     await postChatRoomJson(env, chatId, '/broadcast', {
       events: [
         {
           type: 'message_edited',
           messageId,
           chatId,
-          recipients: [userId, recipientId],
+          recipients: [profileId, recipientId],
           encryptionVersion: 2,
           ciphertext: parsedV2.data.ciphertext,
           nonce: parsedV2.data.nonce,
@@ -916,7 +845,7 @@ messagesRouter.patch(
       JSON.stringify({
         id: messageId,
         chatId,
-        senderId: userId,
+        senderId: profileId,
         senderDeviceId: message.sender_device_id,
         encryptedPayload: parsedV2.data.ciphertext,
         ciphertext: parsedV2.data.ciphertext,
@@ -939,7 +868,7 @@ messagesRouter.delete(
   (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
   async (request: IRequest, env: Env): Promise<Response> => {
     const authReq = request as unknown as AuthenticatedRequest;
-    const userId = authReq.user.sub;
+    const profileId = authReq.profileId;
     const { id: chatId, messageId } = request.params as {
       id: string;
       messageId: string;
@@ -949,7 +878,7 @@ messagesRouter.delete(
     const url = new URL(request.url);
     const localOnly = url.searchParams.get('local') === 'true';
 
-    const conv = await getChatForMember(chatId, userId, db);
+    const conv = await getChatForMember(chatId, profileId, db);
     if (!conv) {
       return new Response(JSON.stringify({ error: 'Chat not found' }), {
         status: 404,
@@ -973,20 +902,13 @@ messagesRouter.delete(
     const now = Math.floor(Date.now() / 1000);
 
     if (localOnly) {
-      await db.prepare(
-        `INSERT OR IGNORE INTO local_deletions (id, user_id, message_id, deleted_at)
-         VALUES (?, ?, ?, ?)`,
-      )
-        .bind(generateId(), userId, messageId, now)
-        .run();
-
       return new Response(JSON.stringify({ deleted: true, scope: 'local' }), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
       });
     }
 
-    if (message.sender_id !== userId) {
+    if (message.sender_profile_id !== profileId) {
       return new Response(JSON.stringify({ error: 'Forbidden: only the sender can unsend' }), {
         status: 403,
         headers: { 'Content-Type': 'application/json' },
@@ -1007,14 +929,14 @@ messagesRouter.post(
   (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
   async (request: IRequest, env: Env): Promise<Response> => {
     const authReq = request as unknown as AuthenticatedRequest;
-    const userId = authReq.user.sub;
+    const profileId = authReq.profileId;
     const { id: chatId, messageId } = request.params as {
       id: string;
       messageId: string;
     };
     const db = getSqlDb(env, request as unknown as Request);
 
-    const conv = await getChatForMember(chatId, userId, db);
+    const conv = await getChatForMember(chatId, profileId, db);
     if (!conv) {
       return new Response(JSON.stringify({ error: 'Chat not found' }), {
         status: 404,
@@ -1035,13 +957,6 @@ messagesRouter.post(
       });
     }
 
-    if (message.is_unsent === 1) {
-      return new Response(JSON.stringify({ error: 'Cannot react to unsent message' }), {
-        status: 400,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    }
-
     const bodyResult = await readJsonBody(request);
     if (!bodyResult.ok) return bodyResult.response;
 
@@ -1057,25 +972,25 @@ messagesRouter.post(
     const now = Math.floor(Date.now() / 1000);
 
     const existing = await db.prepare(
-      `SELECT id, emoji FROM message_reactions WHERE message_id = ? AND user_id = ?`,
+      `SELECT id, emoji FROM message_reactions WHERE message_id = ? AND profile_id = ?`,
     )
-      .bind(messageId, userId)
+      .bind(messageId, profileId)
       .first<{ id: string; emoji: string }>();
 
     const buildReactionJson = async (): Promise<string | null> => {
       const rs = await db
         .prepare(
-          `SELECT user_id, emoji FROM message_reactions
+          `SELECT profile_id, emoji FROM message_reactions
            WHERE message_id = ?
            ORDER BY updated_at DESC`,
         )
         .bind(messageId)
-        .all<{ user_id: string; emoji: string }>();
+        .all<{ profile_id: string; emoji: string }>();
       const rows = rs.results ?? [];
       if (rows.length === 0) return null;
       const map: Record<string, string> = {};
       for (const r of rows) {
-        map[r.user_id] = r.emoji;
+        map[r.profile_id] = r.emoji;
       }
       return JSON.stringify(map);
     };
@@ -1083,9 +998,6 @@ messagesRouter.post(
     if (existing && existing.emoji === emoji) {
       await db.prepare(`DELETE FROM message_reactions WHERE id = ?`).bind(existing.id).run();
       const resultingReaction = await buildReactionJson();
-      await db.prepare(`UPDATE messages SET reaction = ? WHERE id = ?`)
-        .bind(resultingReaction, messageId)
-        .run();
 
       await postChatRoomJson(env, chatId, '/broadcast', {
         events: [
@@ -1093,7 +1005,7 @@ messagesRouter.post(
             type: 'message_reaction',
             chatId,
             messageId,
-            userId,
+            userId: profileId,
             emoji: null,
             reaction: resultingReaction,
           },
@@ -1109,17 +1021,14 @@ messagesRouter.post(
     const reactionId = existing ? existing.id : generateId();
     await db
       .prepare(
-        `INSERT INTO message_reactions (id, message_id, chat_id, user_id, emoji, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(message_id, user_id) DO UPDATE SET emoji = excluded.emoji, updated_at = excluded.updated_at`,
+        `INSERT INTO message_reactions (id, message_id, profile_id, emoji, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(message_id, profile_id) DO UPDATE SET emoji = excluded.emoji, updated_at = excluded.updated_at`,
       )
-      .bind(reactionId, messageId, chatId, userId, emoji, now, now)
+      .bind(reactionId, messageId, profileId, emoji, now, now)
       .run();
 
     const resultingReaction = await buildReactionJson();
-    await db.prepare(`UPDATE messages SET reaction = ? WHERE id = ?`)
-      .bind(resultingReaction, messageId)
-      .run();
 
     await postChatRoomJson(env, chatId, '/broadcast', {
       events: [
@@ -1127,7 +1036,7 @@ messagesRouter.post(
           type: 'message_reaction',
           chatId,
           messageId,
-          userId,
+          userId: profileId,
           emoji,
           reaction: resultingReaction,
         },

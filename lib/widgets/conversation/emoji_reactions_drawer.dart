@@ -450,20 +450,20 @@ class ReactionsDetailSheet extends ConsumerStatefulWidget {
   const ReactionsDetailSheet({
     super.key,
     required this.reactionMap,
-    required this.otherUserId,
+    required this.otherProfileId,
     required this.otherUsername,
     required this.onRemoveOwnReaction,
   });
 
   final Map<String, String> reactionMap;
-  final String otherUserId;
+  final String otherProfileId;
   final String otherUsername;
   final VoidCallback onRemoveOwnReaction;
 
   static Future<void> show(
     BuildContext context, {
     required Map<String, String> reactionMap,
-    required String otherUserId,
+    required String otherProfileId,
     required String otherUsername,
     required VoidCallback onRemoveOwnReaction,
   }) {
@@ -473,7 +473,7 @@ class ReactionsDetailSheet extends ConsumerStatefulWidget {
       isScrollControlled: true,
       builder: (_) => ReactionsDetailSheet(
         reactionMap: reactionMap,
-        otherUserId: otherUserId,
+        otherProfileId: otherProfileId,
         otherUsername: otherUsername,
         onRemoveOwnReaction: onRemoveOwnReaction,
       ),
@@ -513,7 +513,7 @@ class _ReactionsDetailSheetState extends ConsumerState<ReactionsDetailSheet> {
   @override
   Widget build(BuildContext context) {
     final auth = ref.watch(authProvider);
-    final myUserId = auth.user?.id ?? '';
+    final myProfileId = auth.activeProfileId ?? '';
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final bg = isDark ? const Color(0xFF171A1F) : Colors.white;
     final fg = isDark ? Colors.white : const Color(0xFF0F172A);
@@ -522,8 +522,8 @@ class _ReactionsDetailSheetState extends ConsumerState<ReactionsDetailSheet> {
 
     final entries = widget.reactionMap.entries.toList()
       ..sort((a, b) {
-        if (a.key == myUserId) return -1;
-        if (b.key == myUserId) return 1;
+        if (a.key == myProfileId) return -1;
+        if (b.key == myProfileId) return 1;
         return 0;
       });
 
@@ -560,13 +560,13 @@ class _ReactionsDetailSheetState extends ConsumerState<ReactionsDetailSheet> {
           ),
           const SizedBox(height: 10),
           ...entries.map((entry) {
-            final isSelf = entry.key == myUserId;
+            final isSelf = entry.key == myProfileId;
             final profile = _profiles[entry.key];
             final fallbackName = isSelf
                 ? (auth.activeProfile?.name?.isNotEmpty == true
                     ? auth.activeProfile!.name!
                     : (auth.activeProfile?.username ?? 'You'))
-                : (entry.key == widget.otherUserId
+                : (entry.key == widget.otherProfileId
                     ? widget.otherUsername
                     : 'User');
             final displayName = profile?.name?.isNotEmpty == true

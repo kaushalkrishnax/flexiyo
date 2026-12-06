@@ -41,8 +41,11 @@ class UserProfile {
     this.matesCount = 0,
     this.isFollowing = false,
     this.isFollowedBy = false,
+    this.isRequested = false,
     this.basedIn,
     this.profileNumber = 1,
+    this.profileType = 'user',
+    this.isPrivate = false,
     this.createdAt,
     this.updatedAt,
   });
@@ -63,8 +66,11 @@ class UserProfile {
   final int matesCount;
   final bool isFollowing;
   final bool isFollowedBy;
+  final bool isRequested;
   final String? basedIn;
   final int profileNumber;
+  final String profileType;
+  final bool isPrivate;
   final int? createdAt;
   final int? updatedAt;
 
@@ -105,6 +111,14 @@ class UserProfile {
     final isFollowing = rawIsFollowing == true || rawIsFollowing == 1;
     final rawIsFollowedBy = json['is_followed_by'];
     final isFollowedBy = rawIsFollowedBy == true || rawIsFollowedBy == 1;
+    final rawIsRequested = json['is_requested'];
+    final isRequested = rawIsRequested == true || rawIsRequested == 1;
+    final rawIsPrivate = json['is_private'];
+    final isPrivate = rawIsPrivate == true || rawIsPrivate == 1;
+    final rawProfileType = json['profile_type'] as String?;
+    final profileType = (rawProfileType == 'creator' || rawProfileType == 'business')
+        ? rawProfileType!
+        : 'user';
 
     return UserProfile(
       id: json['id'] as String? ?? '',
@@ -123,8 +137,11 @@ class UserProfile {
       matesCount: (json['mates_count'] as num?)?.toInt() ?? 0,
       isFollowing: isFollowing,
       isFollowedBy: isFollowedBy,
+      isRequested: isRequested,
       basedIn: json['based_in'] as String?,
       profileNumber: (json['profile_number'] as num?)?.toInt() ?? 1,
+      profileType: profileType,
+      isPrivate: isPrivate,
       createdAt: (json['created_at'] as num?)?.toInt(),
       updatedAt: (json['updated_at'] as num?)?.toInt(),
     );
@@ -151,6 +168,8 @@ class UserProfile {
         'is_followed_by': isFollowedBy ? 1 : 0,
         'based_in': basedIn,
         'profile_number': profileNumber,
+        'profile_type': profileType,
+        'is_private': isPrivate ? 1 : 0,
         'created_at': createdAt,
         'updated_at': updatedAt,
       };
@@ -172,8 +191,11 @@ class UserProfile {
     int? matesCount,
     bool? isFollowing,
     bool? isFollowedBy,
+    bool? isRequested,
     String? basedIn,
     int? profileNumber,
+    String? profileType,
+    bool? isPrivate,
     int? createdAt,
     int? updatedAt,
   }) {
@@ -194,8 +216,11 @@ class UserProfile {
       matesCount: matesCount ?? this.matesCount,
       isFollowing: isFollowing ?? this.isFollowing,
       isFollowedBy: isFollowedBy ?? this.isFollowedBy,
+      isRequested: isRequested ?? this.isRequested,
       basedIn: basedIn ?? this.basedIn,
       profileNumber: profileNumber ?? this.profileNumber,
+      profileType: profileType ?? this.profileType,
+      isPrivate: isPrivate ?? this.isPrivate,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );

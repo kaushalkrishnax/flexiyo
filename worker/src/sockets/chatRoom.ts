@@ -7,12 +7,14 @@ import { consumeWindowBudget } from '../utils/windowBudget.js';
 import { getSqlDb, type SqlDatabase } from '../database/turso.js';
 import { MessageRateLimiter } from '../utils/messageRateLimit.js';
 import { isEmailVerified } from '../services/userVerification.js';
+import { primaryProfileId, profileUserMap } from '../services/profileIdentity.js';
 
 const VALID_EFFECT_IDS = new Set<string>(['hearts', 'fire', 'water', 'pet_fur', 'sparkle']);
 
 interface SessionState {
   sessionId: string;
   userId: string;
+  profileId: string;
   deviceId: number | null;
   deviceRateLimitHash?: string | null;
   connectedAt: number;
@@ -33,10 +35,9 @@ interface Session extends SessionState {
 }
 
 interface ChatGateRow {
-  user_a_id: string;
-  user_b_id: string;
-  request_status: string;
-  initiated_by_id: string | null;
+  profile_a_id: string;
+  profile_b_id: string;
+  initiated_by_profile_id: string | null;
   is_blocked: number;
   message_exists: number;
   message_owned: number;
@@ -64,28 +65,30 @@ const PONG_FRAME = '{"type":"pong"}';
 
 const CHAT_GATE_SQL = `
   SELECT
-    c.user_a_id,
-    c.user_b_id,
-    c.request_status,
-    c.initiated_by_id,
+    c.profile_a_id,
+    c.profile_b_id,
+    c.initiated_by_profile_id,
     c.key_epoch,
     c.key_rotation_required,
     c.disappearing_timer,
     EXISTS (
       SELECT 1 FROM user_blocks ub
-      WHERE (ub.blocker_id = ? AND ub.blocked_id =
-              CASE WHEN c.user_a_id = ? THEN c.user_b_id ELSE c.user_a_id END)
+      JOIN user_profiles pa ON pa.id = c.profile_a_id
+      JOIN user_profiles pb ON pb.id = c.profile_b_id
+      JOIN user_profiles pm ON pm.id = ?
+      WHERE (ub.blocker_id = pm.user_id AND ub.blocked_id =
+              CASE WHEN c.profile_a_id = ? THEN pb.user_id ELSE pa.user_id END)
          OR (ub.blocker_id =
-              CASE WHEN c.user_a_id = ? THEN c.user_b_id ELSE c.user_a_id END
-             AND ub.blocked_id = ?)
+              CASE WHEN c.profile_a_id = ? THEN pb.user_id ELSE pa.user_id END
+             AND ub.blocked_id = pm.user_id)
     ) AS is_blocked,
     EXISTS (SELECT 1 FROM messages m WHERE m.id = ?) AS message_exists,
     EXISTS (
       SELECT 1 FROM messages m
-      WHERE m.id = ? AND m.sender_id = ? AND m.chat_id = ?
+      WHERE m.id = ? AND m.sender_profile_id = ? AND m.chat_id = ?
     ) AS message_owned
   FROM chats c
-  WHERE c.id = ? AND (c.user_a_id = ? OR c.user_b_id = ?)`;
+  WHERE c.id = ? AND (c.profile_a_id = ? OR c.profile_b_id = ?)`;
 
 export class ChatRoom {
   private state: DurableObjectState;
@@ -212,6 +215,24 @@ export class ChatRoom {
       deviceId = row.id;
     }
 
+    const requestedProfileId = url.searchParams.get('profileId');
+    let profileId: string | null = null;
+    if (requestedProfileId) {
+      const owned = await this.db
+        .prepare('SELECT id FROM user_profiles WHERE id = ? AND user_id = ? LIMIT 1')
+        .bind(requestedProfileId, userId)
+        .first<{ id: string }>();
+      if (!owned) {
+        return new Response(JSON.stringify({ error: 'Invalid profile' }), { status: 403 });
+      }
+      profileId = owned.id;
+    } else {
+      profileId = await primaryProfileId(this.db, userId);
+    }
+    if (!profileId) {
+      return new Response(JSON.stringify({ error: 'Profile not found' }), { status: 403 });
+    }
+
     const existing = this.state.getWebSockets(userId);
     if (existing.length >= MAX_SESSIONS_PER_USER) {
       this.closeOldest(existing);
@@ -226,6 +247,7 @@ export class ChatRoom {
     const session: SessionState = {
       sessionId: crypto.randomUUID(),
       userId,
+      profileId,
       deviceId,
       deviceRateLimitHash: deviceRateLimitHash || null,
       connectedAt: now,
@@ -241,9 +263,9 @@ export class ChatRoom {
       ackWindow60s: now,
     };
 
-    this.state.acceptWebSocket(server, [userId]);
+    this.state.acceptWebSocket(server, [userId, profileId]);
     server.serializeAttachment(session);
-    server.send(JSON.stringify({ type: 'connected', userId }));
+    server.send(JSON.stringify({ type: 'connected', userId, profileId }));
 
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -285,12 +307,18 @@ export class ChatRoom {
 
   private readMeta(ws: WebSocket): SessionState | null {
     const meta = ws.deserializeAttachment() as Partial<SessionState> | null;
-    if (!meta || typeof meta.userId !== 'string' || typeof meta.sessionId !== 'string') {
+    if (
+      !meta ||
+      typeof meta.userId !== 'string' ||
+      typeof meta.profileId !== 'string' ||
+      typeof meta.sessionId !== 'string'
+    ) {
       return null;
     }
     return {
       sessionId: meta.sessionId,
       userId: meta.userId,
+      profileId: meta.profileId,
       deviceId: typeof meta.deviceId === 'number' ? meta.deviceId : null,
       connectedAt: typeof meta.connectedAt === 'number' ? meta.connectedAt : 0,
       typingCount: typeof meta.typingCount === 'number' ? meta.typingCount : 0,
@@ -320,6 +348,7 @@ export class ChatRoom {
       session.ws.serializeAttachment({
         sessionId: session.sessionId,
         userId: session.userId,
+        profileId: session.profileId,
         deviceId: session.deviceId,
         connectedAt: session.connectedAt,
         typingCount: session.typingCount,
@@ -401,7 +430,7 @@ export class ChatRoom {
     for (const ws of this.state.getWebSockets()) {
       const meta = this.readMeta(ws);
       if (!meta) continue;
-      if (recipients && !recipients.includes(meta.userId)) continue;
+      if (recipients && !recipients.includes(meta.profileId)) continue;
       if (requiresDevice && meta.deviceId === null) continue;
 
       if (this.sendFrame(ws, frame)) count++;
@@ -493,7 +522,7 @@ export class ChatRoom {
         );
         return;
       }
-      await this.handleDeliveryAck(session.userId, msg.messageId, session.deviceId);
+      await this.handleDeliveryAck(session.profileId, msg.messageId, session.deviceId);
       if (requestId) {
         this.sendFrame(session.ws, JSON.stringify({ type: 'ack', requestId, ok: true }));
       }
@@ -510,10 +539,10 @@ export class ChatRoom {
       this.persistSession(session);
       if (session.typingCount > MAX_TYPING_PER_WINDOW) return;
 
-      const typingEvent = JSON.stringify({ type: msg.type, userId: session.userId });
+      const typingEvent = JSON.stringify({ type: msg.type, userId: session.profileId });
       for (const peer of this.state.getWebSockets()) {
         const meta = this.readMeta(peer);
-        if (!meta || meta.userId === session.userId) continue;
+        if (!meta || meta.profileId === session.profileId) continue;
         this.sendFrame(peer, typingEvent);
       }
       return;
@@ -563,15 +592,15 @@ export class ChatRoom {
     try {
       const updated = await this.db.prepare(
         `UPDATE messages SET delivered_at = COALESCE(delivered_at, ?)
-         WHERE id = ? AND sender_id <> ? AND delivered_at IS NULL
-         RETURNING sender_id`,
+         WHERE id = ? AND sender_profile_id <> ? AND delivered_at IS NULL
+         RETURNING sender_profile_id`,
       )
         .bind(now, messageId, recipientId)
-        .first<{ sender_id: string }>();
+        .first<{ sender_profile_id: string }>();
 
       if (!updated) return;
 
-      this.sendToUser(updated.sender_id, {
+      this.sendToProfile(updated.sender_profile_id, {
         type: 'message_delivered',
         messageId,
         recipientId,
@@ -611,6 +640,7 @@ export class ChatRoom {
     sendAck: (payload: Record<string, unknown>) => void,
   ): Promise<void> {
     const userId = session.userId;
+    const profileId = session.profileId;
     const deviceId = session.deviceId;
     if (!deviceId) {
       sendAck({ type: 'error', code: 'device_required', message: 'Device registration required' });
@@ -643,17 +673,16 @@ export class ChatRoom {
 
     const conv = await this.db.prepare(CHAT_GATE_SQL)
       .bind(
-        userId,
-        userId,
-        userId,
-        userId,
+        profileId,
+        profileId,
+        profileId,
         msgId,
         msgId,
-        userId,
+        profileId,
         targetChatId,
         targetChatId,
-        userId,
-        userId,
+        profileId,
+        profileId,
       )
       .first<ChatGateRow>();
     if (!conv) {
@@ -661,7 +690,8 @@ export class ChatRoom {
       return;
     }
 
-    const expectedRecipient = conv.user_a_id === userId ? conv.user_b_id : conv.user_a_id;
+    const expectedRecipient =
+      conv.profile_a_id === profileId ? conv.profile_b_id : conv.profile_a_id;
     if (recipientId !== expectedRecipient) {
       sendAck({ type: 'error', code: 'invalid_recipient', message: 'Invalid recipientId' });
       return;
@@ -674,29 +704,6 @@ export class ChatRoom {
         message: 'Messaging is blocked for this chat',
       });
       return;
-    }
-    if (conv.request_status === 'pending' && conv.initiated_by_id !== userId) {
-      sendAck({
-        type: 'error',
-        code: 'request_pending',
-        message: 'Accept the chat before sending',
-      });
-      return;
-    }
-    if (conv.request_status === 'pending') {
-      const prior = await this.db.prepare(
-        `SELECT id FROM messages WHERE chat_id = ? AND sender_id = ? AND is_unsent = 0 LIMIT 1`,
-      )
-        .bind(targetChatId, userId)
-        .first<{ id: string }>();
-      if (prior) {
-        sendAck({
-          type: 'error',
-          code: 'request_pending',
-          message: 'Only one message may be sent with a pending request',
-        });
-        return;
-      }
     }
 
     if (conv.message_exists === 1) {
@@ -769,6 +776,14 @@ export class ChatRoom {
       return;
     }
 
+    const owners = await profileUserMap(this.db, [profileId, expectedRecipient]);
+    const senderUserId = owners.get(profileId) ?? userId;
+    const recipientUserId = owners.get(expectedRecipient);
+    if (!recipientUserId) {
+      sendAck({ type: 'error', code: 'invalid_recipient', message: 'Recipient profile not found' });
+      return;
+    }
+
     const [deviceResult, mediaResult, coverageResult] = await this.db.batch([
       this.db.prepare(
         `SELECT id FROM user_sessions
@@ -777,8 +792,8 @@ export class ChatRoom {
       mediaId
         ? this.db.prepare(
             `SELECT id FROM media
-             WHERE id = ? AND chat_id = ? AND sender_id = ? AND consumed = 0`,
-          ).bind(mediaId, targetChatId, userId)
+             WHERE id = ? AND chat_id = ? AND sender_profile_id = ? AND attached = 0`,
+          ).bind(mediaId, targetChatId, profileId)
         : this.db.prepare('SELECT NULL AS id WHERE 0'),
       this.db.prepare(
         `SELECT
@@ -794,14 +809,14 @@ export class ChatRoom {
               AND d.user_id IN (?, ?) AND d.status = 'active'
               AND d.identity_public_key IS NOT NULL) AS envelope_count`,
       ).bind(
-        userId,
-        expectedRecipient,
-        userId,
-        expectedRecipient,
+        senderUserId,
+        recipientUserId,
+        senderUserId,
+        recipientUserId,
         targetChatId,
         keyEpoch,
-        userId,
-        expectedRecipient,
+        senderUserId,
+        recipientUserId,
       ),
     ]);
 
@@ -837,16 +852,17 @@ export class ChatRoom {
       await this.db.batch([
         this.db.prepare(
           `INSERT INTO messages
-             (id, chat_id, sender_id, sender_device_id, message_type,
-              reply_to_id, media_id, version, is_unsent, created_at, expires_at,
+             (id, chat_id, sender_profile_id, sender_device_id, type,
+              reply_to_id, effect_id, media_id, created_at, expires_at,
               ciphertext, nonce, auth_tag, key_epoch)
-           VALUES (?, ?, ?, ?, 'signal', ?, ?, 1, 0, ?, ?, ?, ?, ?, ?)`,
+           VALUES (?, ?, ?, ?, 'signal', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         ).bind(
           msgId,
           targetChatId,
-          userId,
+          profileId,
           deviceId,
           replyToId,
+          effectId,
           mediaId,
           now,
           expiresAt,
@@ -856,31 +872,23 @@ export class ChatRoom {
           keyEpoch,
         ),
         this.db.prepare(
-          'UPDATE chats SET last_message_at = ?, last_message_sender_id = ? WHERE id = ?',
-        ).bind(now, userId, targetChatId),
+          'UPDATE chats SET last_message_at = ?, last_message_sender_profile_id = ? WHERE id = ?',
+        ).bind(now, profileId, targetChatId),
         this.db.prepare(
-          `INSERT INTO chat_user_state (chat_id, user_id, unread_count)
+          `INSERT INTO chat_user_state (chat_id, profile_id, unread_count)
            VALUES (?, ?, 1)
-           ON CONFLICT(chat_id, user_id) DO UPDATE SET
+           ON CONFLICT(chat_id, profile_id) DO UPDATE SET
              unread_count = chat_user_state.unread_count + 1`,
         ).bind(targetChatId, expectedRecipient),
         this.db.prepare(
-          `INSERT OR IGNORE INTO chat_user_state (chat_id, user_id, unread_count)
+          `INSERT OR IGNORE INTO chat_user_state (chat_id, profile_id, unread_count)
            VALUES (?, ?, 0)`,
-        ).bind(targetChatId, userId),
-        ...(effectId
-          ? [
-              this.db.prepare(
-                `INSERT INTO message_effects (message_id, effect_id, sender_id, created_at)
-                 VALUES (?, ?, ?, ?)`,
-              ).bind(msgId, effectId, userId, now),
-            ]
-          : []),
+        ).bind(targetChatId, profileId),
         ...(mediaId
           ? [
               this.db.prepare(
-                'UPDATE media SET consumed = 1 WHERE id = ? AND chat_id = ? AND sender_id = ?',
-              ).bind(mediaId, targetChatId, userId),
+                'UPDATE media SET attached = 1 WHERE id = ? AND chat_id = ? AND sender_profile_id = ?',
+              ).bind(mediaId, targetChatId, profileId),
             ]
           : []),
       ]);
@@ -894,9 +902,9 @@ export class ChatRoom {
       type: 'new_message',
       messageId: msgId,
       chatId: targetChatId,
-      senderId: userId,
+      senderId: profileId,
       senderDeviceId: deviceId,
-      recipients: [userId, expectedRecipient],
+      recipients: [profileId, expectedRecipient],
       encryptionVersion: 2,
       ciphertext,
       nonce,
@@ -912,14 +920,15 @@ export class ChatRoom {
 
     let activeUsers = new Set<string>();
     try {
-      activeUsers = await notifyInboxes(this.env, [userId, expectedRecipient], (targetUserId) => [
+      const inboxUsers = [...new Set([senderUserId, recipientUserId])];
+      activeUsers = await notifyInboxes(this.env, inboxUsers, (targetUserId) => [
         {
           type: 'inbox_message',
           chatId: targetChatId,
-          senderId: userId,
+          senderId: profileId,
           preview: 'New message',
           lastMessageAt: now,
-          isIncoming: targetUserId !== userId,
+          isIncoming: targetUserId !== senderUserId,
         },
       ]);
     } catch {
@@ -928,16 +937,16 @@ export class ChatRoom {
 
     sendAck({ type: 'ack', ok: true, messageId: msgId, status: 'sent' });
     await sendMessagePush(this.env, {
-      senderId: userId,
-      recipientId: expectedRecipient,
+      senderProfileId: profileId,
+      recipientProfileId: expectedRecipient,
       chatId: targetChatId,
-      recipientHasActiveSocket: activeUsers.has(expectedRecipient),
+      recipientHasActiveSocket: activeUsers.has(recipientUserId),
     });
   }
 
-  private sendToUser(userId: string, event: Record<string, unknown>): void {
+  private sendToProfile(profileId: string, event: Record<string, unknown>): void {
     const frame = JSON.stringify(event);
-    for (const ws of this.state.getWebSockets(userId)) {
+    for (const ws of this.state.getWebSockets(profileId)) {
       this.sendFrame(ws, frame);
     }
   }

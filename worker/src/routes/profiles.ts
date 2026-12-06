@@ -4,6 +4,7 @@ import { getSqlDb, type SqlDatabase } from '../database/turso.js';
 import { authMiddleware } from '../middleware/auth.js';
 import { rateLimitMiddleware } from '../middleware/rateLimit.js';
 import { checkImageSafetyWithBudget } from '../services/imageSafety.js';
+import { sendRequestPush } from '../services/push.js';
 import type { AuthenticatedRequest, BioLink, Env, PublicProfileDto, SelfProfileDto } from '../types.js';
 import { generateId } from '../utils/crypto.js';
 import { readJsonBody } from '../utils/http.js';
@@ -29,6 +30,8 @@ const PUBLIC_PROFILE_COLUMNS = `
   following_count,
   based_in,
   profile_number,
+  profile_type,
+  is_private,
   created_at,
   updated_at
 `;
@@ -49,6 +52,8 @@ const SELF_PROFILE_COLUMNS = `
   following_count,
   based_in,
   profile_number,
+  profile_type,
+  is_private,
   created_at,
   updated_at
 `;
@@ -69,6 +74,8 @@ interface RawProfileRow {
   following_count: number;
   based_in: string | null;
   profile_number: number;
+  profile_type?: string | null;
+  is_private?: number | null;
   created_at: number;
   updated_at: number;
 }
@@ -92,8 +99,16 @@ function parseJsonArray<T>(raw: string | null): T[] | null {
 
 function mapPublicProfile(
   row: RawProfileRow,
-  extras: { is_following?: boolean; is_followed_by?: boolean; mates_count?: number } = {},
+  extras: {
+    is_following?: boolean;
+    is_followed_by?: boolean;
+    is_requested?: boolean;
+    mates_count?: number;
+  } = {},
 ): PublicProfileDto {
+  const rawType = row.profile_type;
+  const profileType: 'user' | 'creator' | 'business' =
+    rawType === 'creator' || rawType === 'business' ? rawType : 'user';
   return {
     id: row.id,
     username: row.username,
@@ -109,10 +124,13 @@ function mapPublicProfile(
     following_count: Number(row.following_count ?? 0),
     based_in: row.based_in ?? null,
     profile_number: Number(row.profile_number),
+    profile_type: profileType,
+    is_private: row.is_private === 1,
     created_at: Number(row.created_at),
     updated_at: Number(row.updated_at),
     ...(extras.is_following !== undefined ? { is_following: extras.is_following } : {}),
     ...(extras.is_followed_by !== undefined ? { is_followed_by: extras.is_followed_by } : {}),
+    ...(extras.is_requested !== undefined ? { is_requested: extras.is_requested } : {}),
     ...(extras.mates_count !== undefined ? { mates_count: extras.mates_count } : {}),
   };
 }
@@ -146,7 +164,10 @@ const createProfileSchema = z.object({
   based_in: z.string().trim().max(60).nullable().optional(),
 });
 
-const updateProfileSchema = createProfileSchema.partial();
+const updateProfileSchema = createProfileSchema.partial().extend({
+  profile_type: z.enum(['user', 'creator', 'business']).optional(),
+  is_private: z.boolean().optional(),
+});
 
 async function getOptionalCallerUserId(request: Request, env: Env): Promise<string | null> {
   const authHeader = request.headers.get('Authorization');
@@ -469,6 +490,7 @@ profilesRouter.get(
     const callerUserId = await getOptionalCallerUserId(request as unknown as Request, env);
     let isFollowing = false;
     let isFollowedBy = false;
+    let isRequested = false;
     if (callerUserId) {
       const callerProfileId = await resolveCallerProfileId(
         db,
@@ -476,7 +498,7 @@ profilesRouter.get(
         request.headers.get('X-Profile-Id'),
       );
       if (callerProfileId && callerProfileId !== resolvedProfileId) {
-        const [followRow, followedByRow] = await Promise.all([
+        const [followRow, followedByRow, requestRow] = await Promise.all([
           db
             .prepare(
               'SELECT 1 AS ok FROM followers WHERE follower_profile_id = ? AND following_profile_id = ? LIMIT 1',
@@ -489,9 +511,18 @@ profilesRouter.get(
             )
             .bind(resolvedProfileId, callerProfileId)
             .first<{ ok: number }>(),
+          db
+            .prepare(
+              `SELECT 1 AS ok FROM pending_requests
+               WHERE sender_id = ? AND receiver_id = ? AND type = 'follow' AND is_declined = 0
+               LIMIT 1`,
+            )
+            .bind(callerProfileId, resolvedProfileId)
+            .first<{ ok: number }>(),
         ]);
         isFollowing = Boolean(followRow);
         isFollowedBy = Boolean(followedByRow);
+        isRequested = !isFollowing && Boolean(requestRow);
       }
     }
 
@@ -500,6 +531,7 @@ profilesRouter.get(
       mapPublicProfile(row, {
         is_following: isFollowing,
         is_followed_by: isFollowedBy,
+        is_requested: isRequested,
         mates_count: matesCount,
       }),
     );
@@ -580,6 +612,14 @@ profilesRouter.patch(
     if (data.based_in !== undefined) {
       setClauses.push('based_in = ?');
       args.push(data.based_in);
+    }
+    if (data.profile_type !== undefined) {
+      setClauses.push('profile_type = ?');
+      args.push(data.profile_type);
+    }
+    if (data.is_private !== undefined) {
+      setClauses.push('is_private = ?');
+      args.push(data.is_private ? 1 : 0);
     }
 
     const now = Math.floor(Date.now() / 1000);
@@ -732,28 +772,70 @@ async function handleFollowChange(
   }
 
   const targetRow = await db
-    .prepare('SELECT id FROM user_profiles WHERE id = ? LIMIT 1')
+    .prepare('SELECT id, is_private FROM user_profiles WHERE id = ? LIMIT 1')
     .bind(targetProfileId)
-    .first<{ id: string }>();
+    .first<{ id: string; is_private: number }>();
 
   if (!targetRow) {
     return jsonResponse({ error: 'Profile not found' }, 404);
   }
 
+  let isFollowing = follow;
+  let isRequested = false;
+
   if (follow) {
-    await db
+    const alreadyFollowing = await db
       .prepare(
-        'INSERT OR IGNORE INTO followers (follower_profile_id, following_profile_id) VALUES (?, ?)',
+        'SELECT 1 AS ok FROM followers WHERE follower_profile_id = ? AND following_profile_id = ? LIMIT 1',
       )
       .bind(callerProfileId, targetProfileId)
-      .run();
+      .first<{ ok: number }>();
+
+    if (!alreadyFollowing && targetRow.is_private === 1) {
+      const requestId = generateId();
+      const now = Math.floor(Date.now() / 1000);
+      await db
+        .prepare(
+          `INSERT INTO pending_requests
+             (id, sender_id, receiver_id, type, content, is_approved, is_declined, created_at)
+           VALUES (?, ?, ?, 'follow', NULL, 0, 0, ?)
+           ON CONFLICT(sender_id, receiver_id, type) DO UPDATE SET
+             is_approved = 0,
+             is_declined = 0,
+             created_at = excluded.created_at`,
+        )
+        .bind(requestId, callerProfileId, targetProfileId, now)
+        .run();
+      await sendRequestPush(env, {
+        senderProfileId: callerProfileId,
+        receiverProfileId: targetProfileId,
+        requestId,
+        requestType: 'follow',
+      });
+      isFollowing = false;
+      isRequested = true;
+    } else {
+      await db
+        .prepare(
+          'INSERT OR IGNORE INTO followers (follower_profile_id, following_profile_id) VALUES (?, ?)',
+        )
+        .bind(callerProfileId, targetProfileId)
+        .run();
+    }
   } else {
-    await db
-      .prepare(
-        'DELETE FROM followers WHERE follower_profile_id = ? AND following_profile_id = ?',
-      )
-      .bind(callerProfileId, targetProfileId)
-      .run();
+    await db.batch([
+      db
+        .prepare(
+          'DELETE FROM followers WHERE follower_profile_id = ? AND following_profile_id = ?',
+        )
+        .bind(callerProfileId, targetProfileId),
+      db
+        .prepare(
+          `DELETE FROM pending_requests
+           WHERE sender_id = ? AND receiver_id = ? AND type = 'follow'`,
+        )
+        .bind(callerProfileId, targetProfileId),
+    ]);
   }
 
   const updated = await db
@@ -764,7 +846,8 @@ async function handleFollowChange(
   const matesCount = await getMatesCount(db, targetProfileId);
 
   return jsonResponse({
-    is_following: follow,
+    is_following: isFollowing,
+    is_requested: isRequested,
     followers_count: Number(updated?.followers_count ?? 0),
     following_count: Number(updated?.following_count ?? 0),
     mates_count: matesCount,

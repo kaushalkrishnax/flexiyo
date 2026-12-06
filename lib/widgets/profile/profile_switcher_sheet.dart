@@ -1,6 +1,8 @@
+import 'package:flexiyo/core/theme.dart';
 import 'package:flexiyo/models/user_profile.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/services/api_service.dart';
+import 'package:flexiyo/widgets/app_popup.dart';
 import 'package:flexiyo/widgets/profile/banner_network_painter.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -33,32 +35,13 @@ class ProfileSwitcherSheet extends ConsumerWidget {
     String? errorText;
     bool submitting = false;
 
-    final created = await showDialog<UserProfile>(
+    final created = await showAppPopup<UserProfile>(
       context: context,
+      maxWidth: 440,
       builder: (dialogCtx) => StatefulBuilder(
-        builder: (ctx, setState) => AlertDialog(
-          backgroundColor: const Color(0xFF1C222B),
-          title: const Text('Create Profile'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: usernameCtrl,
-                decoration: InputDecoration(
-                  labelText: 'Username',
-                  hintText: 'lowercase_handle',
-                  errorText: errorText,
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: nameCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Display name (optional)',
-                ),
-              ),
-            ],
-          ),
+        builder: (ctx, setState) => AppPopup(
+          title: 'Create Profile',
+          showCloseButton: !submitting,
           actions: [
             TextButton(
               onPressed: submitting ? null : () => Navigator.of(ctx).pop(),
@@ -116,6 +99,29 @@ class ProfileSwitcherSheet extends ConsumerWidget {
                   : const Text('Create'),
             ),
           ],
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: FlexiyoSpacing.s20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: usernameCtrl,
+                  decoration: InputDecoration(
+                    labelText: 'Username',
+                    hintText: 'lowercase_handle',
+                    errorText: errorText,
+                  ),
+                ),
+                const SizedBox(height: FlexiyoSpacing.s12),
+                TextField(
+                  controller: nameCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Display name (optional)',
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -141,17 +147,6 @@ class ProfileSwitcherSheet extends ConsumerWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Center(
-              child: Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: Colors.white24,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-            ),
-            const SizedBox(height: 14),
             const Padding(
               padding: EdgeInsets.symmetric(horizontal: 4),
               child: Text(
@@ -194,7 +189,7 @@ class ProfileSwitcherSheet extends ConsumerWidget {
                 },
               );
             }),
-            const Divider(color: Color(0x1FFFFFFF)),
+            const SizedBox(height: 4),
             ListTile(
               contentPadding: const EdgeInsets.symmetric(horizontal: 6),
               leading: const CircleAvatar(

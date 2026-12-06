@@ -7,6 +7,7 @@ import { generateId } from '../utils/crypto.js';
 import { readJsonBody } from '../utils/http.js';
 import { getChatForMember } from './conversations.js';
 import { validateKeyEnvelope } from '../services/conversationKeys.js';
+import { profileUserMap } from '../services/profileIdentity.js';
 import { getSqlDb, type SqlDatabase } from '../database/turso.js';
 
 export const keysRouter = Router({ base: '/api/chats' });
@@ -69,10 +70,11 @@ keysRouter.get(
   '/:id/key-epochs',
   (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
   async (request: IRequest, env: Env): Promise<Response> => {
-    const userId = (request as unknown as AuthenticatedRequest).user.sub;
+    const authReq = request as unknown as AuthenticatedRequest;
+    const profileId = authReq.profileId;
     const { id } = request.params as { id: string };
     const db = getSqlDb(env, request as unknown as Request);
-    const chat = await getChatForMember(id, userId, db);
+    const chat = await getChatForMember(id, profileId, db);
     if (!chat) return json({ error: 'Chat not found' }, 404);
 
     const rows = await db.prepare(
@@ -95,14 +97,13 @@ keysRouter.post(
   '/:id/key-epochs',
   (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
   async (request: IRequest, env: Env): Promise<Response> => {
-    const userId = (request as unknown as AuthenticatedRequest).user.sub;
+    const authReq = request as unknown as AuthenticatedRequest;
+    const userId = authReq.user.sub;
+    const profileId = authReq.profileId;
     const { id } = request.params as { id: string };
     const db = getSqlDb(env, request as unknown as Request);
-    const chat = await getChatForMember(id, userId, db);
+    const chat = await getChatForMember(id, profileId, db);
     if (!chat) return json({ error: 'Chat not found' }, 404);
-    if (chat.request_status === 'rejected') {
-      return json({ error: 'Chat is closed' }, 403);
-    }
 
     const device = await resolveRequestDevice(request, env, userId);
     if (!isActiveV2Device(device)) {
@@ -129,8 +130,14 @@ keysRouter.post(
       );
     }
 
-    const peerId =
-      chat.user_a_id === userId ? chat.user_b_id : chat.user_a_id;
+    const peerProfileId =
+      chat.profile_a_id === profileId ? chat.profile_b_id : chat.profile_a_id;
+    const owners = await profileUserMap(db, [profileId, peerProfileId]);
+    const senderUserId = owners.get(profileId) ?? userId;
+    const peerUserId = owners.get(peerProfileId);
+    if (!peerUserId) {
+      return json({ error: 'peer_profile_not_found' }, 409);
+    }
     const participantDeviceCounts = await db.prepare(
       `SELECT
          (SELECT COUNT(*) FROM user_sessions
@@ -138,7 +145,7 @@ keysRouter.post(
          (SELECT COUNT(*) FROM user_sessions
           WHERE user_id = ? AND status = 'active' AND identity_public_key IS NOT NULL) AS peer_count`,
     )
-      .bind(userId, peerId)
+      .bind(senderUserId, peerUserId)
       .first<{ own_count: number; peer_count: number }>();
     if (
       !participantDeviceCounts ||
@@ -147,7 +154,9 @@ keysRouter.post(
     ) {
       return json({ error: 'both_participants_need_active_v2_devices' }, 409);
     }
-    const allowed = new Set(await activeDeviceIds(db, [userId, peerId]));
+    const allowed = new Set(
+      await activeDeviceIds(db, [...new Set([senderUserId, peerUserId])]),
+    );
     for (const envelope of parsedEnvelopes.rows) {
       if (!allowed.has(envelope.recipientDeviceId)) {
         return json({ error: 'unknown_device', deviceId: envelope.recipientDeviceId }, 400);
@@ -236,10 +245,12 @@ keysRouter.post(
   '/:id/key-envelopes',
   (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
   async (request: IRequest, env: Env): Promise<Response> => {
-    const userId = (request as unknown as AuthenticatedRequest).user.sub;
+    const authReq = request as unknown as AuthenticatedRequest;
+    const userId = authReq.user.sub;
+    const profileId = authReq.profileId;
     const { id } = request.params as { id: string };
     const db = getSqlDb(env, request as unknown as Request);
-    const chat = await getChatForMember(id, userId, db);
+    const chat = await getChatForMember(id, profileId, db);
     if (!chat) return json({ error: 'Chat not found' }, 404);
 
     const device = await resolveRequestDevice(request, env, userId);
@@ -323,10 +334,12 @@ keysRouter.get(
   '/:id/key-envelopes',
   (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
   async (request: IRequest, env: Env): Promise<Response> => {
-    const userId = (request as unknown as AuthenticatedRequest).user.sub;
+    const authReq = request as unknown as AuthenticatedRequest;
+    const userId = authReq.user.sub;
+    const profileId = authReq.profileId;
     const { id } = request.params as { id: string };
     const db = getSqlDb(env, request as unknown as Request);
-    const chat = await getChatForMember(id, userId, db);
+    const chat = await getChatForMember(id, profileId, db);
     if (!chat) return json({ error: 'Chat not found' }, 404);
 
     const device = await resolveRequestDevice(request, env, userId);

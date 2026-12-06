@@ -5,6 +5,7 @@ import 'package:flexiyo/screens/chats/chat_info_screen.dart';
 import 'package:flexiyo/screens/chats/chat_state_lists_screen.dart';
 import 'package:flexiyo/screens/chats/message_requests_screen.dart';
 import 'package:flexiyo/screens/chats/responsive_chats_shell.dart';
+import 'package:flexiyo/screens/profile/follow_requests_screen.dart';
 import 'package:flexiyo/screens/profile/profile_screen.dart';
 import 'package:flexiyo/screens/settings/linked_devices_screen.dart';
 import 'package:flexiyo/screens/settings/pair_device_screen.dart';
@@ -224,6 +225,11 @@ final routerProvider = Provider<GoRouter>((ref) {
             ],
           ),
         ],
+      ),
+      GoRoute(
+        path: '/follow-requests',
+        name: 'follow-requests',
+        builder: (context, state) => const FollowRequestsScreen(),
       ),
       GoRoute(
         path: '/:username',

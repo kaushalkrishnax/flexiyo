@@ -98,15 +98,18 @@ class ChatNotifier extends StateNotifier<ChatState> {
     required this.chatId,
     required ApiService api,
     required String myUserId,
+    required String myProfileId,
     required Ref ref,
   })  : _api = api,
         _myUserId = myUserId,
+        _myProfileId = myProfileId,
         _ref = ref,
         super(const ChatState());
 
   final String chatId;
   final ApiService _api;
   final String _myUserId;
+  final String _myProfileId;
   final Ref _ref;
 
   WsService? _ws;
@@ -425,7 +428,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
 
   Future<void> _connectWs() async {
     try {
-      final wsUrl = await _api.buildWsUrl(chatId);
+      final wsUrl = await _api.buildWsUrl(chatId, profileId: _myProfileId);
       String finalUrl = wsUrl;
       try {
         final crypto = _ref.read(chatCryptoProvider);
@@ -565,7 +568,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
 
     if (plaintext != null) _ws?.sendDeliveryAck(msgId);
 
-    final isIncoming = senderId != _myUserId;
+    final isIncoming = senderId != _myProfileId;
 
     if (isIncoming) {
       state = state.copyWith(newIncomingMessages: state.newIncomingMessages + 1);
@@ -602,7 +605,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
   }
 
   void _onMessagesRead(Map<String, dynamic> event) {
-    if (event['readBy'] == _myUserId) return;
+    if (event['readBy'] == _myProfileId) return;
     final readAtRaw = event['readAt'];
     if (readAtRaw is! int) return;
     final readAtMs = readAtRaw > 1e12 ? readAtRaw : readAtRaw * 1000;
@@ -614,7 +617,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
             ? readAt.add(Duration(seconds: timer))
             : null;
     final updated = state.messages.map((message) {
-      if (message.senderId == _myUserId &&
+      if (message.senderId == _myProfileId &&
           message.createdAt.millisecondsSinceEpoch <= readAtMs) {
         return message.copyWith(
           status: MessageStatus.read,
@@ -626,7 +629,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
     }).toList();
     state = state.copyWith(messages: updated);
     for (final message in updated) {
-      if (message.senderId == _myUserId &&
+      if (message.senderId == _myProfileId &&
           message.readAt == readAt &&
           expiresAt != null) {
         unawaited(_cacheMessage(message));
@@ -663,7 +666,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
       final expiresAt =
           timer == -1 ? readAt : readAt.add(Duration(seconds: timer));
       final updated = state.messages.map((message) {
-        if (message.senderId != _myUserId &&
+        if (message.senderId != _myProfileId &&
             message.createdAt.millisecondsSinceEpoch <=
                 readAt.millisecondsSinceEpoch &&
             message.expiresAt == null) {
@@ -673,7 +676,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
       }).toList();
       state = state.copyWith(messages: updated);
       for (final message in updated) {
-        if (message.senderId != _myUserId && message.expiresAt == expiresAt) {
+        if (message.senderId != _myProfileId && message.expiresAt == expiresAt) {
           unawaited(_cacheMessage(message));
         }
       }
@@ -820,8 +823,8 @@ class ChatNotifier extends StateNotifier<ChatState> {
     LocalDb.instance.updateMessageReaction(msgId, reaction);
 
     final target = updated.where((m) => m.id == msgId).firstOrNull;
-    if (target != null && target.senderId == _myUserId && reaction != null) {
-      final peerId = state.chat?.otherUserId;
+    if (target != null && target.senderId == _myProfileId && reaction != null) {
+      final peerId = state.chat?.otherProfileId;
       String? emoji;
       if (peerId != null && target.reactionMap.containsKey(peerId)) {
         emoji = target.reactionMap[peerId];
@@ -875,7 +878,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
       if (mounted) state = state.copyWith(error: 'Unrestrict this chat to send messages');
       return;
     }
-    if (conv.requestStatus == 'pending' && conv.initiatedById != _myUserId) return;
+    if (conv.requestStatus == 'pending' && conv.initiatedById != _myProfileId) return;
     if (conv.requestStatus == 'pending' &&
         state.messages.any((message) => !message.isUnsent && message.status != MessageStatus.failed)) {
       return;
@@ -913,7 +916,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
     final optimistic = Message(
       id: msgId,
       chatId: chatId,
-      senderId: _myUserId,
+      senderId: _myProfileId,
       decryptedText: payloadText,
       messageType: MessageType.signal,
       version: 1,
@@ -940,7 +943,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
         chatId: chatId,
         messageId: msgId,
         myUserId: _myUserId,
-        peerUserId: conv.otherUserId,
+        peerUserId: conv.otherProfileId,
         plaintext: payloadText,
       );
       final deviceId = await crypto.ensureDeviceRegistered(userId: _myUserId);
@@ -953,7 +956,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
         'type': 'send_message',
         'chatId': chatId,
         'id': msgId,
-        'recipientId': conv.otherUserId,
+        'recipientId': conv.otherProfileId,
         ...encrypted,
         'mediaId': MediaRef.parse(text)?.id,
         'replyToId': replyToId,
@@ -1015,7 +1018,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
       (m) => m.id == messageId,
       orElse: () => throw StateError('Message not found'),
     );
-    if (msg.senderId != _myUserId || msg.status != MessageStatus.failed) return;
+    if (msg.senderId != _myProfileId || msg.status != MessageStatus.failed) return;
     final text = msg.decryptedText;
     if (text == null || text.isEmpty) return;
 
@@ -1034,7 +1037,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
       (message) => message.id == messageId,
       orElse: () => throw StateError('Message not found'),
     );
-    if (original.senderId != _myUserId || !original.isEditEligible) return;
+    if (original.senderId != _myProfileId || !original.isEditEligible) return;
     if (newText == original.decryptedText) {
       if (mounted) {
         state = state.copyWith(
@@ -1054,7 +1057,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
         chatId: chatId,
         messageId: messageId,
         myUserId: _myUserId,
-        peerUserId: chat.otherUserId,
+        peerUserId: chat.otherProfileId,
         plaintext: newText,
       );
       final deviceId = await crypto.ensureDeviceRegistered(userId: _myUserId);
@@ -1097,7 +1100,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
       orElse: () => throw StateError('Message not found'),
     );
 
-    if (msg.senderId != _myUserId) return;
+    if (msg.senderId != _myProfileId) return;
 
     // Capture the media reference before the optimistic wipe clears it, so
     // the server can purge the file from storage along with the unsend.
@@ -1134,10 +1137,10 @@ class ChatNotifier extends StateNotifier<ChatState> {
     if (existing == null) return;
 
     final map = Map<String, String>.from(existing.reactionMap);
-    if (map[_myUserId] == emoji) {
-      map.remove(_myUserId);
+    if (map[_myProfileId] == emoji) {
+      map.remove(_myProfileId);
     } else {
-      map[_myUserId] = emoji;
+      map[_myProfileId] = emoji;
     }
     final newReaction = map.isEmpty ? null : jsonEncode(map);
 
@@ -1229,7 +1232,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
   }
 
   void startEdit(Message message) {
-    if (message.senderId != _myUserId || !message.isEditEligible) return;
+    if (message.senderId != _myProfileId || !message.isEditEligible) return;
     state = state.copyWith(
       editDraft: EditDraft(
         message: message,
@@ -1318,11 +1321,13 @@ final chatProvider = StateNotifierProvider.autoDispose
     final api = ref.watch(apiServiceProvider);
     final auth = ref.watch(authProvider);
     final myUserId = auth.user?.id ?? '';
+    final myProfileId = auth.activeProfileId ?? '';
 
     return ChatNotifier(
       chatId: chatId,
       api: api,
       myUserId: myUserId,
+      myProfileId: myProfileId,
       ref: ref,
     );
   },

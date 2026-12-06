@@ -5,6 +5,7 @@ import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/services/push_service.dart';
 import 'package:flexiyo/services/ws_service.dart';
 import 'package:flexiyo/storage/local_db.dart';
+import 'package:flexiyo/widgets/conversation/avatar.dart';
 import 'package:flutter_riverpod/legacy.dart';
 
 class ChatsState {
@@ -146,7 +147,7 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
     for (final conv in deduped) {
       final isIncomingRequest = conv.requestStatus == 'pending' &&
           conv.initiatedById != null &&
-          conv.initiatedById == conv.otherUserId;
+          conv.initiatedById == conv.otherProfileId;
       if (isIncomingRequest) {
         continue;
       } else if (conv.isRestricted) {
@@ -164,7 +165,7 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
             !blockedIds.contains(c.id) &&
             c.requestStatus == 'pending' &&
             c.initiatedById != null &&
-            c.initiatedById == c.otherUserId)
+            c.initiatedById == c.otherProfileId)
         .length;
 
     final sortedActive = _sort(active);
@@ -184,6 +185,7 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
 
     // Persist rows + local flags.
     for (final conv in deduped) {
+      AvatarUrlResolver.seed(conv.otherUsername, conv.otherAvatarUrl);
       await LocalDb.instance.upsertChat(_chatToDbRow(conv));
       await LocalDb.instance.applyChatState(
         conv.id,
@@ -364,7 +366,7 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
 
     if (hydrated.requestStatus == 'pending' &&
         hydrated.initiatedById != null &&
-        hydrated.initiatedById == hydrated.otherUserId &&
+        hydrated.initiatedById == hydrated.otherProfileId &&
         !hydrated.isRestricted) {
       final remaining =
           state.chats.where((c) => c.id != chat.id).toList();
@@ -707,18 +709,23 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
     state = state.copyWith(requestCount: count);
   }
 
-  static Map<String, dynamic> _chatToDbRow(Chat conv) => {
-        'id': conv.id,
-        'other_user_id': conv.otherUserId,
-        'other_username': conv.otherUsername,
-        'disappearing_timer': conv.disappearingTimer,
-        if (conv.lastMessageAt != null)
-          'last_message_at': conv.lastMessageAt!.millisecondsSinceEpoch,
-        if (conv.lastMessagePreview != null)
-          'last_message_preview': conv.lastMessagePreview,
-        'unread_count': conv.unreadCount,
-        'created_at': DateTime.now().millisecondsSinceEpoch,
-      };
+  static Map<String, dynamic> _chatToDbRow(Chat conv) {
+    AvatarUrlResolver.seed(conv.otherUsername, conv.otherAvatarUrl);
+    return {
+      'id': conv.id,
+      'other_profile_id': conv.otherProfileId,
+      'other_username': conv.otherUsername,
+      if (conv.otherName != null) 'other_name': conv.otherName,
+      if (conv.otherAvatarUrl != null) 'other_avatar_url': conv.otherAvatarUrl,
+      'disappearing_timer': conv.disappearingTimer,
+      if (conv.lastMessageAt != null)
+        'last_message_at': conv.lastMessageAt!.millisecondsSinceEpoch,
+      if (conv.lastMessagePreview != null)
+        'last_message_preview': conv.lastMessagePreview,
+      'unread_count': conv.unreadCount,
+      'created_at': DateTime.now().millisecondsSinceEpoch,
+    };
+  }
 }
 
 final chatsProvider = StateNotifierProvider<ChatsNotifier, ChatsState>((ref) {

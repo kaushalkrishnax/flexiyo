@@ -115,6 +115,7 @@ mediaRouter.post(
   async (request: IRequest, env: Env): Promise<Response> => {
     const authReq = request as unknown as AuthenticatedRequest;
     const userId = authReq.user.sub;
+    const profileId = authReq.profileId;
     const db = getSqlDb(env, request as unknown as Request);
 
     if (!(await isEmailVerified(db, userId))) {
@@ -141,7 +142,7 @@ mediaRouter.post(
       });
     }
 
-    const conv = await getChatForMember(chatId, userId, db);
+    const conv = await getChatForMember(chatId, profileId, db);
     if (!conv) {
       return new Response(JSON.stringify({ error: 'Chat not found' }), {
         status: 404,
@@ -183,7 +184,7 @@ mediaRouter.post(
         httpMetadata: { contentType: 'application/octet-stream' },
         customMetadata: {
           chatId,
-          senderId: userId,
+          senderId: profileId,
           kind,
           viewPolicy,
           size: String(size),
@@ -201,11 +202,11 @@ mediaRouter.post(
     try {
       await db.prepare(
         `INSERT INTO media
-          (id, chat_id, sender_id, kind, view_policy, size, mime_type,
+          (id, chat_id, sender_profile_id, kind, view_policy, size, mime_type,
            r2_key, duration_ms, created_at, expires_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-        .bind(id, chatId, userId, kind, viewPolicy, size, mimeType, r2Key,
+        .bind(id, chatId, profileId, kind, viewPolicy, size, mimeType, r2Key,
               durationMs ?? null, now, expiresAt)
         .run();
     } catch (error) {
@@ -234,6 +235,7 @@ mediaRouter.get(
   async (request: IRequest, env: Env): Promise<Response> => {
     const authReq = request as unknown as AuthenticatedRequest;
     const userId = authReq.user.sub;
+    const profileId = authReq.profileId;
     const { id: mediaId } = request.params as { id: string };
     const db = getSqlDb(env, request as unknown as Request);
 
@@ -253,7 +255,7 @@ mediaRouter.get(
       });
     }
 
-    const conv = await getChatForMember(media.chat_id, userId, db);
+    const conv = await getChatForMember(media.chat_id, profileId, db);
     if (!conv) {
       return new Response(JSON.stringify({ error: 'Not a chat participant' }), {
         status: 403,
@@ -262,7 +264,7 @@ mediaRouter.get(
     }
 
     const today = utcDayKey();
-    const isSender = media.sender_id === userId;
+    const isSender = media.sender_profile_id === profileId;
     const limit = viewLimit(media.view_policy);
 
     const downloadCap = envNum(env, DOWNLOAD_CAP_VAR, 200 * 1024 * 1024);
@@ -271,11 +273,16 @@ mediaRouter.get(
     try {
       object = await env.MEDIA.get(media.r2_key);
     } catch {
-      object = null;
+      return new Response(JSON.stringify({ error: 'Media object unavailable' }), {
+        status: 503,
+        headers: { 'Content-Type': 'application/json' },
+      });
     }
     if (!object) {
-      return new Response(JSON.stringify({ error: 'Media object unavailable' }), {
-        status: 404,
+      // The object is gone for good; leave a tombstone so retries answer 410.
+      await consume(env, db, mediaId, media.r2_key);
+      return new Response(JSON.stringify({ error: 'Media has expired' }), {
+        status: 410,
         headers: { 'Content-Type': 'application/json' },
       });
     }
@@ -283,9 +290,9 @@ mediaRouter.get(
     let viewsRemaining: number | null = null;
     if (!isSender && limit !== null) {
       const viewRow = await db.prepare(
-        `SELECT count FROM media_views WHERE media_id = ? AND user_id = ?`,
+        `SELECT count FROM media_views WHERE media_id = ? AND profile_id = ?`,
       )
-        .bind(mediaId, userId)
+        .bind(mediaId, profileId)
         .first<{ count: number }>();
       const prior = viewRow?.count ?? 0;
       if (prior >= limit) {
@@ -338,7 +345,7 @@ mediaRouter.post(
   (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
   async (request: IRequest, env: Env): Promise<Response> => {
     const authReq = request as unknown as AuthenticatedRequest;
-    const userId = authReq.user.sub;
+    const profileId = authReq.profileId;
     const { id: mediaId } = request.params as { id: string };
     const db = getSqlDb(env, request as unknown as Request);
 
@@ -352,7 +359,7 @@ mediaRouter.post(
       });
     }
 
-    const conv = await getChatForMember(media.chat_id, userId, db);
+    const conv = await getChatForMember(media.chat_id, profileId, db);
     if (!conv) {
       return new Response(JSON.stringify({ error: 'Not a chat participant' }), {
         status: 403,
@@ -361,7 +368,7 @@ mediaRouter.post(
     }
 
     const limit = viewLimit(media.view_policy);
-    if (media.sender_id === userId || limit === null) {
+    if (media.sender_profile_id === profileId || limit === null) {
       return new Response(
         JSON.stringify({ ok: true, viewsRemaining: null, consumed: false }),
         { status: 200, headers: { 'Content-Type': 'application/json' } },
@@ -377,15 +384,15 @@ mediaRouter.post(
 
     const now = Math.floor(Date.now() / 1000);
     const claimed = await db.prepare(
-      `INSERT INTO media_views (media_id, user_id, count, updated_at)
+      `INSERT INTO media_views (media_id, profile_id, count, updated_at)
        VALUES (?, ?, 1, ?)
-       ON CONFLICT(media_id, user_id) DO UPDATE SET
+       ON CONFLICT(media_id, profile_id) DO UPDATE SET
          count = media_views.count + 1,
          updated_at = excluded.updated_at
        WHERE media_views.count < ?
        RETURNING count`,
     )
-      .bind(mediaId, userId, now, limit)
+      .bind(mediaId, profileId, now, limit)
       .first<{ count: number }>();
 
     if (!claimed) {
@@ -415,18 +422,23 @@ mediaRouter.delete(
   (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
   async (request: IRequest, env: Env): Promise<Response> => {
     const authReq = request as unknown as AuthenticatedRequest;
-    const userId = authReq.user.sub;
+    const profileId = authReq.profileId;
     const { id: mediaId } = request.params as { id: string };
     const db = getSqlDb(env, request as unknown as Request);
 
     const media = await db.prepare(
-      'SELECT id, chat_id, r2_key, sender_id FROM media WHERE id = ?',
+      'SELECT id, chat_id, r2_key, sender_profile_id FROM media WHERE id = ?',
     )
       .bind(mediaId)
-      .first<{ id: string; chat_id: string; r2_key: string; sender_id: string }>();
+      .first<{
+        id: string;
+        chat_id: string;
+        r2_key: string;
+        sender_profile_id: string;
+      }>();
 
     if (media) {
-      if (media.sender_id !== userId) {
+      if (media.sender_profile_id !== profileId) {
         return new Response(JSON.stringify({ error: 'Only the sender can purge media' }), {
           status: 403,
           headers: { 'Content-Type': 'application/json' },

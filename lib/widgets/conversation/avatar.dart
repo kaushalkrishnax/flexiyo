@@ -31,6 +31,14 @@ class AvatarUrlResolver {
     return _mem.containsKey(username.toLowerCase());
   }
 
+  static void seed(String username, String? avatarUrl) {
+    final key = username.trim().toLowerCase();
+    if (key.isEmpty || key == 'unknown') return;
+    _syncEpoch();
+    final trimmed = avatarUrl?.trim();
+    _mem[key] = (trimmed != null && trimmed.isNotEmpty) ? trimmed : null;
+  }
+
   static Future<String?> resolve(String username, {bool forceRefresh = false}) {
     final key = username.trim().toLowerCase();
     if (key.isEmpty || key == 'unknown') return Future.value(null);

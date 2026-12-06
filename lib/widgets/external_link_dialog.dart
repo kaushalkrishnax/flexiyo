@@ -1,4 +1,6 @@
+import 'package:flexiyo/core/theme.dart';
 import 'package:flexiyo/services/link_preview_service.dart';
+import 'package:flexiyo/widgets/app_popup.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -10,34 +12,14 @@ Future<void> confirmAndOpenExternalLink(
   final uri = Uri.tryParse(normalized);
   if (uri == null) return;
 
-  final confirmed = await showDialog<bool>(
+  final confirmed = await showAppPopup<bool>(
     context: context,
+    maxWidth: 420,
     builder: (ctx) {
-      final isDark = Theme.of(ctx).brightness == Brightness.dark;
-      final mutedColor =
-          isDark ? const Color(0xFF8B98A5) : const Color(0xFF64748B);
-      return AlertDialog(
-        title: const Text("You're leaving our app"),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              normalized,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: mutedColor,
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(height: 10),
-            const Text(
-              'The link you have clicked will open in an external browser or app. Would you like to continue?',
-            ),
-          ],
-        ),
+      final cs = Theme.of(ctx).colorScheme;
+      return AppPopup(
+        title: "You're leaving our app",
+        subtitle: normalized,
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
@@ -48,6 +30,13 @@ Future<void> confirmAndOpenExternalLink(
             child: const Text('Continue'),
           ),
         ],
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: FlexiyoSpacing.s20),
+          child: Text(
+            'The link you have clicked will open in an external browser or app. Would you like to continue?',
+            style: TextStyle(color: cs.onSurfaceVariant, height: 1.4),
+          ),
+        ),
       );
     },
   );

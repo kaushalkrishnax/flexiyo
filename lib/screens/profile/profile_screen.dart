@@ -1,6 +1,7 @@
 import 'dart:ui';
 
 import 'package:flexiyo/core/constants.dart';
+import 'package:flexiyo/core/theme.dart';
 import 'package:flexiyo/models/user_profile.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/providers/chat/chat_provider.dart';
@@ -8,6 +9,7 @@ import 'package:flexiyo/screens/profile/edit_profile_screen.dart';
 import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/services/media/network_media_cache.dart';
 import 'package:flexiyo/storage/local_db.dart';
+import 'package:flexiyo/widgets/app_popup.dart';
 import 'package:flexiyo/widgets/context_menu.dart';
 import 'package:flexiyo/widgets/conversation/skeleton.dart';
 import 'package:flexiyo/widgets/external_link_dialog.dart';
@@ -137,25 +139,29 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     final p = _profile;
     if (p == null || _followBusy) return;
     _followBusy = true;
-    final nextFollowing = !p.isFollowing;
-    final delta = nextFollowing ? 1 : -1;
+    final wasActive = p.isFollowing || p.isRequested;
+    final nextFollowing = !wasActive && !p.isPrivate;
+    final nextRequested = !wasActive && p.isPrivate;
+    final delta = p.isFollowing ? -1 : (nextFollowing ? 1 : 0);
 
     setState(() {
       _profile = p.copyWith(
         isFollowing: nextFollowing,
+        isRequested: nextRequested,
         followersCount: (p.followersCount + delta).clamp(0, 1 << 30),
       );
     });
 
     try {
       final api = ref.read(apiServiceProvider);
-      final res = nextFollowing
+      final res = !wasActive
           ? await api.followProfile(p.id)
           : await api.unfollowProfile(p.id);
       if (!mounted) return;
       setState(() {
         _profile = _profile?.copyWith(
           isFollowing: res['is_following'] == true,
+          isRequested: res['is_requested'] == true,
           followersCount:
               (res['followers_count'] as num?)?.toInt() ?? p.followersCount,
           matesCount: (res['mates_count'] as num?)?.toInt() ?? p.matesCount,
@@ -300,33 +306,37 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     final created = profile.createdAt != null
         ? DateTime.fromMillisecondsSinceEpoch(profile.createdAt! * 1000)
         : null;
-    showDialog<void>(
+    showAppPopup<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('About this profile'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Handle: @${profile.username}'),
-            if (profile.basedIn?.isNotEmpty ?? false) ...[
-              const SizedBox(height: 6),
-              Text('Based in: ${profile.basedIn}'),
-            ],
-            if (created != null) ...[
-              const SizedBox(height: 6),
-              Text(
-                'Joined: ${created.year}-${created.month.toString().padLeft(2, '0')}-${created.day.toString().padLeft(2, '0')}',
-              ),
-            ],
-          ],
-        ),
+      maxWidth: 380,
+      builder: (ctx) => AppPopup(
+        title: 'About this profile',
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
             child: const Text('Close'),
           ),
         ],
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: FlexiyoSpacing.s20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Handle: @${profile.username}'),
+              if (profile.basedIn?.isNotEmpty ?? false) ...[
+                const SizedBox(height: FlexiyoSpacing.s6),
+                Text('Based in: ${profile.basedIn}'),
+              ],
+              if (created != null) ...[
+                const SizedBox(height: FlexiyoSpacing.s6),
+                Text(
+                  'Joined: ${created.year}-${created.month.toString().padLeft(2, '0')}-${created.day.toString().padLeft(2, '0')}',
+                ),
+              ],
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -502,9 +512,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     const double avatarRadius = 52;
     const double cardVerticalPadding = 16;
     const double cardHalfHeight = avatarRadius + cardVerticalPadding;
+    final bool isFollowOutlined = profile.isFollowing || profile.isRequested;
     final String followLabel = profile.isFollowing
         ? 'Following'
-        : (profile.isFollowedBy ? 'Follow Back' : 'Follow');
+        : profile.isRequested
+            ? 'Requested'
+            : (profile.isFollowedBy ? 'Follow Back' : 'Follow');
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -610,13 +623,13 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                     Expanded(
                                       child: _ActionPill(
                                         label: followLabel,
-                                        backgroundColor: profile.isFollowing
+                                        backgroundColor: isFollowOutlined
                                             ? Colors.transparent
                                             : _followBlue,
-                                        textColor: profile.isFollowing
+                                        textColor: isFollowOutlined
                                             ? primaryText
                                             : Colors.white,
-                                        borderColor: profile.isFollowing
+                                        borderColor: isFollowOutlined
                                             ? (isDark
                                                 ? Colors.white30
                                                 : Colors.black26)

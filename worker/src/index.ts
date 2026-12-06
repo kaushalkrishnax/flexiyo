@@ -9,6 +9,7 @@ import { mediaRouter } from './routes/media.js';
 import { stickersRouter } from './routes/stickers.js';
 import { usersRouter } from './routes/users.js';
 import { profilesRouter } from './routes/profiles.js';
+import { requestsRouter } from './routes/requests.js';
 import { updateRouter } from './routes/update.js';
 import { pushRouter } from './routes/push.js';
 import { handlePreflight, withCors } from './middleware/cors.js';
@@ -19,6 +20,7 @@ import { ChatRoom } from './sockets/chatRoom.js';
 import type { Env } from './types.js';
 import { verifyJWT } from './utils/jwt.js';
 import { getSqlDb } from './database/turso.js';
+import { primaryProfileId } from './services/profileIdentity.js';
 
 const router = Router();
 
@@ -32,7 +34,7 @@ router.get('/api/health', () => new Response(JSON.stringify({ ok: true }), {
   headers: { 'Content-Type': 'application/json' },
 }));
 
-const routers = [authRouter, usersRouter, profilesRouter, chatsRouter, messagesRouter, keysRouter, pairingRouter, mediaRouter, stickersRouter, devicesRouter, updateRouter, pushRouter];
+const routers = [authRouter, usersRouter, profilesRouter, requestsRouter, chatsRouter, messagesRouter, keysRouter, pairingRouter, mediaRouter, stickersRouter, devicesRouter, updateRouter, pushRouter];
 
 export default {
   async fetch(request: Request, env: Env, _ctx: ExecutionContext): Promise<Response> {
@@ -82,10 +84,35 @@ export default {
       }
 
       const chatId = wsMatch![1];
+      const requestedProfileId =
+        url.searchParams.get('profileId') ?? request.headers.get('X-Profile-Id');
+      let profileId: string | null = null;
+      if (requestedProfileId) {
+        const owned = await db
+          .prepare('SELECT id FROM user_profiles WHERE id = ? AND user_id = ? LIMIT 1')
+          .bind(requestedProfileId, userId)
+          .first<{ id: string }>();
+        if (!owned) {
+          return new Response(JSON.stringify({ error: 'Invalid profile' }), {
+            status: 403,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        profileId = owned.id;
+      } else {
+        profileId = await primaryProfileId(db, userId);
+      }
+      if (!profileId) {
+        return new Response(JSON.stringify({ error: 'Profile not found' }), {
+          status: 403,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
       const conv = await db.prepare(
         `SELECT id FROM chats
-         WHERE id = ? AND (user_a_id = ? OR user_b_id = ?)`,
-      ).bind(chatId, userId, userId).first<{ id: string }>();
+         WHERE id = ? AND (profile_a_id = ? OR profile_b_id = ?)`,
+      ).bind(chatId, profileId, profileId).first<{ id: string }>();
 
       if (!conv) {
         return new Response(JSON.stringify({ error: 'Chat not found' }), {
@@ -102,6 +129,7 @@ export default {
         url.searchParams.get('deviceHash') ?? request.headers.get('X-Device-Rate-Limit-Hash');
       const doUrl = new URL('https://internal/ws');
       doUrl.searchParams.set('token', token);
+      doUrl.searchParams.set('profileId', profileId);
       if (deviceIdParam) doUrl.searchParams.set('deviceId', deviceIdParam);
       if (deviceHashParam) doUrl.searchParams.set('deviceHash', deviceHashParam);
       const doRequest = new Request(

@@ -7,6 +7,7 @@ import 'package:flexiyo/core/constants.dart';
 import 'package:flexiyo/core/exceptions.dart';
 import 'package:flexiyo/models/conversation.dart';
 import 'package:flexiyo/models/message.dart';
+import 'package:flexiyo/models/pending_request.dart';
 import 'package:flexiyo/models/user.dart';
 import 'package:flexiyo/models/user_profile.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
@@ -433,6 +434,35 @@ class ApiService {
     );
   }
 
+  Future<List<PendingRequest>> getPendingRequests({String? type}) async {
+    final data = await _get(
+      '/api/requests',
+      params: {if (type != null) 'type': type},
+    ) as Map<String, dynamic>;
+    final raw = (data['requests'] as List<dynamic>?) ?? const [];
+    return raw
+        .whereType<Map<String, dynamic>>()
+        .map(PendingRequest.fromJson)
+        .toList();
+  }
+
+  Future<Map<String, dynamic>> sendMessageRequest({
+    required String receiverProfileId,
+    required String content,
+  }) =>
+      _post('/api/requests/message', {
+        'receiverProfileId': receiverProfileId,
+        'content': content,
+      });
+
+  Future<Map<String, dynamic>> respondToPendingRequest(
+    String requestId, {
+    required bool accept,
+  }) =>
+      _post('/api/requests/$requestId/respond', {
+        'action': accept ? 'accept' : 'decline',
+      });
+
   Future<Chat> createChatWithProfile(String profileId) async {
     final data = await _post('/api/chats', {
       'participantProfileId': profileId,
@@ -493,9 +523,9 @@ class ApiService {
     return Chat.fromJson(data as Map<String, dynamic>);
   }
 
-  Future<Chat> getOrCreateChat(String otherUserId) async {
+  Future<Chat> getOrCreateChat(String otherProfileId) async {
     final data =
-        await _post('/api/chats', {'participantId': otherUserId});
+        await _post('/api/chats', {'participantProfileId': otherProfileId});
     final payload = data['chat'] is Map<String, dynamic>
         ? data['chat'] as Map<String, dynamic>
         : data;
@@ -595,14 +625,15 @@ class ApiService {
   }
 
   /// Builds the WebSocket URL for a given chat, appending the JWT token.
-  Future<String> buildWsUrl(String chatId) async {
+  Future<String> buildWsUrl(String chatId, {String? profileId}) async {
     final token = await _secureKeys.getJwt();
     final deviceHash = await DeviceFingerprintService.getDeviceRateLimitHash();
     final base = AppConstants.apiBaseUrl
         .replaceFirst('https://', 'wss://')
         .replaceFirst('http://', 'ws://');
     final encoded = Uri.encodeComponent(token ?? '');
-    return '$base/api/ws/$chatId?token=$encoded&deviceHash=$deviceHash';
+    final profileParam = profileId != null ? '&profileId=$profileId' : '';
+    return '$base/api/ws/$chatId?token=$encoded$profileParam&deviceHash=$deviceHash';
   }
 
   Future<String> buildInboxWsUrl() async {

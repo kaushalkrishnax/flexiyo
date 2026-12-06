@@ -26,7 +26,7 @@ export type ViewPolicy = 'once' | 'twice' | 'unlimited';
 export interface MediaRow {
   id: string;
   chat_id: string;
-  sender_id: string;
+  sender_profile_id: string;
   kind: 'image' | 'voice';
   view_policy: ViewPolicy;
   size: number;
@@ -58,6 +58,8 @@ export interface JWTPayload {
 
 export interface AuthenticatedRequest extends Request {
   user: JWTPayload;
+  /** Active social identity; defaults to the account's primary profile. */
+  profileId: string;
 }
 
 export interface UserRow {
@@ -89,6 +91,8 @@ export interface PublicProfileDto {
   following_count: number;
   based_in: string | null;
   profile_number: number;
+  profile_type: 'user' | 'creator' | 'business';
+  is_private: boolean;
   created_at: number;
   updated_at: number;
   is_following?: boolean;
@@ -135,21 +139,31 @@ export interface PairingTokenRow {
 
 export interface ChatRow {
   id: string;
-  user_a_id: string;
-  user_b_id: string;
-  initiated_by_id: string | null;
-  request_status: 'pending' | 'accepted' | 'rejected';
+  profile_a_id: string;
+  profile_b_id: string;
+  initiated_by_profile_id: string | null;
   disappearing_timer: number;
   created_at: number;
   last_message_at: number | null;
-  last_message_sender_id: string | null;
+  last_message_sender_profile_id: string | null;
   key_epoch: number;
   key_rotation_required: number;
 }
 
+export interface PendingRequestRow {
+  id: string;
+  sender_id: string;
+  receiver_id: string;
+  type: 'message' | 'follow';
+  content: string | null;
+  is_approved: number;
+  is_declined: number;
+  created_at: number;
+}
+
 export interface ChatUserStateRow {
   chat_id: string;
-  user_id: string;
+  profile_id: string;
   unread_count: number;
   last_read_at: number | null;
   peer_seen_at: number | null;
@@ -158,17 +172,12 @@ export interface ChatUserStateRow {
 export interface MessageRow {
   id: string;
   chat_id: string;
-  sender_id: string;
+  sender_profile_id: string;
   sender_device_id?: number | null;
-  message_type: string;
+  type: string;
   reply_to_id: string | null;
-  version: number;
-  is_unsent: number;
   created_at: number;
   expires_at: number | null;
-  edited_at: number | null;
-  system_data: string | null;
-  reaction?: string | null;
   ciphertext: string | null;
   nonce: string | null;
   auth_tag: string | null;
@@ -182,18 +191,10 @@ export interface MessageRow {
 export interface MessageReactionRow {
   id: string;
   message_id: string;
-  chat_id: string;
-  user_id: string;
+  profile_id: string;
   emoji: string;
   created_at: number;
   updated_at: number;
-}
-
-export interface LocalDeletionRow {
-  id: string;
-  user_id: string;
-  message_id: string;
-  deleted_at: number;
 }
 
 export interface RegisterBody {

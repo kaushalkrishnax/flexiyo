@@ -1,9 +1,11 @@
 import 'dart:async';
 
+import 'package:flexiyo/core/theme.dart';
 import 'package:flexiyo/models/user_profile.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/services/media/network_media_cache.dart';
+import 'package:flexiyo/widgets/app_popup.dart';
 import 'package:flexiyo/widgets/media/cached_network_image.dart';
 import 'package:flexiyo/widgets/profile/banner_network_painter.dart';
 import 'package:flexiyo/widgets/profile/image_cropper_dialog.dart';
@@ -45,41 +47,201 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
   static const _presetPronouns = ['he', 'him', 'she', 'her', 'they', 'them'];
 
   static const List<String> _allCountries = [
-    'Afghanistan', 'Albania', 'Algeria', 'Andorra', 'Angola',
-    'Antigua and Barbuda', 'Argentina', 'Armenia', 'Australia', 'Austria',
-    'Azerbaijan', 'Bahamas', 'Bahrain', 'Bangladesh', 'Barbados', 'Belarus',
-    'Belgium', 'Belize', 'Benin', 'Bhutan', 'Bolivia',
-    'Bosnia and Herzegovina', 'Botswana', 'Brazil', 'Brunei', 'Bulgaria',
-    'Burkina Faso', 'Burundi', 'Cabo Verde', 'Cambodia', 'Cameroon', 'Canada',
-    'Central African Republic', 'Chad', 'Chile', 'China', 'Colombia', 'Comoros',
-    'Congo', 'Costa Rica', 'Croatia', 'Cuba', 'Cyprus', 'Czechia',
-    'Democratic Republic of the Congo', 'Denmark', 'Djibouti', 'Dominica',
-    'Dominican Republic', 'Ecuador', 'Egypt', 'El Salvador',
-    'Equatorial Guinea', 'Eritrea', 'Estonia', 'Eswatini', 'Ethiopia', 'Fiji',
-    'Finland', 'France', 'Gabon', 'Gambia', 'Georgia', 'Germany', 'Ghana',
-    'Greece', 'Grenada', 'Guatemala', 'Guinea', 'Guinea-Bissau', 'Guyana',
-    'Haiti', 'Honduras', 'Hungary', 'Iceland', 'India', 'Indonesia', 'Iran',
-    'Iraq', 'Ireland', 'Israel', 'Italy', 'Jamaica', 'Japan', 'Jordan',
-    'Kazakhstan', 'Kenya', 'Kiribati', 'Kuwait', 'Kyrgyzstan', 'Laos',
-    'Latvia', 'Lebanon', 'Lesotho', 'Liberia', 'Libya', 'Liechtenstein',
-    'Lithuania', 'Luxembourg', 'Madagascar', 'Malawi', 'Malaysia', 'Maldives',
-    'Mali', 'Malta', 'Marshall Islands', 'Mauritania', 'Mauritius', 'Mexico',
-    'Micronesia', 'Moldova', 'Monaco', 'Mongolia', 'Montenegro', 'Morocco',
-    'Mozambique', 'Myanmar', 'Namibia', 'Nauru', 'Nepal', 'Netherlands',
-    'New Zealand', 'Nicaragua', 'Niger', 'Nigeria', 'North Korea',
-    'North Macedonia', 'Norway', 'Oman', 'Pakistan', 'Palau', 'Palestine',
-    'Panama', 'Papua New Guinea', 'Paraguay', 'Peru', 'Philippines', 'Poland',
-    'Portugal', 'Qatar', 'Romania', 'Russia', 'Rwanda',
-    'Saint Kitts and Nevis', 'Saint Lucia', 'Saint Vincent and the Grenadines',
-    'Samoa', 'San Marino', 'Sao Tome and Principe', 'Saudi Arabia', 'Senegal',
-    'Serbia', 'Seychelles', 'Sierra Leone', 'Singapore', 'Slovakia', 'Slovenia',
-    'Solomon Islands', 'Somalia', 'South Africa', 'South Korea', 'South Sudan',
-    'Spain', 'Sri Lanka', 'Sudan', 'Suriname', 'Sweden', 'Switzerland', 'Syria',
-    'Taiwan', 'Tajikistan', 'Tanzania', 'Thailand', 'Timor-Leste', 'Togo',
-    'Tonga', 'Trinidad and Tobago', 'Tunisia', 'Turkey', 'Turkmenistan',
-    'Tuvalu', 'Uganda', 'Ukraine', 'United Arab Emirates', 'United Kingdom',
-    'United States', 'Uruguay', 'Uzbekistan', 'Vanuatu', 'Vatican City',
-    'Venezuela', 'Vietnam', 'Yemen', 'Zambia', 'Zimbabwe',
+    'Afghanistan',
+    'Albania',
+    'Algeria',
+    'Andorra',
+    'Angola',
+    'Antigua and Barbuda',
+    'Argentina',
+    'Armenia',
+    'Australia',
+    'Austria',
+    'Azerbaijan',
+    'Bahamas',
+    'Bahrain',
+    'Bangladesh',
+    'Barbados',
+    'Belarus',
+    'Belgium',
+    'Belize',
+    'Benin',
+    'Bhutan',
+    'Bolivia',
+    'Bosnia and Herzegovina',
+    'Botswana',
+    'Brazil',
+    'Brunei',
+    'Bulgaria',
+    'Burkina Faso',
+    'Burundi',
+    'Cabo Verde',
+    'Cambodia',
+    'Cameroon',
+    'Canada',
+    'Central African Republic',
+    'Chad',
+    'Chile',
+    'China',
+    'Colombia',
+    'Comoros',
+    'Congo',
+    'Costa Rica',
+    'Croatia',
+    'Cuba',
+    'Cyprus',
+    'Czechia',
+    'Democratic Republic of the Congo',
+    'Denmark',
+    'Djibouti',
+    'Dominica',
+    'Dominican Republic',
+    'Ecuador',
+    'Egypt',
+    'El Salvador',
+    'Equatorial Guinea',
+    'Eritrea',
+    'Estonia',
+    'Eswatini',
+    'Ethiopia',
+    'Fiji',
+    'Finland',
+    'France',
+    'Gabon',
+    'Gambia',
+    'Georgia',
+    'Germany',
+    'Ghana',
+    'Greece',
+    'Grenada',
+    'Guatemala',
+    'Guinea',
+    'Guinea-Bissau',
+    'Guyana',
+    'Haiti',
+    'Honduras',
+    'Hungary',
+    'Iceland',
+    'India',
+    'Indonesia',
+    'Iran',
+    'Iraq',
+    'Ireland',
+    'Israel',
+    'Italy',
+    'Jamaica',
+    'Japan',
+    'Jordan',
+    'Kazakhstan',
+    'Kenya',
+    'Kiribati',
+    'Kuwait',
+    'Kyrgyzstan',
+    'Laos',
+    'Latvia',
+    'Lebanon',
+    'Lesotho',
+    'Liberia',
+    'Libya',
+    'Liechtenstein',
+    'Lithuania',
+    'Luxembourg',
+    'Madagascar',
+    'Malawi',
+    'Malaysia',
+    'Maldives',
+    'Mali',
+    'Malta',
+    'Marshall Islands',
+    'Mauritania',
+    'Mauritius',
+    'Mexico',
+    'Micronesia',
+    'Moldova',
+    'Monaco',
+    'Mongolia',
+    'Montenegro',
+    'Morocco',
+    'Mozambique',
+    'Myanmar',
+    'Namibia',
+    'Nauru',
+    'Nepal',
+    'Netherlands',
+    'New Zealand',
+    'Nicaragua',
+    'Niger',
+    'Nigeria',
+    'North Korea',
+    'North Macedonia',
+    'Norway',
+    'Oman',
+    'Pakistan',
+    'Palau',
+    'Palestine',
+    'Panama',
+    'Papua New Guinea',
+    'Paraguay',
+    'Peru',
+    'Philippines',
+    'Poland',
+    'Portugal',
+    'Qatar',
+    'Romania',
+    'Russia',
+    'Rwanda',
+    'Saint Kitts and Nevis',
+    'Saint Lucia',
+    'Saint Vincent and the Grenadines',
+    'Samoa',
+    'San Marino',
+    'Sao Tome and Principe',
+    'Saudi Arabia',
+    'Senegal',
+    'Serbia',
+    'Seychelles',
+    'Sierra Leone',
+    'Singapore',
+    'Slovakia',
+    'Slovenia',
+    'Solomon Islands',
+    'Somalia',
+    'South Africa',
+    'South Korea',
+    'South Sudan',
+    'Spain',
+    'Sri Lanka',
+    'Sudan',
+    'Suriname',
+    'Sweden',
+    'Switzerland',
+    'Syria',
+    'Taiwan',
+    'Tajikistan',
+    'Tanzania',
+    'Thailand',
+    'Timor-Leste',
+    'Togo',
+    'Tonga',
+    'Trinidad and Tobago',
+    'Tunisia',
+    'Turkey',
+    'Turkmenistan',
+    'Tuvalu',
+    'Uganda',
+    'Ukraine',
+    'United Arab Emirates',
+    'United Kingdom',
+    'United States',
+    'Uruguay',
+    'Uzbekistan',
+    'Vanuatu',
+    'Vatican City',
+    'Venezuela',
+    'Vietnam',
+    'Yemen',
+    'Zambia',
+    'Zimbabwe',
   ];
 
   List<String> get _filteredCountries {
@@ -161,12 +323,11 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     });
     _usernameDebounce = Timer(const Duration(milliseconds: 350), () async {
       try {
-        final res = await ref
-            .read(apiServiceProvider)
-            .checkProfileUsernameAvailable(
-              handle,
-              excludeProfileId: _profile.id,
-            );
+        final res =
+            await ref.read(apiServiceProvider).checkProfileUsernameAvailable(
+                  handle,
+                  excludeProfileId: _profile.id,
+                );
         if (!mounted || _usernameCtrl.text.trim() != handle) return;
         setState(() {
           _checkingUsername = false;
@@ -233,8 +394,81 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     }
   }
 
+  bool get _hasUnsavedChanges {
+    if (_usernameCtrl.text.trim() != widget.profile.username) return true;
+    if (_nameCtrl.text.trim() != (widget.profile.name ?? '')) return true;
+    if (_workCtrl.text.trim() != (widget.profile.bioWork ?? '')) return true;
+    if (_bioCtrl.text.trim() != (widget.profile.bioText ?? '')) return true;
+    if (_basedInCtrl.text.trim() != (widget.profile.basedIn ?? '')) return true;
+
+    final originalPronouns = widget.profile.pronouns ?? const <String>[];
+    if (_pronouns.length != originalPronouns.length ||
+        !_pronouns.toSet().containsAll(originalPronouns)) {
+      return true;
+    }
+
+    final originalLinks = widget.profile.bioLinks ?? const <BioLink>[];
+    final draftLinks = <BioLink>[];
+    for (final c in _linkCtrls) {
+      final label = c.label.text.trim();
+      final url = c.url.text.trim();
+      if (label.isEmpty && url.isEmpty) continue;
+      draftLinks.add(BioLink(label: label, url: url));
+    }
+    if (draftLinks.length != originalLinks.length) return true;
+    for (var i = 0; i < draftLinks.length; i++) {
+      if (draftLinks[i].label != originalLinks[i].label ||
+          draftLinks[i].url != originalLinks[i].url) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  bool get _canSave => !_saving && _usernameAvailable && !_checkingUsername;
+
+  Future<void> _confirmDiscardOrSave() async {
+    final discard = await showAppPopup<bool>(
+      context: context,
+      maxWidth: 400,
+      builder: (ctx) => AppPopup(
+        title: 'Discard changes?',
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Discard'),
+          ),
+          FilledButton(
+            onPressed: _canSave
+                ? () {
+                    Navigator.of(ctx).pop(false);
+                    _save();
+                  }
+                : null,
+            child: _saving
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Text('Save'),
+          ),
+        ],
+        child: const Padding(
+          padding: EdgeInsets.symmetric(horizontal: FlexiyoSpacing.s20),
+          child: Text(
+            'You have unsaved changes to your profile. Discard them?',
+          ),
+        ),
+      ),
+    );
+    if (discard == true && mounted) {
+      Navigator.of(context).pop();
+    }
+  }
+
   Future<void> _save() async {
-    if (_saving || !_usernameAvailable || _checkingUsername) return;
+    if (!_canSave) return;
     final links = <Map<String, String>>[];
     for (final c in _linkCtrls) {
       final label = c.label.text.trim();
@@ -287,292 +521,297 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final filtered = _filteredCountries;
 
-    return Scaffold(
-      backgroundColor: isDark ? const Color(0xFF0A1017) : null,
-      appBar: AppBar(
+    return PopScope(
+      canPop: !_hasUnsavedChanges,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _confirmDiscardOrSave();
+      },
+      child: Scaffold(
         backgroundColor: isDark ? const Color(0xFF0A1017) : null,
-        title: const Text('Edit Profile'),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: FilledButton(
-              onPressed: _saving || !_usernameAvailable || _checkingUsername
-                  ? null
-                  : _save,
-              child: _saving
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Text('Save'),
+        appBar: AppBar(
+          backgroundColor: isDark ? const Color(0xFF0A1017) : null,
+          title: const Text('Edit Profile'),
+          actions: [
+            Padding(
+              padding: const EdgeInsets.only(right: 12),
+              child: FilledButton(
+                onPressed: _canSave ? _save : null,
+                child: _saving
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Text('Save'),
+              ),
             ),
-          ),
-        ],
-      ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 640),
-          child: ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              SizedBox(
-                height: 130,
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(16),
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      if (_profile.bannerUrl != null &&
-                          _profile.bannerUrl!.isNotEmpty)
-                        CachedNetworkImageView(
-                          url: _profile.bannerUrl!,
-                          fit: BoxFit.cover,
-                          ttl: NetworkMediaCache.profileTtl,
-                          refreshOnManualReload: true,
-                          placeholder: const BannerNetworkFallback(),
-                          errorWidget: const BannerNetworkFallback(),
-                        )
-                      else
-                        const BannerNetworkFallback(),
-                      Container(color: Colors.black38),
-                      Center(
-                        child: OutlinedButton.icon(
-                          onPressed: _uploadingBanner
-                              ? null
-                              : () => _pickAndUploadImage(isAvatar: false),
-                          icon: _uploadingBanner
-                              ? const SizedBox(
-                                  width: 14,
-                                  height: 14,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : const Icon(Icons.photo_camera, size: 18),
-                          label: const Text('Change Banner (3:1)'),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: Colors.white,
-                            side: const BorderSide(color: Colors.white54),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 16),
-              Row(
-                children: [
-                  ProfileAvatarImage(
-                    username: _profile.username,
-                    avatarUrl: _profile.avatarUrl,
-                    radius: 36,
-                  ),
-                  const SizedBox(width: 16),
-                  OutlinedButton.icon(
-                    onPressed: _uploadingAvatar
-                        ? null
-                        : () => _pickAndUploadImage(isAvatar: true),
-                    icon: _uploadingAvatar
-                        ? const SizedBox(
-                            width: 14,
-                            height: 14,
-                            child: CircularProgressIndicator(strokeWidth: 2),
+          ],
+        ),
+        body: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 640),
+            child: ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                SizedBox(
+                  height: 130,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(16),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        if (_profile.bannerUrl != null &&
+                            _profile.bannerUrl!.isNotEmpty)
+                          CachedNetworkImageView(
+                            url: _profile.bannerUrl!,
+                            fit: BoxFit.cover,
+                            ttl: NetworkMediaCache.profileTtl,
+                            refreshOnManualReload: true,
+                            placeholder: const BannerNetworkFallback(),
+                            errorWidget: const BannerNetworkFallback(),
                           )
-                        : const Icon(Icons.face_retouching_natural, size: 18),
-                    label: const Text('Change Avatar (1:1)'),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 20),
-              TextField(
-                controller: _usernameCtrl,
-                decoration: InputDecoration(
-                  labelText: 'Username',
-                  prefixText: '@',
-                  helperText: _checkingUsername
-                      ? 'Checking availability...'
-                      : (_usernameAvailable ? _usernameStatus : null),
-                  errorText: _usernameAvailable ? null : _usernameStatus,
-                ),
-              ),
-              const SizedBox(height: 14),
-              TextField(
-                controller: _nameCtrl,
-                decoration: const InputDecoration(labelText: 'Name'),
-              ),
-              const SizedBox(height: 14),
-              TextField(
-                controller: _workCtrl,
-                decoration: const InputDecoration(labelText: 'Work'),
-              ),
-              const SizedBox(height: 14),
-              TextField(
-                controller: _bioCtrl,
-                maxLines: 3,
-                maxLength: 500,
-                decoration: const InputDecoration(labelText: 'Bio'),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                'Pronouns',
-                style: TextStyle(
-                  color: isDark ? Colors.white70 : Colors.black87,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                children: _presetPronouns.map((p) {
-                  final selected = _pronouns.contains(p);
-                  return FilterChip(
-                    label: Text(p),
-                    selected: selected,
-                    onSelected: (val) {
-                      setState(() {
-                        if (val && _pronouns.length < 5) {
-                          _pronouns.add(p);
-                        } else {
-                          _pronouns.remove(p);
-                        }
-                      });
-                    },
-                  );
-                }).toList(),
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: _basedInCtrl,
-                focusNode: _basedInFocus,
-                onChanged: (_) => setState(() => _showCountryDropdown = true),
-                decoration: InputDecoration(
-                  labelText: 'Based In',
-                  hintText: 'Search country...',
-                  suffixIcon: _basedInCtrl.text.isNotEmpty
-                      ? IconButton(
-                          icon: const Icon(Icons.clear, size: 18),
-                          onPressed: () {
-                            setState(() {
-                              _basedInCtrl.clear();
-                              _showCountryDropdown = true;
-                            });
-                          },
-                        )
-                      : const Icon(Icons.search, size: 18),
-                ),
-              ),
-              if (_showCountryDropdown && filtered.isNotEmpty)
-                Container(
-                  height: 200,
-                  margin: const EdgeInsets.only(top: 6),
-                  decoration: BoxDecoration(
-                    color: isDark
-                        ? const Color(0xFF171A1F)
-                        : const Color(0xFFF1F5F9),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: isDark ? Colors.white12 : Colors.black12,
-                    ),
-                  ),
-                  child: ListView.builder(
-                    itemCount: filtered.length,
-                    itemExtent: 44,
-                    itemBuilder: (context, index) {
-                      final country = filtered[index];
-                      return InkWell(
-                        onTap: () {
-                          setState(() {
-                            _basedInCtrl.text = country;
-                            _showCountryDropdown = false;
-                          });
-                          _basedInFocus.unfocus();
-                        },
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            child: Text(
-                              country,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                        else
+                          const BannerNetworkFallback(),
+                        Container(color: Colors.black38),
+                        Center(
+                          child: OutlinedButton.icon(
+                            onPressed: _uploadingBanner
+                                ? null
+                                : () => _pickAndUploadImage(isAvatar: false),
+                            icon: _uploadingBanner
+                                ? const SizedBox(
+                                    width: 14,
+                                    height: 14,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Icon(Icons.photo_camera, size: 18),
+                            label: const Text('Change Banner (3:1)'),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: Colors.white,
+                              side: const BorderSide(color: Colors.white54),
                             ),
                           ),
                         ),
-                      );
-                    },
-                  ),
-                ),
-              const SizedBox(height: 20),
-              Row(
-                children: [
-                  Text(
-                    'Bio Links',
-                    style: TextStyle(
-                      color: isDark ? Colors.white70 : Colors.black87,
-                      fontWeight: FontWeight.w600,
+                      ],
                     ),
                   ),
-                  const Spacer(),
-                  TextButton.icon(
-                    onPressed: _linkCtrls.length >= 5
-                        ? null
-                        : () {
-                            setState(() {
-                              _linkCtrls.add(
-                                _LinkControllers(
-                                  label: TextEditingController(),
-                                  url: TextEditingController(),
-                                ),
-                              );
-                            });
-                          },
-                    icon: const Icon(Icons.add, size: 18),
-                    label: const Text('Add Link'),
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    ProfileAvatarImage(
+                      username: _profile.username,
+                      avatarUrl: _profile.avatarUrl,
+                      radius: 36,
+                    ),
+                    const SizedBox(width: 16),
+                    OutlinedButton.icon(
+                      onPressed: _uploadingAvatar
+                          ? null
+                          : () => _pickAndUploadImage(isAvatar: true),
+                      icon: _uploadingAvatar
+                          ? const SizedBox(
+                              width: 14,
+                              height: 14,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.face_retouching_natural, size: 18),
+                      label: const Text('Change Avatar (1:1)'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 20),
+                TextField(
+                  controller: _usernameCtrl,
+                  decoration: InputDecoration(
+                    labelText: 'Username',
+                    prefixText: '@',
+                    helperText: _checkingUsername
+                        ? 'Checking availability...'
+                        : (_usernameAvailable ? _usernameStatus : null),
+                    errorText: _usernameAvailable ? null : _usernameStatus,
                   ),
-                ],
-              ),
-              ..._linkCtrls.asMap().entries.map((entry) {
-                final i = entry.key;
-                final c = entry.value;
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 10),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        flex: 2,
-                        child: TextField(
-                          controller: c.label,
-                          decoration: const InputDecoration(labelText: 'Label'),
-                        ),
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: _nameCtrl,
+                  decoration: const InputDecoration(labelText: 'Name'),
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: _workCtrl,
+                  decoration: const InputDecoration(labelText: 'Work'),
+                ),
+                const SizedBox(height: 14),
+                TextField(
+                  controller: _bioCtrl,
+                  maxLines: 3,
+                  maxLength: 500,
+                  decoration: const InputDecoration(labelText: 'Bio'),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  'Pronouns',
+                  style: TextStyle(
+                    color: isDark ? Colors.white70 : Colors.black87,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: _presetPronouns.map((p) {
+                    final selected = _pronouns.contains(p);
+                    return FilterChip(
+                      label: Text(p),
+                      selected: selected,
+                      onSelected: (val) {
+                        setState(() {
+                          if (val && _pronouns.length < 5) {
+                            _pronouns.add(p);
+                          } else {
+                            _pronouns.remove(p);
+                          }
+                        });
+                      },
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 16),
+                TextField(
+                  controller: _basedInCtrl,
+                  focusNode: _basedInFocus,
+                  onChanged: (_) => setState(() => _showCountryDropdown = true),
+                  decoration: InputDecoration(
+                    labelText: 'Based In',
+                    hintText: 'Search country...',
+                    suffixIcon: _basedInCtrl.text.isNotEmpty
+                        ? IconButton(
+                            icon: const Icon(Icons.clear, size: 18),
+                            onPressed: () {
+                              setState(() {
+                                _basedInCtrl.clear();
+                                _showCountryDropdown = true;
+                              });
+                            },
+                          )
+                        : const Icon(Icons.search, size: 18),
+                  ),
+                ),
+                if (_showCountryDropdown && filtered.isNotEmpty)
+                  Container(
+                    height: 200,
+                    margin: const EdgeInsets.only(top: 6),
+                    decoration: BoxDecoration(
+                      color: isDark
+                          ? const Color(0xFF171A1F)
+                          : const Color(0xFFF1F5F9),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: isDark ? Colors.white12 : Colors.black12,
                       ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        flex: 3,
-                        child: TextField(
-                          controller: c.url,
-                          decoration: const InputDecoration(
-                            labelText: 'URL',
-                            hintText: 'https://...',
+                    ),
+                    child: ListView.builder(
+                      itemCount: filtered.length,
+                      itemExtent: 44,
+                      itemBuilder: (context, index) {
+                        final country = filtered[index];
+                        return InkWell(
+                          onTap: () {
+                            setState(() {
+                              _basedInCtrl.text = country;
+                              _showCountryDropdown = false;
+                            });
+                            _basedInFocus.unfocus();
+                          },
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 16),
+                            child: Align(
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                country,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                const SizedBox(height: 20),
+                Row(
+                  children: [
+                    Text(
+                      'Bio Links',
+                      style: TextStyle(
+                        color: isDark ? Colors.white70 : Colors.black87,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const Spacer(),
+                    TextButton.icon(
+                      onPressed: _linkCtrls.length >= 5
+                          ? null
+                          : () {
+                              setState(() {
+                                _linkCtrls.add(
+                                  _LinkControllers(
+                                    label: TextEditingController(),
+                                    url: TextEditingController(),
+                                  ),
+                                );
+                              });
+                            },
+                      icon: const Icon(Icons.add, size: 18),
+                      label: const Text('Add Link'),
+                    ),
+                  ],
+                ),
+                ..._linkCtrls.asMap().entries.map((entry) {
+                  final i = entry.key;
+                  final c = entry.value;
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          flex: 2,
+                          child: TextField(
+                            controller: c.label,
+                            decoration:
+                                const InputDecoration(labelText: 'Label'),
                           ),
                         ),
-                      ),
-                      IconButton(
-                        icon: const Icon(Icons.delete_outline, size: 20),
-                        onPressed: () {
-                          setState(() {
-                            _linkCtrls.removeAt(i).dispose();
-                          });
-                        },
-                      ),
-                    ],
-                  ),
-                );
-              }),
-              const SizedBox(height: 32),
-            ],
+                        const SizedBox(width: 8),
+                        Expanded(
+                          flex: 3,
+                          child: TextField(
+                            controller: c.url,
+                            decoration: const InputDecoration(
+                              labelText: 'URL',
+                              hintText: 'https://...',
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.delete_outline, size: 20),
+                          onPressed: () {
+                            setState(() {
+                              _linkCtrls.removeAt(i).dispose();
+                            });
+                          },
+                        ),
+                      ],
+                    ),
+                  );
+                }),
+                const SizedBox(height: 32),
+              ],
+            ),
           ),
         ),
       ),

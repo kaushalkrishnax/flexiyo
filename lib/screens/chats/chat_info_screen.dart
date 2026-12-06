@@ -399,7 +399,7 @@ class _ChatInfoScreenState extends ConsumerState<ChatInfoScreen> {
         ),
       );
     }
-    final myUserId = ref.read(authProvider).user?.id ?? '';
+    final myProfileId = ref.read(authProvider).activeProfileId ?? '';
     return GridView.builder(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
@@ -414,7 +414,7 @@ class _ChatInfoScreenState extends ConsumerState<ChatInfoScreen> {
         final m = mediaMessages[index];
         return _SharedMediaTile(
           message: m,
-          isMine: m.senderId == myUserId,
+          isMine: m.senderId == myProfileId,
         );
       },
     );

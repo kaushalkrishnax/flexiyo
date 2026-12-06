@@ -19,6 +19,7 @@ class MessageContextOverlay {
     required Rect bubbleRect,
     required Rect messagesAreaBounds,
     required VoidCallback onReply,
+    VoidCallback? onEdit,
     VoidCallback? onCopy,
     VoidCallback? onPin,
     VoidCallback? onUnsend,
@@ -41,6 +42,7 @@ class MessageContextOverlay {
             currentReaction: currentReaction,
             bubbleRect: bubbleRect,
             bounds: messagesAreaBounds,
+            onEditAvailable: onEdit != null,
             onCopyAvailable: onCopy != null,
             onUnsendAvailable: onUnsend != null,
           );
@@ -73,6 +75,8 @@ class MessageContextOverlay {
       switch (action.menuId) {
         case 'reply':
           onReply();
+        case 'edit':
+          onEdit?.call();
         case 'copy':
           onCopy?.call();
         case 'pin':
@@ -102,6 +106,7 @@ class _MessageOverlayBody extends StatelessWidget {
     required this.currentReaction,
     required this.bubbleRect,
     required this.bounds,
+    required this.onEditAvailable,
     required this.onCopyAvailable,
     required this.onUnsendAvailable,
   });
@@ -111,6 +116,7 @@ class _MessageOverlayBody extends StatelessWidget {
   final String? currentReaction;
   final Rect bubbleRect;
   final Rect bounds;
+  final bool onEditAvailable;
   final bool onCopyAvailable;
   final bool onUnsendAvailable;
 
@@ -133,6 +139,12 @@ class _MessageOverlayBody extends StatelessWidget {
         label: 'Reply',
         icon: HugeIcons.strokeRoundedReply,
       ),
+      if (onEditAvailable)
+        const FlexiyoContextMenuItem(
+          id: 'edit',
+          label: 'Edit',
+          icon: HugeIcons.strokeRoundedEdit03,
+        ),
       if (onCopyAvailable)
         const FlexiyoContextMenuItem(
           id: 'copy',

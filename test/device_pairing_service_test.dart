@@ -115,7 +115,7 @@ class _FakePairingApi extends ApiService {
     return const [
       Chat(
         id: 'chat-1',
-        otherUserId: 'bbbbbbbb-bbbb-4bbb-9bbb-bbbbbbbbbbbb',
+        otherProfileId: 'bbbbbbbb-bbbb-4bbb-9bbb-bbbbbbbbbbbb',
         otherUsername: 'bob',
         disappearingTimer: 0,
       ),

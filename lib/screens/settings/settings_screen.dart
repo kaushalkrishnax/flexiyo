@@ -1,9 +1,12 @@
+import 'package:flexiyo/core/theme.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/providers/notification_settings_provider.dart';
 import 'package:flexiyo/providers/theme_provider.dart';
 import 'package:flexiyo/providers/update_provider.dart';
+import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/services/cutout/cutout_model_manager.dart';
 import 'package:flexiyo/services/cutout/edge_sam_service.dart';
+import 'package:flexiyo/widgets/app_popup.dart';
 import 'package:flexiyo/widgets/confirm_popup.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -111,6 +114,79 @@ class SettingsScreen extends ConsumerWidget {
               onTap: () => _showThemeDialog(context, ref, themeMode),
             ),
             const Divider(),
+            if (authState.activeProfile != null) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                child: Text(
+                  'Profile',
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        color: Theme.of(context).colorScheme.primary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                ),
+              ),
+              ListTile(
+                leading: const HugeIcon(icon: HugeIcons.strokeRoundedUser),
+                title: const Text('Profile type'),
+                trailing: DropdownButton<String>(
+                  value: authState.activeProfile!.profileType,
+                  underline: const SizedBox.shrink(),
+                  items: const [
+                    DropdownMenuItem(value: 'user', child: Text('User')),
+                    DropdownMenuItem(value: 'creator', child: Text('Creator')),
+                    DropdownMenuItem(
+                        value: 'business', child: Text('Business')),
+                  ],
+                  onChanged: (value) async {
+                    if (value == null) return;
+                    final profile = authState.activeProfile;
+                    if (profile == null) return;
+                    try {
+                      final updated = await ref
+                          .read(apiServiceProvider)
+                          .updateProfile(profile.id, {'profile_type': value});
+                      ref
+                          .read(authProvider.notifier)
+                          .updateCachedProfile(updated);
+                    } catch (e) {
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text(e.toString())),
+                        );
+                      }
+                    }
+                  },
+                ),
+              ),
+              SwitchListTile(
+                secondary:
+                    const HugeIcon(icon: HugeIcons.strokeRoundedLockKey),
+                title: const Text('Private Account'),
+                subtitle: const Text(
+                  'Only approved followers can message you',
+                ),
+                value: authState.activeProfile!.isPrivate,
+                onChanged: (value) async {
+                  final profile = authState.activeProfile;
+                  if (profile == null) return;
+                  try {
+                    final updated = await ref
+                        .read(apiServiceProvider)
+                        .updateProfile(profile.id, {'is_private': value});
+                    ref
+                        .read(authProvider.notifier)
+                        .updateCachedProfile(updated);
+                  } catch (e) {
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(e.toString())),
+                      );
+                    }
+                  }
+                },
+              ),
+              const Divider(),
+            ],
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
               child: Text(
@@ -255,17 +331,25 @@ class SettingsScreen extends ConsumerWidget {
     WidgetRef ref,
     ThemeMode currentMode,
   ) {
-    showDialog(
+    showAppPopup<void>(
       context: context,
-      builder: (context) {
-        return AlertDialog(
-          title: const Text('Choose theme'),
-          content: RadioGroup<ThemeMode>(
+      maxWidth: 380,
+      builder: (ctx) => AppPopup(
+        title: 'Choose theme',
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+        ],
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: FlexiyoSpacing.s12),
+          child: RadioGroup<ThemeMode>(
             groupValue: currentMode,
             onChanged: (mode) {
               if (mode != null) {
                 ref.read(themeModeProvider.notifier).setThemeMode(mode);
-                Navigator.of(context).pop();
+                Navigator.of(ctx).pop();
               }
             },
             child: const Column(
@@ -286,14 +370,8 @@ class SettingsScreen extends ConsumerWidget {
               ],
             ),
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('Cancel'),
-            ),
-          ],
-        );
-      },
+        ),
+      ),
     );
   }
 

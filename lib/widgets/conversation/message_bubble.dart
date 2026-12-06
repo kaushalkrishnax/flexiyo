@@ -220,7 +220,7 @@ class MessageBubble extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final screenWidth = MediaQuery.sizeOf(context).width;
 
-    final verticalPad = isLast ? 4.0 : 4.0;
+    final verticalPad = isLast ? 10.0 : 4.0;
 
     final isMediaMessage = message.isMedia;
     final gifRef = message.gifRef;
@@ -260,11 +260,6 @@ class MessageBubble extends StatelessWidget {
     final textColor = isMine
         ? Colors.white
         : (isDark ? Colors.white : const Color(0xFF000B13));
-    final metaColor = isTransparentVisual
-        ? Colors.grey[400]
-        : isMine
-            ? Colors.white.withValues(alpha: 0.7)
-            : Colors.grey[500];
 
     // Per-message times and delivery ticks are intentionally not shown in the
     // bubble; times surface via the slide-to-reveal gesture instead.
@@ -398,10 +393,11 @@ class MessageBubble extends StatelessWidget {
                         if (message.isEdited)
                           Text(
                             'Edited',
-                            style: Theme.of(context)
-                                .textTheme
-                                .labelSmall
-                                ?.copyWith(color: metaColor),
+                            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                                  color: isMine || isDark
+                                      ? Colors.white.withValues(alpha: 0.55)
+                                      : Colors.black.withValues(alpha: 0.42),
+                                ),
                           ),
                         if (message.isEdited && showFailed)
                           const SizedBox(width: 5),
@@ -750,7 +746,7 @@ class _BubbleRow extends StatelessWidget {
         left: 8,
         right: isMine ? 4 : 8,
         top: verticalPad / 2,
-        bottom: verticalPad / 2 + 16.0,
+        bottom: verticalPad / 2 + (hasReaction ? 16.0 : 0.0),
       ),
       child: rowContent,
     );

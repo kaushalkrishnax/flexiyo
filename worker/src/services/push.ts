@@ -1,5 +1,6 @@
 import type { Env } from '../types.js';
 import { getSqlDb, type SqlDatabase } from '../database/turso.js';
+import { profileUserId } from './profileIdentity.js';
 
 export const MAX_PUSH_TOKENS_PER_USER = 10;
 
@@ -363,8 +364,8 @@ function formatMessagePushBody(unreadCount: number): string {
 export async function sendMessagePush(
   env: Env,
   params: {
-    senderId: string;
-    recipientId: string;
+    senderProfileId: string;
+    recipientProfileId: string;
     chatId: string;
     recipientHasActiveSocket: boolean;
   },
@@ -373,11 +374,16 @@ export async function sendMessagePush(
   // even while the OS holds the WebSocket briefly open.
   try {
     const db = getSqlDb(env);
+    const recipientUserId = await profileUserId(db, params.recipientProfileId);
+    if (!recipientUserId) return;
+
     const recipient = await db
-      .prepare('SELECT notif_receive FROM users WHERE id = ? LIMIT 1')
-      .bind(params.recipientId)
-      .first<{ notif_receive: string | null }>();
-    const receiveMode = recipient?.notif_receive ?? 'everyone';
+      .prepare(
+        'SELECT push_recieve FROM push_tokens WHERE user_id = ? ORDER BY updated_at DESC LIMIT 1',
+      )
+      .bind(recipientUserId)
+      .first<{ push_recieve: string | null }>();
+    const receiveMode = recipient?.push_recieve ?? 'everyone';
     if (receiveMode === 'disabled') return;
 
     if (receiveMode === 'followers') {
@@ -385,42 +391,37 @@ export async function sendMessagePush(
         .prepare(
           `SELECT 1 AS ok
            FROM followers f
-           JOIN user_profiles sp ON sp.id = f.follower_profile_id
-           JOIN user_profiles rp ON rp.id = f.following_profile_id
-           WHERE sp.user_id = ? AND rp.user_id = ?
+           WHERE f.follower_profile_id = ? AND f.following_profile_id = ?
            LIMIT 1`,
         )
-        .bind(params.senderId, params.recipientId)
+        .bind(params.senderProfileId, params.recipientProfileId)
         .first<{ ok: number }>();
       if (!isFollower) return;
     }
 
     const [sender, unreadRow] = await Promise.all([
       db
-        .prepare(
-          'SELECT username FROM user_profiles WHERE user_id = ? AND profile_number = 1 LIMIT 1',
-        )
-        .bind(params.senderId)
+        .prepare('SELECT username FROM user_profiles WHERE id = ? LIMIT 1')
+        .bind(params.senderProfileId)
         .first<{ username: string }>(),
       db
         .prepare(
           `SELECT COUNT(*) AS cnt
            FROM messages m
            LEFT JOIN chat_user_state s
-             ON s.chat_id = m.chat_id AND s.user_id = ?
+             ON s.chat_id = m.chat_id AND s.profile_id = ?
            WHERE m.chat_id = ?
-             AND m.sender_id = ?
-             AND m.is_unsent = 0
+             AND m.sender_profile_id = ?
              AND m.created_at > COALESCE(s.last_read_at, 0)`,
         )
-        .bind(params.recipientId, params.chatId, params.senderId)
+        .bind(params.recipientProfileId, params.chatId, params.senderProfileId)
         .first<{ cnt: number }>(),
     ]);
 
     const unreadCount = Number(unreadRow?.cnt ?? 1);
     const body = formatMessagePushBody(unreadCount);
 
-    await sendPushToUser(env, params.recipientId, {
+    await sendPushToUser(env, recipientUserId, {
       title: sender?.username ?? 'New message',
       body,
       tag: params.chatId,
@@ -432,5 +433,58 @@ export async function sendMessagePush(
     });
   } catch (error) {
     console.error('Message push dispatch failed', error);
+  }
+}
+
+export async function sendRequestPush(
+  env: Env,
+  params: {
+    senderProfileId: string;
+    receiverProfileId: string;
+    requestId: string;
+    requestType: 'follow' | 'message';
+  },
+): Promise<void> {
+  try {
+    const db = getSqlDb(env);
+    const recipientUserId = await profileUserId(db, params.receiverProfileId);
+    if (!recipientUserId) return;
+
+    const recipient = await db
+      .prepare(
+        'SELECT push_recieve FROM push_tokens WHERE user_id = ? ORDER BY updated_at DESC LIMIT 1',
+      )
+      .bind(recipientUserId)
+      .first<{ push_recieve: string | null }>();
+    const receiveMode = recipient?.push_recieve ?? 'everyone';
+    if (receiveMode === 'disabled') return;
+
+    const sender = await db
+      .prepare('SELECT username, name FROM user_profiles WHERE id = ? LIMIT 1')
+      .bind(params.senderProfileId)
+      .first<{ username: string; name: string | null }>();
+    const displayName =
+      sender?.name && sender.name.trim().length > 0
+        ? sender.name.trim()
+        : (sender?.username ?? 'Someone');
+    const actionVerb =
+      params.requestType === 'follow' ? 'follow' : 'message';
+
+    await sendPushToUser(env, recipientUserId, {
+      title: displayName,
+      body: `${displayName} has requested to ${actionVerb} you`,
+      tag: `request:${params.requestId}`,
+      data: {
+        type:
+          params.requestType === 'follow'
+            ? 'follow_request'
+            : 'message_request',
+        requestId: params.requestId,
+        senderId: params.senderProfileId,
+        actions: JSON.stringify(['Accept', 'Decline']),
+      },
+    });
+  } catch (error) {
+    console.error('Request push dispatch failed', error);
   }
 }

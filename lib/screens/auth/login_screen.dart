@@ -2,6 +2,7 @@ import 'package:flexiyo/core/exceptions.dart';
 import 'package:flexiyo/core/theme.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/services/google_auth_service.dart';
+import 'package:flexiyo/widgets/app_popup.dart';
 import 'package:flexiyo/widgets/auth/auth_background.dart';
 import 'package:flexiyo/widgets/auth/auth_text_field.dart';
 import 'package:flexiyo/widgets/google_sign_in/google_sign_in_button.dart';
@@ -151,36 +152,38 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   }
 
   void _showForgotPasswordDialog() {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    showDialog(
+    showAppPopup<void>(
       context: context,
-      builder: (context) => AlertDialog(
-        backgroundColor: isDark ? AppTheme.bgDarkElevated : Colors.white,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Text(
-          'Account Recovery',
-          style: TextStyle(
-            color: isDark ? Colors.white : const Color(0xFF18181B),
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        content: Text(
-          'Flexiyo uses zero-knowledge encryption. If you previously linked an email address during signup, you can recover your account via your email.\n\nOtherwise, for security reasons, end-to-end encrypted accounts cannot be recovered without your password or device keys.',
-          style: TextStyle(
-            color: isDark ? Colors.white70 : Colors.black87,
-            fontSize: 14,
-            height: 1.4,
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('OK',
+      maxWidth: 420,
+      builder: (ctx) {
+        final cs = Theme.of(ctx).colorScheme;
+        return AppPopup(
+          title: 'Account Recovery',
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text(
+                'OK',
                 style: TextStyle(
-                    color: AppTheme.primary, fontWeight: FontWeight.bold)),
+                  color: AppTheme.primary,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ],
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: FlexiyoSpacing.s20),
+            child: Text(
+              'Flexiyo uses zero-knowledge encryption. If you previously linked an email address during signup, you can recover your account via your email.\n\nOtherwise, for security reasons, end-to-end encrypted accounts cannot be recovered without your password or device keys.',
+              style: TextStyle(
+                color: cs.onSurfaceVariant,
+                fontSize: 14,
+                height: 1.4,
+              ),
+            ),
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 

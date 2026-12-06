@@ -14,7 +14,7 @@ void main() {
       'unreadCount': 2,
     });
 
-    expect(chat.otherUserId, 'bob-id');
+    expect(chat.otherProfileId, 'bob-id');
     expect(chat.otherUsername, 'bob');
     expect(chat.disappearingTimer, 60);
     expect(chat.unreadCount, 2);

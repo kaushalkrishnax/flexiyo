@@ -420,11 +420,14 @@ class MediaService {
   }
 
   /// Decrypted media for players that consume a path; fetches if missing.
+  /// View-limited media is written to a throwaway file so the player can read
+  /// it, then purged by the caller after playback.
   Future<MediaCacheFile> ensureCachedFile(MediaRef ref) async {
     final suffix = ref.kind == MediaKind.voice ? 'm4a' : 'img';
     final cache = await getCacheFile(ref.id, suffix);
     if (await cache.exists() && await cache.length() > 0) return cache;
-    await fetchAndDecrypt(ref, useCache: false);
+    final bytes = await fetchAndDecrypt(ref, useCache: false);
+    await cache.writeAsBytes(bytes, flush: true);
     return cache;
   }
 }

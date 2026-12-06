@@ -64,12 +64,12 @@
 
 Building on `v1.0.5-beta.2` (iTunes music picker & `FYMUS` Vinyl Music Cards, AI-moderated R2 custom sticker cutouts, unified `user_limits` / `user_sessions`, and inbox/web routing polish) and `v1.0.5-beta.1` (KLIPY stickers, EdgeSAM cutouts, message effects, and split-pane layout):
 
-- **Multi-Profile System (`user_profiles` & `followers`):** Create and switch between multiple profiles per user (`profile_number`), with case-insensitive handle checks, `bio_work`, searchable all-countries `based_in`, inline pronouns, `bio_links`, and atomic follower/following counts. Public profile endpoints strictly omit `user_id` and `users` columns.
-- **Apple Glass Profile UI & Media Croppers:** Translucent dark/light frosted glass profile card centered over the banner edge with `104px` avatar, `Posts` / `Followers` / `Following` lists, `Follow` / `Follow Back` / `Following` + `Message` actions, and client-side 1:1 avatar & 3:1 banner WebP croppers with Workers AI safety checks and R2 storage.
-- **Chat Info Page & Shared Media/Links:** Tap a chat header to open the Chat Info screen with `Profile`, `Mute/Unmute`, `Options`, `Disappearing messages`, a 3-column **Shared Media** photo grid, and **Shared Links** cards; tapping the header avatar jumps straight to the profile.
-- **Clickable Links & OG Metadata Previews:** Links (with or without `https://`) are bolded in chat bubbles and open in the browser, with background Open Graph cover/title/description cards rendered above the bubble.
-- **Unified `FlexiyoContextMenu` & People Search:** Replicated dark/light context menu with destructive red states across profile 3-dot, message long-press, inbox, and requests menus, plus a single **People** search section with quick-message action.
-- **Security & UX Polish:** `FLAG_SECURE` + explicit view-ping media viewer, always-on notifications, manual scroll & reply jump, and 3-state email verification screen.
+- **Multi-Profile System (`user_profiles`, `followers`, `pending_requests`):** Create and switch between multiple profiles per user (`profile_number`), configure **Profile type** (`User`, `Creator`, `Business`) and **Private Account** in Settings, and manage follow/message requests with `Accept` / `Decline` workflows (private accounts require following before sending a message request). Public profile endpoints strictly omit `user_id` and `users` columns, while `user_blocks` operates at the `user_id` level.
+- **Follow Requests Page & Account Menu:** Tap your avatar in the top-right of the inbox to open `FlexiyoContextMenu` (`My profile`, `Follow requests`, `Settings`), with a dedicated Follow Requests screen grouped into `Today`, `Yesterday`, and `Earlier` sections.
+- **Apple Glass Profile UI & Media Croppers:** Translucent dark/light frosted glass profile card centered over the banner edge with `104px` avatar, `Posts` / `Followers` / `Following` lists, `Follow` / `Requested` / `Follow Back` / `Following` + `Message` actions, and client-side 1:1 avatar & 3:1 banner WebP croppers with Workers AI safety checks and R2 storage.
+- **Chat Info Page, Inline Profile JOINs & Shared Media/Links:** Conversation list and chat endpoints `JOIN user_profiles` inline (`profile_id`, `username`, `name`, `avatar_url`) to eliminate per-row profile fetches. Tap a chat header to open Chat Info (`Profile`, `Mute/Unmute`, `Options`, `Disappearing messages`, 3-column **Shared Media** grid, and **Shared Links**).
+- **Modular Theme & `AppPopup` System:** Modularized `lib/core/theme/` tokens (`FlexiyoColors`, `FlexiyoRadius`, `FlexiyoSpacing`, `FlexiyoText`, `FlexiyoMotion`) and standardized `showAppPopup` / `AppPopup` dialogs across the app, plus a `>= 320px` wide-screen sidebar with a subtle grey divider.
+- **Schema Cleanup (`0024`–`0026`) & Per-Device Push Prefs:** Moved notification preferences (`push_recieve`, `push_show_content`) to `push_tokens`, moved `effect_id` onto `messages`, removed unused `message_effects` and `local_deletions` tables, and made unsend immediately delete the message row.
 
 See [Features](#-features) for the full capability list and [Download](#-download) for Android builds.
 
@@ -424,6 +424,8 @@ flutter run
 | Document                                        | What it covers                                           |
 | ----------------------------------------------- | -------------------------------------------------------- |
 | [Architecture Overview](docs/architecture.md)   | System components, data models, WebSocket lifecycle      |
+| [Design Conventions](docs/DESIGN_CONVENTIONS.md) | Theme tokens, color palette, typography, and layout rules |
+| [UI Patterns](docs/UI_PATTERNS.md)             | Shell, sidebar, popups, menus, and profile/request flows |
 | [Development Guide](docs/development.md)        | Prerequisites, database setup, testing, build workflows  |
 | [Encryption Design](docs/encryption.md)         | Conversation-key encryption, key epochs, envelopes |
 | [Security and Threat Model](docs/security.md)   | Security boundaries, trust assumptions, mitigations      |

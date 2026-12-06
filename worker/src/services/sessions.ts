@@ -1,6 +1,7 @@
 import type { SqlDatabase } from '../database/turso.js';
 import type { Env } from '../types.js';
 import { postChatRoomJson } from '../utils/durableObject.js';
+import { profileIdsForUser } from './profileIdentity.js';
 
 const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
 
@@ -123,9 +124,16 @@ export async function disconnectUserDevicesInRooms(
   deviceIds: number[],
 ): Promise<void> {
   if (deviceIds.length === 0) return;
+  const profileIds = await profileIdsForUser(db, userId);
+  if (profileIds.length === 0) return;
+  const placeholders = profileIds.map(() => '?').join(', ');
   const rooms = await db
-    .prepare('SELECT id FROM chats WHERE user_a_id = ? OR user_b_id = ?')
-    .bind(userId, userId)
+    .prepare(
+      `SELECT id FROM chats
+       WHERE profile_a_id IN (${placeholders})
+          OR profile_b_id IN (${placeholders})`,
+    )
+    .bind(...profileIds, ...profileIds)
     .all<{ id: string }>();
   const roomIds = (rooms.results ?? []).map((r) => r.id);
   if (roomIds.length === 0) return;

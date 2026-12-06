@@ -28,9 +28,8 @@ class _HistorySnapshot {
   _HistorySnapshot clone() => _HistorySnapshot(
         points1024: List<SamPointPrompt>.from(points1024),
         eraseMask: eraseMask != null ? Uint8List.fromList(eraseMask!) : null,
-        lockedBaseMask: lockedBaseMask != null
-            ? Uint8List.fromList(lockedBaseMask!)
-            : null,
+        lockedBaseMask:
+            lockedBaseMask != null ? Uint8List.fromList(lockedBaseMask!) : null,
       );
 }
 
@@ -791,9 +790,7 @@ class _CutoutCreatorSheetState extends State<CutoutCreatorSheet> {
                       horizontal: 12,
                       vertical: 10,
                     ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
+                    shape: const StadiumBorder(),
                   ),
                   icon: const Icon(Icons.refresh_rounded, size: 18),
                   label: const Text('Reset'),
@@ -836,9 +833,7 @@ class _CutoutCreatorSheetState extends State<CutoutCreatorSheet> {
                       horizontal: 14,
                       vertical: 10,
                     ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
-                    ),
+                    shape: const StadiumBorder(),
                   ),
                   child: _saving
                       ? const SizedBox(
@@ -882,9 +877,8 @@ class _EraserToolButton extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.all(9),
         decoration: BoxDecoration(
-          color: active
-              ? cs.primary.withValues(alpha: 0.16)
-              : Colors.transparent,
+          color:
+              active ? cs.primary.withValues(alpha: 0.16) : Colors.transparent,
           borderRadius: BorderRadius.circular(10),
         ),
         child: HugeIcon(

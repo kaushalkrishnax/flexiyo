@@ -13,6 +13,7 @@ import 'package:flexiyo/services/media/network_media_cache.dart';
 import 'package:flexiyo/storage/local_db.dart';
 import 'package:flexiyo/widgets/conversation/app_popup_menu.dart';
 import 'package:flexiyo/widgets/confirm_popup.dart';
+import 'package:flexiyo/widgets/context_menu.dart';
 import 'package:flexiyo/widgets/conversation/avatar.dart';
 import 'package:flexiyo/widgets/conversation/skeleton.dart';
 import 'package:flexiyo/widgets/media/compact_search_bar.dart';
@@ -116,7 +117,7 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
     final existingConv = ref
         .read(chatsProvider)
         .chats
-        .where((c) => c.otherUserId == (profile.userId ?? profile.id))
+        .where((c) => c.otherProfileId == (profile.userId ?? profile.id))
         .firstOrNull;
     if (existingConv != null) {
       if (mounted) context.go('/chats/${existingConv.id}');
@@ -253,46 +254,51 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
                             ],
                           ),
                         ),
-                        IconButton(
-                          onPressed: () => context.push(
-                            '/${authState.activeProfile?.username ?? 'me'}',
-                          ),
-                          tooltip: 'Profile',
-                          icon: UserAvatar(
-                            username: authState.activeProfile?.username ?? 'U',
-                            radius: 14,
-                          ),
-                        ),
-                        IconButton(
-                          onPressed: () => context.go('/settings'),
-                          icon: Stack(
-                            clipBehavior: Clip.none,
-                            children: [
-                              const HugeIcon(
-                                  icon: HugeIcons.strokeRoundedSettings01),
-                              if (!(ref.watch(authProvider).user?.emailVerified ??
-                                  true))
-                                Positioned(
-                                  top: -2,
-                                  right: -2,
-                                  child: Container(
-                                    width: 9,
-                                    height: 9,
-                                    decoration: BoxDecoration(
-                                      color: Colors.redAccent,
-                                      shape: BoxShape.circle,
-                                      border: Border.all(
-                                        color: Theme.of(context)
-                                            .colorScheme
-                                            .surface,
-                                        width: 1.5,
-                                      ),
-                                    ),
+                        Builder(
+                          builder: (avatarCtx) => IconButton(
+                            onPressed: () async {
+                              final action = await showFlexiyoContextMenu(
+                                context: avatarCtx,
+                                anchor:
+                                    FlexiyoContextMenuAnchor.fromContext(avatarCtx),
+                                align: FlexiyoContextMenuAlign.right,
+                                items: const [
+                                  FlexiyoContextMenuItem(
+                                    id: 'profile',
+                                    label: 'My profile',
+                                    icon: HugeIcons.strokeRoundedUser,
                                   ),
-                                ),
-                            ],
+                                  FlexiyoContextMenuItem(
+                                    id: 'follow_requests',
+                                    label: 'Follow requests',
+                                    icon: HugeIcons.strokeRoundedUserLove01,
+                                  ),
+                                  FlexiyoContextMenuItem(
+                                    id: 'settings',
+                                    label: 'Settings',
+                                    icon: HugeIcons.strokeRoundedSettings01,
+                                  ),
+                                ],
+                              );
+                              if (!context.mounted || action == null) return;
+                              if (action == 'profile') {
+                                context.push(
+                                  '/${authState.activeProfile?.username ?? 'me'}',
+                                );
+                              } else if (action == 'follow_requests') {
+                                context.push('/follow-requests');
+                              } else if (action == 'settings') {
+                                context.go('/settings');
+                              }
+                            },
+                            tooltip: 'Account',
+                            icon: UserAvatar(
+                              username:
+                                  authState.activeProfile?.username ?? 'U',
+                              avatarUrl: authState.activeProfile?.avatarUrl,
+                              radius: 15,
+                            ),
                           ),
-                          tooltip: 'Settings',
                         ),
                       ],
                     ),
@@ -489,10 +495,10 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
     final people = <UserProfile>[
       ...results,
       for (final f in friends)
-        if (!seenUserIds.contains(f.otherUserId))
+        if (!seenUserIds.contains(f.otherProfileId))
           UserProfile(
-            id: f.otherUserId,
-            userId: f.otherUserId,
+            id: f.otherProfileId,
+            userId: f.otherProfileId,
             username: f.otherUsername,
           ),
     ];
@@ -777,13 +783,13 @@ class _ChatTileState extends State<_ChatTile> {
   @override
   void didUpdateWidget(covariant _ChatTile oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.chat.otherUserId != widget.chat.otherUserId) {
+    if (oldWidget.chat.otherProfileId != widget.chat.otherProfileId) {
       _loadProfile();
     }
   }
 
   Future<void> _loadProfile() async {
-    final uid = widget.chat.otherUserId;
+    final uid = widget.chat.otherProfileId;
     final cached = _profileCache[uid];
     if (cached != null) {
       _displayName = cached.name;

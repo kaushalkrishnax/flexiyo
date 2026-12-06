@@ -1,6 +1,8 @@
 import 'package:flexiyo/core/constants.dart';
+import 'package:flexiyo/core/theme.dart';
 import 'package:flexiyo/models/conversation.dart';
 import 'package:flexiyo/models/message.dart';
+import 'package:flexiyo/widgets/app_popup.dart';
 import 'package:flexiyo/widgets/context_menu.dart';
 import 'package:flutter/material.dart';
 import 'package:hugeicons/hugeicons.dart';
@@ -176,44 +178,40 @@ class AppPopupMenu {
     BuildContext context, {
     required int currentSeconds,
   }) {
-    return showDialog<int>(
+    return showAppPopup<int>(
       context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Disappearing messages'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Messages disappear for both people after they are read.',
-              style: Theme.of(dialogContext).textTheme.bodyMedium,
-            ),
-            const SizedBox(height: 10),
-            RadioGroup<int>(
-              groupValue: currentSeconds,
-              onChanged: (value) => Navigator.of(dialogContext).pop(value),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: AppConstants.disappearingTimerOptions
-                    .map(
-                      (seconds) => RadioListTile<int>(
-                        value: seconds,
-                        title: Text(_timerLabel(seconds)),
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                      ),
-                    )
-                    .toList(),
-              ),
-            ),
-          ],
-        ),
+      maxWidth: 400,
+      builder: (dialogContext) => AppPopup(
+        title: 'Disappearing messages',
+        subtitle: 'Messages disappear for both people after they are read.',
         actions: [
           TextButton(
             onPressed: () => Navigator.of(dialogContext).pop(),
             child: const Text('Cancel'),
           ),
         ],
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: FlexiyoSpacing.s12),
+          child: RadioGroup<int>(
+            groupValue: currentSeconds,
+            onChanged: (value) => Navigator.of(dialogContext).pop(value),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: AppConstants.disappearingTimerOptions
+                  .map(
+                    (seconds) => RadioListTile<int>(
+                      value: seconds,
+                      title: Text(_timerLabel(seconds)),
+                      dense: true,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: FlexiyoSpacing.s8,
+                      ),
+                    ),
+                  )
+                  .toList(),
+            ),
+          ),
+        ),
       ),
     );
   }

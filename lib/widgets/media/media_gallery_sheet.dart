@@ -93,9 +93,7 @@ class _WebUploadSheetState extends State<_WebUploadSheet> {
                 onPressed: _picking ? null : _upload,
                 style: FilledButton.styleFrom(
                   backgroundColor: const Color(0xFF5E5CE6),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
+                  shape: const StadiumBorder(),
                 ),
                 child: _picking
                     ? const SizedBox(

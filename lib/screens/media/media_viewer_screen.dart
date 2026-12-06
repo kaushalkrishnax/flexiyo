@@ -93,8 +93,8 @@ class _MediaViewerScreenState extends ConsumerState<MediaViewerScreen>
     if (route != null && !route.isCurrent) return;
     final mediaRef = widget.message.mediaRef;
     if (mediaRef == null || mediaRef.policy == ViewPolicy.unlimited) return;
-    final myId = ref.read(authProvider).user?.id;
-    if (myId != null && widget.message.senderId == myId) return;
+    final myProfileId = ref.read(authProvider).activeProfileId;
+    if (myProfileId != null && widget.message.senderId == myProfileId) return;
 
     _viewPingSent = true;
     unawaited(ref.read(mediaServiceProvider).markViewed(mediaRef.id));
@@ -188,8 +188,8 @@ class _MediaViewerScreenState extends ConsumerState<MediaViewerScreen>
   @override
   Widget build(BuildContext context) {
     final auth = ref.watch(authProvider);
-    final myUserId = auth.user?.id;
-    final isMine = myUserId != null && widget.message.senderId == myUserId;
+    final myProfileId = auth.activeProfileId;
+    final isMine = myProfileId != null && widget.message.senderId == myProfileId;
     final chatsState = ref.watch(chatsProvider);
     final matchingChat = chatsState.chats
         .where((c) => c.id == widget.message.chatId)

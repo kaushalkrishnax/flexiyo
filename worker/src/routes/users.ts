@@ -75,14 +75,14 @@ usersRouter.get(
     const sqlDb = getSqlDb(env);
     const row = await sqlDb
       .prepare(
-        'SELECT notif_receive, notif_show_content FROM users WHERE id = ? LIMIT 1',
+        'SELECT push_recieve, push_show_content FROM push_tokens WHERE user_id = ? ORDER BY updated_at DESC LIMIT 1',
       )
       .bind(authReq.user.sub)
-      .first<{ notif_receive: string | null; notif_show_content: string | null }>();
+      .first<{ push_recieve: string | null; push_show_content: string | null }>();
     return new Response(
       JSON.stringify({
-        receiveMode: row?.notif_receive ?? 'everyone',
-        showContentMode: row?.notif_show_content ?? 'everyone',
+        receiveMode: row?.push_recieve ?? 'everyone',
+        showContentMode: row?.push_show_content ?? 'everyone',
       }),
       { status: 200, headers: { 'Content-Type': 'application/json' } },
     );
@@ -122,10 +122,10 @@ usersRouter.patch(
     const sqlDb = getSqlDb(env);
     await sqlDb
       .prepare(
-        `UPDATE users
-         SET notif_receive = COALESCE(?, notif_receive),
-             notif_show_content = COALESCE(?, notif_show_content)
-         WHERE id = ?`,
+        `UPDATE push_tokens
+         SET push_recieve = COALESCE(?, push_recieve),
+             push_show_content = COALESCE(?, push_show_content)
+         WHERE user_id = ?`,
       )
       .bind(receiveMode ?? null, showContentMode ?? null, authReq.user.sub)
       .run();

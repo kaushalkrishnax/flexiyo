@@ -35,11 +35,14 @@ class _MediaVoiceBubbleState extends ConsumerState<MediaVoiceBubble> {
   bool _preparing = false;
   bool _playing = false;
   bool _expired = false;
+  bool _viewPingSent = false;
   String? _error;
   Duration _position = Duration.zero;
   Duration _duration = Duration.zero;
 
   MediaRef get _ref => widget.message.mediaRef!;
+
+  bool get _isViewLimited => _ref.policy != ViewPolicy.unlimited;
 
   @override
   void initState() {
@@ -50,6 +53,8 @@ class _MediaVoiceBubbleState extends ConsumerState<MediaVoiceBubble> {
         setState(() {
           _playing = false;
           _position = Duration.zero;
+          // A recipient's limited note is spent once the waveform finishes.
+          if (!widget.isMine && _isViewLimited) _expired = true;
         });
       }
     });
@@ -67,6 +72,9 @@ class _MediaVoiceBubbleState extends ConsumerState<MediaVoiceBubble> {
     _posSub?.cancel();
     _durSub?.cancel();
     _player.dispose();
+    if (_isViewLimited) {
+      unawaited(ref.read(mediaServiceProvider).purgeLocal(_ref.id));
+    }
     super.dispose();
   }
 
@@ -104,6 +112,10 @@ class _MediaVoiceBubbleState extends ConsumerState<MediaVoiceBubble> {
         await _player.play(
           DeviceFileSource(file.path, mimeType: _ref.mimeType),
         );
+      }
+      if (!widget.isMine && _isViewLimited && !_viewPingSent) {
+        _viewPingSent = true;
+        unawaited(service.markViewed(_ref.id));
       }
       if (mounted) {
         setState(() {

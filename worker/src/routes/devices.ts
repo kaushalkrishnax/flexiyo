@@ -10,6 +10,7 @@ import {
   disconnectUserDevicesInRooms,
   revokeMatchingSessions,
 } from '../services/sessions.js';
+import { profileIdsForUser } from '../services/profileIdentity.js';
 
 export const devicesRouter = Router({ base: '/api/devices' });
 
@@ -195,15 +196,34 @@ devicesRouter.get(
   '/identity-keys/:userId',
   (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
   async (request: IRequest, env: Env): Promise<Response> => {
-    const requesterId = (request as unknown as AuthenticatedRequest).user.sub;
-    const { userId } = request.params as { userId: string };
+    const authReq = request as unknown as AuthenticatedRequest;
+    const requesterProfileId = authReq.profileId;
+    const { userId: targetIdentifier } = request.params as { userId: string };
     const db = getSqlDb(env, request as unknown as Request);
+
+    const targetProfile = await db
+      .prepare('SELECT id, user_id FROM user_profiles WHERE id = ? LIMIT 1')
+      .bind(targetIdentifier)
+      .first<{ id: string; user_id: string }>();
+    const legacyProfile = targetProfile
+      ? null
+      : await db
+          .prepare(
+            `SELECT id, user_id FROM user_profiles
+             WHERE user_id = ? ORDER BY profile_number ASC LIMIT 1`,
+          )
+          .bind(targetIdentifier)
+          .first<{ id: string; user_id: string }>();
+
+    const targetProfileId = targetProfile?.id ?? legacyProfile?.id ?? null;
+    const targetUserId = targetProfile?.user_id ?? legacyProfile?.user_id ?? targetIdentifier;
+
     const blocked = await db.prepare(
       `SELECT 1 FROM user_blocks
        WHERE (blocker_id = ? AND blocked_id = ?)
           OR (blocker_id = ? AND blocked_id = ?) LIMIT 1`,
     )
-      .bind(userId, requesterId, requesterId, userId)
+      .bind(targetUserId, authReq.user.sub, authReq.user.sub, targetUserId)
       .first();
     if (blocked) return json({ error: 'Cannot retrieve device keys for this account' }, 403);
 
@@ -213,14 +233,14 @@ devicesRouter.get(
        WHERE user_id = ? AND status = 'active' AND identity_public_key IS NOT NULL
        ORDER BY id`,
     )
-      .bind(userId)
+      .bind(targetUserId)
       .all<{
         id: number;
         installation_id: string;
         identity_public_key: string;
       }>();
     return json({
-      userId,
+      userId: targetUserId,
       devices: (rows.results ?? []).map((row) => ({
         deviceId: row.id,
         installationId: row.installation_id,
@@ -236,11 +256,18 @@ async function closeRevokedDeviceSockets(
   userId: string,
   deviceId: number,
 ): Promise<void> {
+  const profileIds = await profileIdsForUser(db, userId);
+  const placeholders = profileIds.map(() => '?').join(', ');
   const [rooms] = await db.batch([
-    db.prepare(`SELECT id FROM chats WHERE user_a_id = ? OR user_b_id = ?`).bind(
-      userId,
-      userId,
-    ),
+    profileIds.length > 0
+      ? db
+          .prepare(
+            `SELECT id FROM chats
+             WHERE profile_a_id IN (${placeholders})
+                OR profile_b_id IN (${placeholders})`,
+          )
+          .bind(...profileIds, ...profileIds)
+      : db.prepare('SELECT NULL AS id WHERE 0'),
     db.prepare(
       `UPDATE chats SET key_rotation_required = 1
        WHERE key_epoch > 0 AND id IN (
@@ -368,13 +395,21 @@ devicesRouter.delete(
     const otherDeviceIds = (otherRows.results ?? []).map((r) => r.id);
 
     const now = Math.floor(Date.now() / 1000);
+    const profileIds = await profileIdsForUser(db, userId);
+    const placeholders = profileIds.map(() => '?').join(', ');
     await db.batch([
-      db
-        .prepare(
-          `UPDATE chats SET key_rotation_required = 1
-           WHERE (user_a_id = ? OR user_b_id = ?) AND key_epoch > 0`,
-        )
-        .bind(userId, userId),
+      ...(profileIds.length > 0
+        ? [
+            db
+              .prepare(
+                `UPDATE chats SET key_rotation_required = 1
+                 WHERE (profile_a_id IN (${placeholders})
+                        OR profile_b_id IN (${placeholders}))
+                   AND key_epoch > 0`,
+              )
+              .bind(...profileIds, ...profileIds),
+          ]
+        : []),
       ...otherDeviceIds.map((otherId) =>
         db
           .prepare(

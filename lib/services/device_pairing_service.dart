@@ -373,7 +373,7 @@ class DevicePairingService {
       await _crypto.provisionCurrentEpochForDevice(
         chatId: chat.id,
         myUserId: myUserId,
-        peerUserId: chat.otherUserId,
+        peerUserId: chat.otherProfileId,
         newDeviceId: deviceId,
         newIdentityPublicKey: identityPublic,
       );

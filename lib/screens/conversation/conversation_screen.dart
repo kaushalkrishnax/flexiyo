@@ -702,8 +702,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     Message message,
     Offset tapPosition,
   ) {
-    final myUserId = ref.read(authProvider).user?.id ?? '';
-    final isMine = message.senderId == myUserId;
+    final myProfileId = ref.read(authProvider).activeProfileId ?? '';
+    final isMine = message.senderId == myProfileId;
     final notifier =
         ref.read(chatProvider(widget.chatId).notifier);
     final areaBounds =
@@ -725,13 +725,29 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       context,
       isMine: isMine,
       message: message,
-      currentReaction: message.reactionMap[myUserId],
+      currentReaction: message.reactionMap[myProfileId],
       bubbleRect: bubbleRect,
       messagesAreaBounds: areaBounds,
       onReply: () {
         notifier.setReplyTo(message);
         _focusComposer();
       },
+      onEdit: isMine &&
+              message.isEditEligible &&
+              !message.isUnsent &&
+              !message.isMedia &&
+              !message.isGifOrSticker &&
+              message.linkRef == null
+          ? () {
+              notifier.startEdit(message);
+              final text = message.decryptedText ?? '';
+              _messageController.text = text;
+              _messageController.selection = TextSelection.fromPosition(
+                TextPosition(offset: text.length),
+              );
+              _focusComposer();
+            }
+          : null,
       onCopy: message.copyableText == null
           ? null
           : () {
@@ -760,7 +776,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   Widget build(BuildContext context) {
     // Re-initialize if auth finishes loading after direct /chats/:id navigation on Web.
     ref.listen<String?>(
-      authProvider.select((a) => a.user?.id),
+      authProvider.select((a) => a.activeProfileId ?? a.user?.id),
       (prev, next) {
         if (next != null && next.isNotEmpty && next != prev) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -773,7 +789,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     final chatState =
         ref.watch(chatProvider(widget.chatId));
     final authState = ref.watch(authProvider);
-    final myUserId = authState.user?.id ?? '';
+    final myProfileId = authState.activeProfileId ?? '';
     final colorScheme = Theme.of(context).colorScheme;
 
     ref.listen<List<Message>>(
@@ -783,7 +799,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
         final previousIds = previous.map((message) => message.id).toSet();
         final previousLatest = previous.isEmpty ? null : previous.last;
         final incoming = next.where((message) {
-          if (previousIds.contains(message.id) || message.senderId == myUserId) {
+          if (previousIds.contains(message.id) ||
+              message.senderId == myProfileId) {
             return false;
           }
           if (previousLatest == null) return false;
@@ -823,7 +840,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     final replyTo = chatState.replyTo;
     final replyToTitle = replyTo == null
         ? null
-        : replyTo.senderId == myUserId
+        : replyTo.senderId == myProfileId
             ? 'Replying to yourself'
             : 'Replying to ${conv?.otherUsername ?? ''}';
 
@@ -908,7 +925,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                         }
 
                         final message = messages[index];
-                        final isMine = message.senderId == myUserId;
+                        final isMine = message.senderId == myProfileId;
 
                         final prev = index > 0 ? messages[index - 1] : null;
                         final next = index < messages.length - 1
@@ -1027,12 +1044,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                                   onReactionTap: message.reactionMap.isNotEmpty
                                       ? () {
                                           final currentReaction =
-                                              message.reactionMap[myUserId];
+                                              message.reactionMap[myProfileId];
                                           ReactionsDetailSheet.show(
                                             context,
                                             reactionMap: message.reactionMap,
-                                            otherUserId:
-                                                conv?.otherUserId ?? '',
+                                            otherProfileId:
+                                                conv?.otherProfileId ?? '',
                                             otherUsername:
                                                 conv?.otherUsername ?? '',
                                             onRemoveOwnReaction: () {
@@ -1222,7 +1239,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                         onPressed: () => _respondToRequest(accept: false),
                         icon: const HugeIcon(
                             icon: HugeIcons.strokeRoundedDelete02),
-                        label: const Text('Delete request'),
+                        label: const Text('Decline'),
                       ),
                     ),
                     const SizedBox(width: 12),
@@ -1239,7 +1256,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
               )
             else if (chatState.chat?.requestStatus ==
                     'pending' &&
-                chatState.chat?.initiatedById == myUserId &&
+                chatState.chat?.initiatedById == myProfileId &&
                 messages.any(
                     (m) => !m.isUnsent && m.status != MessageStatus.failed))
               Padding(

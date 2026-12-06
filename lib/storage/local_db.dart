@@ -42,7 +42,7 @@ class LocalDb {
 
     final database = await openDatabase(
       path,
-      version: 15,
+      version: 18,
       onCreate: _createSchema,
       onUpgrade: _onUpgrade,
     );
@@ -87,8 +87,10 @@ class LocalDb {
     await database.execute('''
       CREATE TABLE chats (
         id TEXT PRIMARY KEY,
-        other_user_id TEXT NOT NULL,
+        other_profile_id TEXT NOT NULL,
         other_username TEXT NOT NULL,
+        other_name TEXT,
+        other_avatar_url TEXT,
         disappearing_timer INTEGER NOT NULL DEFAULT 0,
         last_message_at INTEGER,
         last_message_preview TEXT,
@@ -134,6 +136,8 @@ class LocalDb {
         is_followed_by INTEGER NOT NULL DEFAULT 0,
         based_in TEXT,
         profile_number INTEGER NOT NULL DEFAULT 1,
+        profile_type TEXT NOT NULL DEFAULT 'user',
+        is_private INTEGER NOT NULL DEFAULT 0,
         created_at INTEGER,
         updated_at INTEGER
       );
@@ -342,6 +346,48 @@ class LocalDb {
       await database.execute(
         'CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_settings_chat ON chat_settings(chat_id);',
       );
+    }
+    if (oldVersion < 16) {
+      final tableRows = await database.rawQuery(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'chats' LIMIT 1",
+      );
+      if (tableRows.isNotEmpty) {
+        final colRows = await database.rawQuery('PRAGMA table_info(chats)');
+        final hasOtherUserId =
+            colRows.any((row) => row['name'] == 'other_user_id');
+        final hasOtherProfileId =
+            colRows.any((row) => row['name'] == 'other_profile_id');
+        if (hasOtherUserId && !hasOtherProfileId) {
+          await database.execute(
+            'ALTER TABLE chats RENAME COLUMN other_user_id TO other_profile_id;',
+          );
+        }
+      }
+    }
+    if (oldVersion < 17) {
+      final colRows = await database.rawQuery('PRAGMA table_info(chats)');
+      if (!colRows.any((row) => row['name'] == 'other_name')) {
+        await database.execute('ALTER TABLE chats ADD COLUMN other_name TEXT;');
+      }
+      if (!colRows.any((row) => row['name'] == 'other_avatar_url')) {
+        await database.execute(
+          'ALTER TABLE chats ADD COLUMN other_avatar_url TEXT;',
+        );
+      }
+    }
+    if (oldVersion < 18) {
+      final colRows =
+          await database.rawQuery('PRAGMA table_info(user_profiles)');
+      if (!colRows.any((row) => row['name'] == 'profile_type')) {
+        await database.execute(
+          "ALTER TABLE user_profiles ADD COLUMN profile_type TEXT NOT NULL DEFAULT 'user';",
+        );
+      }
+      if (!colRows.any((row) => row['name'] == 'is_private')) {
+        await database.execute(
+          'ALTER TABLE user_profiles ADD COLUMN is_private INTEGER NOT NULL DEFAULT 0;',
+        );
+      }
     }
   }
 

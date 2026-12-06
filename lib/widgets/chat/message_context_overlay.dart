@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'package:flexiyo/core/emoji_reactions.dart';
 import 'package:flexiyo/models/message.dart';
 import 'package:flexiyo/widgets/context_menu.dart';
-import 'package:flexiyo/widgets/conversation/emoji_reactions_drawer.dart';
+import 'package:flexiyo/widgets/chat/emoji_reactions_drawer.dart';
 import 'package:flutter/material.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:intl/intl.dart';

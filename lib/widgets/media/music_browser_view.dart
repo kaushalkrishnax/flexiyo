@@ -3,7 +3,7 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flexiyo/services/music/itunes_music_service.dart';
-import 'package:flexiyo/widgets/conversation/skeleton.dart';
+import 'package:flexiyo/widgets/chat/skeleton.dart';
 import 'package:flexiyo/widgets/media/compact_search_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:image/image.dart' as img;

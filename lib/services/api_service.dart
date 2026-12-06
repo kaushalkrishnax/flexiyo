@@ -5,7 +5,7 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flexiyo/core/constants.dart';
 import 'package:flexiyo/core/exceptions.dart';
-import 'package:flexiyo/models/conversation.dart';
+import 'package:flexiyo/models/chat.dart';
 import 'package:flexiyo/models/message.dart';
 import 'package:flexiyo/models/pending_request.dart';
 import 'package:flexiyo/models/user.dart';

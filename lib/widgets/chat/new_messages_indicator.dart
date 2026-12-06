@@ -1,4 +1,4 @@
-import 'package:flexiyo/widgets/conversation/avatar.dart';
+import 'package:flexiyo/widgets/chat/avatar.dart';
 import 'package:flutter/material.dart';
 
 /// Centered drop-shaped jump-to-latest control shown while the reader is

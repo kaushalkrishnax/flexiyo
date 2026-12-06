@@ -1,7 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:flexiyo/core/theme.dart';
-import 'package:flexiyo/models/conversation.dart';
+import 'package:flexiyo/models/chat.dart';
 import 'package:flexiyo/models/message.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/providers/chat/chat_provider.dart';
@@ -10,8 +10,8 @@ import 'package:flexiyo/services/link_preview_service.dart';
 import 'package:flexiyo/services/media/media_service.dart';
 import 'package:flexiyo/storage/local_db.dart';
 import 'package:flexiyo/widgets/context_menu.dart';
-import 'package:flexiyo/widgets/conversation/app_popup_menu.dart';
-import 'package:flexiyo/widgets/conversation/avatar.dart';
+import 'package:flexiyo/widgets/chat/app_popup_menu.dart';
+import 'package:flexiyo/widgets/chat/avatar.dart';
 import 'package:flexiyo/widgets/external_link_dialog.dart';
 import 'package:flexiyo/widgets/media/cached_network_image.dart';
 import 'package:flutter/material.dart';

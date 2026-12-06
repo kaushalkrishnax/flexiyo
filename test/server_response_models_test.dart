@@ -1,4 +1,4 @@
-import 'package:flexiyo/models/conversation.dart';
+import 'package:flexiyo/models/chat.dart';
 import 'package:flexiyo/models/message.dart';
 import 'package:flutter_test/flutter_test.dart';
 

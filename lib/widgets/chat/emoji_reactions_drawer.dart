@@ -3,7 +3,7 @@ import 'package:flexiyo/models/user_profile.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/storage/local_db.dart';
-import 'package:flexiyo/widgets/conversation/avatar.dart';
+import 'package:flexiyo/widgets/chat/avatar.dart';
 import 'package:flexiyo/widgets/media/compact_search_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -46,8 +46,9 @@ class EmojiReactionsDrawer extends StatefulWidget {
 class _EmojiReactionsDrawerState extends State<EmojiReactionsDrawer> {
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocus = FocusNode();
-  final GlobalKey _viewportKey = GlobalKey();
-  final List<GlobalKey> _sectionKeys = List.generate(9, (_) => GlobalKey());
+  final DraggableScrollableController _sheetController =
+      DraggableScrollableController();
+  ScrollController? _activeScrollController;
 
   List<String> _recents = const [];
   String _query = '';
@@ -100,13 +101,26 @@ class _EmojiReactionsDrawerState extends State<EmojiReactionsDrawer> {
   void initState() {
     super.initState();
     _loadRecents();
+    _searchFocus.addListener(_onSearchFocusChanged);
   }
 
   @override
   void dispose() {
+    _searchFocus.removeListener(_onSearchFocusChanged);
     _searchController.dispose();
     _searchFocus.dispose();
+    _sheetController.dispose();
     super.dispose();
+  }
+
+  void _onSearchFocusChanged() {
+    if (_searchFocus.hasFocus && _sheetController.isAttached) {
+      _sheetController.animateTo(
+        1.0,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOut,
+      );
+    }
   }
 
   Future<void> _loadRecents() async {
@@ -125,50 +139,97 @@ class _EmojiReactionsDrawerState extends State<EmojiReactionsDrawer> {
     Navigator.of(context).pop(emoji);
   }
 
-  void _scrollToSection(int index) {
+  List<double> _computeSectionOffsets(double viewportWidth) {
+    final contentWidth = (viewportWidth - 32).clamp(120.0, 2000.0);
+    final cellSize = (contentWidth - 5 * 4) / 6;
+    final rowStride = cellSize + 4;
+    double gridHeight(int count) {
+      if (count <= 0) return 0;
+      final rows = (count + 5) ~/ 6;
+      return rows * rowStride - 4;
+    }
+
+    var y = 0.0;
+    y += 22 + 10 + gridHeight(EmojiReactionData.yourReactions.length);
+
+    final offsets = <double>[];
+    if (_recents.isNotEmpty) {
+      y += 18;
+      offsets.add(y);
+      y += 22 + 10 + gridHeight(_recents.take(12).length);
+    } else {
+      offsets.add(y);
+    }
+
+    for (final section in _sections) {
+      y += 18;
+      offsets.add(y);
+      y += 22 + 10 + gridHeight(section.emojis.length);
+    }
+    return offsets;
+  }
+
+  void _scrollToSection(int index, double viewportWidth) {
     setState(() => _activeIndex = index);
-    final ctx = _sectionKeys[index].currentContext;
-    if (ctx != null) {
-      Scrollable.ensureVisible(
-        ctx,
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOut,
-        alignment: 0.04,
-      );
+    final sc = _activeScrollController;
+    if (sc == null || !sc.hasClients) return;
+    final offsets = _computeSectionOffsets(viewportWidth);
+    if (index < 0 || index >= offsets.length) return;
+    final target = offsets[index].clamp(0.0, sc.position.maxScrollExtent);
+    sc.animateTo(
+      target,
+      duration: const Duration(milliseconds: 240),
+      curve: Curves.easeOut,
+    );
+  }
+
+  void _updateActiveFromOffset(double offset, double viewportWidth) {
+    final offsets = _computeSectionOffsets(viewportWidth);
+    final probe = offset + 36;
+    var best = 0;
+    for (var i = 0; i < offsets.length; i++) {
+      if (offsets[i] <= probe) {
+        best = i;
+      } else {
+        break;
+      }
+    }
+    if (best != _activeIndex && mounted) {
+      setState(() => _activeIndex = best);
     }
   }
 
-  void _updateActiveFromScroll() {
-    final viewportBox =
-        _viewportKey.currentContext?.findRenderObject() as RenderBox?;
-    if (viewportBox == null || !viewportBox.hasSize) return;
-    final viewportTop = viewportBox.localToGlobal(Offset.zero).dy;
-    final viewportBottom = viewportTop + viewportBox.size.height;
-    final targetLine = viewportTop + viewportBox.size.height * 0.35;
-
-    var bestIndex = _activeIndex;
-    var bestDist = double.infinity;
-    for (var i = 0; i < _sectionKeys.length; i++) {
-      final ctx = _sectionKeys[i].currentContext;
-      final box = ctx?.findRenderObject() as RenderBox?;
-      if (box == null || !box.hasSize) continue;
-      final top = box.localToGlobal(Offset.zero).dy;
-      if (top <= targetLine && top >= viewportTop - 400) {
-        final dist = (targetLine - top).abs();
-        if (dist < bestDist) {
-          bestDist = dist;
-          bestIndex = i;
-        }
-      } else if (bestDist == double.infinity &&
-          top >= viewportTop &&
-          top <= viewportBottom) {
-        bestDist = (top - viewportTop).abs();
-        bestIndex = i;
-      }
-    }
-    if (bestIndex != _activeIndex && mounted) {
-      setState(() => _activeIndex = bestIndex);
-    }
+  SliverGrid _buildEmojiSliverGrid({
+    required List<String> emojis,
+    required String? selectedEmoji,
+    required Color selectedBg,
+  }) {
+    return SliverGrid(
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 6,
+        mainAxisSpacing: 4,
+        crossAxisSpacing: 4,
+        childAspectRatio: 1.0,
+      ),
+      delegate: SliverChildBuilderDelegate(
+        (context, index) {
+          final emoji = emojis[index];
+          final isSelected = emoji == selectedEmoji;
+          return InkWell(
+            borderRadius: BorderRadius.circular(999),
+            onTap: () => _selectEmoji(emoji),
+            child: Container(
+              alignment: Alignment.center,
+              decoration: isSelected
+                  ? BoxDecoration(color: selectedBg, shape: BoxShape.circle)
+                  : null,
+              child: Text(emoji, style: const TextStyle(fontSize: 32)),
+            ),
+          );
+        },
+        childCount: emojis.length,
+      ),
+    );
   }
 
   @override
@@ -182,15 +243,25 @@ class _EmojiReactionsDrawerState extends State<EmojiReactionsDrawer> {
     final activePillBg = isDark
         ? Colors.white.withValues(alpha: 0.14)
         : Colors.black.withValues(alpha: 0.10);
+    final selectedBg = isDark
+        ? Colors.white.withValues(alpha: 0.16)
+        : Colors.black.withValues(alpha: 0.10);
+    final viewportWidth = MediaQuery.sizeOf(context).width;
 
-    final query = _query.trim().toLowerCase();
+    final query = _query.trim();
+    final searchResults =
+        query.isEmpty ? const <String>[] : EmojiReactionData.search(query);
 
     return DraggableScrollableSheet(
-      initialChildSize: 0.60,
+      controller: _sheetController,
+      initialChildSize: 0.5,
       minChildSize: 0.35,
-      maxChildSize: 0.92,
+      maxChildSize: 1.0,
+      snap: true,
+      snapSizes: const [0.5, 1.0],
       expand: false,
       builder: (context, scrollController) {
+        _activeScrollController = scrollController;
         return Container(
           decoration: BoxDecoration(
             color: sheetBg,
@@ -198,18 +269,9 @@ class _EmojiReactionsDrawerState extends State<EmojiReactionsDrawer> {
           ),
           child: Column(
             children: [
-              Expanded(
-                key: _viewportKey,
-                child: NotificationListener<ScrollNotification>(
-                  onNotification: (n) {
-                    if (n is ScrollUpdateNotification) {
-                      _updateActiveFromScroll();
-                    }
-                    return false;
-                  },
-                  child: ListView(
-                    controller: scrollController,
-                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+                child: Column(
                   children: [
                     Center(
                       child: Container(
@@ -226,120 +288,201 @@ class _EmojiReactionsDrawerState extends State<EmojiReactionsDrawer> {
                       controller: _searchController,
                       focusNode: _searchFocus,
                       hintText: 'Search',
+                      showBackOnNonEmpty: true,
                       onChanged: (v) => setState(() => _query = v),
                     ),
-                    const SizedBox(height: 16),
-                    Row(
-                      children: [
-                        Text(
-                          'Your reactions',
-                          style: TextStyle(
-                            color: fgColor,
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        const Spacer(),
-                        Text(
-                          'Customize',
-                          style: TextStyle(
-                            color: mutedColor.withValues(alpha: 0.55),
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    _EmojiRowGrid(
-                      emojis: EmojiReactionData.yourReactions,
-                      selectedEmoji: widget.selectedEmoji,
-                      onSelect: _selectEmoji,
-                    ),
-                    if (_recents.isNotEmpty) ...[
-                      const SizedBox(height: 18),
-                      Container(
-                        key: _sectionKeys[0],
-                        child: Text(
-                          'Recent',
-                          style: TextStyle(
-                            color: fgColor,
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      _EmojiRowGrid(
-                        emojis: _recents.take(12).toList(),
-                        selectedEmoji: widget.selectedEmoji,
-                        onSelect: _selectEmoji,
-                      ),
-                    ] else
-                      SizedBox.shrink(key: _sectionKeys[0]),
-                    for (var i = 0; i < _sections.length; i++) ...[
-                      if (query.isEmpty ||
-                          _sections[i].title.toLowerCase().contains(query)) ...[
-                        const SizedBox(height: 18),
-                        Container(
-                          key: _sectionKeys[i + 1],
-                          child: Text(
-                            _sections[i].title,
-                            style: TextStyle(
-                              color: fgColor,
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        _EmojiRowGrid(
-                          emojis: _sections[i].emojis,
-                          selectedEmoji: widget.selectedEmoji,
-                          onSelect: _selectEmoji,
-                        ),
-                      ] else
-                        SizedBox.shrink(key: _sectionKeys[i + 1]),
-                    ],
                   ],
+                ),
+              ),
+              Expanded(
+                child: NotificationListener<ScrollNotification>(
+                  onNotification: (n) {
+                    if (n is ScrollUpdateNotification && query.isEmpty) {
+                      _updateActiveFromOffset(
+                        scrollController.offset,
+                        viewportWidth,
+                      );
+                    }
+                    return false;
+                  },
+                  child: SliverPaddingWrapper(
+                    controller: scrollController,
+                    slivers: query.isNotEmpty
+                        ? [
+                            if (searchResults.isEmpty)
+                              SliverToBoxAdapter(
+                                child: Padding(
+                                  padding: const EdgeInsets.only(top: 32),
+                                  child: Center(
+                                    child: Text(
+                                      'No matching emojis',
+                                      style: TextStyle(color: mutedColor),
+                                    ),
+                                  ),
+                                ),
+                              )
+                            else ...[
+                              SliverToBoxAdapter(
+                                child: Padding(
+                                  padding: const EdgeInsets.only(bottom: 10),
+                                  child: Text(
+                                    'Results',
+                                    style: TextStyle(
+                                      color: fgColor,
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              _buildEmojiSliverGrid(
+                                emojis: searchResults,
+                                selectedEmoji: widget.selectedEmoji,
+                                selectedBg: selectedBg,
+                              ),
+                            ],
+                          ]
+                        : [
+                            SliverToBoxAdapter(
+                              child: Padding(
+                                padding: const EdgeInsets.only(bottom: 10),
+                                child: Row(
+                                  children: [
+                                    Text(
+                                      'Your reactions',
+                                      style: TextStyle(
+                                        color: fgColor,
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                    const Spacer(),
+                                    Text(
+                                      'Customize',
+                                      style: TextStyle(
+                                        color:
+                                            mutedColor.withValues(alpha: 0.55),
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            _buildEmojiSliverGrid(
+                              emojis: EmojiReactionData.yourReactions,
+                              selectedEmoji: widget.selectedEmoji,
+                              selectedBg: selectedBg,
+                            ),
+                            if (_recents.isNotEmpty) ...[
+                              SliverToBoxAdapter(
+                                child: Padding(
+                                  padding: const EdgeInsets.only(
+                                      top: 18, bottom: 10),
+                                  child: Text(
+                                    'Recent',
+                                    style: TextStyle(
+                                      color: fgColor,
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              _buildEmojiSliverGrid(
+                                emojis: _recents.take(12).toList(),
+                                selectedEmoji: widget.selectedEmoji,
+                                selectedBg: selectedBg,
+                              ),
+                            ],
+                            for (final section in _sections) ...[
+                              SliverToBoxAdapter(
+                                child: Padding(
+                                  padding: const EdgeInsets.only(
+                                      top: 18, bottom: 10),
+                                  child: Text(
+                                    section.title,
+                                    style: TextStyle(
+                                      color: fgColor,
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              _buildEmojiSliverGrid(
+                                emojis: section.emojis,
+                                selectedEmoji: widget.selectedEmoji,
+                                selectedBg: selectedBg,
+                              ),
+                            ],
+                          ],
                   ),
                 ),
               ),
-              Container(
-                color: navBg,
-                padding: EdgeInsets.fromLTRB(
-                  8,
-                  8,
-                  8,
-                  8 + MediaQuery.paddingOf(context).bottom,
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceAround,
-                  children: [
-                    _CategoryNavIcon(
-                      icon: HugeIcons.strokeRoundedClock01,
-                      selected: _activeIndex == 0,
-                      activeBg: activePillBg,
-                      activeColor: fgColor,
-                      inactiveColor: mutedColor,
-                      onTap: () => _scrollToSection(0),
-                    ),
-                    for (var i = 0; i < _sections.length; i++)
+              if (query.isEmpty)
+                Container(
+                  color: navBg,
+                  padding: EdgeInsets.fromLTRB(
+                    8,
+                    8,
+                    8,
+                    8 + MediaQuery.paddingOf(context).bottom,
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceAround,
+                    children: [
                       _CategoryNavIcon(
-                        icon: _sections[i].icon,
-                        selected: _activeIndex == i + 1,
+                        icon: HugeIcons.strokeRoundedClock01,
+                        selected: _activeIndex == 0,
                         activeBg: activePillBg,
                         activeColor: fgColor,
                         inactiveColor: mutedColor,
-                        onTap: () => _scrollToSection(i + 1),
+                        onTap: () => _scrollToSection(0, viewportWidth),
                       ),
-                  ],
+                      for (var i = 0; i < _sections.length; i++)
+                        _CategoryNavIcon(
+                          icon: _sections[i].icon,
+                          selected: _activeIndex == i + 1,
+                          activeBg: activePillBg,
+                          activeColor: fgColor,
+                          inactiveColor: mutedColor,
+                          onTap: () => _scrollToSection(i + 1, viewportWidth),
+                        ),
+                    ],
+                  ),
                 ),
-              ),
             ],
           ),
         );
       },
+    );
+  }
+}
+
+class SliverPaddingWrapper extends StatelessWidget {
+  const SliverPaddingWrapper({
+    super.key,
+    required this.controller,
+    required this.slivers,
+  });
+
+  final ScrollController controller;
+  final List<Widget> slivers;
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomScrollView(
+      controller: controller,
+      slivers: [
+        for (final sliver in slivers)
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            sliver: sliver,
+          ),
+        const SliverToBoxAdapter(child: SizedBox(height: 16)),
+      ],
     );
   }
 }
@@ -354,56 +497,6 @@ class _EmojiSectionSpec {
   final String title;
   final List<List<dynamic>> icon;
   final List<String> emojis;
-}
-
-class _EmojiRowGrid extends StatelessWidget {
-  const _EmojiRowGrid({
-    required this.emojis,
-    required this.selectedEmoji,
-    required this.onSelect,
-  });
-
-  final List<String> emojis;
-  final String? selectedEmoji;
-  final ValueChanged<String> onSelect;
-
-  @override
-  Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final selectedBg = isDark
-        ? Colors.white.withValues(alpha: 0.16)
-        : Colors.black.withValues(alpha: 0.10);
-
-    return GridView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      itemCount: emojis.length,
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 6,
-        mainAxisSpacing: 4,
-        crossAxisSpacing: 4,
-        childAspectRatio: 1.0,
-      ),
-      itemBuilder: (context, index) {
-        final emoji = emojis[index];
-        final isSelected = emoji == selectedEmoji;
-        return InkWell(
-          borderRadius: BorderRadius.circular(999),
-          onTap: () => onSelect(emoji),
-          child: Container(
-            alignment: Alignment.center,
-            decoration: isSelected
-                ? BoxDecoration(color: selectedBg, shape: BoxShape.circle)
-                : null,
-            child: Text(
-              emoji,
-              style: const TextStyle(fontSize: 32),
-            ),
-          ),
-        );
-      },
-    );
-  }
 }
 
 class _CategoryNavIcon extends StatelessWidget {

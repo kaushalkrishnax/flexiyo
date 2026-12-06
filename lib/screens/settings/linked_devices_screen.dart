@@ -1,7 +1,7 @@
 import 'package:flexiyo/core/exceptions.dart';
 import 'package:flexiyo/models/paired_device.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
-import 'package:flexiyo/providers/conversation_crypto_provider.dart';
+import 'package:flexiyo/providers/chat_crypto_provider.dart';
 import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/widgets/confirm_popup.dart';
 import 'package:flutter/material.dart';

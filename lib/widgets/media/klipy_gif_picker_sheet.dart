@@ -5,7 +5,7 @@ import 'package:flexiyo/services/cutout/local_sticker_store.dart';
 import 'package:flexiyo/services/cutout/sticker_cutout_service.dart';
 import 'package:flexiyo/services/klipy_service.dart';
 import 'package:flexiyo/services/music/itunes_music_service.dart';
-import 'package:flexiyo/widgets/conversation/skeleton.dart';
+import 'package:flexiyo/widgets/chat/skeleton.dart';
 import 'package:flexiyo/widgets/media/compact_search_bar.dart';
 import 'package:flexiyo/widgets/media/cutout_creator_sheet.dart';
 import 'package:flexiyo/widgets/media/klipy_ad_view.dart';

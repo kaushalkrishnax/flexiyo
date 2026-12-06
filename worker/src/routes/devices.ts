@@ -162,6 +162,7 @@ devicesRouter.post(
       .bind(installationId, identityPublicKey, sessionDeviceHash, userId, pendingKey, userId)
       .first<{ id: number }>();
     if (claimed) {
+      await markUserChatsForRotation(db, userId);
       return json({ deviceId: claimed.id, status: 'active', encryptionVersion: 2 }, 201);
     }
 
@@ -188,16 +189,30 @@ devicesRouter.post(
         409,
       );
     }
+    await markUserChatsForRotation(db, userId);
     return json({ deviceId: inserted.id, status: 'active', encryptionVersion: 2 }, 201);
   },
 );
+
+async function markUserChatsForRotation(db: SqlDatabase, userId: string): Promise<void> {
+  const profileIds = await profileIdsForUser(db, userId);
+  if (profileIds.length === 0) return;
+  const placeholders = profileIds.map(() => '?').join(', ');
+  await db
+    .prepare(
+      `UPDATE chats SET key_rotation_required = 1
+       WHERE key_epoch > 0
+         AND (profile_a_id IN (${placeholders}) OR profile_b_id IN (${placeholders}))`,
+    )
+    .bind(...profileIds, ...profileIds)
+    .run();
+}
 
 devicesRouter.get(
   '/identity-keys/:userId',
   (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
   async (request: IRequest, env: Env): Promise<Response> => {
     const authReq = request as unknown as AuthenticatedRequest;
-    const requesterProfileId = authReq.profileId;
     const { userId: targetIdentifier } = request.params as { userId: string };
     const db = getSqlDb(env, request as unknown as Request);
 
@@ -215,7 +230,6 @@ devicesRouter.get(
           .bind(targetIdentifier)
           .first<{ id: string; user_id: string }>();
 
-    const targetProfileId = targetProfile?.id ?? legacyProfile?.id ?? null;
     const targetUserId = targetProfile?.user_id ?? legacyProfile?.user_id ?? targetIdentifier;
 
     const blocked = await db.prepare(

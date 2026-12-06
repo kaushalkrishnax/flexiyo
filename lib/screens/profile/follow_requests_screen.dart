@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flexiyo/core/theme.dart';
 import 'package:flexiyo/models/pending_request.dart';
 import 'package:flexiyo/services/api_service.dart';
-import 'package:flexiyo/widgets/conversation/avatar.dart';
+import 'package:flexiyo/widgets/chat/avatar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';

@@ -1,5 +1,5 @@
 import 'package:flexiyo/services/music/itunes_music_service.dart';
-import 'package:flexiyo/widgets/conversation/skeleton.dart';
+import 'package:flexiyo/widgets/chat/skeleton.dart';
 import 'package:flexiyo/widgets/external_link_dialog.dart';
 import 'package:flutter/material.dart';
 

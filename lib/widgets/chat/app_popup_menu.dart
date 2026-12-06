@@ -1,6 +1,6 @@
 import 'package:flexiyo/core/constants.dart';
 import 'package:flexiyo/core/theme.dart';
-import 'package:flexiyo/models/conversation.dart';
+import 'package:flexiyo/models/chat.dart';
 import 'package:flexiyo/models/message.dart';
 import 'package:flexiyo/widgets/app_popup.dart';
 import 'package:flexiyo/widgets/context_menu.dart';

@@ -1,5 +1,5 @@
-import 'package:flexiyo/widgets/conversation/avatar.dart';
-import 'package:flexiyo/widgets/conversation/new_messages_indicator.dart';
+import 'package:flexiyo/widgets/chat/avatar.dart';
+import 'package:flexiyo/widgets/chat/new_messages_indicator.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

@@ -5,10 +5,10 @@ import 'dart:typed_data';
 import 'package:cryptography/cryptography.dart';
 import 'package:flexiyo/models/user.dart';
 import 'package:flexiyo/services/api_service.dart';
-import 'package:flexiyo/services/conversation_crypto_service.dart';
+import 'package:flexiyo/services/chat_crypto_service.dart';
 import 'package:flexiyo/services/device_fingerprint_service.dart';
 import 'package:flexiyo/services/pairing_qr_code.dart';
-import 'package:flexiyo/storage/local_conversation_key_store.dart';
+import 'package:flexiyo/storage/local_chat_key_store.dart';
 
 class PairingTokenInitResult {
   const PairingTokenInitResult({

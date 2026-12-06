@@ -1,7 +1,7 @@
 import 'dart:async';
 
 import 'package:flexiyo/providers/auth_provider.dart';
-import 'package:flexiyo/providers/conversation_crypto_provider.dart';
+import 'package:flexiyo/providers/chat_crypto_provider.dart';
 import 'package:flexiyo/services/device_pairing_service.dart';
 import 'package:flexiyo/services/pairing_qr_code.dart';
 import 'package:flutter/foundation.dart';

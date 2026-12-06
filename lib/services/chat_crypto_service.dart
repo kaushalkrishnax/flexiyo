@@ -6,9 +6,9 @@ import 'package:cryptography/cryptography.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flexiyo/core/exceptions.dart';
 import 'package:flexiyo/services/api_service.dart';
-import 'package:flexiyo/services/conversation_key_repository.dart';
+import 'package:flexiyo/services/chat_key_repository.dart';
 import 'package:flexiyo/services/device_fingerprint_service.dart';
-import 'package:flexiyo/storage/local_conversation_key_store.dart';
+import 'package:flexiyo/storage/local_chat_key_store.dart';
 
 class ChatCryptoService {
   ChatCryptoService({
@@ -186,6 +186,36 @@ class ChatCryptoService {
       }
     }
 
+    return _rotateFromEpoch(
+      chatId: chatId,
+      myUserId: myUserId,
+      peerUserId: peerUserId,
+      currentEpoch: currentEpoch,
+    );
+  }
+
+  Future<({Uint8List key, int epoch})> rotateChatKey({
+    required String chatId,
+    required String myUserId,
+    required String peerUserId,
+  }) async {
+    await ensureDeviceRegistered(userId: myUserId);
+    final state = await _keys.getEpochs(chatId);
+    final currentEpoch = (state['currentEpoch'] as num?)?.toInt() ?? 0;
+    return _rotateFromEpoch(
+      chatId: chatId,
+      myUserId: myUserId,
+      peerUserId: peerUserId,
+      currentEpoch: currentEpoch,
+    );
+  }
+
+  Future<({Uint8List key, int epoch})> _rotateFromEpoch({
+    required String chatId,
+    required String myUserId,
+    required String peerUserId,
+    required int currentEpoch,
+  }) async {
     final nextEpoch = currentEpoch + 1;
     try {
       final key = await _createAndPublishKey(
@@ -196,16 +226,14 @@ class ChatCryptoService {
       );
       return (key: key, epoch: nextEpoch);
     } catch (_) {
-      // Another participant/device may have won the epoch compare-and-swap.
-      // Re-read and unwrap the committed epoch rather than failing a send.
-      state = await _keys.getEpochs(chatId);
-      currentEpoch = (state['currentEpoch'] as num?)?.toInt() ?? 0;
-      rotationRequired = state['keyRotationRequired'] == true;
-      if (currentEpoch > 0 && !rotationRequired) {
-        final cached = await _readKey(myUserId, chatId, currentEpoch);
+      final state = await _keys.getEpochs(chatId);
+      final latestEpoch = (state['currentEpoch'] as num?)?.toInt() ?? 0;
+      final rotationRequired = state['keyRotationRequired'] == true;
+      if (latestEpoch > 0 && !rotationRequired) {
+        final cached = await _readKey(myUserId, chatId, latestEpoch);
         final key = cached ??
-            await _fetchAndUnwrapKey(myUserId, chatId, currentEpoch);
-        return (key: key, epoch: currentEpoch);
+            await _fetchAndUnwrapKey(myUserId, chatId, latestEpoch);
+        return (key: key, epoch: latestEpoch);
       }
       rethrow;
     }

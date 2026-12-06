@@ -11,7 +11,7 @@ import 'package:flexiyo/services/media/network_media_cache.dart';
 import 'package:flexiyo/storage/local_db.dart';
 import 'package:flexiyo/widgets/app_popup.dart';
 import 'package:flexiyo/widgets/context_menu.dart';
-import 'package:flexiyo/widgets/conversation/skeleton.dart';
+import 'package:flexiyo/widgets/chat/skeleton.dart';
 import 'package:flexiyo/widgets/external_link_dialog.dart';
 import 'package:flexiyo/widgets/media/cached_network_image.dart';
 import 'package:flexiyo/widgets/profile/banner_network_painter.dart';

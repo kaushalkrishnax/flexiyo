@@ -2,7 +2,7 @@
 
 ## Project status
 
-Flexiyo (`v1.0.5-beta.3`) is a working end-to-end encrypted messenger across Flutter (Android, macOS, iOS, Web) and Cloudflare Workers / Durable Objects / Turso (libSQL). New messages use conversation-key encryption (XChaCha20-Poly1305) with per-device key envelopes.
+Flexiyo (`v1.0.5-beta.4`) is a working end-to-end encrypted messenger across Flutter (Android, macOS, iOS, Web) and Cloudflare Workers / Durable Objects / Turso (libSQL). New messages use conversation-key encryption (XChaCha20-Poly1305) with per-device key envelopes.
 
 ## Verified project state
 
@@ -10,11 +10,11 @@ Last verified locally:
 
 - `flutter analyze --no-pub` — no issues.
 - `bun run type-check` — clean (`tsc --noEmit`).
-- `bun run build:android` — builds `dist/release-apks/Flexiyo-1.0.5-beta.3-*-RELEASE.apk`.
+- `bun run build:android` — builds `dist/release-apks/Flexiyo-1.0.5-beta.4-*-RELEASE.apk`.
 
 Remote deployment uses Turso migrations (`bun run db:migrate:remote` via `scripts/migrate-turso.js`), `bun run worker:deploy`, and `bun run build:web && bun run pages:deploy`.
 
-## Implemented areas (`v1.0.5-beta.2` – `v1.0.5-beta.3`)
+## Implemented areas (`v1.0.5-beta.2` – `v1.0.5-beta.4`)
 
 - **Multi-Profile, Privacy & Requests System (`0021`–`0026`):** `user_profiles` (`profile_number`, `profile_type`, `is_private`, `username`, `bio_work`, `based_in`, JSON `pronouns` & `bio_links`), `followers` with atomic counter triggers, and `pending_requests` (`follow` / `message` requests with `is_approved`, `is_declined`, and push notifications). `user_blocks` is scoped by `user_id`, notification preferences (`push_recieve`, `push_show_content`) live on `push_tokens`, and `messages` / `chats` / `message_reactions` were cleaned up (dropping `message_effects`, `local_deletions`, `chats.request_status`, and redundant `messages` columns).
 - **Theme Modularization, `AppPopup` & Follow Requests UI:** Modularized `lib/core/theme/` (`flexiyo_tokens.dart`, `flexiyo_theme.dart`), standardized `AppPopup` / `showAppPopup` dialogs, added `FollowRequestsScreen` (`Today` / `Yesterday` / `Earlier` with `Accept` / `Decline`), Settings `Profile` section (`Profile type` & `Private Account`), inbox top-right avatar `FlexiyoContextMenu`, and `>= 320px` sidebar with subtle grey divider (`docs/DESIGN_CONVENTIONS.md` & `docs/UI_PATTERNS.md`).

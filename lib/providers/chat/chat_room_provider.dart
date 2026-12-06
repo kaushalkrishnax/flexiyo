@@ -2,15 +2,15 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flexiyo/core/exceptions.dart';
-import 'package:flexiyo/models/conversation.dart';
+import 'package:flexiyo/models/chat.dart';
 import 'package:flexiyo/models/message.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/providers/chat/chat_provider.dart';
-import 'package:flexiyo/providers/chat/conversation_pagination.dart';
-import 'package:flexiyo/providers/conversation_crypto_provider.dart';
+import 'package:flexiyo/providers/chat/chat_pagination.dart';
+import 'package:flexiyo/providers/chat_crypto_provider.dart';
 import 'package:flexiyo/services/api_service.dart';
-import 'package:flexiyo/services/conversation_crypto_service.dart';
+import 'package:flexiyo/services/chat_crypto_service.dart';
 import 'package:flexiyo/services/link_preview_service.dart';
 import 'package:flexiyo/services/media/media_service.dart';
 import 'package:flexiyo/services/ws_service.dart';
@@ -939,7 +939,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
 
     try {
       final crypto = _ref.read(chatCryptoProvider);
-      final encrypted = await crypto.encryptMessage(
+      var encrypted = await crypto.encryptMessage(
         chatId: chatId,
         messageId: msgId,
         myUserId: _myUserId,
@@ -952,17 +952,40 @@ class ChatNotifier extends StateNotifier<ChatState> {
       if (ws == null) throw StateError('WebSocket unavailable');
       await ws.ensureConnected();
 
-      final ack = await ws.request({
-        'type': 'send_message',
-        'chatId': chatId,
-        'id': msgId,
-        'recipientId': conv.otherProfileId,
-        ...encrypted,
-        'mediaId': MediaRef.parse(text)?.id,
-        'replyToId': replyToId,
-        if (effectId != null) 'effectId': effectId,
-        if (declaredType != null) 'messageType': declaredType,
-      });
+      final recipientProfileId = conv.otherProfileId;
+      Map<String, dynamic> sendFrame(Map<String, dynamic> payload) => {
+            'type': 'send_message',
+            'chatId': chatId,
+            'id': msgId,
+            'recipientId': recipientProfileId,
+            ...payload,
+            'mediaId': MediaRef.parse(text)?.id,
+            'replyToId': replyToId,
+            if (effectId != null) 'effectId': effectId,
+            if (declaredType != null) 'messageType': declaredType,
+          };
+
+      var ack = await ws.request(sendFrame(encrypted));
+      if (ack['ok'] != true && ack['type'] != 'ack') {
+        final firstCode = ack['code']?.toString() ?? '';
+        if (firstCode == 'key_rotation_required' ||
+            firstCode == 'key_epoch_conflict' ||
+            firstCode == 'chat_keys_not_provisioned') {
+          await crypto.rotateChatKey(
+            chatId: chatId,
+            myUserId: _myUserId,
+            peerUserId: conv.otherProfileId,
+          );
+          encrypted = await crypto.encryptMessage(
+            chatId: chatId,
+            messageId: msgId,
+            myUserId: _myUserId,
+            peerUserId: conv.otherProfileId,
+            plaintext: payloadText,
+          );
+          ack = await ws.request(sendFrame(encrypted));
+        }
+      }
       if (ack['ok'] != true && ack['type'] != 'ack') {
         final code = ack['code']?.toString() ?? 'send_rejected';
         if (code == 'RATE_LIMITED' || code == 'rate_limited') {

@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flexiyo/services/media/network_media_cache.dart';
-import 'package:flexiyo/widgets/conversation/avatar.dart';
+import 'package:flexiyo/widgets/chat/avatar.dart';
 import 'package:flexiyo/widgets/media/cached_network_image.dart';
 import 'package:flutter/material.dart';
 

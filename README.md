@@ -35,7 +35,7 @@
 ### Contents
 
 - [⬇ Download](#-download)
-- [🆕 What's New in v1.0.5-beta.3](#-whats-new-in-v105-beta3)
+- [🆕 What's New in v1.0.5-beta.4](#-whats-new-in-v105-beta4)
 - [✨ Highlights](#-highlights)
 - [📋 Features](#-features)
 - [🏗 Architecture](#-architecture)
@@ -48,28 +48,25 @@
 
 ## ⬇ Download
 
-**Current Version:** `v1.0.5-beta.3` · Android 7.0+ · macOS & iOS build from source · Web
+**Current Version:** `v1.0.5-beta.4` · Android 7.0+ · macOS & iOS build from source · Web
 
 | Build Variant | Device Compatibility         | Download                                                                                                                                                                                                                               |
 | ------------- | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **arm64-v8a** | Modern Android devices       | [![Download arm64-v8a](https://img.shields.io/badge/Download-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://github.com/kaushalkrishnax/flexiyo/releases/download/v1.0.5-beta.3/Flexiyo-1.0.5-beta.3-arm64-v8a-RELEASE.apk) |
-| **armeabi-v7a** | Older Android devices      | [![Download armeabi-v7a](https://img.shields.io/badge/Download-5C6BC0?style=for-the-badge&logo=android&logoColor=white)](https://github.com/kaushalkrishnax/flexiyo/releases/download/v1.0.5-beta.3/Flexiyo-1.0.5-beta.3-armeabi-v7a-RELEASE.apk) |
-| **x86_64**    | Emulators and x86_64 devices | [![Download x86_64](https://img.shields.io/badge/Download-0288D1?style=for-the-badge&logo=android&logoColor=white)](https://github.com/kaushalkrishnax/flexiyo/releases/download/v1.0.5-beta.3/Flexiyo-1.0.5-beta.3-x86_64-RELEASE.apk) |
+| **arm64-v8a** | Modern Android devices       | [![Download arm64-v8a](https://img.shields.io/badge/Download-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://github.com/kaushalkrishnax/flexiyo/releases/download/v1.0.5-beta.4/Flexiyo-1.0.5-beta.4-arm64-v8a-RELEASE.apk) |
+| **armeabi-v7a** | Older Android devices      | [![Download armeabi-v7a](https://img.shields.io/badge/Download-5C6BC0?style=for-the-badge&logo=android&logoColor=white)](https://github.com/kaushalkrishnax/flexiyo/releases/download/v1.0.5-beta.4/Flexiyo-1.0.5-beta.4-armeabi-v7a-RELEASE.apk) |
+| **x86_64**    | Emulators and x86_64 devices | [![Download x86_64](https://img.shields.io/badge/Download-0288D1?style=for-the-badge&logo=android&logoColor=white)](https://github.com/kaushalkrishnax/flexiyo/releases/download/v1.0.5-beta.4/Flexiyo-1.0.5-beta.4-x86_64-RELEASE.apk) |
 
 > **Quick Guide:** Not sure? Pick **arm64-v8a**, it covers virtually every phone made since 2017. Emulator users should pick **x86_64**. iOS and macOS users can build from source, see [Quick Start](#-quick-start).
 
 ---
 
-## 🆕 What's New in v1.0.5-beta.3
+## 🆕 What's New in v1.0.5-beta.4
 
-Building on `v1.0.5-beta.2` (iTunes music picker & `FYMUS` Vinyl Music Cards, AI-moderated R2 custom sticker cutouts, unified `user_limits` / `user_sessions`, and inbox/web routing polish) and `v1.0.5-beta.1` (KLIPY stickers, EdgeSAM cutouts, message effects, and split-pane layout):
+An emergency fixture update over `v1.0.5-beta.3` resolving post-migration edge cases and chat UI polish:
 
-- **Multi-Profile System (`user_profiles`, `followers`, `pending_requests`):** Create and switch between multiple profiles per user (`profile_number`), configure **Profile type** (`User`, `Creator`, `Business`) and **Private Account** in Settings, and manage follow/message requests with `Accept` / `Decline` workflows (private accounts require following before sending a message request). Public profile endpoints strictly omit `user_id` and `users` columns, while `user_blocks` operates at the `user_id` level.
-- **Follow Requests Page & Account Menu:** Tap your avatar in the top-right of the inbox to open `FlexiyoContextMenu` (`My profile`, `Follow requests`, `Settings`), with a dedicated Follow Requests screen grouped into `Today`, `Yesterday`, and `Earlier` sections.
-- **Apple Glass Profile UI & Media Croppers:** Translucent dark/light frosted glass profile card centered over the banner edge with `104px` avatar, `Posts` / `Followers` / `Following` lists, `Follow` / `Requested` / `Follow Back` / `Following` + `Message` actions, and client-side 1:1 avatar & 3:1 banner WebP croppers with Workers AI safety checks and R2 storage.
-- **Chat Info Page, Inline Profile JOINs & Shared Media/Links:** Conversation list and chat endpoints `JOIN user_profiles` inline (`profile_id`, `username`, `name`, `avatar_url`) to eliminate per-row profile fetches. Tap a chat header to open Chat Info (`Profile`, `Mute/Unmute`, `Options`, `Disappearing messages`, 3-column **Shared Media** grid, and **Shared Links**).
-- **Modular Theme & `AppPopup` System:** Modularized `lib/core/theme/` tokens (`FlexiyoColors`, `FlexiyoRadius`, `FlexiyoSpacing`, `FlexiyoText`, `FlexiyoMotion`) and standardized `showAppPopup` / `AppPopup` dialogs across the app, plus a `>= 320px` wide-screen sidebar with a subtle grey divider.
-- **Schema Cleanup (`0024`–`0026`) & Per-Device Push Prefs:** Moved notification preferences (`push_recieve`, `push_show_content`) to `push_tokens`, moved `effect_id` onto `messages`, removed unused `message_effects` and `local_deletions` tables, and made unsend immediately delete the message row.
+- **Automatic Chat Key Rotation & Send Recovery:** Registers new/re-logged-in sessions with `key_rotation_required = 1` and automatically rotates/re-encrypts on `chat_keys_not_provisioned`, eliminating send failures after re-login.
+- **Chat Spacing, Reaction Pill & Emoji Drawer Polish:** Tightened consecutive message gaps to match the `4px` quoted-reply gap, fixed reaction pill tap targets inside reserved bubble space, and upgraded `EmojiReactionsDrawer` with a fixed search bar, `50%` / `100%` clamps, virtualized category scrolling, and local emoji keyword search.
+- **Includes all `v1.0.5-beta.3` changes:** Multi-profile identity (`user_profiles`, `followers`, `pending_requests`), Profile Type & Private Account settings, Follow Requests (`Today` / `Yesterday` / `Earlier`), inline SQL `JOIN`s, `0024`–`0026` schema cleanup, modular theme tokens, and `AppPopup`.
 
 See [Features](#-features) for the full capability list and [Download](#-download) for Android builds.
 

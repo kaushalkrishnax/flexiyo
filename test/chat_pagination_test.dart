@@ -1,5 +1,5 @@
 import 'package:flexiyo/models/message.dart';
-import 'package:flexiyo/providers/chat/conversation_pagination.dart';
+import 'package:flexiyo/providers/chat/chat_pagination.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Message _message(

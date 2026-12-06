@@ -6,10 +6,10 @@ import 'package:flexiyo/services/cutout/local_sticker_store.dart';
 import 'package:flexiyo/services/cutout/sticker_cutout_service.dart';
 import 'package:flexiyo/services/klipy_service.dart';
 import 'package:flexiyo/services/link_preview_service.dart';
-import 'package:flexiyo/widgets/conversation/avatar.dart';
-import 'package:flexiyo/widgets/conversation/link_preview_card.dart';
-import 'package:flexiyo/widgets/conversation/message_effects.dart';
-import 'package:flexiyo/widgets/conversation/skeleton.dart';
+import 'package:flexiyo/widgets/chat/avatar.dart';
+import 'package:flexiyo/widgets/chat/link_preview_card.dart';
+import 'package:flexiyo/widgets/chat/message_effects.dart';
+import 'package:flexiyo/widgets/chat/skeleton.dart';
 import 'package:flexiyo/widgets/media/cached_network_image.dart';
 import 'package:flexiyo/widgets/media/media_image_bubble.dart';
 import 'package:flexiyo/widgets/media/media_voice_bubble.dart';
@@ -220,7 +220,8 @@ class MessageBubble extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final screenWidth = MediaQuery.sizeOf(context).width;
 
-    final verticalPad = isLast ? 10.0 : 4.0;
+    final topPad = isFirst ? 5.0 : 2.0;
+    final bottomPad = isLast ? 5.0 : 2.0;
 
     final isMediaMessage = message.isMedia;
     final gifRef = message.gifRef;
@@ -280,10 +281,14 @@ class MessageBubble extends StatelessWidget {
       child: Stack(
         clipBehavior: Clip.none,
         children: [
-          MessageEffectDecorator(
-            effectId: message.effectId,
-            child: Container(
-              constraints: BoxConstraints(maxWidth: maxBubbleWidth),
+          Padding(
+            padding: EdgeInsets.only(
+              bottom: message.reactionMap.isNotEmpty ? 16.0 : 0.0,
+            ),
+            child: MessageEffectDecorator(
+              effectId: message.effectId,
+              child: Container(
+                constraints: BoxConstraints(maxWidth: maxBubbleWidth),
             padding: isTransparentVisual
                 ? EdgeInsets.zero
                 : const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -415,6 +420,7 @@ class MessageBubble extends StatelessWidget {
             ),
           ),
           ),
+          ),
           if (isSelected)
             Positioned.fill(
               child: Container(
@@ -426,9 +432,10 @@ class MessageBubble extends StatelessWidget {
             ),
           if (message.reactionMap.isNotEmpty)
             Positioned(
-              bottom: -18,
+              bottom: 0,
               left: 6,
               child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
                 onTap: onReactionTap,
                 child: Builder(
                   builder: (context) {
@@ -465,13 +472,15 @@ class MessageBubble extends StatelessWidget {
                           ),
                         ],
                       ),
-                      child: Text(
-                        label,
-                        style: TextStyle(
-                          fontSize: 15,
-                          height: 1.1,
-                          color: isDark ? Colors.white : Colors.black,
-                          fontWeight: FontWeight.w600,
+                      child: IgnorePointer(
+                        child: Text(
+                          label,
+                          style: TextStyle(
+                            fontSize: 15,
+                            height: 1.1,
+                            color: isDark ? Colors.white : Colors.black,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
                     );
@@ -555,9 +564,6 @@ class MessageBubble extends StatelessWidget {
             ],
           );
 
-    final hasReaction =
-        message.reaction != null && message.reaction!.isNotEmpty;
-
     // Read receipt, rendered under my last bubble only.
     final showSeenLabel =
         isMine && isLast && message.status == MessageStatus.read;
@@ -585,9 +591,9 @@ class MessageBubble extends StatelessWidget {
       isMine: isMine,
       showAvatar: showAvatar,
       otherUsername: otherUsername,
-      verticalPad: verticalPad,
+      topPad: topPad,
+      bottomPad: bottomPad,
       isSelected: isSelected,
-      hasReaction: hasReaction,
       onAvatarTap: onAvatarTap,
       swipeAnimation: swipeAnimation,
       swiping: swiping,
@@ -628,9 +634,9 @@ class _BubbleRow extends StatelessWidget {
     required this.isMine,
     required this.showAvatar,
     required this.otherUsername,
-    required this.verticalPad,
+    required this.topPad,
+    required this.bottomPad,
     required this.isSelected,
-    this.hasReaction = false,
     this.onAvatarTap,
     this.swipeAnimation,
     this.swiping = false,
@@ -642,9 +648,9 @@ class _BubbleRow extends StatelessWidget {
   final bool isMine;
   final bool showAvatar;
   final String otherUsername;
-  final double verticalPad;
+  final double topPad;
+  final double bottomPad;
   final bool isSelected;
-  final bool hasReaction;
   final VoidCallback? onAvatarTap;
   final Animation<double>? swipeAnimation;
   final bool swiping;
@@ -745,8 +751,8 @@ class _BubbleRow extends StatelessWidget {
       padding: EdgeInsets.only(
         left: 8,
         right: isMine ? 4 : 8,
-        top: verticalPad / 2,
-        bottom: verticalPad / 2 + (hasReaction ? 16.0 : 0.0),
+        top: topPad,
+        bottom: bottomPad,
       ),
       child: rowContent,
     );

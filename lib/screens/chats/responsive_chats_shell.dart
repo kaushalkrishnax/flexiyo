@@ -1,5 +1,5 @@
 import 'package:flexiyo/screens/chats/chats_screen.dart';
-import 'package:flexiyo/screens/conversation/conversation_screen.dart';
+import 'package:flexiyo/screens/chat/chat_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:hugeicons/hugeicons.dart';
 

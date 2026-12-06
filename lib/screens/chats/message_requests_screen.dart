@@ -1,12 +1,9 @@
-import 'package:flexiyo/models/conversation.dart';
-import 'package:flexiyo/providers/auth_provider.dart';
+import 'package:flexiyo/models/pending_request.dart';
 import 'package:flexiyo/providers/chat/chat_provider.dart';
-import 'package:flexiyo/providers/conversation_crypto_provider.dart';
 import 'package:flexiyo/services/api_service.dart';
-import 'package:flexiyo/services/media/media_service.dart';
-import 'package:flexiyo/widgets/conversation/app_popup_menu.dart';
-import 'package:flexiyo/widgets/conversation/avatar.dart';
-import 'package:flexiyo/widgets/conversation/skeleton.dart';
+import 'package:flexiyo/widgets/chat/app_popup_menu.dart';
+import 'package:flexiyo/widgets/chat/avatar.dart';
+import 'package:flexiyo/widgets/chat/skeleton.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -21,7 +18,7 @@ class MessageRequestsScreen extends ConsumerStatefulWidget {
 }
 
 class _MessageRequestsScreenState extends ConsumerState<MessageRequestsScreen> {
-  List<Chat> _requests = const [];
+  List<PendingRequest> _requests = const [];
   final Set<String> _responding = {};
   bool _loading = true;
   bool _loadInFlight = false;
@@ -48,45 +45,11 @@ class _MessageRequestsScreenState extends ConsumerState<MessageRequestsScreen> {
 
     try {
       final api = ref.read(apiServiceProvider);
-      final userId = ref.read(authProvider).user?.id;
-      if (userId == null) throw StateError('Your account is still loading');
-      final requests = await api.getMessageRequests();
-
-      final crypto = ref.read(chatCryptoProvider);
-      final hydrated = <Chat>[];
-
-      for (final request in requests) {
-        var preview = 'Encrypted message';
-        try {
-          final messages = await api.getMessages(request.id, limit: 1);
-          if (messages.isNotEmpty) {
-            final message = messages.first;
-            if (message.encryptedPayload != null &&
-                message.nonce != null &&
-                message.authTag != null &&
-                message.keyEpoch != null) {
-              final plaintext = await crypto.decryptMessage(
-                userId: userId,
-                chatId: request.id,
-                messageId: message.id,
-                keyEpoch: message.keyEpoch!,
-                ciphertext: message.encryptedPayload!,
-                nonce: message.nonce!,
-                authTag: message.authTag!,
-              );
-              preview = MediaRef.parse(plaintext)?.label ?? plaintext;
-            }
-          }
-        } catch (_) {
-          preview = request.lastMessagePreview ?? 'Encrypted message';
-        }
-        hydrated.add(request.copyWith(lastMessagePreview: preview));
-      }
+      final requests = await api.getPendingRequests(type: 'message');
 
       if (mounted) {
-        setState(() => _requests = hydrated);
-        // Keep the chats-screen badge in sync with what the server returned.
-        ref.read(chatsProvider.notifier).updateRequestCount(hydrated.length);
+        setState(() => _requests = requests);
+        ref.read(chatsProvider.notifier).updateRequestCount(requests.length);
       }
     } catch (error) {
       if (mounted) setState(() => _error = error.toString());
@@ -96,17 +59,20 @@ class _MessageRequestsScreenState extends ConsumerState<MessageRequestsScreen> {
     }
   }
 
-  Future<void> _respond(Chat request, {required bool accept}) async {
+  Future<void> _respond(PendingRequest request, {required bool accept}) async {
     setState(() => _responding.add(request.id));
     try {
-      await ref.read(apiServiceProvider).respondToMessageRequest(
+      final res = await ref.read(apiServiceProvider).respondToPendingRequest(
             request.id,
             accept: accept,
           );
       if (accept) {
-        await ref.read(chatsProvider.notifier).upsertChat(
-              request.copyWith(requestStatus: 'accepted'),
-            );
+        await ref.read(chatsProvider.notifier).load(forceRefresh: true);
+        final chatId = res['chatId'] as String?;
+        if (mounted && chatId != null && chatId.isNotEmpty) {
+          context.go('/chats/$chatId');
+          return;
+        }
       }
       await _loadRequests();
     } catch (error) {
@@ -183,13 +149,14 @@ class _MessageRequestsScreenState extends ConsumerState<MessageRequestsScreen> {
 
                           return ListTile(
                             onTap: () =>
-                                context.go('/chats/${request.id}?request=true'),
+                                context.push('/${request.sender.username}'),
                             leading: UserAvatar(
-                              username: request.otherUsername,
+                              username: request.sender.username,
+                              avatarUrl: request.sender.avatarUrl,
                               radius: 24,
                             ),
                             title: Text(
-                              request.otherUsername,
+                              request.sender.username,
                               style: const TextStyle(
                                 fontWeight: FontWeight.w600,
                               ),
@@ -197,7 +164,9 @@ class _MessageRequestsScreenState extends ConsumerState<MessageRequestsScreen> {
                               overflow: TextOverflow.ellipsis,
                             ),
                             subtitle: Text(
-                              request.lastMessagePreview ?? 'Encrypted message',
+                              request.content?.isNotEmpty == true
+                                  ? request.content!
+                                  : 'Sent you a message request',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -213,7 +182,7 @@ class _MessageRequestsScreenState extends ConsumerState<MessageRequestsScreen> {
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       IconButton(
-                                        tooltip: 'Delete request',
+                                        tooltip: 'Decline',
                                         onPressed: () =>
                                             _respond(request, accept: false),
                                         icon: HugeIcon(
@@ -222,7 +191,7 @@ class _MessageRequestsScreenState extends ConsumerState<MessageRequestsScreen> {
                                         ),
                                       ),
                                       IconButton(
-                                        tooltip: 'Accept request',
+                                        tooltip: 'Accept',
                                         onPressed: () =>
                                             _respond(request, accept: true),
                                         icon: HugeIcon(

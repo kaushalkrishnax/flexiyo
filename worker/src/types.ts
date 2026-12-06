@@ -185,6 +185,7 @@ export interface MessageRow {
   delivered_at: number | null;
   read_at: number | null;
   effect_id?: MessageEffectId | null;
+  reaction?: string | null;
   is_sent_by_me?: number;
 }
 

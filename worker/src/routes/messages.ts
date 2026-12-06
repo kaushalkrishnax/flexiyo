@@ -14,7 +14,6 @@ import { sendMessagePush } from '../services/push.js';
 import { getChatAccess, getChatForMember } from './conversations.js';
 import { readJsonBody } from '../utils/http.js';
 import { postChatRoomJson } from '../utils/durableObject.js';
-import { runBatched } from '../utils/d1.js';
 import { validateChatEnvelope } from '../services/conversationKeys.js';
 import { profileUserMap } from '../services/profileIdentity.js';
 import { getSqlDb } from '../database/turso.js';
@@ -146,9 +145,11 @@ messagesRouter.get(
 
       rows = await db.prepare(
         `SELECT m.*,
-           (SELECT json_group_object(mr.profile_id, mr.emoji)
-            FROM message_reactions mr
-            WHERE mr.message_id = m.id) AS reaction,
+           CASE
+             WHEN EXISTS (SELECT 1 FROM message_reactions mr WHERE mr.message_id = m.id)
+             THEN (SELECT json_group_object(mr.profile_id, mr.emoji) FROM message_reactions mr WHERE mr.message_id = m.id)
+             ELSE NULL
+           END AS reaction,
            (m.sender_profile_id = ?) AS is_sent_by_me
          FROM messages m
          WHERE m.chat_id = ?
@@ -176,9 +177,11 @@ messagesRouter.get(
     } else {
       rows = await db.prepare(
         `SELECT m.*,
-           (SELECT json_group_object(mr.profile_id, mr.emoji)
-            FROM message_reactions mr
-            WHERE mr.message_id = m.id) AS reaction,
+           CASE
+             WHEN EXISTS (SELECT 1 FROM message_reactions mr WHERE mr.message_id = m.id)
+             THEN (SELECT json_group_object(mr.profile_id, mr.emoji) FROM message_reactions mr WHERE mr.message_id = m.id)
+             ELSE NULL
+           END AS reaction,
            (m.sender_profile_id = ?) AS is_sent_by_me
          FROM messages m
          WHERE m.chat_id = ?
@@ -719,7 +722,6 @@ messagesRouter.patch(
   (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
   async (request: IRequest, env: Env): Promise<Response> => {
     const authReq = request as unknown as AuthenticatedRequest;
-    const userId = authReq.user.sub;
     const profileId = authReq.profileId;
     const { id: chatId, messageId } = request.params as {
       id: string;
@@ -898,8 +900,6 @@ messagesRouter.delete(
         headers: { 'Content-Type': 'application/json' },
       });
     }
-
-    const now = Math.floor(Date.now() / 1000);
 
     if (localOnly) {
       return new Response(JSON.stringify({ deleted: true, scope: 'local' }), {

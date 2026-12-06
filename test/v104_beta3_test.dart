@@ -2,7 +2,7 @@ import 'package:flexiyo/models/message.dart';
 import 'package:flexiyo/models/user.dart';
 import 'package:flexiyo/services/klipy_service.dart';
 import 'package:flexiyo/services/pairing_qr_code.dart';
-import 'package:flexiyo/widgets/conversation/message_effects.dart';
+import 'package:flexiyo/widgets/chat/message_effects.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

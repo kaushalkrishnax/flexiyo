@@ -22,9 +22,11 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
   late UserProfile _profile;
   late final TextEditingController _usernameCtrl;
   late final TextEditingController _nameCtrl;
-  late final TextEditingController _designationCtrl;
+  late final TextEditingController _workCtrl;
   late final TextEditingController _bioCtrl;
-  late final TextEditingController _countryCtrl;
+  late final TextEditingController _basedInCtrl;
+  final FocusNode _basedInFocus = FocusNode();
+  bool _showCountryDropdown = false;
 
   final List<String> _pronouns = [];
   final List<_LinkControllers> _linkCtrls = [];
@@ -39,16 +41,52 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
   bool _uploadingBanner = false;
 
   static const _presetPronouns = ['he', 'him', 'she', 'her', 'they', 'them'];
-  static const _presetCountries = [
-    'India',
-    'United States',
-    'United Kingdom',
-    'Canada',
-    'Germany',
-    'Japan',
-    'Australia',
-    'Singapore',
+
+  static const List<String> _allCountries = [
+    'Afghanistan', 'Albania', 'Algeria', 'Andorra', 'Angola',
+    'Antigua and Barbuda', 'Argentina', 'Armenia', 'Australia', 'Austria',
+    'Azerbaijan', 'Bahamas', 'Bahrain', 'Bangladesh', 'Barbados', 'Belarus',
+    'Belgium', 'Belize', 'Benin', 'Bhutan', 'Bolivia',
+    'Bosnia and Herzegovina', 'Botswana', 'Brazil', 'Brunei', 'Bulgaria',
+    'Burkina Faso', 'Burundi', 'Cabo Verde', 'Cambodia', 'Cameroon', 'Canada',
+    'Central African Republic', 'Chad', 'Chile', 'China', 'Colombia', 'Comoros',
+    'Congo', 'Costa Rica', 'Croatia', 'Cuba', 'Cyprus', 'Czechia',
+    'Democratic Republic of the Congo', 'Denmark', 'Djibouti', 'Dominica',
+    'Dominican Republic', 'Ecuador', 'Egypt', 'El Salvador',
+    'Equatorial Guinea', 'Eritrea', 'Estonia', 'Eswatini', 'Ethiopia', 'Fiji',
+    'Finland', 'France', 'Gabon', 'Gambia', 'Georgia', 'Germany', 'Ghana',
+    'Greece', 'Grenada', 'Guatemala', 'Guinea', 'Guinea-Bissau', 'Guyana',
+    'Haiti', 'Honduras', 'Hungary', 'Iceland', 'India', 'Indonesia', 'Iran',
+    'Iraq', 'Ireland', 'Israel', 'Italy', 'Jamaica', 'Japan', 'Jordan',
+    'Kazakhstan', 'Kenya', 'Kiribati', 'Kuwait', 'Kyrgyzstan', 'Laos',
+    'Latvia', 'Lebanon', 'Lesotho', 'Liberia', 'Libya', 'Liechtenstein',
+    'Lithuania', 'Luxembourg', 'Madagascar', 'Malawi', 'Malaysia', 'Maldives',
+    'Mali', 'Malta', 'Marshall Islands', 'Mauritania', 'Mauritius', 'Mexico',
+    'Micronesia', 'Moldova', 'Monaco', 'Mongolia', 'Montenegro', 'Morocco',
+    'Mozambique', 'Myanmar', 'Namibia', 'Nauru', 'Nepal', 'Netherlands',
+    'New Zealand', 'Nicaragua', 'Niger', 'Nigeria', 'North Korea',
+    'North Macedonia', 'Norway', 'Oman', 'Pakistan', 'Palau', 'Palestine',
+    'Panama', 'Papua New Guinea', 'Paraguay', 'Peru', 'Philippines', 'Poland',
+    'Portugal', 'Qatar', 'Romania', 'Russia', 'Rwanda',
+    'Saint Kitts and Nevis', 'Saint Lucia', 'Saint Vincent and the Grenadines',
+    'Samoa', 'San Marino', 'Sao Tome and Principe', 'Saudi Arabia', 'Senegal',
+    'Serbia', 'Seychelles', 'Sierra Leone', 'Singapore', 'Slovakia', 'Slovenia',
+    'Solomon Islands', 'Somalia', 'South Africa', 'South Korea', 'South Sudan',
+    'Spain', 'Sri Lanka', 'Sudan', 'Suriname', 'Sweden', 'Switzerland', 'Syria',
+    'Taiwan', 'Tajikistan', 'Tanzania', 'Thailand', 'Timor-Leste', 'Togo',
+    'Tonga', 'Trinidad and Tobago', 'Tunisia', 'Turkey', 'Turkmenistan',
+    'Tuvalu', 'Uganda', 'Ukraine', 'United Arab Emirates', 'United Kingdom',
+    'United States', 'Uruguay', 'Uzbekistan', 'Vanuatu', 'Vatican City',
+    'Venezuela', 'Vietnam', 'Yemen', 'Zambia', 'Zimbabwe',
   ];
+
+  List<String> get _filteredCountries {
+    final query = _basedInCtrl.text.trim().toLowerCase();
+    if (query.isEmpty) return _allCountries;
+    return _allCountries
+        .where((c) => c.toLowerCase().startsWith(query))
+        .toList();
+  }
 
   @override
   void initState() {
@@ -56,9 +94,9 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     _profile = widget.profile;
     _usernameCtrl = TextEditingController(text: _profile.username);
     _nameCtrl = TextEditingController(text: _profile.name ?? '');
-    _designationCtrl = TextEditingController(text: _profile.designation ?? '');
+    _workCtrl = TextEditingController(text: _profile.bioWork ?? '');
     _bioCtrl = TextEditingController(text: _profile.bioText ?? '');
-    _countryCtrl = TextEditingController(text: _profile.originCountry ?? '');
+    _basedInCtrl = TextEditingController(text: _profile.basedIn ?? '');
     if (_profile.pronouns != null) {
       _pronouns.addAll(_profile.pronouns!);
     }
@@ -73,6 +111,11 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
       }
     }
     _usernameCtrl.addListener(_onUsernameChanged);
+    _basedInFocus.addListener(() {
+      if (mounted) {
+        setState(() => _showCountryDropdown = _basedInFocus.hasFocus);
+      }
+    });
   }
 
   @override
@@ -81,9 +124,10 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     _usernameCtrl.removeListener(_onUsernameChanged);
     _usernameCtrl.dispose();
     _nameCtrl.dispose();
-    _designationCtrl.dispose();
+    _workCtrl.dispose();
     _bioCtrl.dispose();
-    _countryCtrl.dispose();
+    _basedInCtrl.dispose();
+    _basedInFocus.dispose();
     for (final c in _linkCtrls) {
       c.dispose();
     }
@@ -214,15 +258,14 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
           'username': _usernameCtrl.text.trim(),
           'name': _nameCtrl.text.trim().isEmpty ? null : _nameCtrl.text.trim(),
           'pronouns': _pronouns.isEmpty ? null : _pronouns,
-          'designation': _designationCtrl.text.trim().isEmpty
-              ? null
-              : _designationCtrl.text.trim(),
+          'bio_work':
+              _workCtrl.text.trim().isEmpty ? null : _workCtrl.text.trim(),
           'bio_text':
               _bioCtrl.text.trim().isEmpty ? null : _bioCtrl.text.trim(),
           'bio_links': links.isEmpty ? null : links,
-          'origin_country': _countryCtrl.text.trim().isEmpty
+          'based_in': _basedInCtrl.text.trim().isEmpty
               ? null
-              : _countryCtrl.text.trim(),
+              : _basedInCtrl.text.trim(),
         },
       );
       ref.read(authProvider.notifier).updateCachedProfile(updated);
@@ -239,17 +282,21 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final filtered = _filteredCountries;
+
     return Scaffold(
-      backgroundColor: const Color(0xFF0A1017),
+      backgroundColor: isDark ? const Color(0xFF0A1017) : null,
       appBar: AppBar(
-        backgroundColor: const Color(0xFF0A1017),
+        backgroundColor: isDark ? const Color(0xFF0A1017) : null,
         title: const Text('Edit Profile'),
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: 12),
             child: FilledButton(
-              onPressed:
-                  _saving || !_usernameAvailable || _checkingUsername ? null : _save,
+              onPressed: _saving || !_usernameAvailable || _checkingUsername
+                  ? null
+                  : _save,
               child: _saving
                   ? const SizedBox(
                       width: 16,
@@ -353,8 +400,8 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
               ),
               const SizedBox(height: 14),
               TextField(
-                controller: _designationCtrl,
-                decoration: const InputDecoration(labelText: 'Designation'),
+                controller: _workCtrl,
+                decoration: const InputDecoration(labelText: 'Work'),
               ),
               const SizedBox(height: 14),
               TextField(
@@ -364,10 +411,10 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                 decoration: const InputDecoration(labelText: 'Bio'),
               ),
               const SizedBox(height: 12),
-              const Text(
+              Text(
                 'Pronouns',
                 style: TextStyle(
-                  color: Colors.white70,
+                  color: isDark ? Colors.white70 : Colors.black87,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -393,31 +440,74 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                 }).toList(),
               ),
               const SizedBox(height: 16),
-              DropdownButtonFormField<String>(
-                initialValue: _presetCountries.contains(_countryCtrl.text)
-                    ? _countryCtrl.text
-                    : null,
-                decoration: const InputDecoration(labelText: 'Origin Country'),
-                items: [
-                  const DropdownMenuItem<String>(
-                    value: '',
-                    child: Text('None'),
-                  ),
-                  ..._presetCountries.map(
-                    (c) => DropdownMenuItem(value: c, child: Text(c)),
-                  ),
-                ],
-                onChanged: (val) {
-                  setState(() => _countryCtrl.text = val ?? '');
-                },
+              TextField(
+                controller: _basedInCtrl,
+                focusNode: _basedInFocus,
+                onChanged: (_) => setState(() => _showCountryDropdown = true),
+                decoration: InputDecoration(
+                  labelText: 'Based In',
+                  hintText: 'Search country...',
+                  suffixIcon: _basedInCtrl.text.isNotEmpty
+                      ? IconButton(
+                          icon: const Icon(Icons.clear, size: 18),
+                          onPressed: () {
+                            setState(() {
+                              _basedInCtrl.clear();
+                              _showCountryDropdown = true;
+                            });
+                          },
+                        )
+                      : const Icon(Icons.search, size: 18),
+                ),
               ),
+              if (_showCountryDropdown && filtered.isNotEmpty)
+                Container(
+                  height: 200,
+                  margin: const EdgeInsets.only(top: 6),
+                  decoration: BoxDecoration(
+                    color: isDark
+                        ? const Color(0xFF171A1F)
+                        : const Color(0xFFF1F5F9),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: isDark ? Colors.white12 : Colors.black12,
+                    ),
+                  ),
+                  child: ListView.builder(
+                    itemCount: filtered.length,
+                    itemExtent: 44,
+                    itemBuilder: (context, index) {
+                      final country = filtered[index];
+                      return InkWell(
+                        onTap: () {
+                          setState(() {
+                            _basedInCtrl.text = country;
+                            _showCountryDropdown = false;
+                          });
+                          _basedInFocus.unfocus();
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              country,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
               const SizedBox(height: 20),
               Row(
                 children: [
-                  const Text(
+                  Text(
                     'Bio Links',
                     style: TextStyle(
-                      color: Colors.white70,
+                      color: isDark ? Colors.white70 : Colors.black87,
                       fontWeight: FontWeight.w600,
                     ),
                   ),

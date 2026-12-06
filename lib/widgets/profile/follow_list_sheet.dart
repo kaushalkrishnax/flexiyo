@@ -225,8 +225,8 @@ class _FollowListSheetState extends ConsumerState<FollowListSheet> {
                                   ),
                                 ),
                                 subtitle: Text(
-                                  p.designation?.isNotEmpty == true
-                                      ? '@${p.username} · ${p.designation}'
+                                  p.bioWork?.isNotEmpty == true
+                                      ? '@${p.username} · ${p.bioWork}'
                                       : '@${p.username}',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,

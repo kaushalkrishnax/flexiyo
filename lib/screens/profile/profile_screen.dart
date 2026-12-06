@@ -1,9 +1,12 @@
+import 'dart:ui';
+
 import 'package:flexiyo/models/user_profile.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/providers/chat/chat_provider.dart';
 import 'package:flexiyo/screens/profile/edit_profile_screen.dart';
 import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/storage/local_db.dart';
+import 'package:flexiyo/widgets/context_menu.dart';
 import 'package:flexiyo/widgets/profile/banner_network_painter.dart';
 import 'package:flexiyo/widgets/profile/follow_list_sheet.dart';
 import 'package:flexiyo/widgets/profile/profile_switcher_sheet.dart';
@@ -11,6 +14,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:hugeicons/hugeicons.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 class ProfileScreen extends ConsumerStatefulWidget {
@@ -26,14 +30,16 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   UserProfile? _profile;
   bool _loading = true;
   bool _followBusy = false;
-  bool _commateBusy = false;
+  bool _messageBusy = false;
   String? _error;
 
-  static const Color _bgColor = Color(0xFF0A1017);
-  static const Color _cardColor = Color(0xFF1C222B);
-  static const Color _bentoColor = Color(0xFF1E242E);
+  final GlobalKey _menuButtonKey = GlobalKey();
+
+  static const Color _darkBg = Color(0xFF0A1017);
+  static const Color _lightBg = Color(0xFFF8FAFC);
+  static const Color _mutedColor = Color(0xFF8B98A5);
   static const Color _followBlue = Color(0xFF1D9BF0);
-  static const Color _commateGreen = Color(0xFF0F9D58);
+  static const Color _messageGreen = Color(0xFF0F9D58);
 
   String? get _resolvedProfileId =>
       widget.profileId ?? ref.read(authProvider).activeProfile?.id;
@@ -148,10 +154,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     }
   }
 
-  Future<void> _openCommate() async {
+  Future<void> _openMessage() async {
     final p = _profile;
-    if (p == null || _commateBusy) return;
-    setState(() => _commateBusy = true);
+    if (p == null || _messageBusy) return;
+    setState(() => _messageBusy = true);
     try {
       final api = ref.read(apiServiceProvider);
       final conv = await api.createConversationWithProfile(p.id);
@@ -164,7 +170,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         SnackBar(content: Text('Could not open chat: $e')),
       );
     } finally {
-      if (mounted) setState(() => _commateBusy = false);
+      if (mounted) setState(() => _messageBusy = false);
     }
   }
 
@@ -179,17 +185,170 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     }
   }
 
+  void _copyProfileUrl(UserProfile profile) {
+    final url = 'https://flexiyo.pages.dev/profile/${profile.id}';
+    Clipboard.setData(ClipboardData(text: url));
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Profile URL copied')),
+    );
+  }
+
+  void _shareProfile(UserProfile profile) {
+    Clipboard.setData(
+      ClipboardData(text: 'https://flexiyo.pages.dev/profile/${profile.id}'),
+    );
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Share link for @${profile.username} copied')),
+    );
+  }
+
+  Future<void> _openProfileMenu(UserProfile profile) async {
+    final anchorContext = _menuButtonKey.currentContext ?? context;
+    final anchor = FlexiyoContextMenuAnchor.fromContext(anchorContext);
+    final isOwn = _isOwnProfile;
+
+    final items = <FlexiyoContextMenuItem>[
+      const FlexiyoContextMenuItem(
+        id: 'about',
+        label: 'About this profile',
+        icon: HugeIcons.strokeRoundedUserCircle,
+      ),
+      if (!isOwn && profile.isFollowedBy)
+        const FlexiyoContextMenuItem(
+          id: 'remove_follower',
+          label: 'Remove follower',
+          icon: HugeIcons.strokeRoundedUserMinus01,
+          destructive: true,
+        ),
+      const FlexiyoContextMenuItem(
+        id: 'copy_url',
+        label: 'Copy profile URL',
+        icon: HugeIcons.strokeRoundedLink01,
+      ),
+      const FlexiyoContextMenuItem(
+        id: 'share',
+        label: 'Share this profile',
+        icon: HugeIcons.strokeRoundedShare08,
+      ),
+      if (!isOwn) ...[
+        const FlexiyoContextMenuItem(
+          id: 'restrict',
+          label: 'Restrict',
+          icon: HugeIcons.strokeRoundedUserBlock01,
+        ),
+        const FlexiyoContextMenuItem(
+          id: 'block',
+          label: 'Block',
+          icon: HugeIcons.strokeRoundedCircleSlash2,
+          destructive: true,
+        ),
+        const FlexiyoContextMenuItem(
+          id: 'report',
+          label: 'Report',
+          icon: HugeIcons.strokeRoundedMessageSquareWarning,
+          destructive: true,
+        ),
+      ],
+    ];
+
+    final selected = await showFlexiyoContextMenu(
+      context: context,
+      anchor: anchor,
+      align: FlexiyoContextMenuAlign.right,
+      items: items,
+    );
+    if (!mounted || selected == null) return;
+
+    switch (selected) {
+      case 'about':
+        _showAboutProfileDialog(profile);
+      case 'remove_follower':
+        await _removeFollower(profile);
+      case 'copy_url':
+        _copyProfileUrl(profile);
+      case 'share':
+        _shareProfile(profile);
+      case 'restrict':
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Restricted @${profile.username}')),
+        );
+      case 'block':
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Blocked @${profile.username}')),
+        );
+      case 'report':
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Reported @${profile.username}')),
+        );
+    }
+  }
+
+  void _showAboutProfileDialog(UserProfile profile) {
+    final created = profile.createdAt != null
+        ? DateTime.fromMillisecondsSinceEpoch(profile.createdAt! * 1000)
+        : null;
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('About this profile'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Handle: @${profile.username}'),
+            if (profile.basedIn?.isNotEmpty ?? false) ...[
+              const SizedBox(height: 6),
+              Text('Based in: ${profile.basedIn}'),
+            ],
+            if (created != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                'Joined: ${created.year}-${created.month.toString().padLeft(2, '0')}-${created.day.toString().padLeft(2, '0')}',
+              ),
+            ],
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _removeFollower(UserProfile profile) async {
+    try {
+      await ref.read(apiServiceProvider).removeFollower(profile.id);
+      if (!mounted) return;
+      setState(() {
+        _profile = profile.copyWith(isFollowedBy: false);
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Removed @${profile.username} from followers')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not remove follower: $e')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final auth = ref.watch(authProvider);
     final profile = _profile;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bgColor = isDark ? _darkBg : _lightBg;
 
     return Scaffold(
-      backgroundColor: _bgColor,
+      backgroundColor: bgColor,
       body: SafeArea(
         child: Column(
           children: [
-            _buildTopBar(context, profile, auth),
+            _buildTopBar(context, profile, auth, isDark, bgColor),
             Expanded(
               child: _loading && profile == null
                   ? const Center(child: CircularProgressIndicator())
@@ -197,14 +356,19 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       ? Center(
                           child: Text(
                             _error!,
-                            style: const TextStyle(color: Colors.white70),
+                            style: TextStyle(
+                              color: isDark ? Colors.white70 : Colors.black54,
+                            ),
                           ),
                         )
                       : profile == null
-                          ? const Center(
+                          ? Center(
                               child: Text(
                                 'Profile unavailable',
-                                style: TextStyle(color: Colors.white70),
+                                style: TextStyle(
+                                  color:
+                                      isDark ? Colors.white70 : Colors.black54,
+                                ),
                               ),
                             )
                           : RefreshIndicator(
@@ -216,7 +380,11 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                   child: ConstrainedBox(
                                     constraints:
                                         const BoxConstraints(maxWidth: 720),
-                                    child: _buildProfileBody(context, profile),
+                                    child: _buildProfileBody(
+                                      context,
+                                      profile,
+                                      isDark,
+                                    ),
                                   ),
                                 ),
                               ),
@@ -232,19 +400,23 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     BuildContext context,
     UserProfile? profile,
     AuthState auth,
+    bool isDark,
+    Color bgColor,
   ) {
-    final displayUsername = profile?.username ?? auth.activeProfile?.username ?? '';
+    final displayUsername =
+        profile?.username ?? auth.activeProfile?.username ?? '';
     final isOwn = _isOwnProfile;
+    final fgColor = isDark ? Colors.white : const Color(0xFF0F172A);
 
     return Container(
       height: 54,
-      color: _bgColor,
+      color: bgColor,
       padding: const EdgeInsets.symmetric(horizontal: 12),
       child: Row(
         children: [
           if (context.canPop())
             IconButton(
-              icon: const Icon(Icons.arrow_back, color: Colors.white, size: 22),
+              icon: Icon(Icons.arrow_back, color: fgColor, size: 22),
               onPressed: () => context.pop(),
             ),
           InkWell(
@@ -274,17 +446,17 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   const SizedBox(width: 10),
                   Text(
                     displayUsername,
-                    style: const TextStyle(
-                      color: Colors.white,
+                    style: TextStyle(
+                      color: fgColor,
                       fontSize: 16,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
                   if (isOwn) ...[
                     const SizedBox(width: 4),
-                    const Icon(
+                    Icon(
                       Icons.keyboard_arrow_down_rounded,
-                      color: Colors.white70,
+                      color: fgColor.withValues(alpha: 0.7),
                       size: 18,
                     ),
                   ],
@@ -292,13 +464,37 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               ),
             ),
           ),
+          const Spacer(),
+          if (profile != null)
+            IconButton(
+              key: _menuButtonKey,
+              onPressed: () => _openProfileMenu(profile),
+              tooltip: 'Profile options',
+              icon: HugeIcon(
+                icon: HugeIcons.strokeRoundedMoreVertical,
+                color: fgColor,
+                size: 22,
+              ),
+            ),
         ],
       ),
     );
   }
 
-  Widget _buildProfileBody(BuildContext context, UserProfile profile) {
+  Widget _buildProfileBody(
+    BuildContext context,
+    UserProfile profile,
+    bool isDark,
+  ) {
     final isOwn = _isOwnProfile;
+    final primaryText = isDark ? Colors.white : const Color(0xFF0F172A);
+    const double bannerHeight = 164;
+    const double avatarRadius = 52;
+    const double cardVerticalPadding = 16;
+    const double cardHalfHeight = avatarRadius + cardVerticalPadding;
+    final String followLabel = profile.isFollowing
+        ? 'Following'
+        : (profile.isFollowedBy ? 'Follow Back' : 'Follow');
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -307,7 +503,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           clipBehavior: Clip.none,
           children: [
             SizedBox(
-              height: 150,
+              height: bannerHeight,
               width: double.infinity,
               child: profile.bannerUrl != null && profile.bannerUrl!.isNotEmpty
                   ? Image.network(
@@ -319,38 +515,39 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   : const BannerNetworkFallback(),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 114, 16, 0),
-              child: Container(
-                decoration: BoxDecoration(
-                  color: _cardColor,
-                  borderRadius: BorderRadius.circular(22),
-                ),
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+              padding: EdgeInsets.fromLTRB(
+                16,
+                bannerHeight - cardHalfHeight,
+                16,
+                0,
+              ),
+              child: _GlassProfileCard(
+                isDark: isDark,
+                padding: const EdgeInsets.all(cardVerticalPadding),
                 child: Row(
                   children: [
                     ProfileAvatarImage(
                       username: profile.username,
                       avatarUrl: profile.avatarUrl,
-                      radius: 44,
+                      radius: avatarRadius,
                     ),
                     const SizedBox(width: 16),
                     Expanded(
                       child: Column(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
                           Row(
                             children: [
                               _StatColumn(
-                                count: profile.matesCount,
-                                label: 'Mates',
-                                onTap: () => FollowListSheet.show(
-                                  context,
-                                  profileId: profile.id,
-                                  kind: FollowListKind.mates,
-                                ),
+                                count: profile.postsCount,
+                                label: 'Posts',
+                                primaryText: primaryText,
+                                onTap: () {},
                               ),
                               _StatColumn(
                                 count: profile.followersCount,
                                 label: 'Followers',
+                                primaryText: primaryText,
                                 onTap: () => FollowListSheet.show(
                                   context,
                                   profileId: profile.id,
@@ -360,6 +557,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                               _StatColumn(
                                 count: profile.followingCount,
                                 label: 'Following',
+                                primaryText: primaryText,
                                 onTap: () => FollowListSheet.show(
                                   context,
                                   profileId: profile.id,
@@ -376,6 +574,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                       child: _ActionPill(
                                         label: 'Edit Profile',
                                         backgroundColor: _followBlue,
+                                        textColor: Colors.white,
                                         onTap: _openEdit,
                                       ),
                                     ),
@@ -383,36 +582,28 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                     Expanded(
                                       child: _ActionPill(
                                         label: 'Share Profile',
-                                        backgroundColor:
-                                            const Color(0xFF28313E),
-                                        onTap: () {
-                                          Clipboard.setData(
-                                            ClipboardData(
-                                              text: '@${profile.username}',
-                                            ),
-                                          );
-                                          ScaffoldMessenger.of(context)
-                                              .showSnackBar(
-                                            const SnackBar(
-                                              content:
-                                                  Text('Profile handle copied'),
-                                            ),
-                                          );
-                                        },
+                                        backgroundColor: isDark
+                                            ? Colors.white.withValues(alpha: 0.14)
+                                            : Colors.black.withValues(alpha: 0.08),
+                                        textColor: primaryText,
+                                        onTap: () => _shareProfile(profile),
                                       ),
                                     ),
                                   ]
                                 : [
                                     Expanded(
                                       child: _ActionPill(
-                                        label: profile.isFollowing
-                                            ? 'Following'
-                                            : 'Follow',
+                                        label: followLabel,
                                         backgroundColor: profile.isFollowing
                                             ? Colors.transparent
                                             : _followBlue,
+                                        textColor: profile.isFollowing
+                                            ? primaryText
+                                            : Colors.white,
                                         borderColor: profile.isFollowing
-                                            ? Colors.white30
+                                            ? (isDark
+                                                ? Colors.white30
+                                                : Colors.black26)
                                             : null,
                                         onTap: _toggleFollow,
                                       ),
@@ -420,11 +611,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                     const SizedBox(width: 10),
                                     Expanded(
                                       child: _ActionPill(
-                                        label: _commateBusy
-                                            ? '...'
-                                            : 'Commate',
-                                        backgroundColor: _commateGreen,
-                                        onTap: _openCommate,
+                                        label: _messageBusy ? '...' : 'Message',
+                                        backgroundColor: _messageGreen,
+                                        textColor: Colors.white,
+                                        onTap: _openMessage,
                                       ),
                                     ),
                                   ],
@@ -441,139 +631,115 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         const SizedBox(height: 18),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Row(
+          child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(
-                flex: 6,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+              Text.rich(
+                TextSpan(
                   children: [
-                    Text(
-                      profile.name?.isNotEmpty == true
+                    TextSpan(
+                      text: profile.name?.isNotEmpty == true
                           ? profile.name!
                           : profile.username,
-                      style: const TextStyle(
-                        color: Colors.white,
+                      style: TextStyle(
+                        color: primaryText,
                         fontSize: 19,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '@${profile.username}',
-                      style: const TextStyle(
-                        color: Color(0xFF8B98A5),
-                        fontSize: 13.5,
+                    if (profile.pronouns?.isNotEmpty ?? false)
+                      TextSpan(
+                        text: ' ${profile.pronouns!.join('/')}',
+                        style: const TextStyle(
+                          color: _mutedColor,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                '@${profile.username}',
+                style: const TextStyle(
+                  color: _mutedColor,
+                  fontSize: 13.5,
+                ),
+              ),
+              if (profile.bioWork?.isNotEmpty ?? false) ...[
+                const SizedBox(height: 6),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const HugeIcon(
+                      icon: HugeIcons.strokeRoundedWork,
+                      size: 15,
+                      color: _mutedColor,
+                    ),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        profile.bioWork!,
+                        style: const TextStyle(
+                          color: _mutedColor,
+                          fontSize: 13.5,
+                        ),
                       ),
                     ),
-                    if ((profile.pronouns?.isNotEmpty ?? false) ||
-                        (profile.originCountry?.isNotEmpty ?? false)) ...[
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 4,
+                  ],
+                ),
+              ],
+              if (profile.bioText?.isNotEmpty ?? false) ...[
+                const SizedBox(height: 10),
+                Text(
+                  profile.bioText!,
+                  style: TextStyle(
+                    color: primaryText,
+                    fontSize: 13.5,
+                    height: 1.4,
+                  ),
+                ),
+              ],
+              if (profile.bioLinks?.isNotEmpty ?? false) ...[
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 6,
+                  children: profile.bioLinks!.map((link) {
+                    return InkWell(
+                      onTap: () async {
+                        final uri = Uri.tryParse(link.url);
+                        if (uri != null) {
+                          await launchUrl(
+                            uri,
+                            mode: LaunchMode.externalApplication,
+                          );
+                        }
+                      },
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          if (profile.pronouns?.isNotEmpty ?? false)
-                            _TagChip(text: profile.pronouns!.join('/')),
-                          if (profile.originCountry?.isNotEmpty ?? false)
-                            _TagChip(text: profile.originCountry!),
+                          const Icon(
+                            Icons.link,
+                            size: 14,
+                            color: _followBlue,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            link.label,
+                            style: const TextStyle(
+                              color: _followBlue,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
                         ],
                       ),
-                    ],
-                    if (profile.bioText?.isNotEmpty ?? false) ...[
-                      const SizedBox(height: 10),
-                      Text(
-                        profile.bioText!,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 13.5,
-                          height: 1.4,
-                        ),
-                      ),
-                    ],
-                    if (profile.bioLinks?.isNotEmpty ?? false) ...[
-                      const SizedBox(height: 10),
-                      Wrap(
-                        spacing: 10,
-                        runSpacing: 6,
-                        children: profile.bioLinks!.map((link) {
-                          return InkWell(
-                            onTap: () async {
-                              final uri = Uri.tryParse(link.url);
-                              if (uri != null) {
-                                await launchUrl(
-                                  uri,
-                                  mode: LaunchMode.externalApplication,
-                                );
-                              }
-                            },
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(
-                                  Icons.link,
-                                  size: 14,
-                                  color: _followBlue,
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  link.label,
-                                  style: const TextStyle(
-                                    color: _followBlue,
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          );
-                        }).toList(),
-                      ),
-                    ],
-                  ],
+                    );
+                  }).toList(),
                 ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                flex: 4,
-                child: Column(
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: AspectRatio(
-                            aspectRatio: 1,
-                            child: _BentoTile(
-                              color: _bentoColor,
-                              child: _firstLinkTile(profile),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: AspectRatio(
-                            aspectRatio: 1,
-                            child: _BentoTile(
-                              color: _bentoColor,
-                              child: _originTile(profile),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    SizedBox(
-                      height: 62,
-                      width: double.infinity,
-                      child: _BentoTile(
-                        color: _bentoColor,
-                        child: _designationTile(profile),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+              ],
             ],
           ),
         ),
@@ -582,8 +748,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Text(
             'Posts (${profile.postsCount})',
-            style: const TextStyle(
-              color: Colors.white,
+            style: TextStyle(
+              color: primaryText,
               fontSize: 17,
               fontWeight: FontWeight.w700,
             ),
@@ -599,13 +765,13 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   Icon(
                     Icons.grid_on_rounded,
                     size: 40,
-                    color: Colors.white.withValues(alpha: 0.25),
+                    color: primaryText.withValues(alpha: 0.25),
                   ),
                   const SizedBox(height: 10),
                   const Text(
                     'No posts yet',
                     style: TextStyle(
-                      color: Color(0xFF8B98A5),
+                      color: _mutedColor,
                       fontSize: 14,
                     ),
                   ),
@@ -625,85 +791,61 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             ),
             itemCount: profile.postsCount.clamp(0, 15),
             itemBuilder: (_, __) => Container(
-              color: const Color(0xFF28303B),
+              color: isDark ? const Color(0xFF28303B) : const Color(0xFFE2E8F0),
             ),
           ),
         const SizedBox(height: 24),
       ],
     );
   }
+}
 
-  Widget? _firstLinkTile(UserProfile profile) {
-    final links = profile.bioLinks;
-    if (links == null || links.isEmpty) return null;
-    final first = links.first;
-    return InkWell(
-      borderRadius: BorderRadius.circular(14),
-      onTap: () async {
-        final uri = Uri.tryParse(first.url);
-        if (uri != null) {
-          await launchUrl(uri, mode: LaunchMode.externalApplication);
-        }
-      },
-      child: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(6),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.open_in_new, color: _followBlue, size: 18),
-              const SizedBox(height: 4),
-              Text(
-                first.label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: Colors.white70, fontSize: 10.5),
-              ),
-            ],
+class _GlassProfileCard extends StatelessWidget {
+  const _GlassProfileCard({
+    required this.isDark,
+    required this.padding,
+    required this.child,
+  });
+
+  final bool isDark;
+  final EdgeInsetsGeometry padding;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final tint = isDark
+        ? const Color(0xFF141B24).withValues(alpha: 0.64)
+        : Colors.white.withValues(alpha: 0.72);
+    final borderColor = isDark
+        ? Colors.white.withValues(alpha: 0.16)
+        : Colors.white.withValues(alpha: 0.85);
+    final shadowColor = isDark
+        ? Colors.black.withValues(alpha: 0.40)
+        : Colors.black.withValues(alpha: 0.10);
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(22),
+        boxShadow: [
+          BoxShadow(
+            color: shadowColor,
+            blurRadius: 24,
+            offset: const Offset(0, 10),
           ),
-        ),
+        ],
       ),
-    );
-  }
-
-  Widget? _originTile(UserProfile profile) {
-    final country = profile.originCountry;
-    if (country == null || country.isEmpty) return null;
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(6),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.public, color: Colors.white70, size: 18),
-            const SizedBox(height: 4),
-            Text(
-              country,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Colors.white70, fontSize: 10.5),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(22),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+          child: Container(
+            padding: padding,
+            decoration: BoxDecoration(
+              color: tint,
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(color: borderColor, width: 1.1),
             ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget? _designationTile(UserProfile profile) {
-    final designation = profile.designation;
-    if (designation == null || designation.isEmpty) return null;
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10),
-        child: Text(
-          designation,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          textAlign: TextAlign.center,
-          style: const TextStyle(
-            color: Colors.white,
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
+            child: child,
           ),
         ),
       ),
@@ -715,11 +857,13 @@ class _StatColumn extends StatelessWidget {
   const _StatColumn({
     required this.count,
     required this.label,
+    required this.primaryText,
     required this.onTap,
   });
 
   final int count;
   final String label;
+  final Color primaryText;
   final VoidCallback onTap;
 
   @override
@@ -734,8 +878,8 @@ class _StatColumn extends StatelessWidget {
             children: [
               Text(
                 '$count',
-                style: const TextStyle(
-                  color: Colors.white,
+                style: TextStyle(
+                  color: primaryText,
                   fontSize: 17,
                   fontWeight: FontWeight.w700,
                 ),
@@ -760,12 +904,14 @@ class _ActionPill extends StatelessWidget {
   const _ActionPill({
     required this.label,
     required this.backgroundColor,
+    required this.textColor,
     required this.onTap,
     this.borderColor,
   });
 
   final String label;
   final Color backgroundColor;
+  final Color textColor;
   final Color? borderColor;
   final VoidCallback onTap;
 
@@ -788,53 +934,14 @@ class _ActionPill extends StatelessWidget {
               : null,
           child: Text(
             label,
-            style: const TextStyle(
-              color: Colors.white,
+            style: TextStyle(
+              color: textColor,
               fontSize: 13,
               fontWeight: FontWeight.w600,
             ),
           ),
         ),
       ),
-    );
-  }
-}
-
-class _TagChip extends StatelessWidget {
-  const _TagChip({required this.text});
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: const Color(0xFF1E242E),
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Text(
-        text,
-        style: const TextStyle(color: Colors.white70, fontSize: 11.5),
-      ),
-    );
-  }
-}
-
-class _BentoTile extends StatelessWidget {
-  const _BentoTile({required this.color, this.child});
-
-  final Color color;
-  final Widget? child;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: color,
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: child,
     );
   }
 }

@@ -40,10 +40,10 @@ describe('profiles and followers API', () => {
           username: 'alice.second',
           name: 'Alice Second',
           pronouns: ['she', 'her'],
-          designation: 'Designer',
+          bio_work: 'Designer',
           bio_text: 'Design & code',
           bio_links: [{ label: 'Site', url: 'https://example.com' }],
-          origin_country: 'India',
+          based_in: 'India',
         }),
       }),
     );

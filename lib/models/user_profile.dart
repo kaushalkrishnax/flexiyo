@@ -30,7 +30,7 @@ class UserProfile {
     required this.username,
     this.name,
     this.pronouns,
-    this.designation,
+    this.bioWork,
     this.bioText,
     this.bioLinks,
     this.avatarUrl,
@@ -40,7 +40,8 @@ class UserProfile {
     this.followingCount = 0,
     this.matesCount = 0,
     this.isFollowing = false,
-    this.originCountry,
+    this.isFollowedBy = false,
+    this.basedIn,
     this.profileNumber = 1,
     this.createdAt,
     this.updatedAt,
@@ -51,7 +52,7 @@ class UserProfile {
   final String username;
   final String? name;
   final List<String>? pronouns;
-  final String? designation;
+  final String? bioWork;
   final String? bioText;
   final List<BioLink>? bioLinks;
   final String? avatarUrl;
@@ -61,7 +62,8 @@ class UserProfile {
   final int followingCount;
   final int matesCount;
   final bool isFollowing;
-  final String? originCountry;
+  final bool isFollowedBy;
+  final String? basedIn;
   final int profileNumber;
   final int? createdAt;
   final int? updatedAt;
@@ -101,6 +103,8 @@ class UserProfile {
 
     final rawIsFollowing = json['is_following'];
     final isFollowing = rawIsFollowing == true || rawIsFollowing == 1;
+    final rawIsFollowedBy = json['is_followed_by'];
+    final isFollowedBy = rawIsFollowedBy == true || rawIsFollowedBy == 1;
 
     return UserProfile(
       id: json['id'] as String? ?? '',
@@ -108,7 +112,7 @@ class UserProfile {
       username: json['username'] as String? ?? '',
       name: json['name'] as String?,
       pronouns: parsedPronouns,
-      designation: json['designation'] as String?,
+      bioWork: json['bio_work'] as String?,
       bioText: json['bio_text'] as String?,
       bioLinks: parsedLinks,
       avatarUrl: json['avatar_url'] as String?,
@@ -118,7 +122,8 @@ class UserProfile {
       followingCount: (json['following_count'] as num?)?.toInt() ?? 0,
       matesCount: (json['mates_count'] as num?)?.toInt() ?? 0,
       isFollowing: isFollowing,
-      originCountry: json['origin_country'] as String?,
+      isFollowedBy: isFollowedBy,
+      basedIn: json['based_in'] as String?,
       profileNumber: (json['profile_number'] as num?)?.toInt() ?? 1,
       createdAt: (json['created_at'] as num?)?.toInt(),
       updatedAt: (json['updated_at'] as num?)?.toInt(),
@@ -131,7 +136,7 @@ class UserProfile {
         'username': username,
         'name': name,
         'pronouns': pronouns != null ? jsonEncode(pronouns) : null,
-        'designation': designation,
+        'bio_work': bioWork,
         'bio_text': bioText,
         'bio_links': bioLinks != null
             ? jsonEncode(bioLinks!.map((l) => l.toJson()).toList())
@@ -143,7 +148,8 @@ class UserProfile {
         'following_count': followingCount,
         'mates_count': matesCount,
         'is_following': isFollowing ? 1 : 0,
-        'origin_country': originCountry,
+        'is_followed_by': isFollowedBy ? 1 : 0,
+        'based_in': basedIn,
         'profile_number': profileNumber,
         'created_at': createdAt,
         'updated_at': updatedAt,
@@ -155,7 +161,7 @@ class UserProfile {
     String? username,
     String? name,
     List<String>? pronouns,
-    String? designation,
+    String? bioWork,
     String? bioText,
     List<BioLink>? bioLinks,
     String? avatarUrl,
@@ -165,7 +171,8 @@ class UserProfile {
     int? followingCount,
     int? matesCount,
     bool? isFollowing,
-    String? originCountry,
+    bool? isFollowedBy,
+    String? basedIn,
     int? profileNumber,
     int? createdAt,
     int? updatedAt,
@@ -176,7 +183,7 @@ class UserProfile {
       username: username ?? this.username,
       name: name ?? this.name,
       pronouns: pronouns ?? this.pronouns,
-      designation: designation ?? this.designation,
+      bioWork: bioWork ?? this.bioWork,
       bioText: bioText ?? this.bioText,
       bioLinks: bioLinks ?? this.bioLinks,
       avatarUrl: avatarUrl ?? this.avatarUrl,
@@ -186,7 +193,8 @@ class UserProfile {
       followingCount: followingCount ?? this.followingCount,
       matesCount: matesCount ?? this.matesCount,
       isFollowing: isFollowing ?? this.isFollowing,
-      originCountry: originCountry ?? this.originCountry,
+      isFollowedBy: isFollowedBy ?? this.isFollowedBy,
+      basedIn: basedIn ?? this.basedIn,
       profileNumber: profileNumber ?? this.profileNumber,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,

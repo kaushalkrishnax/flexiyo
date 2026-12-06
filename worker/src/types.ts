@@ -79,7 +79,7 @@ export interface PublicProfileDto {
   username: string;
   name: string | null;
   pronouns: string[] | null;
-  designation: string | null;
+  bio_work: string | null;
   bio_text: string | null;
   bio_links: BioLink[] | null;
   avatar_url: string | null;
@@ -87,11 +87,12 @@ export interface PublicProfileDto {
   posts_count: number;
   followers_count: number;
   following_count: number;
-  origin_country: string | null;
+  based_in: string | null;
   profile_number: number;
   created_at: number;
   updated_at: number;
   is_following?: boolean;
+  is_followed_by?: boolean;
   mates_count?: number;
 }
 

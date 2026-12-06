@@ -19,7 +19,7 @@ const PUBLIC_PROFILE_COLUMNS = `
   username,
   name,
   pronouns,
-  designation,
+  bio_work,
   bio_text,
   bio_links,
   avatar_url,
@@ -27,7 +27,7 @@ const PUBLIC_PROFILE_COLUMNS = `
   posts_count,
   followers_count,
   following_count,
-  origin_country,
+  based_in,
   profile_number,
   created_at,
   updated_at
@@ -39,7 +39,7 @@ const SELF_PROFILE_COLUMNS = `
   username,
   name,
   pronouns,
-  designation,
+  bio_work,
   bio_text,
   bio_links,
   avatar_url,
@@ -47,7 +47,7 @@ const SELF_PROFILE_COLUMNS = `
   posts_count,
   followers_count,
   following_count,
-  origin_country,
+  based_in,
   profile_number,
   created_at,
   updated_at
@@ -59,7 +59,7 @@ interface RawProfileRow {
   username: string;
   name: string | null;
   pronouns: string | null;
-  designation: string | null;
+  bio_work: string | null;
   bio_text: string | null;
   bio_links: string | null;
   avatar_url: string | null;
@@ -67,7 +67,7 @@ interface RawProfileRow {
   posts_count: number;
   followers_count: number;
   following_count: number;
-  origin_country: string | null;
+  based_in: string | null;
   profile_number: number;
   created_at: number;
   updated_at: number;
@@ -92,14 +92,14 @@ function parseJsonArray<T>(raw: string | null): T[] | null {
 
 function mapPublicProfile(
   row: RawProfileRow,
-  extras: { is_following?: boolean; mates_count?: number } = {},
+  extras: { is_following?: boolean; is_followed_by?: boolean; mates_count?: number } = {},
 ): PublicProfileDto {
   return {
     id: row.id,
     username: row.username,
     name: row.name ?? null,
     pronouns: parseJsonArray<string>(row.pronouns),
-    designation: row.designation ?? null,
+    bio_work: row.bio_work ?? null,
     bio_text: row.bio_text ?? null,
     bio_links: parseJsonArray<BioLink>(row.bio_links),
     avatar_url: row.avatar_url ?? null,
@@ -107,11 +107,12 @@ function mapPublicProfile(
     posts_count: Number(row.posts_count ?? 0),
     followers_count: Number(row.followers_count ?? 0),
     following_count: Number(row.following_count ?? 0),
-    origin_country: row.origin_country ?? null,
+    based_in: row.based_in ?? null,
     profile_number: Number(row.profile_number),
     created_at: Number(row.created_at),
     updated_at: Number(row.updated_at),
     ...(extras.is_following !== undefined ? { is_following: extras.is_following } : {}),
+    ...(extras.is_followed_by !== undefined ? { is_followed_by: extras.is_followed_by } : {}),
     ...(extras.mates_count !== undefined ? { mates_count: extras.mates_count } : {}),
   };
 }
@@ -139,10 +140,10 @@ const createProfileSchema = z.object({
   username: z.string().trim().regex(USERNAME_REGEX, 'Username must be 3-24 lowercase characters (a-z, 0-9, ., _)'),
   name: z.string().trim().max(60).nullable().optional(),
   pronouns: z.array(z.string().trim().min(1).max(20)).max(5).nullable().optional(),
-  designation: z.string().trim().max(80).nullable().optional(),
+  bio_work: z.string().trim().max(80).nullable().optional(),
   bio_text: z.string().trim().max(500).nullable().optional(),
   bio_links: z.array(bioLinkSchema).max(5).nullable().optional(),
-  origin_country: z.string().trim().max(60).nullable().optional(),
+  based_in: z.string().trim().max(60).nullable().optional(),
 });
 
 const updateProfileSchema = createProfileSchema.partial();
@@ -393,8 +394,8 @@ profilesRouter.post(
     const inserted = await db
       .prepare(
         `INSERT INTO user_profiles (
-           id, user_id, username, name, pronouns, designation,
-           bio_text, bio_links, origin_country, profile_number,
+           id, user_id, username, name, pronouns, bio_work,
+           bio_text, bio_links, based_in, profile_number,
            created_at, updated_at
          )
          VALUES (
@@ -411,10 +412,10 @@ profilesRouter.post(
         data.username,
         data.name ?? null,
         pronounsJson,
-        data.designation ?? null,
+        data.bio_work ?? null,
         data.bio_text ?? null,
         bioLinksJson,
-        data.origin_country ?? null,
+        data.based_in ?? null,
         authReq.user.sub,
         now,
         now,
@@ -446,6 +447,7 @@ profilesRouter.get(
 
     const callerUserId = await getOptionalCallerUserId(request as unknown as Request, env);
     let isFollowing = false;
+    let isFollowedBy = false;
     if (callerUserId) {
       const callerProfileId = await resolveCallerProfileId(
         db,
@@ -453,19 +455,32 @@ profilesRouter.get(
         request.headers.get('X-Profile-Id'),
       );
       if (callerProfileId && callerProfileId !== profileId) {
-        const followRow = await db
-          .prepare(
-            'SELECT 1 AS ok FROM followers WHERE follower_profile_id = ? AND following_profile_id = ? LIMIT 1',
-          )
-          .bind(callerProfileId, profileId)
-          .first<{ ok: number }>();
+        const [followRow, followedByRow] = await Promise.all([
+          db
+            .prepare(
+              'SELECT 1 AS ok FROM followers WHERE follower_profile_id = ? AND following_profile_id = ? LIMIT 1',
+            )
+            .bind(callerProfileId, profileId)
+            .first<{ ok: number }>(),
+          db
+            .prepare(
+              'SELECT 1 AS ok FROM followers WHERE follower_profile_id = ? AND following_profile_id = ? LIMIT 1',
+            )
+            .bind(profileId, callerProfileId)
+            .first<{ ok: number }>(),
+        ]);
         isFollowing = Boolean(followRow);
+        isFollowedBy = Boolean(followedByRow);
       }
     }
 
     const matesCount = await getMatesCount(db, profileId);
     return jsonResponse(
-      mapPublicProfile(row, { is_following: isFollowing, mates_count: matesCount }),
+      mapPublicProfile(row, {
+        is_following: isFollowing,
+        is_followed_by: isFollowedBy,
+        mates_count: matesCount,
+      }),
     );
   },
 );
@@ -529,9 +544,9 @@ profilesRouter.patch(
       setClauses.push('pronouns = ?');
       args.push(data.pronouns ? JSON.stringify(data.pronouns) : null);
     }
-    if (data.designation !== undefined) {
-      setClauses.push('designation = ?');
-      args.push(data.designation);
+    if (data.bio_work !== undefined) {
+      setClauses.push('bio_work = ?');
+      args.push(data.bio_work);
     }
     if (data.bio_text !== undefined) {
       setClauses.push('bio_text = ?');
@@ -541,9 +556,9 @@ profilesRouter.patch(
       setClauses.push('bio_links = ?');
       args.push(data.bio_links ? JSON.stringify(data.bio_links) : null);
     }
-    if (data.origin_country !== undefined) {
-      setClauses.push('origin_country = ?');
-      args.push(data.origin_country);
+    if (data.based_in !== undefined) {
+      setClauses.push('based_in = ?');
+      args.push(data.based_in);
     }
 
     const now = Math.floor(Date.now() / 1000);
@@ -753,6 +768,41 @@ profilesRouter.delete(
   (req: IRequest, env: Env) => handleFollowChange(req, env, false),
 );
 
+profilesRouter.delete(
+  '/profiles/:profileId/follower',
+  rateLimitMiddleware({ limit: 60, windowMs: 60_000 }),
+  // @ts-ignore — itty-router v5 handler arity
+  (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
+  // @ts-ignore — itty-router v5 handler arity
+  async (request: IRequest, env: Env): Promise<Response> => {
+    const authReq = request as unknown as AuthenticatedRequest;
+    const { profileId: followerProfileId } = request.params as { profileId: string };
+    const callerProfileId = request.headers.get('X-Profile-Id')?.trim();
+
+    if (!callerProfileId) {
+      return jsonResponse({ error: 'X-Profile-Id header is required' }, 400);
+    }
+
+    const db = getSqlDb(env, request as unknown as Request);
+    const callerRow = await db
+      .prepare('SELECT id FROM user_profiles WHERE id = ? AND user_id = ? LIMIT 1')
+      .bind(callerProfileId, authReq.user.sub)
+      .first<{ id: string }>();
+    if (!callerRow) {
+      return jsonResponse({ error: 'Invalid or unauthorized X-Profile-Id' }, 403);
+    }
+
+    await db
+      .prepare(
+        'DELETE FROM followers WHERE follower_profile_id = ? AND following_profile_id = ?',
+      )
+      .bind(followerProfileId, callerProfileId)
+      .run();
+
+    return jsonResponse({ removed: true, is_followed_by: false });
+  },
+);
+
 async function listFollowRelation(
   request: IRequest,
   env: Env,
@@ -820,7 +870,7 @@ async function listFollowRelation(
       p.id,
       p.username,
       p.name,
-      p.designation,
+      p.bio_work,
       p.avatar_url,
       ${orderTs} AS rel_created_at,
       ${isFollowingExpr} AS is_following
@@ -834,7 +884,7 @@ async function listFollowRelation(
     id: string;
     username: string;
     name: string | null;
-    designation: string | null;
+    bio_work: string | null;
     avatar_url: string | null;
     rel_created_at: number;
     is_following: number;
@@ -851,7 +901,7 @@ async function listFollowRelation(
       id: r.id,
       username: r.username,
       name: r.name ?? null,
-      designation: r.designation ?? null,
+      bio_work: r.bio_work ?? null,
       avatar_url: r.avatar_url ?? null,
       is_following: r.is_following === 1,
     })),

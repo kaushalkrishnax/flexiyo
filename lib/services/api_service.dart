@@ -314,16 +314,16 @@ class ApiService {
   Future<UserProfile> createMyProfile({
     required String username,
     String? name,
-    String? designation,
+    String? bioWork,
     String? bioText,
-    String? originCountry,
+    String? basedIn,
   }) async {
     final data = await _post('/api/users/me/profiles', {
       'username': username,
       if (name != null) 'name': name,
-      if (designation != null) 'designation': designation,
+      if (bioWork != null) 'bio_work': bioWork,
       if (bioText != null) 'bio_text': bioText,
-      if (originCountry != null) 'origin_country': originCountry,
+      if (basedIn != null) 'based_in': basedIn,
     });
     return UserProfile.fromJson(data);
   }
@@ -384,6 +384,15 @@ class ApiService {
   Future<Map<String, dynamic>> unfollowProfile(String profileId) async {
     try {
       final resp = await _dio.delete<dynamic>('/api/profiles/$profileId/follow');
+      return _unwrap(resp);
+    } on DioException catch (e) {
+      throw _mapDioError(e);
+    }
+  }
+
+  Future<Map<String, dynamic>> removeFollower(String profileId) async {
+    try {
+      final resp = await _dio.delete<dynamic>('/api/profiles/$profileId/follower');
       return _unwrap(resp);
     } on DioException catch (e) {
       throw _mapDioError(e);

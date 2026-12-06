@@ -42,7 +42,7 @@ class LocalDb {
 
     final database = await openDatabase(
       path,
-      version: 12,
+      version: 13,
       onCreate: _createSchema,
       onUpgrade: _onUpgrade,
     );
@@ -121,7 +121,7 @@ class LocalDb {
         username TEXT NOT NULL,
         name TEXT,
         pronouns TEXT,
-        designation TEXT,
+        bio_work TEXT,
         bio_text TEXT,
         bio_links TEXT,
         avatar_url TEXT,
@@ -131,7 +131,8 @@ class LocalDb {
         following_count INTEGER NOT NULL DEFAULT 0,
         mates_count INTEGER NOT NULL DEFAULT 0,
         is_following INTEGER NOT NULL DEFAULT 0,
-        origin_country TEXT,
+        is_followed_by INTEGER NOT NULL DEFAULT 0,
+        based_in TEXT,
         profile_number INTEGER NOT NULL DEFAULT 1,
         created_at INTEGER,
         updated_at INTEGER
@@ -272,6 +273,10 @@ class LocalDb {
       } catch (_) {}
     }
     if (oldVersion < 12) {
+      await _createUserProfilesTable(database);
+    }
+    if (oldVersion < 13) {
+      await database.execute('DROP TABLE IF EXISTS user_profiles;');
       await _createUserProfilesTable(database);
     }
   }

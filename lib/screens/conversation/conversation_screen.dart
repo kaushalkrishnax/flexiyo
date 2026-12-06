@@ -63,6 +63,11 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
   String? _selectedEffectId;
   final Set<String> _unseenMessageIds = <String>{};
   bool _loadingOlderFromTop = false;
+  bool _userScrolled = false;
+  bool _initialScrollDone = false;
+  bool _cancelAutoScroll = false;
+  String? _targetReplyMessageId;
+  final Map<String, GlobalKey> _messageKeys = {};
   late final ChatsNotifier _chatsNotifier;
 
   /// Distance (logical px) a bubble slides at full swipe travel.
@@ -215,11 +220,73 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
   }
 
   Future<void> _initConversation() async {
-    await ref
-        .read(conversationProvider(widget.conversationId).notifier)
-        .initialize();
-    if (mounted) {
+    final notifier =
+        ref.read(conversationProvider(widget.conversationId).notifier);
+    await notifier.initialize();
+    if (mounted && !_initialScrollDone && !_userScrolled) {
+      _initialScrollDone = true;
       _scrollToBottom(animate: false);
+    }
+  }
+
+  void _cancelReplyAutoScroll() {
+    if (_targetReplyMessageId != null || !_cancelAutoScroll) {
+      _cancelAutoScroll = true;
+      _targetReplyMessageId = null;
+    }
+  }
+
+  Future<void> _scrollToParentReply(String parentId) async {
+    _cancelAutoScroll = false;
+    _targetReplyMessageId = parentId;
+
+    while (mounted && !_cancelAutoScroll && _targetReplyMessageId == parentId) {
+      final state = ref.read(conversationProvider(widget.conversationId));
+      final exists = state.messages.any((m) => m.id == parentId);
+      final keyCtx = _messageKeys[parentId]?.currentContext;
+
+      if (keyCtx != null && keyCtx.mounted) {
+        await Scrollable.ensureVisible(
+          keyCtx,
+          duration: const Duration(milliseconds: 280),
+          alignment: 0.35,
+          curve: Curves.easeOutCubic,
+        );
+        break;
+      }
+
+      if (!_scrollController.hasClients) break;
+      final pos = _scrollController.position;
+
+      if (exists) {
+        // Parent is loaded offscreen above; scroll upward toward it until built.
+        if (pos.pixels <= pos.minScrollExtent + 1) break;
+        final next = (pos.pixels - 380).clamp(pos.minScrollExtent, pos.maxScrollExtent);
+        await _scrollController.animateTo(
+          next,
+          duration: const Duration(milliseconds: 140),
+          curve: Curves.linear,
+        );
+        await WidgetsBinding.instance.endOfFrame;
+        continue;
+      }
+
+      if (!state.hasMoreMessages) break;
+
+      if (pos.pixels > pos.minScrollExtent + 24) {
+        await _scrollController.animateTo(
+          pos.minScrollExtent,
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOut,
+        );
+        if (!mounted || _cancelAutoScroll) break;
+      }
+      await _loadOlderMessagesPreservingPosition();
+      await WidgetsBinding.instance.endOfFrame;
+    }
+
+    if (_targetReplyMessageId == parentId) {
+      _targetReplyMessageId = null;
     }
   }
 
@@ -244,7 +311,12 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
       }
     }
 
-    if (shouldLoadOlder(
+    // Only load older messages when the user actively scrolls upward (or auto-scrolling to a parent reply).
+    final scrollingUp = pos.userScrollDirection == ScrollDirection.forward ||
+        _targetReplyMessageId != null;
+    if (pos.maxScrollExtent > 0 &&
+        scrollingUp &&
+        shouldLoadOlder(
           pixels: pos.pixels,
           minScrollExtent: pos.minScrollExtent,
         ) &&
@@ -254,12 +326,22 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
   }
 
   bool _onScrollMetricsChanged(ScrollMetricsNotification notification) {
-    if (!_atBottom || !_scrollController.hasClients) return false;
+    if (!_atBottom ||
+        _userScrolled ||
+        _targetReplyMessageId != null ||
+        !_scrollController.hasClients) {
+      return false;
+    }
     final position = _scrollController.position;
-    
     if (position.userScrollDirection != ScrollDirection.idle) return false;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_atBottom || !_scrollController.hasClients) return;
+      if (!mounted ||
+          !_atBottom ||
+          _userScrolled ||
+          _targetReplyMessageId != null ||
+          !_scrollController.hasClients) {
+        return;
+      }
       if (position.userScrollDirection != ScrollDirection.idle) return;
       if (position.hasContentDimensions &&
           (position.pixels - position.maxScrollExtent).abs() > 1) {
@@ -309,9 +391,11 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
   }
 
   Future<void> _scrollToLatest({required bool animate}) async {
+    _cancelReplyAutoScroll();
+    _userScrolled = false;
     await WidgetsBinding.instance.endOfFrame;
     await WidgetsBinding.instance.endOfFrame;
-    if (!_scrollController.hasClients) return;
+    if (!_scrollController.hasClients || _cancelAutoScroll) return;
 
     final firstTarget = _scrollController.position.maxScrollExtent;
     if (animate && _scrollController.position.pixels != firstTarget) {
@@ -325,7 +409,7 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
     }
 
     await WidgetsBinding.instance.endOfFrame;
-    if (!_scrollController.hasClients) return;
+    if (!_scrollController.hasClients || _cancelAutoScroll) return;
     final settledTarget = _scrollController.position.maxScrollExtent;
     if ((_scrollController.position.pixels - settledTarget).abs() > 1) {
       _scrollController.jumpTo(settledTarget);
@@ -791,9 +875,19 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
                     onHorizontalDragUpdate: _onTimesDragUpdate,
                     onHorizontalDragEnd: (_) => _springBackTimes(),
                     onHorizontalDragCancel: _springBackTimes,
-                    child: NotificationListener<ScrollMetricsNotification>(
-                      onNotification: _onScrollMetricsChanged,
-                      child: ListView.builder(
+                    child: Listener(
+                      onPointerDown: (_) => _cancelReplyAutoScroll(),
+                      child: NotificationListener<UserScrollNotification>(
+                        onNotification: (n) {
+                          if (n.direction != ScrollDirection.idle) {
+                            _userScrolled = true;
+                            _cancelReplyAutoScroll();
+                          }
+                          return false;
+                        },
+                        child: NotificationListener<ScrollMetricsNotification>(
+                          onNotification: _onScrollMetricsChanged,
+                          child: ListView.builder(
                       controller: _scrollController,
                       dragStartBehavior: DragStartBehavior.down,
                       scrollCacheExtent: ScrollCacheExtent.pixels(240),
@@ -902,6 +996,10 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
                               child: AnimatedBuilder(
                                 animation: _swipe,
                                 child: MessageBubble(
+                                  key: _messageKeys.putIfAbsent(
+                                    message.id,
+                                    () => GlobalKey(),
+                                  ),
                                   message: message,
                                   isMine: isMine,
                                   isFirst: isFirst,
@@ -910,6 +1008,10 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
                                   otherUsername: conv?.otherUsername ?? '',
                                   isSelected: isSelected,
                                   replyToMessage: replyToMsg,
+                                  onReplyTap: message.replyToId != null
+                                      ? () => unawaited(
+                                          _scrollToParentReply(message.replyToId!))
+                                      : null,
                                   swipeAnimation: swipeEnabled ? _swipe : null,
                                   swiping: _swipingId == message.id,
                                   timesReveal: _timesReveal,
@@ -978,6 +1080,8 @@ class _ConversationScreenState extends ConsumerState<ConversationScreen>
                           ],
                         );
                       },
+                    ),
+                    ),
                     ),
                     ),
                   ),

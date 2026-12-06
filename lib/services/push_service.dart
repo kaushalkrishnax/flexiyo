@@ -17,11 +17,16 @@ class PushService {
   static bool _firebaseReady = false;
   static bool _refreshListenerAttached = false;
   static bool _tapListenerAttached = false;
+  static bool _foregroundListenerAttached = false;
   static bool _initialMessageChecked = false;
 
   /// Invoked with the conversation id when the user taps a message
   /// notification; the app shell owns the actual navigation.
   static void Function(String conversationId)? onConversationOpened;
+
+  /// Invoked when a message push arrives while the app is in the foreground.
+  static void Function(String conversationId, String title, String body)?
+      onForegroundMessage;
 
   static void _handleNotificationTap(RemoteMessage message) {
     final conversationId = message.data['conversationId'];
@@ -69,6 +74,17 @@ class PushService {
         _tapListenerAttached = true;
         // Taps that arrive while the app is running in the background.
         FirebaseMessaging.onMessageOpenedApp.listen(_handleNotificationTap);
+      }
+
+      if (!_foregroundListenerAttached) {
+        _foregroundListenerAttached = true;
+        FirebaseMessaging.onMessage.listen((message) {
+          final conversationId = message.data['conversationId'];
+          if (conversationId is! String || conversationId.isEmpty) return;
+          final title = message.notification?.title ?? 'New message';
+          final body = message.notification?.body ?? 'Sent you a message';
+          onForegroundMessage?.call(conversationId, title, body);
+        });
       }
 
       if (!_initialMessageChecked) {

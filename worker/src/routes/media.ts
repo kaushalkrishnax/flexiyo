@@ -109,22 +109,6 @@ async function consume(env: Env, db: SqlDatabase, mediaId: string, r2Key: string
   }
 }
 
-async function releaseView(db: SqlDatabase, mediaId: string, userId: string): Promise<void> {
-  try {
-    await db.batch([
-      db.prepare(
-        `UPDATE media_views SET count = count - 1
-         WHERE media_id = ? AND user_id = ? AND count > 1`,
-      ).bind(mediaId, userId),
-      db.prepare(
-        `DELETE FROM media_views WHERE media_id = ? AND user_id = ? AND count <= 1`,
-      ).bind(mediaId, userId),
-    ]);
-  } catch {
-    // Cleanup is best-effort; the media is consumed below regardless.
-  }
-}
-
 mediaRouter.post(
   '/media',
   (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
@@ -277,7 +261,6 @@ mediaRouter.get(
       });
     }
 
-    const now = Math.floor(Date.now() / 1000);
     const today = utcDayKey();
     const isSender = media.sender_id === userId;
     const limit = viewLimit(media.view_policy);
@@ -291,48 +274,33 @@ mediaRouter.get(
       object = null;
     }
     if (!object) {
-      await consume(env, db, mediaId, media.r2_key);
       return new Response(JSON.stringify({ error: 'Media object unavailable' }), {
-        status: 410,
+        status: 404,
         headers: { 'Content-Type': 'application/json' },
       });
     }
 
-    let isFinalView = false;
     let viewsRemaining: number | null = null;
-    let claimedView = false;
     if (!isSender && limit !== null) {
-      const claimed = await db.prepare(
-        `INSERT INTO media_views (media_id, user_id, count, updated_at)
-         VALUES (?, ?, 1, ?)
-         ON CONFLICT(media_id, user_id) DO UPDATE SET
-           count = media_views.count + 1,
-           updated_at = excluded.updated_at
-         WHERE media_views.count < ?
-         RETURNING count`,
+      const viewRow = await db.prepare(
+        `SELECT count FROM media_views WHERE media_id = ? AND user_id = ?`,
       )
-        .bind(mediaId, userId, now, limit)
+        .bind(mediaId, userId)
         .first<{ count: number }>();
-
-      if (!claimed) {
-        await releaseDailyBytes(db, userId, today, 'bytes_down', media.size).catch(() => {});
+      const prior = viewRow?.count ?? 0;
+      if (prior >= limit) {
         return new Response(JSON.stringify({ error: 'View limit reached' }), {
           status: 410,
           headers: { 'Content-Type': 'application/json' },
         });
       }
-
-      claimedView = true;
-      const decision = decideView(media.view_policy, claimed.count - 1);
-      isFinalView = decision.final;
-      viewsRemaining = decision.remaining;
+      viewsRemaining = limit - prior;
     }
 
     const reservedDownload = await reserveDailyBytes(
       db, userId, today, 'bytes_down', media.size, downloadCap,
     );
     if (!reservedDownload) {
-      if (claimedView) await releaseView(db, mediaId, userId);
       return new Response(JSON.stringify({ error: 'Daily download quota reached' }), {
         status: 429,
         headers: { 'Content-Type': 'application/json' },
@@ -345,17 +313,12 @@ mediaRouter.get(
       payload = await r2Body.arrayBuffer();
     } catch {
       await releaseDailyBytes(db, userId, today, 'bytes_down', media.size).catch(() => {});
-      if (claimedView) await releaseView(db, mediaId, userId);
-      await consume(env, db, mediaId, media.r2_key);
       return new Response(JSON.stringify({ error: 'Media object unavailable' }), {
-        status: 410,
+        status: 503,
         headers: { 'Content-Type': 'application/json' },
       });
     }
 
-    if (isFinalView) {
-      await consume(env, db, mediaId, media.r2_key);
-    }
     const headers: Record<string, string> = {
       'Content-Type': r2Body.httpMetadata?.contentType ?? 'application/octet-stream',
       'Content-Length': String(r2Body.size ?? 0),
@@ -367,6 +330,83 @@ mediaRouter.get(
       headers['X-Media-Views-Remaining'] = String(viewsRemaining);
     }
     return new Response(payload, { status: 200, headers });
+  },
+);
+
+mediaRouter.post(
+  '/media/:id/viewed',
+  (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
+  async (request: IRequest, env: Env): Promise<Response> => {
+    const authReq = request as unknown as AuthenticatedRequest;
+    const userId = authReq.user.sub;
+    const { id: mediaId } = request.params as { id: string };
+    const db = getSqlDb(env, request as unknown as Request);
+
+    const media = await db.prepare('SELECT * FROM media WHERE id = ?')
+      .bind(mediaId)
+      .first<MediaRow & { consumed: number }>();
+    if (!media) {
+      return new Response(JSON.stringify({ error: 'Media not found' }), {
+        status: 404,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
+    const conv = await getConversationForMember(media.conversation_id, userId, db);
+    if (!conv) {
+      return new Response(JSON.stringify({ error: 'Not a conversation participant' }), {
+        status: 403,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
+    const limit = viewLimit(media.view_policy);
+    if (media.sender_id === userId || limit === null) {
+      return new Response(
+        JSON.stringify({ ok: true, viewsRemaining: null, consumed: false }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+
+    if (media.consumed === 1) {
+      return new Response(JSON.stringify({ error: 'Media has expired' }), {
+        status: 410,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
+    const now = Math.floor(Date.now() / 1000);
+    const claimed = await db.prepare(
+      `INSERT INTO media_views (media_id, user_id, count, updated_at)
+       VALUES (?, ?, 1, ?)
+       ON CONFLICT(media_id, user_id) DO UPDATE SET
+         count = media_views.count + 1,
+         updated_at = excluded.updated_at
+       WHERE media_views.count < ?
+       RETURNING count`,
+    )
+      .bind(mediaId, userId, now, limit)
+      .first<{ count: number }>();
+
+    if (!claimed) {
+      return new Response(JSON.stringify({ error: 'View limit reached' }), {
+        status: 410,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
+    const decision = decideView(media.view_policy, claimed.count - 1);
+    if (decision.final) {
+      await consume(env, db, mediaId, media.r2_key);
+    }
+    return new Response(
+      JSON.stringify({
+        ok: true,
+        viewsRemaining: decision.remaining,
+        consumed: decision.final,
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } },
+    );
   },
 );
 

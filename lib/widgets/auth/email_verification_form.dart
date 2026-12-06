@@ -13,6 +13,7 @@ class EmailVerificationForm extends ConsumerStatefulWidget {
     required this.onVerified,
     this.onSkip,
     this.initialEmail,
+    this.isEmailVerified = false,
     this.showSkip = false,
   });
 
@@ -20,6 +21,7 @@ class EmailVerificationForm extends ConsumerStatefulWidget {
   final VoidCallback onVerified;
   final VoidCallback? onSkip;
   final String? initialEmail;
+  final bool isEmailVerified;
   final bool showSkip;
 
   @override
@@ -39,7 +41,18 @@ class _EmailVerificationFormState extends ConsumerState<EmailVerificationForm> {
   String? _emailSuccess;
 
   @override
+  void initState() {
+    super.initState();
+    _emailController.addListener(_onEmailEdited);
+  }
+
+  void _onEmailEdited() {
+    if (mounted) setState(() {});
+  }
+
+  @override
   void dispose() {
+    _emailController.removeListener(_onEmailEdited);
     _emailController.dispose();
     _codeController.dispose();
     super.dispose();
@@ -148,12 +161,35 @@ class _EmailVerificationFormState extends ConsumerState<EmailVerificationForm> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final currentEmail = widget.initialEmail?.trim() ?? '';
+    final hasEmail = currentEmail.isNotEmpty;
+    final isVerified = hasEmail && widget.isEmailVerified;
+
+    final String heading;
+    final String cardTitle;
+    final String buttonLabel;
+    if (isVerified) {
+      heading = 'Change Your Email';
+      cardTitle = 'What happens when you change your email?';
+      buttonLabel = 'Change Email';
+    } else if (hasEmail) {
+      heading = 'Verify Your Email';
+      cardTitle = 'Why verify an email?';
+      buttonLabel = 'Verify Email';
+    } else {
+      heading = 'Add Your Email';
+      cardTitle = 'Why add an email?';
+      buttonLabel = 'Add Email';
+    }
+
+    final inputMatchesCurrent = isVerified &&
+        _emailController.text.trim().toLowerCase() == currentEmail.toLowerCase();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          'Add your email',
+          heading,
           style: TextStyle(
             fontSize: 24,
             fontWeight: FontWeight.bold,
@@ -163,7 +199,7 @@ class _EmailVerificationFormState extends ConsumerState<EmailVerificationForm> {
         ),
         const SizedBox(height: 10),
         Text(
-          'Verify your email to unlock media, GIFs, message effects, and account recovery.',
+          'Verify your email to unlock various features, multiple profiles, account recovery and many more.',
           style: TextStyle(
             fontSize: 14,
             height: 1.4,
@@ -185,7 +221,7 @@ class _EmailVerificationFormState extends ConsumerState<EmailVerificationForm> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Why add an email?',
+                cardTitle,
                 style: TextStyle(
                   color: isDark ? Colors.white : const Color(0xFF18181B),
                   fontWeight: FontWeight.bold,
@@ -193,32 +229,61 @@ class _EmailVerificationFormState extends ConsumerState<EmailVerificationForm> {
                 ),
               ),
               const SizedBox(height: 14),
-              _buildBenefitRow(
-                icon: HugeIcons.strokeRoundedKey01,
-                iconColor: const Color(0xFF38BDF8),
-                title: 'Account Recovery',
-                desc:
-                    'Flexiyo is end-to-end encrypted. An email is the only way to recover your account if you forget your password.',
-                isDark: isDark,
-              ),
-              const SizedBox(height: 12),
-              _buildBenefitRow(
-                icon: HugeIcons.strokeRoundedShield01,
-                iconColor: const Color(0xFF34D399),
-                title: 'Security Alerts',
-                desc:
-                    'Receive immediate notifications if a new or unrecognized device signs into your account.',
-                isDark: isDark,
-              ),
-              const SizedBox(height: 12),
-              _buildBenefitRow(
-                icon: HugeIcons.strokeRoundedMailCheck,
-                iconColor: const Color(0xFFF472B6),
-                title: 'Zero Spam Guarantee',
-                desc:
-                    'No marketing, no tracking. Your email address is strictly used for critical security alerts.',
-                isDark: isDark,
-              ),
+              if (isVerified) ...[
+                _buildBenefitRow(
+                  icon: HugeIcons.strokeRoundedMailCheck,
+                  iconColor: const Color(0xFF38BDF8),
+                  title: 'Verification Required',
+                  desc:
+                      'Your new email must be confirmed with a 6-digit code before it replaces your current verified address.',
+                  isDark: isDark,
+                ),
+                const SizedBox(height: 12),
+                _buildBenefitRow(
+                  icon: HugeIcons.strokeRoundedKey01,
+                  iconColor: const Color(0xFF34D399),
+                  title: 'Security & Recovery',
+                  desc:
+                      'Account recovery codes and new-login security alerts will be delivered to your updated email.',
+                  isDark: isDark,
+                ),
+                const SizedBox(height: 12),
+                _buildBenefitRow(
+                  icon: HugeIcons.strokeRoundedShield01,
+                  iconColor: const Color(0xFFF472B6),
+                  title: 'Zero Spam Guarantee',
+                  desc:
+                      'No marketing, no tracking. Your email address is strictly used for verification and security alerts.',
+                  isDark: isDark,
+                ),
+              ] else ...[
+                _buildBenefitRow(
+                  icon: HugeIcons.strokeRoundedKey01,
+                  iconColor: const Color(0xFF38BDF8),
+                  title: 'Account Recovery',
+                  desc:
+                      'Flexiyo is end-to-end encrypted. An email is the only way to recover your account if you forget your password.',
+                  isDark: isDark,
+                ),
+                const SizedBox(height: 12),
+                _buildBenefitRow(
+                  icon: HugeIcons.strokeRoundedShield01,
+                  iconColor: const Color(0xFF34D399),
+                  title: 'Security Alerts',
+                  desc:
+                      'Receive immediate notifications if a new or unrecognized device signs into your account.',
+                  isDark: isDark,
+                ),
+                const SizedBox(height: 12),
+                _buildBenefitRow(
+                  icon: HugeIcons.strokeRoundedMailCheck,
+                  iconColor: const Color(0xFFF472B6),
+                  title: 'Zero Spam Guarantee',
+                  desc:
+                      'No marketing, no tracking. Your email address is strictly used for critical security alerts.',
+                  isDark: isDark,
+                ),
+              ],
             ],
           ),
         ),
@@ -229,7 +294,9 @@ class _EmailVerificationFormState extends ConsumerState<EmailVerificationForm> {
             controller: _emailController,
             keyboardType: TextInputType.emailAddress,
             textInputAction: TextInputAction.done,
-            onSubmitted: (_) => _handleSaveEmail(),
+            onSubmitted: (_) {
+              if (!inputMatchesCurrent && !_isSavingEmail) _handleSaveEmail();
+            },
           ),
           if (_emailError != null) ...[
             const SizedBox(height: 8),
@@ -248,7 +315,9 @@ class _EmailVerificationFormState extends ConsumerState<EmailVerificationForm> {
           SizedBox(
             height: 48,
             child: ElevatedButton(
-              onPressed: _isSavingEmail ? null : _handleSaveEmail,
+              onPressed: (_isSavingEmail || inputMatchesCurrent)
+                  ? null
+                  : _handleSaveEmail,
               style: ElevatedButton.styleFrom(
                 backgroundColor: AppTheme.primary,
                 disabledBackgroundColor:
@@ -281,9 +350,9 @@ class _EmailVerificationFormState extends ConsumerState<EmailVerificationForm> {
                         ),
                       ],
                     )
-                  : const Text(
-                      'Add Email',
-                      style: TextStyle(
+                  : Text(
+                      buttonLabel,
+                      style: const TextStyle(
                         color: Colors.white,
                         fontWeight: FontWeight.w600,
                         fontSize: 15,

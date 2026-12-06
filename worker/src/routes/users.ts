@@ -63,6 +63,79 @@ usersRouter.get(
   },
 );
 
+const VALID_NOTIF_MODES = new Set(['everyone', 'followers', 'disabled']);
+
+usersRouter.get(
+  '/me/notifications',
+  // @ts-ignore — itty-router v5 handler arity
+  (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
+  // @ts-ignore — itty-router v5 handler arity
+  async (request: IRequest, env: Env): Promise<Response> => {
+    const authReq = request as unknown as AuthenticatedRequest;
+    const sqlDb = getSqlDb(env);
+    const row = await sqlDb
+      .prepare(
+        'SELECT notif_receive, notif_show_content FROM users WHERE id = ? LIMIT 1',
+      )
+      .bind(authReq.user.sub)
+      .first<{ notif_receive: string | null; notif_show_content: string | null }>();
+    return new Response(
+      JSON.stringify({
+        receiveMode: row?.notif_receive ?? 'everyone',
+        showContentMode: row?.notif_show_content ?? 'everyone',
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } },
+    );
+  },
+);
+
+usersRouter.patch(
+  '/me/notifications',
+  // @ts-ignore — itty-router v5 handler arity
+  (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
+  // @ts-ignore — itty-router v5 handler arity
+  async (request: IRequest, env: Env): Promise<Response> => {
+    const authReq = request as unknown as AuthenticatedRequest;
+    let body: { receiveMode?: string; showContentMode?: string };
+    try {
+      body = (await request.json()) as {
+        receiveMode?: string;
+        showContentMode?: string;
+      };
+    } catch {
+      return new Response(JSON.stringify({ error: 'Invalid JSON body' }), {
+        status: 400,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    const receiveMode = body.receiveMode;
+    const showContentMode = body.showContentMode;
+    if (
+      (receiveMode != null && !VALID_NOTIF_MODES.has(receiveMode)) ||
+      (showContentMode != null && !VALID_NOTIF_MODES.has(showContentMode))
+    ) {
+      return new Response(JSON.stringify({ error: 'Invalid notification mode' }), {
+        status: 400,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    const sqlDb = getSqlDb(env);
+    await sqlDb
+      .prepare(
+        `UPDATE users
+         SET notif_receive = COALESCE(?, notif_receive),
+             notif_show_content = COALESCE(?, notif_show_content)
+         WHERE id = ?`,
+      )
+      .bind(receiveMode ?? null, showContentMode ?? null, authReq.user.sub)
+      .run();
+    return new Response(JSON.stringify({ ok: true }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  },
+);
+
 usersRouter.get(
   '/search',
   rateLimitMiddleware({ limit: 30, windowMs: 60_000 }),

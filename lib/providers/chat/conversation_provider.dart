@@ -146,12 +146,12 @@ class ConversationNotifier extends StateNotifier<ConversationState> {
 
     var hasMoreMessages = false;
 
-    // Load from local cache first for instant display
+    // Load from local cache first for instant display (drop skeleton immediately if cached)
     try {
       final cachedRows = await LocalDb.instance.getMessages(conversationId, limit: 10);
       final cached = cachedRows.reversed.map(Message.fromDbJson).toList();
       if (cached.isNotEmpty) {
-        state = state.copyWith(messages: cached);
+        state = state.copyWith(messages: cached, isLoading: false);
         hasMoreMessages = hasOlderPage(fetched: cachedRows.length);
       }
     } catch (_) {}

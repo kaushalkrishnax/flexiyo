@@ -1,4 +1,5 @@
 import 'package:flexiyo/providers/auth_provider.dart';
+import 'package:flexiyo/providers/notification_settings_provider.dart';
 import 'package:flexiyo/providers/theme_provider.dart';
 import 'package:flexiyo/providers/update_provider.dart';
 import 'package:flexiyo/services/cutout/cutout_model_manager.dart';
@@ -108,6 +109,54 @@ class SettingsScreen extends ConsumerWidget {
                         : 'Dark mode'),
               ),
               onTap: () => _showThemeDialog(context, ref, themeMode),
+            ),
+            const Divider(),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+              child: Text(
+                'Notifications',
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      color: Theme.of(context).colorScheme.primary,
+                      fontWeight: FontWeight.w700,
+                    ),
+              ),
+            ),
+            Builder(
+              builder: (context) {
+                final notifSettings = ref.watch(notificationSettingsProvider);
+                final notifNotifier =
+                    ref.read(notificationSettingsProvider.notifier);
+                final contentEnabled = notifSettings.receiveMode !=
+                    NotificationAudience.disabled;
+                return Column(
+                  children: [
+                    ListTile(
+                      leading: const HugeIcon(
+                          icon: HugeIcons.strokeRoundedNotification01),
+                      title: const Text('Receive message notifications'),
+                      trailing: _NotificationDropdown(
+                        value: notifSettings.receiveMode,
+                        enabled: true,
+                        onChanged: notifNotifier.setReceiveMode,
+                      ),
+                    ),
+                    Opacity(
+                      opacity: contentEnabled ? 1.0 : 0.45,
+                      child: ListTile(
+                        enabled: contentEnabled,
+                        leading: const HugeIcon(
+                            icon: HugeIcons.strokeRoundedMessage02),
+                        title: const Text('Show message contents'),
+                        trailing: _NotificationDropdown(
+                          value: notifSettings.showContentMode,
+                          enabled: contentEnabled,
+                          onChanged: notifNotifier.setShowContentMode,
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              },
             ),
             const Divider(),
             Padding(
@@ -256,6 +305,56 @@ class SettingsScreen extends ConsumerWidget {
       message: 'You will need to sign in again to use Flexiyo.',
       confirmLabel: 'Log out',
       cancelLabel: 'Cancel',
+    );
+  }
+}
+
+class _NotificationDropdown extends StatelessWidget {
+  final NotificationAudience value;
+  final bool enabled;
+  final ValueChanged<NotificationAudience> onChanged;
+
+  const _NotificationDropdown({
+    required this.value,
+    required this.enabled,
+    required this.onChanged,
+  });
+
+  String _label(NotificationAudience mode) {
+    return switch (mode) {
+      NotificationAudience.everyone => 'From everyone',
+      NotificationAudience.followers => 'From followers',
+      NotificationAudience.disabled => 'Disabled',
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Opacity(
+      opacity: enabled ? 1.0 : 0.45,
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<NotificationAudience>(
+          value: value,
+          isDense: true,
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+          onChanged: enabled
+              ? (next) {
+                  if (next != null) onChanged(next);
+                }
+              : null,
+          items: NotificationAudience.values
+              .map(
+                (mode) => DropdownMenuItem<NotificationAudience>(
+                  value: mode,
+                  child: Text(_label(mode)),
+                ),
+              )
+              .toList(),
+        ),
+      ),
     );
   }
 }

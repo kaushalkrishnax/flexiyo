@@ -368,6 +368,19 @@ class MediaService {
     return plaintext;
   }
 
+  /// Registers that the recipient opened and focused a view-limited media item.
+  Future<void> markViewed(String mediaId) async {
+    final token = await _secureKeys.getJwt();
+    if (token == null || token.isEmpty) return;
+    try {
+      await Dio(BaseOptions(
+        connectTimeout: const Duration(seconds: 10),
+        receiveTimeout: const Duration(seconds: 10),
+        headers: {'Authorization': 'Bearer $token'},
+      )).post<void>('${AppConstants.apiBaseUrl}/api/media/$mediaId/viewed');
+    } catch (_) {}
+  }
+
   /// Cached plaintext bytes, if any; never touches the network. Always null for
   /// view-limited media, which must not be replayed from disk.
   Future<Uint8List?> cachedBytes(MediaRef ref) async {

@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flexiyo/app/router.dart';
 import 'package:flexiyo/core/theme.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
+import 'package:flexiyo/providers/notification_settings_provider.dart';
 import 'package:flexiyo/providers/theme_provider.dart';
 import 'package:flexiyo/providers/update_provider.dart';
 import 'package:flexiyo/services/push_service.dart';
@@ -16,18 +19,78 @@ class FlexiyoApp extends ConsumerStatefulWidget {
 }
 
 class _FlexiyoAppState extends ConsumerState<FlexiyoApp> {
+  ({String conversationId, String title, String body})? _banner;
+  final Map<String, int> _fgUnreadByConv = {};
+  Timer? _bannerTimer;
+  String? _lastBannerKey;
+  DateTime? _lastBannerAt;
+
   @override
   void initState() {
     super.initState();
     // Notification taps open the conversation the message belongs to.
     PushService.onConversationOpened = _openConversationFromPush;
+    PushService.onForegroundMessage = _showForegroundBanner;
     // Fire the in-app update check once on launch (Android + iOS).
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.read(updateControllerProvider.notifier).checkForUpdates();
     });
   }
 
+  @override
+  void dispose() {
+    _bannerTimer?.cancel();
+    super.dispose();
+  }
+
+  String _formatStandingCount(int count) {
+    if (count <= 1) return 'Sent a message';
+    if (count == 2) return '2 new messages';
+    if (count == 3) return '3 new messages';
+    return '4+ new messages';
+  }
+
+  void _showForegroundBanner(String conversationId, String title, String body) {
+    if (!mounted) return;
+    final notifSettings = ref.read(notificationSettingsProvider);
+    if (notifSettings.receiveMode == NotificationAudience.disabled) return;
+
+    final currentPath =
+        ref.read(routerProvider).routerDelegate.currentConfiguration.uri.path;
+    if (currentPath == '/chats/$conversationId') {
+      _fgUnreadByConv.remove(conversationId);
+      return;
+    }
+
+    final now = DateTime.now();
+    final key = '$conversationId:$title:$body';
+    if (_lastBannerKey == key &&
+        _lastBannerAt != null &&
+        now.difference(_lastBannerAt!) < const Duration(milliseconds: 800)) {
+      return;
+    }
+    _lastBannerKey = key;
+    _lastBannerAt = now;
+
+    final nextCount = (_fgUnreadByConv[conversationId] ?? 0) + 1;
+    _fgUnreadByConv[conversationId] = nextCount;
+    final displayBody =
+        notifSettings.showContentMode == NotificationAudience.disabled ||
+                nextCount > 1
+            ? _formatStandingCount(nextCount)
+            : body;
+
+    _bannerTimer?.cancel();
+    setState(() {
+      _banner = (conversationId: conversationId, title: title, body: displayBody);
+    });
+    _bannerTimer = Timer(const Duration(seconds: 4), () {
+      if (mounted) setState(() => _banner = null);
+    });
+  }
+
   void _openConversationFromPush(String conversationId) {
+    _fgUnreadByConv.remove(conversationId);
     final path = '/chats/$conversationId';
     if (!ref.read(authProvider).isAuthenticated) {
       // Session not ready yet (cold start): let the redirect pick it up.
@@ -50,10 +113,91 @@ class _FlexiyoAppState extends ConsumerState<FlexiyoApp> {
       themeMode: themeMode,
       routerConfig: router,
       builder: (context, child) {
+        final banner = _banner;
+        final isDark = Theme.of(context).brightness == Brightness.dark;
         return Stack(
           children: [
             if (child != null) child,
             const AppUpdateDialog(),
+            if (banner != null)
+              Positioned(
+                top: MediaQuery.paddingOf(context).top + 8,
+                left: 12,
+                right: 12,
+                child: Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: () {
+                      _bannerTimer?.cancel();
+                      setState(() => _banner = null);
+                      _openConversationFromPush(banner.conversationId);
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                      decoration: BoxDecoration(
+                        color: isDark
+                            ? const Color(0xFF1F2128)
+                            : Colors.white,
+                        borderRadius: BorderRadius.circular(14),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.22),
+                            blurRadius: 14,
+                            offset: const Offset(0, 4),
+                          ),
+                        ],
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 8,
+                            height: 8,
+                            decoration: const BoxDecoration(
+                              color: AppTheme.primary,
+                              shape: BoxShape.circle,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  banner.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: isDark ? Colors.white : Colors.black,
+                                  ),
+                                ),
+                                const SizedBox(height: 1),
+                                Text(
+                                  banner.body,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    color: isDark
+                                        ? Colors.white70
+                                        : Colors.black54,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
           ],
         );
       },

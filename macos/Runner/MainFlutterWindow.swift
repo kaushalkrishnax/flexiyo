@@ -10,6 +10,23 @@ class MainFlutterWindow: NSWindow {
 
     RegisterGeneratedPlugins(registry: flutterViewController)
 
+    let securityChannel = FlutterMethodChannel(
+      name: "com.flexiyo.flexiyo/screen_security",
+      binaryMessenger: flutterViewController.engine.binaryMessenger
+    )
+    securityChannel.setMethodCallHandler { [weak self] call, result in
+      if call.method == "setSecure" {
+        let args = call.arguments as? [String: Any]
+        let enabled = (args?["enabled"] as? Bool) ?? false
+        DispatchQueue.main.async {
+          self?.sharingType = enabled ? .none : .readOnly
+        }
+        result(nil)
+      } else {
+        result(FlutterMethodNotImplemented)
+      }
+    }
+
     super.awakeFromNib()
   }
 }

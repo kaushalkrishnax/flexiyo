@@ -1,6 +1,9 @@
+import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flexiyo/core/screen_security.dart';
 import 'package:flexiyo/models/message.dart';
+import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/services/media/media_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,17 +19,48 @@ class MediaViewerScreen extends ConsumerStatefulWidget {
   ConsumerState<MediaViewerScreen> createState() => _MediaViewerScreenState();
 }
 
-class _MediaViewerScreenState extends ConsumerState<MediaViewerScreen> {
+class _MediaViewerScreenState extends ConsumerState<MediaViewerScreen>
+    with WidgetsBindingObserver {
   Uint8List? _bytes;
   bool _loading = true;
   bool _expired = false;
+  bool _viewPingSent = false;
+  bool _appResumed = true;
   String? _error;
   Offset _dragOffset = Offset.zero;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(ScreenSecurity.setSecure(true));
     _load();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    unawaited(ScreenSecurity.setSecure(false));
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _appResumed = state == AppLifecycleState.resumed;
+    if (_appResumed) _maybeSendViewPing();
+  }
+
+  void _maybeSendViewPing() {
+    if (_viewPingSent || _bytes == null || !_appResumed || !mounted) return;
+    final route = ModalRoute.of(context);
+    if (route != null && !route.isCurrent) return;
+    final mediaRef = widget.message.mediaRef;
+    if (mediaRef == null || mediaRef.policy == ViewPolicy.unlimited) return;
+    final myId = ref.read(authProvider).user?.id;
+    if (myId != null && widget.message.senderId == myId) return;
+
+    _viewPingSent = true;
+    unawaited(ref.read(mediaServiceProvider).markViewed(mediaRef.id));
   }
 
   Future<void> _load() async {
@@ -51,6 +85,9 @@ class _MediaViewerScreenState extends ConsumerState<MediaViewerScreen> {
         setState(() {
           _bytes = bytes;
           _loading = false;
+        });
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _maybeSendViewPing();
         });
       }
     } on MediaExpiredException {

@@ -13,6 +13,7 @@ export interface PushNotification {
   title: string;
   body: string;
   data?: Record<string, string>;
+  tag?: string;
 }
 
 interface FcmErrorBody {
@@ -215,7 +216,13 @@ async function sendToToken(
               body: notification.body,
             },
             data: notification.data,
-            android: { priority: 'high' },
+            android: {
+              priority: 'high',
+              notification: {
+                icon: 'ic_notification',
+                ...(notification.tag ? { tag: notification.tag } : {}),
+              },
+            },
           },
         }),
       },
@@ -346,6 +353,13 @@ export async function sendPushToUser(
   }
 }
 
+function formatMessagePushBody(unreadCount: number): string {
+  if (unreadCount <= 1) return 'Sent a message';
+  if (unreadCount === 2) return '2 new messages';
+  if (unreadCount === 3) return '3 new messages';
+  return '4+ new messages';
+}
+
 export async function sendMessagePush(
   env: Env,
   params: {
@@ -355,22 +369,66 @@ export async function sendMessagePush(
     recipientHasActiveSocket: boolean;
   },
 ): Promise<void> {
-  if (params.recipientHasActiveSocket) {
-    console.log(
-      `FCM push skipped user=${params.recipientId}: recipient has an active socket`,
-    );
-    return;
-  }
+  // Always dispatch FCM push so minimized/backgrounded clients still receive it
+  // even while the OS holds the WebSocket briefly open.
   try {
     const db = getSqlDb(env);
-    const sender = await db
-      .prepare('SELECT username FROM user_profiles WHERE user_id = ? AND profile_number = 1 LIMIT 1')
-      .bind(params.senderId)
-      .first<{ username: string }>();
+    const recipient = await db
+      .prepare('SELECT notif_receive FROM users WHERE id = ? LIMIT 1')
+      .bind(params.recipientId)
+      .first<{ notif_receive: string | null }>();
+    const receiveMode = recipient?.notif_receive ?? 'everyone';
+    if (receiveMode === 'disabled') return;
+
+    if (receiveMode === 'followers') {
+      const isFollower = await db
+        .prepare(
+          `SELECT 1 AS ok
+           FROM followers f
+           JOIN user_profiles sp ON sp.id = f.follower_profile_id
+           JOIN user_profiles rp ON rp.id = f.following_profile_id
+           WHERE sp.user_id = ? AND rp.user_id = ?
+           LIMIT 1`,
+        )
+        .bind(params.senderId, params.recipientId)
+        .first<{ ok: number }>();
+      if (!isFollower) return;
+    }
+
+    const [sender, unreadRow] = await Promise.all([
+      db
+        .prepare(
+          'SELECT username FROM user_profiles WHERE user_id = ? AND profile_number = 1 LIMIT 1',
+        )
+        .bind(params.senderId)
+        .first<{ username: string }>(),
+      db
+        .prepare(
+          `SELECT COUNT(*) AS cnt
+           FROM messages m
+           LEFT JOIN conversation_user_state s
+             ON s.conversation_id = m.conversation_id AND s.user_id = ?
+           WHERE m.conversation_id = ?
+             AND m.sender_id = ?
+             AND m.is_unsent = 0
+             AND m.created_at > COALESCE(s.last_read_at, 0)`,
+        )
+        .bind(params.recipientId, params.conversationId, params.senderId)
+        .first<{ cnt: number }>(),
+    ]);
+
+    const unreadCount = Number(unreadRow?.cnt ?? 1);
+    const body = formatMessagePushBody(unreadCount);
+
     await sendPushToUser(env, params.recipientId, {
       title: sender?.username ?? 'New message',
-      body: 'Sent you a message',
-      data: { type: 'message', conversationId: params.conversationId },
+      body,
+      tag: params.conversationId,
+      data: {
+        type: 'message',
+        conversationId: params.conversationId,
+        unreadCount: String(unreadCount),
+      },
     });
   } catch (error) {
     console.error('Message push dispatch failed', error);

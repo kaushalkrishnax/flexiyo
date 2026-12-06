@@ -12,6 +12,13 @@ class VerifyEmailScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final user = ref.watch(authProvider).user;
+    final hasEmail = (user?.email?.trim().isNotEmpty ?? false);
+    final isVerified = hasEmail && (user?.emailVerified ?? false);
+    final appBarTitle = isVerified
+        ? 'Change Email'
+        : hasEmail
+            ? 'Verify Email'
+            : 'Add Email';
 
     return AuthBackground(
       child: Scaffold(
@@ -19,7 +26,7 @@ class VerifyEmailScreen extends ConsumerWidget {
         appBar: AppBar(
           backgroundColor: Colors.transparent,
           elevation: 0,
-          title: const Text('Verify Email'),
+          title: Text(appBarTitle),
           leading: IconButton(
             icon: const HugeIcon(icon: HugeIcons.strokeRoundedArrowLeft01),
             onPressed: () {
@@ -41,6 +48,7 @@ class VerifyEmailScreen extends ConsumerWidget {
                 child: EmailVerificationForm(
                   username: ref.watch(authProvider).activeProfile?.username ?? '',
                   initialEmail: user?.email,
+                  isEmailVerified: user?.emailVerified ?? false,
                   onVerified: () {
                     if (!context.mounted) return;
                     ScaffoldMessenger.of(context).showSnackBar(

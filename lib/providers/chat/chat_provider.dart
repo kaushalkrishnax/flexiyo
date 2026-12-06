@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flexiyo/models/conversation.dart';
 import 'package:flexiyo/services/api_service.dart';
+import 'package:flexiyo/services/push_service.dart';
 import 'package:flexiyo/services/ws_service.dart';
 import 'package:flexiyo/storage/local_db.dart';
 import 'package:flutter_riverpod/legacy.dart';
@@ -285,9 +286,20 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
 
         final seconds =
             event['lastMessageAt'] is int ? event['lastMessageAt'] as int : 0;
+        final preview = event['preview'] as String? ?? 'New message';
+        if (_activeConversationId != conversationId) {
+          final match = state.conversations
+              .where((c) => c.id == conversationId)
+              .firstOrNull;
+          PushService.onForegroundMessage?.call(
+            conversationId,
+            match?.otherUsername ?? 'New message',
+            preview,
+          );
+        }
         onNewMessage(
           conversationId: conversationId,
-          preview: event['preview'] as String? ?? 'New message',
+          preview: preview,
           lastMessageAt: DateTime.fromMillisecondsSinceEpoch(seconds * 1000),
           isIncoming: true,
         );

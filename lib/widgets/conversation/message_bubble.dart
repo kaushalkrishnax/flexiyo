@@ -29,6 +29,7 @@ class MessageBubble extends StatelessWidget {
     this.onReactionTap,
     required this.isSelected,
     this.replyToMessage,
+    this.onReplyTap,
     this.swipeAnimation,
     this.swiping = false,
     this.timesReveal,
@@ -64,6 +65,8 @@ class MessageBubble extends StatelessWidget {
 
   /// If non-null, a quote of the replied-to message is shown above the content.
   final Message? replyToMessage;
+
+  final VoidCallback? onReplyTap;
 
   /// Drives the per-message reply swipe: the bubble (not the avatar) slides
   /// with it. Null disables the offset entirely.
@@ -481,11 +484,14 @@ class MessageBubble extends StatelessWidget {
                       right: isMine ? 10 : 0,
                       left: isMine ? 0 : 10,
                     ),
-                    child: _replyParentBubble(
-                      context,
-                      replyToMessage!,
-                      maxWidth: maxBubbleWidth,
-                      isDark: isDark,
+                    child: GestureDetector(
+                      onTap: onReplyTap,
+                      child: _replyParentBubble(
+                        context,
+                        replyToMessage!,
+                        maxWidth: maxBubbleWidth,
+                        isDark: isDark,
+                      ),
                     ),
                   ),
                   Positioned(

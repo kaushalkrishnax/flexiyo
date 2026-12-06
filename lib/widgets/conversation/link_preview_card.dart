@@ -1,5 +1,7 @@
 import 'package:flexiyo/services/link_preview_service.dart';
+import 'package:flexiyo/widgets/conversation/skeleton.dart';
 import 'package:flexiyo/widgets/external_link_dialog.dart';
+import 'package:flexiyo/widgets/media/cached_network_image.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
@@ -84,10 +86,12 @@ class BubbleLinkPreview extends StatefulWidget {
     super.key,
     required this.url,
     required this.maxWidth,
+    this.initialMeta,
   });
 
   final String url;
   final double maxWidth;
+  final LinkMetadata? initialMeta;
 
   @override
   State<BubbleLinkPreview> createState() => _BubbleLinkPreviewState();
@@ -95,35 +99,71 @@ class BubbleLinkPreview extends StatefulWidget {
 
 class _BubbleLinkPreviewState extends State<BubbleLinkPreview> {
   LinkMetadata? _meta;
+  bool _loading = true;
 
   @override
   void initState() {
     super.initState();
-    _load();
+    final initial = widget.initialMeta;
+    if (initial != null) {
+      _meta = initial.hasPreview ? initial : null;
+      _loading = false;
+      return;
+    }
+    final cached = LinkPreviewService.instance.getCached(widget.url);
+    if (cached != null) {
+      _meta = cached;
+      _loading = false;
+    } else {
+      _load();
+    }
   }
 
   @override
   void didUpdateWidget(covariant BubbleLinkPreview oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.url != widget.url) {
-      _load();
+    if (oldWidget.url != widget.url ||
+        oldWidget.initialMeta != widget.initialMeta) {
+      final initial = widget.initialMeta;
+      if (initial != null) {
+        _meta = initial.hasPreview ? initial : null;
+        _loading = false;
+        return;
+      }
+      final cached = LinkPreviewService.instance.getCached(widget.url);
+      if (cached != null) {
+        _meta = cached;
+        _loading = false;
+      } else {
+        _meta = null;
+        _loading = true;
+        _load();
+      }
     }
   }
 
   Future<void> _load() async {
-    final cached = LinkPreviewService.instance.getCached(widget.url);
-    if (cached != null) {
-      if (mounted) setState(() => _meta = cached);
-      return;
-    }
     final fetched = await LinkPreviewService.instance.fetchMetadata(widget.url);
-    if (mounted && fetched != null && fetched.hasPreview) {
-      setState(() => _meta = fetched);
-    }
+    if (!mounted) return;
+    setState(() {
+      _meta = (fetched != null && fetched.hasPreview) ? fetched : null;
+      _loading = false;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
+    if (_loading) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 4),
+        child: SkeletonBox(
+          width: widget.maxWidth,
+          height: 140,
+          borderRadius: BorderRadius.circular(18),
+        ),
+      );
+    }
+
     final meta = _meta;
     if (meta == null || !meta.hasPreview) {
       return const SizedBox.shrink();
@@ -149,16 +189,15 @@ class _BubbleLinkPreviewState extends State<BubbleLinkPreview> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (meta.imageUrl != null && meta.imageUrl!.isNotEmpty)
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(
-                      maxHeight: 165,
-                      minWidth: double.infinity,
-                    ),
-                    child: Image.network(
-                      meta.imageUrl!,
-                      width: double.infinity,
+                  SizedBox(
+                    height: 165,
+                    width: double.infinity,
+                    child: CachedNetworkImageView(
+                      url: meta.imageUrl!,
+                      width: widget.maxWidth,
+                      height: 165,
                       fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                      errorWidget: const SizedBox.shrink(),
                     ),
                   ),
                 Padding(

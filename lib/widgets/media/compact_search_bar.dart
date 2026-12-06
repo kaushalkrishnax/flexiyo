@@ -8,6 +8,7 @@ class CompactSearchBar extends StatelessWidget {
     required this.onChanged,
     this.focusNode,
     this.onClear,
+    this.showBackOnNonEmpty = false,
   });
 
   final TextEditingController controller;
@@ -15,6 +16,7 @@ class CompactSearchBar extends StatelessWidget {
   final ValueChanged<String> onChanged;
   final FocusNode? focusNode;
   final VoidCallback? onClear;
+  final bool showBackOnNonEmpty;
 
   @override
   Widget build(BuildContext context) {
@@ -33,10 +35,30 @@ class CompactSearchBar extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(
-            Icons.search_rounded,
-            size: 18,
-            color: cs.onSurfaceVariant,
+          ValueListenableBuilder<TextEditingValue>(
+            valueListenable: controller,
+            builder: (context, value, _) {
+              if (showBackOnNonEmpty && value.text.isNotEmpty) {
+                return GestureDetector(
+                  onTap: () {
+                    controller.clear();
+                    onChanged('');
+                    onClear?.call();
+                    FocusManager.instance.primaryFocus?.unfocus();
+                  },
+                  child: Icon(
+                    Icons.arrow_back_rounded,
+                    size: 18,
+                    color: cs.onSurfaceVariant,
+                  ),
+                );
+              }
+              return Icon(
+                Icons.search_rounded,
+                size: 18,
+                color: cs.onSurfaceVariant,
+              );
+            },
           ),
           const SizedBox(width: 8),
           Expanded(

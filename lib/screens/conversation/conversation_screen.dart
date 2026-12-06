@@ -11,6 +11,7 @@ import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/services/cutout/local_sticker_store.dart';
 import 'package:flexiyo/services/cutout/sticker_cutout_service.dart';
 import 'package:flexiyo/services/klipy_service.dart';
+import 'package:flexiyo/services/link_preview_service.dart';
 import 'package:flexiyo/services/media/media_service.dart';
 import 'package:flexiyo/widgets/context_menu.dart';
 import 'package:flexiyo/widgets/conversation/avatar.dart';
@@ -731,6 +732,19 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
         notifier.setReplyTo(message);
         _focusComposer();
       },
+      onCopy: message.copyableText == null
+          ? null
+          : () {
+              final text = message.copyableText!;
+              Clipboard.setData(ClipboardData(text: text));
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Copied to clipboard'),
+                  duration: Duration(seconds: 1),
+                  behavior: SnackBarBehavior.floating,
+                ),
+              );
+            },
       onPin: () {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Pinned message')),
@@ -836,10 +850,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
               key: _messagesAreaKey,
               child: Stack(
                 children: [
-                  if (chatState.isLoading && messages.isEmpty)
-                    const Positioned.fill(
-                      child: ChatSkeleton(),
-                    ),
                   if (showFirstMessagePrompt)
                     Positioned(
                       top: 20,
@@ -881,7 +891,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                           child: ListView.builder(
                       controller: _scrollController,
                       dragStartBehavior: DragStartBehavior.down,
-                      scrollCacheExtent: ScrollCacheExtent.pixels(240),
+                      scrollCacheExtent: ScrollCacheExtent.pixels(600),
                       padding: const EdgeInsets.symmetric(
                         horizontal: 12,
                         vertical: 8,
@@ -935,8 +945,15 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                             .contains(message.id);
 
                         final swipeEnabled = !chatState.isSelectionMode;
+                        final keepAlive = message.isSpecialMessage ||
+                            (message.decryptedText != null &&
+                                LinkPreviewService.extractLinks(
+                                        message.decryptedText!)
+                                    .isNotEmpty);
 
-                        return Column(
+                        return _KeepAliveSlot(
+                          keepAlive: keepAlive,
+                          child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             if (showSeparator)
@@ -998,6 +1015,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                                   showAvatar: !isMine && isLast,
                                   otherUsername: conv?.otherUsername ?? '',
                                   isSelected: isSelected,
+                                  onAvatarTap: (!isMine && conv != null)
+                                      ? () => context
+                                          .push('/${conv.otherUsername}')
+                                      : null,
                                   replyToMessage: replyToMsg,
                                   onReplyTap: message.replyToId != null
                                       ? () => unawaited(
@@ -1096,6 +1117,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                               ),
                             ),
                           ],
+                        ),
                         );
                       },
                     ),
@@ -1382,7 +1404,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
           : Row(
               children: [
                 GestureDetector(
-                  onTap: () => context.push('/profile/${conv.otherUserId}'),
+                  onTap: () => context.push('/${conv.otherUsername}'),
                   child: UserAvatar(username: conv.otherUsername, radius: 18),
                 ),
                 const SizedBox(width: 10),
@@ -2018,5 +2040,35 @@ class _FirstMessageState extends StatelessWidget {
         ),
       ],
     );
+  }
+}
+
+class _KeepAliveSlot extends StatefulWidget {
+  const _KeepAliveSlot({required this.keepAlive, required this.child});
+
+  final bool keepAlive;
+  final Widget child;
+
+  @override
+  State<_KeepAliveSlot> createState() => _KeepAliveSlotState();
+}
+
+class _KeepAliveSlotState extends State<_KeepAliveSlot>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => widget.keepAlive;
+
+  @override
+  void didUpdateWidget(covariant _KeepAliveSlot oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.keepAlive != widget.keepAlive) {
+      updateKeepAlive();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return widget.child;
   }
 }

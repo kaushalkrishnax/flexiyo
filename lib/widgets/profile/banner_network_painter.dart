@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 
+import 'package:flexiyo/services/media/network_media_cache.dart';
 import 'package:flexiyo/widgets/conversation/avatar.dart';
+import 'package:flexiyo/widgets/media/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 class BannerNetworkFallback extends StatelessWidget {
@@ -94,11 +96,15 @@ class ProfileAvatarImage extends StatelessWidget {
       child: SizedBox(
         width: radius * 2,
         height: radius * 2,
-        child: Image.network(
-          url,
+        child: CachedNetworkImageView(
+          url: url,
+          width: radius * 2,
+          height: radius * 2,
           fit: BoxFit.cover,
-          errorBuilder: (_, __, ___) =>
-              UserAvatar(username: username, radius: radius),
+          ttl: NetworkMediaCache.profileTtl,
+          refreshOnManualReload: true,
+          placeholder: UserAvatar(username: username, radius: radius),
+          errorWidget: UserAvatar(username: username, radius: radius),
         ),
       ),
     );

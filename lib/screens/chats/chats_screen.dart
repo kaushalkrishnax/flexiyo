@@ -9,16 +9,17 @@ import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/providers/chat/chat_provider.dart';
 import 'package:flexiyo/providers/conversation_crypto_provider.dart';
 import 'package:flexiyo/services/api_service.dart';
-import 'package:flexiyo/widgets/conversation/avatar.dart';
+import 'package:flexiyo/services/media/network_media_cache.dart';
+import 'package:flexiyo/storage/local_db.dart';
 import 'package:flexiyo/widgets/conversation/app_popup_menu.dart';
 import 'package:flexiyo/widgets/confirm_popup.dart';
+import 'package:flexiyo/widgets/conversation/avatar.dart';
 import 'package:flexiyo/widgets/conversation/skeleton.dart';
 import 'package:flexiyo/widgets/media/compact_search_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons/hugeicons.dart';
-import 'package:intl/intl.dart';
 
 class ChatsScreen extends ConsumerStatefulWidget {
   const ChatsScreen({super.key, this.selectedChatId});
@@ -108,7 +109,7 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
 
   Future<void> _openUser(UserProfile profile) async {
     if (!mounted) return;
-    context.push('/profile/${profile.id}');
+    context.push('/${profile.username}');
   }
 
   Future<void> _startChatWithProfile(UserProfile profile) async {
@@ -175,8 +176,10 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
       backgroundColor: colorScheme.surface,
       body: SafeArea(
         child: RefreshIndicator(
-          onRefresh: () =>
-              ref.read(chatsProvider.notifier).load(forceRefresh: true),
+          onRefresh: () {
+            NetworkMediaCache.instance.triggerManualReload();
+            return ref.read(chatsProvider.notifier).load(forceRefresh: true);
+          },
           child: CustomScrollView(
             slivers: [
               SliverToBoxAdapter(
@@ -251,7 +254,9 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
                           ),
                         ),
                         IconButton(
-                          onPressed: () => context.push('/profile'),
+                          onPressed: () => context.push(
+                            '/${authState.activeProfile?.username ?? 'me'}',
+                          ),
                           tooltip: 'Profile',
                           icon: UserAvatar(
                             username: authState.activeProfile?.username ?? 'U',
@@ -301,6 +306,7 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
                     controller: _searchController,
                     focusNode: _searchFocus,
                     hintText: 'Search',
+                    showBackOnNonEmpty: true,
                     onChanged: _onSearchChanged,
                   ),
                 ),
@@ -451,31 +457,10 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
               ref.read(chatsProvider.notifier).toggleRestrict(conv.id),
           onToggleBlock: () =>
               ref.read(chatsProvider.notifier).toggleBlock(conv.id),
-          onSetDisappearingTimer: () => _pickDisappearingTimer(conv),
           onDelete: () => _confirmDeleteChat(conv.id),
         );
       },
     );
-  }
-
-  Future<void> _pickDisappearingTimer(Chat chat) async {
-    final seconds = await AppPopupMenu.showDisappearingTimerPicker(
-      context,
-      currentSeconds: chat.disappearingTimer,
-    );
-    if (seconds == null || !mounted) return;
-
-    try {
-      await ref
-          .read(chatsProvider.notifier)
-          .updateDisappearingTimer(chat.id, seconds);
-    } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-            content: Text('Could not update disappearing messages: $error')),
-      );
-    }
   }
 
   Future<void> _confirmDeleteChat(String chatId) async {
@@ -634,7 +619,7 @@ class _UserTile extends StatelessWidget {
               tooltip: 'Message',
               icon: HugeIcon(
                 icon: HugeIcons.strokeRoundedPencilEdit02,
-                size: 20,
+                size: 24,
                 color: Colors.grey[500],
               ),
             ),
@@ -755,7 +740,7 @@ class _NotesRail extends StatelessWidget {
   }
 }
 
-class _ChatTile extends StatelessWidget {
+class _ChatTile extends StatefulWidget {
   const _ChatTile({
     required this.chat,
     required this.currentUserId,
@@ -772,29 +757,79 @@ class _ChatTile extends StatelessWidget {
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
 
+  @override
+  State<_ChatTile> createState() => _ChatTileState();
+}
+
+class _ChatTileState extends State<_ChatTile> {
+  static final Map<String, ({String? name, String? avatarUrl})> _profileCache =
+      {};
+
+  String? _displayName;
+  String? _avatarUrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadProfile();
+  }
+
+  @override
+  void didUpdateWidget(covariant _ChatTile oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.chat.otherUserId != widget.chat.otherUserId) {
+      _loadProfile();
+    }
+  }
+
+  Future<void> _loadProfile() async {
+    final uid = widget.chat.otherUserId;
+    final cached = _profileCache[uid];
+    if (cached != null) {
+      _displayName = cached.name;
+      _avatarUrl = cached.avatarUrl;
+      return;
+    }
+    try {
+      final row = await LocalDb.instance.getUserProfile(uid);
+      if (row == null) return;
+      final name = (row['name'] as String?)?.trim();
+      final avatarUrl = row['avatar_url'] as String?;
+      _profileCache[uid] = (
+        name: (name != null && name.isNotEmpty) ? name : null,
+        avatarUrl: avatarUrl,
+      );
+      if (mounted) {
+        setState(() {
+          _displayName = _profileCache[uid]!.name;
+          _avatarUrl = _profileCache[uid]!.avatarUrl;
+        });
+      }
+    } catch (_) {}
+  }
+
   String _formatSubtitleTimestamp(DateTime? dt) {
     if (dt == null) return '';
     final now = DateTime.now();
-    final local = dt.toLocal();
-    final diff = now.difference(local);
+    final diff = now.difference(dt.toLocal());
 
     if (diff.inMinutes < 1) return 'now';
-    if (diff.inMinutes < 60) return '${diff.inMinutes}m';
-    if (diff.inHours < 24) return '${diff.inHours}h';
+    if (diff.inHours < 1) return '${diff.inMinutes}m';
+    if (diff.inDays < 1) return '${diff.inHours}h';
     if (diff.inDays < 7) return '${diff.inDays}d';
-    return DateFormat('MMM d').format(local);
+    return '${diff.inDays ~/ 7}w';
   }
 
   @override
   Widget build(BuildContext context) {
+    final chat = widget.chat;
+    final isDark = widget.isDark;
     final hasUnread = chat.unreadCount > 0;
     final isRequestSent = chat.requestStatus == 'pending' &&
-        chat.initiatedById == currentUserId;
+        chat.initiatedById == widget.currentUserId;
     final preview = Message.formatPreview(chat.lastMessagePreview);
     final timestamp = _formatSubtitleTimestamp(chat.lastMessageAt);
 
-    // Read receipt replaces the preview while my newest message is the last
-    // one and the conversant has already seen it.
     final peerSeenAt = chat.peerSeenAt;
     final lastMessageAt = chat.lastMessageAt;
     final isSeen = !hasUnread &&
@@ -804,31 +839,37 @@ class _ChatTile extends StatelessWidget {
         (lastMessageAt == null || !peerSeenAt.isBefore(lastMessageAt));
 
     final String rawSubtitle;
+    var appendTimestamp = true;
     if (isRequestSent) {
       rawSubtitle = 'Request sent';
+      appendTimestamp = false;
     } else if (hasUnread) {
       if (chat.unreadCount >= 4) {
         rawSubtitle = '4+ new messages';
-      } else if (chat.unreadCount == 3) {
-        rawSubtitle = '3 new messages';
-      } else if (chat.unreadCount == 2) {
-        rawSubtitle = '2 new messages';
+      } else if (chat.unreadCount > 1) {
+        rawSubtitle = '${chat.unreadCount} new messages';
       } else {
-        rawSubtitle = preview != null && preview != 'Encrypted message'
+        rawSubtitle = (preview != null &&
+                preview != 'Encrypted message' &&
+                preview.isNotEmpty)
             ? preview
-            : 'Sent a message';
+            : '1 new message';
       }
     } else if (isSeen) {
       rawSubtitle = seenStatusLabel(peerSeenAt);
+      appendTimestamp = false;
+    } else if (chat.lastMessageIsMine) {
+      rawSubtitle = sentStatusLabel(chat.lastMessageAt);
+      appendTimestamp = false;
     } else if (preview != null && preview != 'Encrypted message') {
       rawSubtitle = preview;
     } else if (chat.lastMessageAt != null) {
       rawSubtitle = 'Sent a message';
     } else {
       rawSubtitle = 'New chat';
+      appendTimestamp = false;
     }
 
-    // Preview carries the readable content; the timestamp trails dimmed.
     final nameColor = isDark ? Colors.white : Colors.black;
     final previewColor = hasUnread
         ? (isDark ? Colors.white : Colors.black87)
@@ -837,42 +878,38 @@ class _ChatTile extends StatelessWidget {
 
     final cs = Theme.of(context).colorScheme;
     return InkWell(
-      onTap: onTap,
-      onLongPress: onLongPress,
+      onTap: widget.onTap,
+      onLongPress: widget.onLongPress,
       child: Container(
-        color: isSelected
+        color: widget.isSelected
             ? cs.primaryContainer.withValues(alpha: 0.35)
             : Colors.transparent,
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         child: Row(
           children: [
             UserAvatar(
               username: chat.otherUsername,
-              radius: 28,
+              avatarUrl: _avatarUrl,
+              radius: 25,
             ),
-            const SizedBox(width: 14),
+            const SizedBox(width: 13),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          chat.otherUsername,
-                          style: TextStyle(
-                            fontSize: 17,
-                            fontWeight: FontWeight.w700,
-                            color: nameColor,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    ],
+                  Text(
+                    _displayName ?? chat.otherUsername,
+                    style: TextStyle(
+                      fontSize: 14.5,
+                      height: 1.2,
+                      fontWeight: hasUnread ? FontWeight.w600 : FontWeight.w500,
+                      color: nameColor,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                  const SizedBox(height: 4),
+                  const SizedBox(height: 1),
                   RichText(
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -882,17 +919,19 @@ class _ChatTile extends StatelessWidget {
                         TextSpan(
                           text: rawSubtitle,
                           style: TextStyle(
-                            fontSize: 14,
+                            fontSize: 13,
+                            height: 1.2,
                             color: previewColor,
                             fontWeight:
                                 hasUnread ? FontWeight.w600 : FontWeight.w400,
                           ),
                         ),
-                        if (timestamp.isNotEmpty)
+                        if (appendTimestamp && timestamp.isNotEmpty)
                           TextSpan(
-                            text: '  ·  $timestamp',
+                            text: ' · $timestamp',
                             style: TextStyle(
                               fontSize: 13,
+                              height: 1.2,
                               color: timingColor,
                               fontWeight: FontWeight.w400,
                             ),

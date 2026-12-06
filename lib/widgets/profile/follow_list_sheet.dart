@@ -208,7 +208,7 @@ class _FollowListSheetState extends ConsumerState<FollowListSheet> {
                               return ListTile(
                                 onTap: () {
                                   Navigator.of(context).pop();
-                                  context.push('/profile/${p.id}');
+                                  context.push('/${p.username}');
                                 },
                                 leading: ProfileAvatarImage(
                                   username: p.username,

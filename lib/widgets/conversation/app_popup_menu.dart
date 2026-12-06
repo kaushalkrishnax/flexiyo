@@ -112,7 +112,6 @@ class AppPopupMenu {
     required VoidCallback onToggleMute,
     required VoidCallback onToggleRestrict,
     required VoidCallback onToggleBlock,
-    required VoidCallback onSetDisappearingTimer,
     required VoidCallback onDelete,
   }) async {
     final items = <FlexiyoContextMenuItem>[
@@ -127,11 +126,6 @@ class AppPopupMenu {
         icon: chat.isMuted
             ? HugeIcons.strokeRoundedBellOff
             : HugeIcons.strokeRoundedBell,
-      ),
-      const FlexiyoContextMenuItem(
-        id: 'timer',
-        label: 'Disappearing messages',
-        icon: HugeIcons.strokeRoundedClock05,
       ),
       FlexiyoContextMenuItem(
         id: 'restrict',
@@ -169,8 +163,6 @@ class AppPopupMenu {
         onTogglePin();
       case 'mute':
         onToggleMute();
-      case 'timer':
-        onSetDisappearingTimer();
       case 'restrict':
         onToggleRestrict();
       case 'block':

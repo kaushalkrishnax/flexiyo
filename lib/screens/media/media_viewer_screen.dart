@@ -3,11 +3,18 @@ import 'dart:typed_data';
 
 import 'package:flexiyo/core/screen_security.dart';
 import 'package:flexiyo/models/message.dart';
+import 'package:flexiyo/models/user_profile.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
+import 'package:flexiyo/providers/chat/chat_provider.dart';
+import 'package:flexiyo/providers/chat/conversation_provider.dart';
+import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/services/media/media_service.dart';
+import 'package:flexiyo/storage/local_db.dart';
+import 'package:flexiyo/widgets/conversation/avatar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons/hugeicons.dart';
+import 'package:share_plus/share_plus.dart';
 
 /// Full-screen image viewer; view-limited media consumes a client view here.
 class MediaViewerScreen extends ConsumerStatefulWidget {
@@ -28,18 +35,35 @@ class _MediaViewerScreenState extends ConsumerState<MediaViewerScreen>
   bool _appResumed = true;
   String? _error;
   Offset _dragOffset = Offset.zero;
+  UserProfile? _senderProfile;
+
+  final TextEditingController _replyCtrl = TextEditingController();
+  bool _hasReplyText = false;
+
+  bool get _isViewLimited {
+    final policy = widget.message.mediaRef?.policy;
+    return policy == ViewPolicy.once || policy == ViewPolicy.twice;
+  }
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     unawaited(ScreenSecurity.setSecure(true));
+    _replyCtrl.addListener(() {
+      final hasText = _replyCtrl.text.trim().isNotEmpty;
+      if (hasText != _hasReplyText && mounted) {
+        setState(() => _hasReplyText = hasText);
+      }
+    });
+    _loadSenderProfile();
     _load();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _replyCtrl.dispose();
     unawaited(ScreenSecurity.setSecure(false));
     super.dispose();
   }
@@ -48,6 +72,19 @@ class _MediaViewerScreenState extends ConsumerState<MediaViewerScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _appResumed = state == AppLifecycleState.resumed;
     if (_appResumed) _maybeSendViewPing();
+  }
+
+  Future<void> _loadSenderProfile() async {
+    final senderId = widget.message.senderId;
+    try {
+      final row = await LocalDb.instance.getUserProfile(senderId);
+      if (row != null && mounted) {
+        setState(() => _senderProfile = UserProfile.fromJson(row));
+        return;
+      }
+      final fetched = await ref.read(apiServiceProvider).getProfile(senderId);
+      if (mounted) setState(() => _senderProfile = fetched);
+    } catch (_) {}
   }
 
   void _maybeSendViewPing() {
@@ -78,7 +115,6 @@ class _MediaViewerScreenState extends ConsumerState<MediaViewerScreen>
       _expired = false;
     });
     try {
-      // The service skips the cache for view-limited recipient media.
       final bytes =
           await ref.read(mediaServiceProvider).fetchAndDecrypt(mediaRef);
       if (mounted) {
@@ -107,72 +143,220 @@ class _MediaViewerScreenState extends ConsumerState<MediaViewerScreen>
     }
   }
 
+  Future<void> _downloadMedia() async {
+    if (_isViewLimited || _bytes == null) return;
+    try {
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [
+            XFile.fromData(
+              _bytes!,
+              mimeType: 'image/jpeg',
+              name: 'flexiyo_${widget.message.id}.jpg',
+            ),
+          ],
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not export image: $e')),
+      );
+    }
+  }
+
+  Future<void> _sendReply() async {
+    final text = _replyCtrl.text.trim();
+    if (text.isEmpty) return;
+    _replyCtrl.clear();
+    final notifier = ref.read(chatProvider(widget.message.chatId).notifier);
+    notifier.setReplyTo(widget.message);
+    await notifier.sendMessage(text);
+    if (!mounted) return;
+    Navigator.of(context).pop();
+  }
+
+  String _relativeTime(DateTime createdAt) {
+    final diff = DateTime.now().difference(createdAt.toLocal());
+    if (diff.inMinutes < 1) return 'Just now';
+    if (diff.inHours < 1) return '${diff.inMinutes}m ago';
+    if (diff.inDays < 1) return '${diff.inHours}h ago';
+    if (diff.inDays == 1) return '1 day ago';
+    return '${diff.inDays} days ago';
+  }
+
   @override
   Widget build(BuildContext context) {
+    final auth = ref.watch(authProvider);
+    final myUserId = auth.user?.id;
+    final isMine = myUserId != null && widget.message.senderId == myUserId;
+    final chatsState = ref.watch(chatsProvider);
+    final matchingChat = chatsState.chats
+        .where((c) => c.id == widget.message.chatId)
+        .firstOrNull;
+
+    final senderUsername = isMine
+        ? (auth.activeProfile?.username ?? 'You')
+        : (_senderProfile?.username ?? matchingChat?.otherUsername ?? 'User');
+    final senderName = isMine
+        ? (auth.activeProfile?.name?.isNotEmpty == true
+            ? auth.activeProfile!.name!
+            : senderUsername)
+        : (_senderProfile?.name?.isNotEmpty == true
+            ? _senderProfile!.name!
+            : senderUsername);
+
+    final canDownload = !_isViewLimited && _bytes != null;
+
     return Scaffold(
-      backgroundColor: Colors.black,
-      body: GestureDetector(
-        onVerticalDragUpdate: (d) {
-          setState(() => _dragOffset += Offset(0, d.delta.dy));
-        },
-        onVerticalDragEnd: (d) {
-          if (_dragOffset.dy.abs() > 120 ||
-              d.velocity.pixelsPerSecond.dy.abs() > 700) {
-            Navigator.of(context).pop();
-          } else {
-            setState(() => _dragOffset = Offset.zero);
-          }
-        },
-        child: Transform.translate(
-          offset: _dragOffset,
-          child: Stack(
-            children: [
-              Positioned.fill(child: _content()),
-              Positioned(
-                top: MediaQuery.paddingOf(context).top + 24,
-                left: 12,
-                child: Material(
-                  color: Colors.black.withValues(alpha: 0.35),
-                  shape: const CircleBorder(),
-                  child: InkWell(
-                    customBorder: const CircleBorder(),
-                    onTap: () => Navigator.of(context).pop(),
-                    child: const SizedBox(
-                      width: 44,
-                      height: 44,
-                      child: Center(
-                        child: HugeIcon(
-                          icon: HugeIcons.strokeRoundedChevronLeft,
+      backgroundColor: const Color(0xFF1A1612),
+      body: SafeArea(
+        child: GestureDetector(
+          onVerticalDragUpdate: (d) {
+            setState(() => _dragOffset += Offset(0, d.delta.dy));
+          },
+          onVerticalDragEnd: (d) {
+            if (_dragOffset.dy.abs() > 120 ||
+                d.velocity.pixelsPerSecond.dy.abs() > 700) {
+              Navigator.of(context).pop();
+            } else {
+              setState(() => _dragOffset = Offset.zero);
+            }
+          },
+          child: Transform.translate(
+            offset: _dragOffset,
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(6, 6, 8, 6),
+                  child: Row(
+                    children: [
+                      IconButton(
+                        onPressed: () => Navigator.of(context).pop(),
+                        icon: const HugeIcon(
+                          icon: HugeIcons.strokeRoundedX,
                           color: Colors.white,
-                          size: 26,
+                          size: 24,
                         ),
                       ),
-                    ),
-                  ),
-                ),
-              ),
-              if (widget.message.mediaRef?.policy == ViewPolicy.once)
-                Positioned(
-                  top: MediaQuery.paddingOf(context).top + 32,
-                  right: 16,
-                  child: Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                    decoration: BoxDecoration(
-                      color: Colors.white24,
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: const Text(
-                      'View once',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
+                      UserAvatar(username: senderUsername, radius: 18),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              senderName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 15.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            Text(
+                              _relativeTime(widget.message.createdAt),
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.65),
+                                fontSize: 12,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
+                      IconButton(
+                        onPressed: canDownload ? _downloadMedia : null,
+                        icon: HugeIcon(
+                          icon: HugeIcons.strokeRoundedDownload01,
+                          color: canDownload
+                              ? Colors.white
+                              : Colors.white.withValues(alpha: 0.30),
+                          size: 24,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
+                    ),
+                    child: _content(),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 6, 14, 10),
+                  child: Container(
+                    height: 48,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.35),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Row(
+                      children: [
+                        Opacity(
+                          opacity: 0.55,
+                          child: Container(
+                            width: 34,
+                            height: 34,
+                            decoration: const BoxDecoration(
+                              color: Colors.white,
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Center(
+                              child: HugeIcon(
+                                icon: HugeIcons.strokeRoundedCamera01,
+                                color: Color(0xFF1A1612),
+                                size: 18,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: TextField(
+                            controller: _replyCtrl,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 15,
+                            ),
+                            textInputAction: TextInputAction.send,
+                            onSubmitted: (_) => _sendReply(),
+                            decoration: InputDecoration(
+                              hintText: 'Reply...',
+                              hintStyle: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.55),
+                                fontSize: 15,
+                              ),
+                              border: InputBorder.none,
+                              enabledBorder: InputBorder.none,
+                              focusedBorder: InputBorder.none,
+                              filled: false,
+                              isDense: true,
+                              contentPadding: EdgeInsets.zero,
+                            ),
+                          ),
+                        ),
+                        if (_hasReplyText)
+                          IconButton(
+                            onPressed: _sendReply,
+                            icon: const HugeIcon(
+                              icon: HugeIcons.strokeRoundedSent,
+                              color: Colors.white,
+                              size: 20,
+                            ),
+                          ),
+                      ],
                     ),
                   ),
                 ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -204,9 +388,12 @@ class _MediaViewerScreenState extends ConsumerState<MediaViewerScreen>
       );
     }
     return Center(
-      child: InteractiveViewer(
-        maxScale: 4,
-        child: Image.memory(_bytes!, fit: BoxFit.contain),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(20),
+        child: InteractiveViewer(
+          maxScale: 4,
+          child: Image.memory(_bytes!, fit: BoxFit.contain),
+        ),
       ),
     );
   }

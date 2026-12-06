@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flexiyo/services/cutout/sticker_cutout_service.dart';
 import 'package:flexiyo/services/klipy_service.dart';
+import 'package:flexiyo/services/link_preview_service.dart';
 import 'package:flexiyo/services/media/media_service.dart';
 import 'package:flexiyo/services/music/itunes_music_service.dart';
 import 'package:flutter/foundation.dart';
@@ -83,12 +84,30 @@ class Message {
   StickerCutoutRef? get stickerRef =>
       StickerCutoutRef.tryParsePayload(decryptedText);
   MusicTrackRef? get musicRef => MusicTrackRef.tryParsePayload(decryptedText);
+  LinkMessageRef? get linkRef => LinkMessageRef.tryParsePayload(decryptedText);
 
   /// True when this message carries a camera/gallery image or voice note.
   bool get isMedia => mediaRef != null;
   bool get isVoiceMedia => mediaRef?.kind == MediaKind.voice;
   bool get isGifOrSticker =>
       gifRef != null || stickerRef != null || musicRef != null;
+  bool get isSpecialMessage => isMedia || isGifOrSticker || linkRef != null;
+
+  /// Plaintext that can be copied via the context menu (only text & links).
+  String? get copyableText {
+    if (isUnsent || isMedia || isGifOrSticker) return null;
+    final link = linkRef;
+    if (link != null) return link.text.isNotEmpty ? link.text : link.url;
+    final text = decryptedText;
+    if (text == null || text.trim().isEmpty) return null;
+    if (text.startsWith('FYGIF:') ||
+        text.startsWith('FYSTK:') ||
+        text.startsWith('FYMUS:') ||
+        text.startsWith('FYMEDIA:')) {
+      return null;
+    }
+    return text;
+  }
 
   /// Human-readable preview for quoted reply banners (never leaks raw payloads).
   String get replyPreviewLabel {
@@ -101,11 +120,14 @@ class Message {
     if (stickerRef != null) return 'Sticker';
     final gif = gifRef;
     if (gif != null) return gif.isSticker ? 'Sticker' : 'GIF';
+    final link = linkRef;
+    if (link != null) return link.text.isNotEmpty ? link.text : link.url;
     final text = decryptedText?.trim() ?? '';
     if (text.isEmpty ||
         text.startsWith('FYGIF:') ||
         text.startsWith('FYSTK:') ||
         text.startsWith('FYMUS:') ||
+        text.startsWith('FYLNK:') ||
         text.startsWith('{')) {
       return 'Message';
     }
@@ -122,6 +144,8 @@ class Message {
     if (gif != null) return gif.previewLabel;
     final music = MusicTrackRef.tryParsePayload(text);
     if (music != null) return 'Sent a song';
+    final link = LinkMessageRef.tryParsePayload(text);
+    if (link != null) return link.text.isNotEmpty ? link.text : link.url;
     return text;
   }
 

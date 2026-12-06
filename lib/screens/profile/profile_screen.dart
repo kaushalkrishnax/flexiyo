@@ -6,9 +6,12 @@ import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/providers/chat/chat_provider.dart';
 import 'package:flexiyo/screens/profile/edit_profile_screen.dart';
 import 'package:flexiyo/services/api_service.dart';
+import 'package:flexiyo/services/media/network_media_cache.dart';
 import 'package:flexiyo/storage/local_db.dart';
 import 'package:flexiyo/widgets/context_menu.dart';
+import 'package:flexiyo/widgets/conversation/skeleton.dart';
 import 'package:flexiyo/widgets/external_link_dialog.dart';
+import 'package:flexiyo/widgets/media/cached_network_image.dart';
 import 'package:flexiyo/widgets/profile/banner_network_painter.dart';
 import 'package:flexiyo/widgets/profile/follow_list_sheet.dart';
 import 'package:flexiyo/widgets/profile/profile_switcher_sheet.dart';
@@ -49,7 +52,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     final auth = ref.read(authProvider);
     final id = _resolvedProfileId;
     if (id == null) return true;
-    return auth.ownProfiles.any((p) => p.id == id);
+    return auth.ownProfiles.any(
+      (p) => p.id == id || p.username.toLowerCase() == id.toLowerCase(),
+    );
   }
 
   @override
@@ -359,7 +364,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             _buildTopBar(context, profile, auth, isDark, bgColor),
             Expanded(
               child: _loading && profile == null
-                  ? const Center(child: CircularProgressIndicator())
+                  ? _ProfileSkeleton(isDark: isDark)
                   : _error != null && profile == null
                       ? Center(
                           child: Text(
@@ -380,7 +385,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                               ),
                             )
                           : RefreshIndicator(
-                              onRefresh: () => _fetchById(profile.id),
+                              onRefresh: () {
+                                NetworkMediaCache.instance.triggerManualReload();
+                                return _fetchById(profile.id);
+                              },
                               child: SingleChildScrollView(
                                 physics:
                                     const AlwaysScrollableScrollPhysics(),
@@ -436,7 +444,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                           if (widget.profileId == null) {
                             _fetchById(selected.id);
                           } else {
-                            context.go('/profile');
+                            context.go('/${selected.username}');
                           }
                         },
                       )
@@ -508,11 +516,15 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               height: bannerHeight,
               width: double.infinity,
               child: profile.bannerUrl != null && profile.bannerUrl!.isNotEmpty
-                  ? Image.network(
-                      profile.bannerUrl!,
+                  ? CachedNetworkImageView(
+                      url: profile.bannerUrl!,
+                      width: double.infinity,
+                      height: bannerHeight,
                       fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) =>
-                          const BannerNetworkFallback(),
+                      ttl: NetworkMediaCache.profileTtl,
+                      refreshOnManualReload: true,
+                      placeholder: const BannerNetworkFallback(),
+                      errorWidget: const BannerNetworkFallback(),
                     )
                   : const BannerNetworkFallback(),
             ),
@@ -938,6 +950,139 @@ class _ActionPill extends StatelessWidget {
               fontSize: 13,
               fontWeight: FontWeight.w600,
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ProfileSkeleton extends StatelessWidget {
+  const _ProfileSkeleton({required this.isDark});
+
+  final bool isDark;
+
+  @override
+  Widget build(BuildContext context) {
+    const double bannerHeight = 164;
+    const double avatarRadius = 52;
+    const double cardVerticalPadding = 16;
+    const double cardHalfHeight = avatarRadius + cardVerticalPadding;
+
+    return SingleChildScrollView(
+      physics: const NeverScrollableScrollPhysics(),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 720),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  const SkeletonBox(
+                    width: double.infinity,
+                    height: bannerHeight,
+                    borderRadius: BorderRadius.zero,
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      16,
+                      bannerHeight - cardHalfHeight,
+                      16,
+                      0,
+                    ),
+                    child: _GlassProfileCard(
+                      isDark: isDark,
+                      padding: const EdgeInsets.all(cardVerticalPadding),
+                      child: Row(
+                        children: [
+                          const SkeletonCircle(size: avatarRadius * 2),
+                          const SizedBox(width: 16),
+                          Expanded(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceAround,
+                                  children: List.generate(
+                                    3,
+                                    (_) => const Column(
+                                      children: [
+                                        SkeletonBox(width: 28, height: 18),
+                                        SizedBox(height: 6),
+                                        SkeletonBox(width: 48, height: 12),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(height: 16),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: SkeletonBox(
+                                        height: 36,
+                                        borderRadius:
+                                            BorderRadius.circular(999),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: SkeletonBox(
+                                        height: 36,
+                                        borderRadius:
+                                            BorderRadius.circular(999),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 18),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SkeletonBox(width: 170, height: 20),
+                    SizedBox(height: 6),
+                    SkeletonBox(width: 110, height: 14),
+                    SizedBox(height: 12),
+                    SkeletonBox(width: 260, height: 14),
+                    SizedBox(height: 6),
+                    SkeletonBox(width: 200, height: 14),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 24),
+              const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 16),
+                child: SkeletonBox(width: 90, height: 18),
+              ),
+              const SizedBox(height: 12),
+              GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 3,
+                  crossAxisSpacing: 2,
+                  mainAxisSpacing: 2,
+                ),
+                itemCount: 6,
+                itemBuilder: (_, __) => const SkeletonBox(
+                  borderRadius: BorderRadius.zero,
+                ),
+              ),
+            ],
           ),
         ),
       ),

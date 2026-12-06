@@ -197,20 +197,6 @@ final routerProvider = Provider<GoRouter>((ref) {
         ],
       ),
       GoRoute(
-        path: '/profile',
-        name: 'my-profile',
-        builder: (context, state) => const ProfileScreen(),
-        routes: [
-          GoRoute(
-            path: ':profileId',
-            name: 'user-profile',
-            builder: (context, state) => ProfileScreen(
-              profileId: state.pathParameters['profileId'],
-            ),
-          ),
-        ],
-      ),
-      GoRoute(
         path: '/settings',
         name: 'settings',
         builder: (context, state) => const SettingsScreen(),
@@ -238,6 +224,16 @@ final routerProvider = Provider<GoRouter>((ref) {
             ],
           ),
         ],
+      ),
+      GoRoute(
+        path: '/:username',
+        name: 'user-profile',
+        builder: (context, state) {
+          final handle = state.pathParameters['username'];
+          return ProfileScreen(
+            profileId: (handle == null || handle == 'me') ? null : handle,
+          );
+        },
       ),
     ],
     errorBuilder: (context, state) => Scaffold(

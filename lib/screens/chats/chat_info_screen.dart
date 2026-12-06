@@ -5,6 +5,7 @@ import 'package:flexiyo/models/conversation.dart';
 import 'package:flexiyo/models/message.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/providers/chat/chat_provider.dart';
+import 'package:flexiyo/screens/media/media_viewer_screen.dart';
 import 'package:flexiyo/services/link_preview_service.dart';
 import 'package:flexiyo/services/media/media_service.dart';
 import 'package:flexiyo/storage/local_db.dart';
@@ -12,6 +13,7 @@ import 'package:flexiyo/widgets/context_menu.dart';
 import 'package:flexiyo/widgets/conversation/app_popup_menu.dart';
 import 'package:flexiyo/widgets/conversation/avatar.dart';
 import 'package:flexiyo/widgets/external_link_dialog.dart';
+import 'package:flexiyo/widgets/media/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -85,7 +87,7 @@ class _ChatInfoScreenState extends ConsumerState<ChatInfoScreen> {
     }
   }
 
-  Future<void> _openOptionsMenu(Chat conv) async {
+  Future<void> _openOptionsMenu(Chat conv, {required bool isBlocked}) async {
     final anchorCtx = _optionsKey.currentContext ?? context;
     final anchor = FlexiyoContextMenuAnchor.fromContext(anchorCtx);
 
@@ -99,9 +101,9 @@ class _ChatInfoScreenState extends ConsumerState<ChatInfoScreen> {
           label: conv.isRestricted ? 'Unrestrict' : 'Restrict',
           icon: HugeIcons.strokeRoundedUserBlock01,
         ),
-        const FlexiyoContextMenuItem(
+        FlexiyoContextMenuItem(
           id: 'block',
-          label: 'Block',
+          label: isBlocked ? 'Unblock' : 'Block',
           icon: HugeIcons.strokeRoundedCircleSlash2,
         ),
         const FlexiyoContextMenuItem(
@@ -138,6 +140,8 @@ class _ChatInfoScreenState extends ConsumerState<ChatInfoScreen> {
         chatsState.blockedChats
             .where((c) => c.id == widget.chatId)
             .firstOrNull;
+    final isBlocked =
+        conv != null && chatsState.blockedChats.any((c) => c.id == conv.id);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final bgColor = isDark ? const Color(0xFF0A1017) : const Color(0xFFF8FAFC);
     final fgColor = isDark ? Colors.white : const Color(0xFF0F172A);
@@ -214,7 +218,7 @@ class _ChatInfoScreenState extends ConsumerState<ChatInfoScreen> {
                               label: 'Profile',
                               color: fgColor,
                               onTap: () =>
-                                  context.push('/profile/${conv.otherUserId}'),
+                                  context.push('/${conv.otherUsername}'),
                             ),
                             _QuickAction(
                               icon: HugeIcons.strokeRoundedSearch01,
@@ -238,7 +242,8 @@ class _ChatInfoScreenState extends ConsumerState<ChatInfoScreen> {
                               icon: HugeIcons.strokeRoundedEllipsis,
                               label: 'Options',
                               color: fgColor,
-                              onTap: () => _openOptionsMenu(conv),
+                              onTap: () =>
+                                  _openOptionsMenu(conv, isBlocked: isBlocked),
                             ),
                           ],
                         ),
@@ -601,7 +606,16 @@ class _SharedMediaTileState extends ConsumerState<_SharedMediaTile> {
         ),
       );
     }
-    return Image.memory(_bytes!, fit: BoxFit.cover);
+    return GestureDetector(
+      onTap: () {
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => MediaViewerScreen(message: widget.message),
+          ),
+        );
+      },
+      child: Image.memory(_bytes!, fit: BoxFit.cover),
+    );
   }
 }
 
@@ -674,10 +688,12 @@ class _SharedLinkTileState extends State<_SharedLinkTile> {
                       ? const Color(0xFF232832)
                       : const Color(0xFFE2E8F0),
                   child: thumbUrl != null
-                      ? Image.network(
-                          thumbUrl,
+                      ? CachedNetworkImageView(
+                          url: thumbUrl,
+                          width: 52,
+                          height: 52,
                           fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) => Center(
+                          errorWidget: Center(
                             child: HugeIcon(
                               icon: HugeIcons.strokeRoundedLink04,
                               size: 22,

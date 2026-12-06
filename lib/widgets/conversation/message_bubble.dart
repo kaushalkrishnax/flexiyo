@@ -1,12 +1,16 @@
+import 'dart:math' as math;
+
 import 'package:flexiyo/core/seen_status.dart';
 import 'package:flexiyo/models/message.dart';
 import 'package:flexiyo/services/cutout/local_sticker_store.dart';
 import 'package:flexiyo/services/cutout/sticker_cutout_service.dart';
+import 'package:flexiyo/services/klipy_service.dart';
 import 'package:flexiyo/services/link_preview_service.dart';
 import 'package:flexiyo/widgets/conversation/avatar.dart';
 import 'package:flexiyo/widgets/conversation/link_preview_card.dart';
 import 'package:flexiyo/widgets/conversation/message_effects.dart';
 import 'package:flexiyo/widgets/conversation/skeleton.dart';
+import 'package:flexiyo/widgets/media/cached_network_image.dart';
 import 'package:flexiyo/widgets/media/media_image_bubble.dart';
 import 'package:flexiyo/widgets/media/media_voice_bubble.dart';
 import 'package:flexiyo/widgets/media/vinyl_music_card.dart';
@@ -29,6 +33,7 @@ class MessageBubble extends StatelessWidget {
     this.onLongPressStart,
     this.onTap,
     this.onReactionTap,
+    this.onAvatarTap,
     required this.isSelected,
     this.replyToMessage,
     this.onReplyTap,
@@ -42,6 +47,9 @@ class MessageBubble extends StatelessWidget {
 
   /// Optional callback when reaction pill is tapped.
   final VoidCallback? onReactionTap;
+
+  /// Optional callback when the incoming user avatar is tapped.
+  final VoidCallback? onAvatarTap;
 
   /// Whether this message was sent by the current user.
   final bool isMine;
@@ -212,7 +220,7 @@ class MessageBubble extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final screenWidth = MediaQuery.sizeOf(context).width;
 
-    final verticalPad = isLast ? 10.0 : 4.0;
+    final verticalPad = isLast ? 4.0 : 4.0;
 
     final isMediaMessage = message.isMedia;
     final gifRef = message.gifRef;
@@ -221,9 +229,11 @@ class MessageBubble extends StatelessWidget {
     final isStickerMessage = stickerRef != null;
     final musicRef = message.musicRef;
     final isMusicMessage = musicRef != null;
+    final linkRef = message.linkRef;
     final isTransparentVisual =
         isMediaMessage || isGifMessage || isStickerMessage || isMusicMessage;
-    final bodyText = message.decryptedText ??
+    final bodyText = linkRef?.text ??
+        message.decryptedText ??
         (!isMine && message.encryptedPayload != null
             ? 'Message could not be decrypted'
             : 'Message unavailable on this device');
@@ -263,10 +273,10 @@ class MessageBubble extends StatelessWidget {
 
     final maxBubbleWidth = screenWidth * (isMediaMessage ? 0.78 : 0.7);
 
-    final links = (!isTransparentVisual && message.decryptedText != null)
+    final links = (!isTransparentVisual && linkRef == null && message.decryptedText != null)
         ? LinkPreviewService.extractLinks(message.decryptedText!)
         : const <String>[];
-    final firstLink = links.isNotEmpty ? links.first : null;
+    final firstLink = linkRef?.url ?? (links.isNotEmpty ? links.first : null);
 
     final bubbleCore = GestureDetector(
       onTap: onTap,
@@ -297,23 +307,16 @@ class MessageBubble extends StatelessWidget {
                   GestureDetector(
                     onTap: onTap ??
                         () => _saveReceivedCutoutSticker(context, stickerRef),
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(
-                        maxWidth: 160,
-                        maxHeight: 160,
-                      ),
-                      child: Image.network(
-                        stickerRef.url,
+                    child: SizedBox(
+                      width: 160,
+                      height: 160,
+                      child: CachedNetworkImageView(
+                        url: stickerRef.url,
+                        width: 160,
+                        height: 160,
                         fit: BoxFit.contain,
-                        loadingBuilder: (ctx, child, progress) =>
-                            progress == null
-                                ? child
-                                : SkeletonBox(
-                                    width: 120,
-                                    height: 120,
-                                    borderRadius: BorderRadius.circular(14),
-                                  ),
-                        errorBuilder: (_, __, ___) => const SizedBox(
+                        borderRadius: BorderRadius.circular(14),
+                        errorWidget: const SizedBox(
                           width: 120,
                           height: 120,
                           child: Icon(Icons.broken_image),
@@ -322,52 +325,57 @@ class MessageBubble extends StatelessWidget {
                     ),
                   )
                 else if (isGifMessage)
-                  ClipRRect(
-                    borderRadius: _bubbleRadius(),
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(
-                        maxWidth: 240,
-                        maxHeight: 240,
-                      ),
-                      child: Stack(
-                        children: [
-                          Image.network(
-                            gifRef.url,
-                            fit: gifRef.isSticker
-                                ? BoxFit.contain
-                                : BoxFit.cover,
-                            loadingBuilder: (ctx, child, progress) =>
-                                progress == null
-                                    ? child
-                                    : SkeletonBox(
-                                        width: 200,
-                                        height: 150,
-                                        borderRadius: _bubbleRadius(),
-                                      ),
-                            errorBuilder: (_, __, ___) => Container(
-                              width: 200,
-                              height: 150,
-                              color: cs.surfaceContainerHighest,
-                              child: const Icon(Icons.broken_image),
-                            ),
-                          ),
-                          Positioned(
-                            left: 8,
-                            bottom: 6,
-                            child: IgnorePointer(
-                              child: Opacity(
-                                opacity: 0.8,
-                                child: Image.asset(
-                                  'assets/images/klipy_watermark.png',
-                                  height: 12,
-                                  fit: BoxFit.contain,
+                  Builder(
+                    builder: (context) {
+                      final klipySize = _klipyDisplaySize(gifRef);
+                      return ClipRRect(
+                        borderRadius: _bubbleRadius(),
+                        child: SizedBox(
+                          width: klipySize.width,
+                          height: klipySize.height,
+                          child: Stack(
+                            children: [
+                              Image.network(
+                                gifRef.url,
+                                width: klipySize.width,
+                                height: klipySize.height,
+                                fit: gifRef.isSticker
+                                    ? BoxFit.contain
+                                    : BoxFit.cover,
+                                loadingBuilder: (ctx, child, progress) =>
+                                    progress == null
+                                        ? child
+                                        : SkeletonBox(
+                                            width: klipySize.width,
+                                            height: klipySize.height,
+                                            borderRadius: _bubbleRadius(),
+                                          ),
+                                errorBuilder: (_, __, ___) => Container(
+                                  width: klipySize.width,
+                                  height: klipySize.height,
+                                  color: cs.surfaceContainerHighest,
+                                  child: const Icon(Icons.broken_image),
                                 ),
                               ),
-                            ),
+                              Positioned(
+                                left: 8,
+                                bottom: 6,
+                                child: IgnorePointer(
+                                  child: Opacity(
+                                    opacity: 0.8,
+                                    child: Image.asset(
+                                      'assets/images/klipy_watermark.png',
+                                      height: 12,
+                                      fit: BoxFit.contain,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
                           ),
-                        ],
-                      ),
-                    ),
+                        ),
+                      );
+                    },
                   )
                 else
                   LinkifiedMessageText(
@@ -422,8 +430,8 @@ class MessageBubble extends StatelessWidget {
             ),
           if (message.reactionMap.isNotEmpty)
             Positioned(
-              bottom: -14,
-              left: 10,
+              bottom: -18,
+              left: 6,
               child: GestureDetector(
                 onTap: onReactionTap,
                 child: Builder(
@@ -442,12 +450,12 @@ class MessageBubble extends StatelessWidget {
 
                     return Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 7,
-                        vertical: 3,
+                        horizontal: 9,
+                        vertical: 4,
                       ),
                       decoration: BoxDecoration(
                         color: isDark ? const Color(0xFF262626) : Colors.white,
-                        borderRadius: BorderRadius.circular(14),
+                        borderRadius: BorderRadius.circular(16),
                         border: Border.all(
                           color: outerRing,
                           width: 2.5,
@@ -464,7 +472,7 @@ class MessageBubble extends StatelessWidget {
                       child: Text(
                         label,
                         style: TextStyle(
-                          fontSize: 13,
+                          fontSize: 15,
                           height: 1.1,
                           color: isDark ? Colors.white : Colors.black,
                           fontWeight: FontWeight.w600,
@@ -488,6 +496,7 @@ class MessageBubble extends StatelessWidget {
               BubbleLinkPreview(
                 url: firstLink,
                 maxWidth: maxBubbleWidth,
+                initialMeta: linkRef?.toMetadata(),
               ),
               bubbleCore,
             ],
@@ -583,6 +592,7 @@ class MessageBubble extends StatelessWidget {
       verticalPad: verticalPad,
       isSelected: isSelected,
       hasReaction: hasReaction,
+      onAvatarTap: onAvatarTap,
       swipeAnimation: swipeAnimation,
       swiping: swiping,
       timesReveal: timesReveal,
@@ -625,6 +635,7 @@ class _BubbleRow extends StatelessWidget {
     required this.verticalPad,
     required this.isSelected,
     this.hasReaction = false,
+    this.onAvatarTap,
     this.swipeAnimation,
     this.swiping = false,
     this.timesReveal,
@@ -638,6 +649,7 @@ class _BubbleRow extends StatelessWidget {
   final double verticalPad;
   final bool isSelected;
   final bool hasReaction;
+  final VoidCallback? onAvatarTap;
   final Animation<double>? swipeAnimation;
   final bool swiping;
   final Animation<double>? timesReveal;
@@ -675,7 +687,10 @@ class _BubbleRow extends StatelessWidget {
           if (showAvatar)
             Padding(
               padding: const EdgeInsets.only(right: 6),
-              child: UserAvatar(username: otherUsername, radius: 14),
+              child: GestureDetector(
+                onTap: onAvatarTap,
+                child: UserAvatar(username: otherUsername, radius: 14),
+              ),
             )
           else
             const SizedBox(width: 34),
@@ -735,7 +750,7 @@ class _BubbleRow extends StatelessWidget {
         left: 8,
         right: isMine ? 4 : 8,
         top: verticalPad / 2,
-        bottom: verticalPad / 2 + (hasReaction ? 12.0 : 0.0),
+        bottom: verticalPad / 2 + 16.0,
       ),
       child: rowContent,
     );
@@ -748,4 +763,18 @@ String _compactTime(DateTime when) {
   final hour = local.hour % 12 == 0 ? 12 : local.hour % 12;
   final minute = local.minute.toString().padLeft(2, '0');
   return '$hour:$minute ${local.hour < 12 ? 'am' : 'pm'}';
+}
+
+Size _klipyDisplaySize(KlipyGif gif) {
+  final maxDim = gif.isSticker ? 160.0 : 240.0;
+  final w = gif.width;
+  final h = gif.height;
+  if (w == null || h == null || w <= 0 || h <= 0) {
+    return gif.isSticker ? const Size(160, 160) : const Size(220, 165);
+  }
+  if (w <= maxDim && h <= maxDim) {
+    return Size(w, h);
+  }
+  final scale = math.min(maxDim / w, maxDim / h);
+  return Size(w * scale, h * scale);
 }

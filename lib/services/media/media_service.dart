@@ -7,6 +7,7 @@ import 'package:flexiyo/core/constants.dart';
 import 'package:flexiyo/services/media/media_cache.dart';
 import 'package:flexiyo/storage/secure_keys.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 enum ViewPolicy { once, twice, unlimited }
 
@@ -309,9 +310,23 @@ class MediaService {
     final persist = ref.policy == ViewPolicy.unlimited;
     final suffix = ref.kind == MediaKind.voice ? 'm4a' : 'img';
     final cache = await getCacheFile(ref.id, suffix);
+    const cacheTtlMs = 14 * 24 * 60 * 60 * 1000;
+    final ttlKey = 'flexiyo.e2ee_ttl.${ref.id}';
     if (persist && useCache && await cache.exists()) {
-      final cached = await cache.readAsBytes();
-      if (cached.isNotEmpty) return cached;
+      var expired = false;
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final savedAt = prefs.getInt(ttlKey);
+        if (savedAt != null &&
+            DateTime.now().millisecondsSinceEpoch - savedAt >= cacheTtlMs) {
+          expired = true;
+          await cache.delete();
+        }
+      } catch (_) {}
+      if (!expired) {
+        final cached = await cache.readAsBytes();
+        if (cached.isNotEmpty) return cached;
+      }
     }
 
     final token = await _secureKeys.getJwt();
@@ -361,6 +376,8 @@ class MediaService {
     try {
       if (persist && storeCache) {
         await cache.writeAsBytes(plaintext, flush: true);
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setInt(ttlKey, DateTime.now().millisecondsSinceEpoch);
       } else if (await cache.exists()) {
         await cache.delete();
       }

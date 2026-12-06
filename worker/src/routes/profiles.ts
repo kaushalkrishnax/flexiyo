@@ -445,6 +445,16 @@ profilesRouter.get(
       row = await db
         .prepare(
           `SELECT ${PUBLIC_PROFILE_COLUMNS} FROM user_profiles
+           WHERE username = ? COLLATE NOCASE LIMIT 1`,
+        )
+        .bind(profileId)
+        .first<RawProfileRow>();
+    }
+
+    if (!row) {
+      row = await db
+        .prepare(
+          `SELECT ${PUBLIC_PROFILE_COLUMNS} FROM user_profiles
            WHERE user_id = ? AND profile_number = 1 LIMIT 1`,
         )
         .bind(profileId)

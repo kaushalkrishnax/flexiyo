@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flexiyo/models/user_profile.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/services/api_service.dart';
+import 'package:flexiyo/services/media/network_media_cache.dart';
+import 'package:flexiyo/widgets/media/cached_network_image.dart';
 import 'package:flexiyo/widgets/profile/banner_network_painter.dart';
 import 'package:flexiyo/widgets/profile/image_cropper_dialog.dart';
 import 'package:flutter/material.dart';
@@ -323,11 +325,13 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                     children: [
                       if (_profile.bannerUrl != null &&
                           _profile.bannerUrl!.isNotEmpty)
-                        Image.network(
-                          _profile.bannerUrl!,
+                        CachedNetworkImageView(
+                          url: _profile.bannerUrl!,
                           fit: BoxFit.cover,
-                          errorBuilder: (_, __, ___) =>
-                              const BannerNetworkFallback(),
+                          ttl: NetworkMediaCache.profileTtl,
+                          refreshOnManualReload: true,
+                          placeholder: const BannerNetworkFallback(),
+                          errorWidget: const BannerNetworkFallback(),
                         )
                       else
                         const BannerNetworkFallback(),

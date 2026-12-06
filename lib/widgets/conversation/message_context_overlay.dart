@@ -19,6 +19,7 @@ class MessageContextOverlay {
     required Rect bubbleRect,
     required Rect messagesAreaBounds,
     required VoidCallback onReply,
+    VoidCallback? onCopy,
     VoidCallback? onPin,
     VoidCallback? onUnsend,
     required VoidCallback onDeleteForMe,
@@ -40,6 +41,7 @@ class MessageContextOverlay {
             currentReaction: currentReaction,
             bubbleRect: bubbleRect,
             bounds: messagesAreaBounds,
+            onCopyAvailable: onCopy != null,
             onUnsendAvailable: onUnsend != null,
           );
         },
@@ -63,6 +65,7 @@ class MessageContextOverlay {
       }
 
       if (action.emoji != null) {
+        EmojiReactionsDrawer.recordRecent(action.emoji!);
         onReact(action.emoji!);
         return;
       }
@@ -70,6 +73,8 @@ class MessageContextOverlay {
       switch (action.menuId) {
         case 'reply':
           onReply();
+        case 'copy':
+          onCopy?.call();
         case 'pin':
           onPin?.call();
         case 'delete':
@@ -97,6 +102,7 @@ class _MessageOverlayBody extends StatelessWidget {
     required this.currentReaction,
     required this.bubbleRect,
     required this.bounds,
+    required this.onCopyAvailable,
     required this.onUnsendAvailable,
   });
 
@@ -105,6 +111,7 @@ class _MessageOverlayBody extends StatelessWidget {
   final String? currentReaction;
   final Rect bubbleRect;
   final Rect bounds;
+  final bool onCopyAvailable;
   final bool onUnsendAvailable;
 
   @override
@@ -126,6 +133,12 @@ class _MessageOverlayBody extends StatelessWidget {
         label: 'Reply',
         icon: HugeIcons.strokeRoundedReply,
       ),
+      if (onCopyAvailable)
+        const FlexiyoContextMenuItem(
+          id: 'copy',
+          label: 'Copy',
+          icon: HugeIcons.strokeRoundedCopy01,
+        ),
       const FlexiyoContextMenuItem(
         id: 'forward',
         label: 'Forward',
@@ -161,6 +174,7 @@ class _MessageOverlayBody extends StatelessWidget {
 
     const double pillWidth = 310.0;
     const double pillHeight = 52.0;
+    const double pillGap = 8.0;
 
     final minX = bounds.left + margin;
     final maxMenuX = math.max(minX, bounds.right - menuWidth - margin);
@@ -173,21 +187,18 @@ class _MessageOverlayBody extends StatelessWidget {
         ? maxPillX
         : math.max(minX, math.min(bubbleRect.left, maxPillX));
 
-    final minTop = bounds.top + margin;
+    final minMenuTop = bounds.top + margin + pillHeight + pillGap;
     final maxBottom = bounds.bottom - margin;
 
     double menuTop = bubbleRect.bottom + 8;
     if (menuTop + menuHeight > maxBottom) {
       menuTop = maxBottom - menuHeight;
     }
-    if (menuTop < minTop) {
-      menuTop = minTop;
+    if (menuTop < minMenuTop) {
+      menuTop = minMenuTop;
     }
 
-    double pillTop = bubbleRect.top - pillHeight - 8;
-    if (pillTop < minTop) {
-      pillTop = math.max(minTop, menuTop - pillHeight - 8);
-    }
+    final double pillTop = menuTop - pillGap - pillHeight;
 
     final timeLabel = DateFormat('h:mm a').format(message.createdAt.toLocal());
 
@@ -208,7 +219,7 @@ class _MessageOverlayBody extends StatelessWidget {
             currentReaction: currentReaction,
             surfaceBg: surfaceBg,
             borderColor: borderColor,
-            iconColor: primaryColor,
+            plusColor: mutedColor,
             isDark: isDark,
           ),
         ),
@@ -273,14 +284,14 @@ class _ReactionsPillBar extends StatelessWidget {
     required this.currentReaction,
     required this.surfaceBg,
     required this.borderColor,
-    required this.iconColor,
+    required this.plusColor,
     required this.isDark,
   });
 
   final String? currentReaction;
   final Color surfaceBg;
   final Color borderColor;
-  final Color iconColor;
+  final Color plusColor;
   final bool isDark;
 
   @override
@@ -337,9 +348,9 @@ class _ReactionsPillBar extends StatelessWidget {
                   const _OverlayResult(openDrawer: true),
                 ),
                 child: SizedBox(
-                  width: 36,
-                  height: 36,
-                  child: Icon(Icons.add, color: iconColor, size: 22),
+                  width: 38,
+                  height: 38,
+                  child: Icon(Icons.add, color: plusColor, size: 26),
                 ),
               ),
             ],

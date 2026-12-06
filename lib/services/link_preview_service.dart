@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 @immutable
 class LinkMetadata {
@@ -24,6 +26,89 @@ class LinkMetadata {
   bool get hasPreview =>
       (title != null && title!.isNotEmpty) ||
       (imageUrl != null && imageUrl!.isNotEmpty);
+
+  Map<String, dynamic> toJson() => {
+        'url': url,
+        'domain': domain,
+        'title': title,
+        'description': description,
+        'imageUrl': imageUrl,
+        'faviconUrl': faviconUrl,
+      };
+
+  factory LinkMetadata.fromJson(Map<String, dynamic> json) => LinkMetadata(
+        url: json['url'] as String? ?? '',
+        domain: json['domain'] as String? ?? '',
+        title: json['title'] as String?,
+        description: json['description'] as String?,
+        imageUrl: json['imageUrl'] as String?,
+        faviconUrl: json['faviconUrl'] as String?,
+      );
+}
+
+@immutable
+class LinkMessageRef {
+  const LinkMessageRef({
+    required this.text,
+    required this.url,
+    required this.domain,
+    this.title,
+    this.description,
+    this.imageUrl,
+    this.faviconUrl,
+  });
+
+  static const String messagePrefix = 'FYLNK:';
+
+  final String text;
+  final String url;
+  final String domain;
+  final String? title;
+  final String? description;
+  final String? imageUrl;
+  final String? faviconUrl;
+
+  LinkMetadata toMetadata() => LinkMetadata(
+        url: url,
+        domain: domain,
+        title: title,
+        description: description,
+        imageUrl: imageUrl,
+        faviconUrl: faviconUrl,
+      );
+
+  String toMessagePayload() => '$messagePrefix${jsonEncode({
+        'text': text,
+        'url': url,
+        'domain': domain,
+        if (title != null) 'title': title,
+        if (description != null) 'description': description,
+        if (imageUrl != null) 'imageUrl': imageUrl,
+        if (faviconUrl != null) 'faviconUrl': faviconUrl,
+      })}';
+
+  static LinkMessageRef? tryParsePayload(String? raw) {
+    if (raw == null) return null;
+    final trimmed = raw.trim();
+    if (!trimmed.startsWith(messagePrefix)) return null;
+    try {
+      final decoded = jsonDecode(trimmed.substring(messagePrefix.length));
+      if (decoded is! Map<String, dynamic>) return null;
+      final url = decoded['url'] as String?;
+      if (url == null || url.isEmpty) return null;
+      return LinkMessageRef(
+        text: decoded['text'] as String? ?? url,
+        url: url,
+        domain: decoded['domain'] as String? ?? '',
+        title: decoded['title'] as String?,
+        description: decoded['description'] as String?,
+        imageUrl: decoded['imageUrl'] as String?,
+        faviconUrl: decoded['faviconUrl'] as String?,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
 }
 
 class LinkPreviewService {
@@ -80,6 +165,29 @@ class LinkPreviewService {
     return _cache[normalizeUrl(rawUrl)];
   }
 
+  static const String _prefsPrefix = 'flexiyo.link_meta.';
+
+  Future<LinkMetadata?> _readFromDisk(String normalized) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('$_prefsPrefix$normalized');
+      if (raw == null || raw.isEmpty) return null;
+      final map = jsonDecode(raw) as Map<String, dynamic>;
+      final meta = LinkMetadata.fromJson(map);
+      _cache[normalized] = meta;
+      return meta;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _saveToDisk(String normalized, LinkMetadata meta) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('$_prefsPrefix$normalized', jsonEncode(meta.toJson()));
+    } catch (_) {}
+  }
+
   Future<LinkMetadata?> fetchMetadata(String rawUrl) {
     final normalized = normalizeUrl(rawUrl);
     if (_cache.containsKey(normalized)) {
@@ -88,11 +196,21 @@ class LinkPreviewService {
     final existing = _inFlight[normalized];
     if (existing != null) return existing;
 
-    final future = _doFetch(normalized).whenComplete(() {
+    final future = _fetchWithDiskCache(normalized).whenComplete(() {
       _inFlight.remove(normalized);
     });
     _inFlight[normalized] = future;
     return future;
+  }
+
+  Future<LinkMetadata?> _fetchWithDiskCache(String normalized) async {
+    final disk = await _readFromDisk(normalized);
+    if (disk != null) return disk;
+    final fetched = await _doFetch(normalized);
+    if (fetched != null) {
+      unawaited(_saveToDisk(normalized, fetched));
+    }
+    return fetched;
   }
 
   Future<LinkMetadata?> _doFetch(String url) async {

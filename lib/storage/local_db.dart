@@ -662,12 +662,12 @@ class LocalDb {
     });
   }
 
-  Future<Map<String, dynamic>?> getUserProfile(String profileId) async {
+  Future<Map<String, dynamic>?> getUserProfile(String idOrUsername) async {
     final database = await db;
     final rows = await database.query(
       'user_profiles',
-      where: 'id = ?',
-      whereArgs: [profileId],
+      where: 'id = ? OR username = ? COLLATE NOCASE',
+      whereArgs: [idOrUsername, idOrUsername],
       limit: 1,
     );
     return rows.isEmpty ? null : rows.first;

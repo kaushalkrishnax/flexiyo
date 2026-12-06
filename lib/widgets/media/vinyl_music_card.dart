@@ -1,4 +1,5 @@
 import 'package:flexiyo/services/music/itunes_music_service.dart';
+import 'package:flexiyo/widgets/conversation/skeleton.dart';
 import 'package:flexiyo/widgets/external_link_dialog.dart';
 import 'package:flutter/material.dart';
 
@@ -95,6 +96,15 @@ class _VinylMusicCardState extends State<VinylMusicCard>
                               width: 72,
                               height: 72,
                               fit: BoxFit.cover,
+                              loadingBuilder: (ctx, child, progress) =>
+                                  progress == null
+                                      ? child
+                                      : SkeletonBox(
+                                          width: 72,
+                                          height: 72,
+                                          borderRadius:
+                                              BorderRadius.circular(36),
+                                        ),
                               errorBuilder: (_, __, ___) => Container(
                                 width: 72,
                                 height: 72,
@@ -141,6 +151,14 @@ class _VinylMusicCardState extends State<VinylMusicCard>
                       Image.network(
                         widget.track.coverUrl,
                         fit: BoxFit.cover,
+                        loadingBuilder: (ctx, child, progress) =>
+                            progress == null
+                                ? child
+                                : SkeletonBox(
+                                    width: coverSize,
+                                    height: coverSize,
+                                    borderRadius: BorderRadius.circular(14),
+                                  ),
                         errorBuilder: (_, __, ___) => Container(
                           color: Colors.grey.shade900,
                           child: const Icon(

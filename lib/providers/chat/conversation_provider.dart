@@ -11,6 +11,7 @@ import 'package:flexiyo/providers/chat/conversation_pagination.dart';
 import 'package:flexiyo/providers/conversation_crypto_provider.dart';
 import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/services/conversation_crypto_service.dart';
+import 'package:flexiyo/services/link_preview_service.dart';
 import 'package:flexiyo/services/media/media_service.dart';
 import 'package:flexiyo/services/ws_service.dart';
 import 'package:flexiyo/storage/local_db.dart';
@@ -119,7 +120,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
   // Initialization
 
   Future<void> initialize() async {
-    state = state.copyWith(isLoading: true, clearError: true);
+    state = state.copyWith(clearError: true);
 
     // Clearing the badge as soon as the chat opens keeps the inbox in sync
     // without waiting for the server round-trip below.
@@ -817,6 +818,25 @@ class ChatNotifier extends StateNotifier<ChatState> {
 
     state = state.copyWith(messages: updated);
     LocalDb.instance.updateMessageReaction(msgId, reaction);
+
+    final target = updated.where((m) => m.id == msgId).firstOrNull;
+    if (target != null && target.senderId == _myUserId && reaction != null) {
+      final peerId = state.chat?.otherUserId;
+      String? emoji;
+      if (peerId != null && target.reactionMap.containsKey(peerId)) {
+        emoji = target.reactionMap[peerId];
+      } else if (!reaction.startsWith('{') && reaction.isNotEmpty) {
+        emoji = reaction;
+      }
+      if (emoji != null && emoji.isNotEmpty) {
+        _ref.read(chatsProvider.notifier).onNewMessage(
+              chatId: chatId,
+              preview: 'Reacted $emoji to your message',
+              lastMessageAt: DateTime.now(),
+              isIncoming: true,
+            );
+      }
+    }
   }
 
   void _onPeerTypingStart() {
@@ -861,6 +881,32 @@ class ChatNotifier extends StateNotifier<ChatState> {
       return;
     }
 
+    var payloadText = text;
+    if (!text.startsWith('FY')) {
+      final links = LinkPreviewService.extractLinks(text);
+      if (links.isNotEmpty) {
+        final normalized = LinkPreviewService.normalizeUrl(links.first);
+        LinkMetadata? meta;
+        try {
+          meta = await LinkPreviewService.instance
+              .fetchMetadata(normalized)
+              .timeout(const Duration(milliseconds: 2500));
+        } catch (_) {}
+        final uri = Uri.tryParse(normalized);
+        final domain = meta?.domain ??
+            (uri?.host.replaceFirst(RegExp(r'^www\.'), '') ?? '');
+        payloadText = LinkMessageRef(
+          text: text,
+          url: meta?.url ?? normalized,
+          domain: domain,
+          title: meta?.title,
+          description: meta?.description,
+          imageUrl: meta?.imageUrl,
+          faviconUrl: meta?.faviconUrl,
+        ).toMessagePayload();
+      }
+    }
+
     final msgId = messageId ?? _uuid.v4();
     final now = DateTime.now();
     final replyToId = state.replyTo?.id;
@@ -868,7 +914,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
       id: msgId,
       chatId: chatId,
       senderId: _myUserId,
-      decryptedText: text,
+      decryptedText: payloadText,
       messageType: MessageType.signal,
       version: 1,
       createdAt: now,
@@ -883,7 +929,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
     state = state.copyWith(clearReplyTo: true);
     _ref.read(chatsProvider.notifier).onNewMessage(
       chatId: chatId,
-      preview: Message.formatPreview(text) ?? text,
+      preview: Message.formatPreview(payloadText) ?? payloadText,
       lastMessageAt: now,
     );
     state = state.copyWith(isSending: true);
@@ -895,7 +941,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
         messageId: msgId,
         myUserId: _myUserId,
         peerUserId: conv.otherUserId,
-        plaintext: text,
+        plaintext: payloadText,
       );
       final deviceId = await crypto.ensureDeviceRegistered(userId: _myUserId);
       if (_ws == null) await _connectWs();

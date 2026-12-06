@@ -16,6 +16,17 @@ class EmojiReactionsDrawer extends StatefulWidget {
 
   final String? selectedEmoji;
 
+  static const String _recentsKey = 'flexiyo.recent_reaction_emojis';
+
+  static Future<void> recordRecent(String emoji) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final existing = prefs.getStringList(_recentsKey) ?? const [];
+      final next = [emoji, ...existing.where((e) => e != emoji)].take(12).toList();
+      await prefs.setStringList(_recentsKey, next);
+    } catch (_) {}
+  }
+
   static Future<String?> show(
     BuildContext context, {
     String? selectedEmoji,
@@ -33,10 +44,9 @@ class EmojiReactionsDrawer extends StatefulWidget {
 }
 
 class _EmojiReactionsDrawerState extends State<EmojiReactionsDrawer> {
-  static const String _recentsKey = 'flexiyo.recent_reaction_emojis';
-
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocus = FocusNode();
+  final GlobalKey _viewportKey = GlobalKey();
   final List<GlobalKey> _sectionKeys = List.generate(9, (_) => GlobalKey());
 
   List<String> _recents = const [];
@@ -102,7 +112,7 @@ class _EmojiReactionsDrawerState extends State<EmojiReactionsDrawer> {
   Future<void> _loadRecents() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final saved = prefs.getStringList(_recentsKey);
+      final saved = prefs.getStringList(EmojiReactionsDrawer._recentsKey);
       if (saved != null && mounted) {
         setState(() => _recents = saved.take(12).toList());
       }
@@ -110,11 +120,7 @@ class _EmojiReactionsDrawerState extends State<EmojiReactionsDrawer> {
   }
 
   Future<void> _selectEmoji(String emoji) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final next = [emoji, ..._recents.where((e) => e != emoji)].take(12).toList();
-      await prefs.setStringList(_recentsKey, next);
-    } catch (_) {}
+    await EmojiReactionsDrawer.recordRecent(emoji);
     if (!mounted) return;
     Navigator.of(context).pop(emoji);
   }
@@ -127,7 +133,41 @@ class _EmojiReactionsDrawerState extends State<EmojiReactionsDrawer> {
         ctx,
         duration: const Duration(milliseconds: 220),
         curve: Curves.easeOut,
+        alignment: 0.04,
       );
+    }
+  }
+
+  void _updateActiveFromScroll() {
+    final viewportBox =
+        _viewportKey.currentContext?.findRenderObject() as RenderBox?;
+    if (viewportBox == null || !viewportBox.hasSize) return;
+    final viewportTop = viewportBox.localToGlobal(Offset.zero).dy;
+    final viewportBottom = viewportTop + viewportBox.size.height;
+    final targetLine = viewportTop + viewportBox.size.height * 0.35;
+
+    var bestIndex = _activeIndex;
+    var bestDist = double.infinity;
+    for (var i = 0; i < _sectionKeys.length; i++) {
+      final ctx = _sectionKeys[i].currentContext;
+      final box = ctx?.findRenderObject() as RenderBox?;
+      if (box == null || !box.hasSize) continue;
+      final top = box.localToGlobal(Offset.zero).dy;
+      if (top <= targetLine && top >= viewportTop - 400) {
+        final dist = (targetLine - top).abs();
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestIndex = i;
+        }
+      } else if (bestDist == double.infinity &&
+          top >= viewportTop &&
+          top <= viewportBottom) {
+        bestDist = (top - viewportTop).abs();
+        bestIndex = i;
+      }
+    }
+    if (bestIndex != _activeIndex && mounted) {
+      setState(() => _activeIndex = bestIndex);
     }
   }
 
@@ -159,9 +199,17 @@ class _EmojiReactionsDrawerState extends State<EmojiReactionsDrawer> {
           child: Column(
             children: [
               Expanded(
-                child: ListView(
-                  controller: scrollController,
-                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+                key: _viewportKey,
+                child: NotificationListener<ScrollNotification>(
+                  onNotification: (n) {
+                    if (n is ScrollUpdateNotification) {
+                      _updateActiveFromScroll();
+                    }
+                    return false;
+                  },
+                  child: ListView(
+                    controller: scrollController,
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
                   children: [
                     Center(
                       child: Container(
@@ -254,6 +302,7 @@ class _EmojiReactionsDrawerState extends State<EmojiReactionsDrawer> {
                         SizedBox.shrink(key: _sectionKeys[i + 1]),
                     ],
                   ],
+                  ),
                 ),
               ),
               Container(
@@ -331,9 +380,9 @@ class _EmojiRowGrid extends StatelessWidget {
       itemCount: emojis.length,
       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: 6,
-        mainAxisSpacing: 6,
-        crossAxisSpacing: 6,
-        childAspectRatio: 1.15,
+        mainAxisSpacing: 4,
+        crossAxisSpacing: 4,
+        childAspectRatio: 1.0,
       ),
       itemBuilder: (context, index) {
         final emoji = emojis[index];
@@ -348,7 +397,7 @@ class _EmojiRowGrid extends StatelessWidget {
                 : null,
             child: Text(
               emoji,
-              style: const TextStyle(fontSize: 28),
+              style: const TextStyle(fontSize: 32),
             ),
           ),
         );
@@ -556,7 +605,7 @@ class _ReactionsDetailSheetState extends ConsumerState<ReactionsDetailSheet> {
                 if (isSelf) {
                   widget.onRemoveOwnReaction();
                 } else {
-                  context.push('/profile/${entry.key}');
+                  context.push('/$handle');
                 }
               },
             );

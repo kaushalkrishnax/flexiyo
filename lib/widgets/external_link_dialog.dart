@@ -17,7 +17,7 @@ Future<void> confirmAndOpenExternalLink(
       final mutedColor =
           isDark ? const Color(0xFF8B98A5) : const Color(0xFF64748B);
       return AlertDialog(
-        title: const Text("You're leaving your app"),
+        title: const Text("You're leaving our app"),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,

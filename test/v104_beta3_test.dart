@@ -87,7 +87,7 @@ void main() {
   test('Message and User parse effectId and emailVerified', () {
     final msg = Message.fromJson({
       'id': 'm1',
-      'conversationId': 'c1',
+      'chatId': 'c1',
       'senderId': 'u1',
       'createdAt': 1700000000,
       'effectId': 'sparkle',

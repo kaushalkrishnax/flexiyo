@@ -332,48 +332,47 @@ class _KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
             ? BorderRadius.zero
             : const BorderRadius.vertical(top: Radius.circular(18)),
       ),
-      child: SafeArea(
-        top: _expandedFull,
-        bottom: true,
-        child: Column(
-          children: [
-            // Draggable top handle + search header
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onVerticalDragUpdate: (details) {
-                setState(() {
-                  final next = _dragOffset + details.delta.dy;
-                  final minDrag = _expandedFull ? 0.0 : -(fullHeight - halfHeight);
-                  final maxDrag = baseHeight;
-                  _dragOffset = next.clamp(minDrag, maxDrag);
-                });
-              },
-              onVerticalDragEnd: (details) {
-                final vel = details.primaryVelocity ?? 0;
-                if (_expandedFull) {
-                  if (_dragOffset > 90 || vel > 320) {
-                    setState(() {
-                      _setExpandedFull(false);
-                      _dragOffset = 0;
-                    });
-                  } else {
-                    setState(() => _dragOffset = 0);
-                  }
-                } else {
-                  if (_dragOffset < -(fullHeight - halfHeight) * 0.25 ||
-                      vel < -320) {
-                    setState(() {
-                      _setExpandedFull(true);
-                      _dragOffset = 0;
-                    });
-                  } else if (_dragOffset > 90 || vel > 320) {
-                    widget.onClose();
-                  } else {
-                    setState(() => _dragOffset = 0);
-                  }
-                }
-              },
-              child: Column(
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onVerticalDragUpdate: (details) {
+          setState(() {
+            final next = _dragOffset + details.delta.dy;
+            final minDrag = _expandedFull ? 0.0 : -(fullHeight - halfHeight);
+            final maxDrag = baseHeight;
+            _dragOffset = next.clamp(minDrag, maxDrag);
+          });
+        },
+        onVerticalDragEnd: (details) {
+          final vel = details.primaryVelocity ?? 0;
+          if (_expandedFull) {
+            if (_dragOffset > 90 || vel > 320) {
+              setState(() {
+                _setExpandedFull(false);
+                _dragOffset = 0;
+              });
+            } else {
+              setState(() => _dragOffset = 0);
+            }
+          } else {
+            if (_dragOffset < -(fullHeight - halfHeight) * 0.25 ||
+                vel < -320) {
+              setState(() {
+                _setExpandedFull(true);
+                _dragOffset = 0;
+              });
+            } else if (_dragOffset > 90 || vel > 320) {
+              widget.onClose();
+            } else {
+              setState(() => _dragOffset = 0);
+            }
+          }
+        },
+        child: SafeArea(
+          top: _expandedFull,
+          bottom: true,
+          child: Column(
+            children: [
+              Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   GestureDetector(
@@ -419,7 +418,6 @@ class _KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
                     ),
                 ],
               ),
-            ),
             Expanded(
               child: AnimatedSwitcher(
                 duration: const Duration(milliseconds: 220),
@@ -459,6 +457,7 @@ class _KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
             ),
           ],
         ),
+      ),
       ),
     );
   }

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import {
   db,
   resetDatabase,
-  seedConversationKeyDevice,
+  seedChatKeyDevice,
   seedUser,
   tokenFor,
 } from './support.js';
@@ -35,7 +35,7 @@ beforeEach(async () => {
   await resetDatabase();
   await seedUser(ALICE);
   await seedUser(BOB);
-  await seedConversationKeyDevice(ALICE, 'v2-alice', PUB32);
+  await seedChatKeyDevice(ALICE, 'v2-alice', PUB32);
 });
 
 describe('pairing: full create → join → approve flow', () => {
@@ -206,7 +206,7 @@ describe('pairing: already-registered installations and limits', () => {
   });
 
   it('rejects joining a disabled installation as already registered', async () => {
-    await seedConversationKeyDevice(ALICE, 'disabled-installation', PUB32, 'disabled');
+    await seedChatKeyDevice(ALICE, 'disabled-installation', PUB32, 'disabled');
     const create = await api('POST', '/api/devices/pairing/create', {
       installation: 'v2-alice',
       body: { initiatorEphemeralPublic: PUB32 },
@@ -229,7 +229,7 @@ describe('pairing: already-registered installations and limits', () => {
 
   it('rejects approval when active device limit is reached', async () => {
     for (let i = 1; i < MAX_ACTIVE_DEVICES; i += 1) {
-      await seedConversationKeyDevice(ALICE, `extra-${i}`, PUB32);
+      await seedChatKeyDevice(ALICE, `extra-${i}`, PUB32);
     }
     const create = await api('POST', '/api/devices/pairing/create', {
       installation: 'v2-alice',
@@ -261,7 +261,7 @@ describe('pairing: already-registered installations and limits', () => {
 
 describe('pairing: approval authorization', () => {
   it('rejects approval from a different v2 device of the same account', async () => {
-    await seedConversationKeyDevice(ALICE, 'v2-alice-other', PUB32);
+    await seedChatKeyDevice(ALICE, 'v2-alice-other', PUB32);
 
     const create = await api('POST', '/api/devices/pairing/create', {
       installation: 'v2-alice',

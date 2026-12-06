@@ -10,7 +10,7 @@ Message _message(
 }) {
   return Message(
     id: id,
-    conversationId: 'conversation-1',
+    chatId: 'chat-1',
     senderId: 'user-a',
     messageType: MessageType.signal,
     version: 1,

@@ -136,9 +136,9 @@ class ChatsSkeletonList extends StatelessWidget {
   }
 }
 
-/// Conversation thread skeleton: bubbles rising from the bottom, composer bar.
-class ConversationSkeleton extends StatelessWidget {
-  const ConversationSkeleton({super.key});
+/// Chat thread skeleton: bubbles rising from the bottom, composer bar.
+class ChatSkeleton extends StatelessWidget {
+  const ChatSkeleton({super.key});
 
   @override
   Widget build(BuildContext context) {

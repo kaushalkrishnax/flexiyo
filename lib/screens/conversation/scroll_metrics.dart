@@ -1,4 +1,4 @@
-/// Scroll geometry decisions for the conversation timeline.
+/// Scroll geometry decisions for the chat timeline.
 ///
 /// Kept pure so the auto-follow and back-fill behaviour can be tested without
 /// mounting the whole screen.

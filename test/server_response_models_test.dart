@@ -4,9 +4,9 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
 
-  test('parses the Worker conversation response', () {
-    final conversation = Conversation.fromJson(const {
-      'id': 'conversation-id',
+  test('parses the Worker chat response', () {
+    final chat = Chat.fromJson(const {
+      'id': 'chat-id',
       'conversant': {'id': 'bob-id', 'username': 'bob'},
       'disappearingTimer': 60,
       'lastMessageAt': 1700000000,
@@ -14,17 +14,17 @@ void main() {
       'unreadCount': 2,
     });
 
-    expect(conversation.otherUserId, 'bob-id');
-    expect(conversation.otherUsername, 'bob');
-    expect(conversation.disappearingTimer, 60);
-    expect(conversation.unreadCount, 2);
-    expect(conversation.lastMessageAt?.millisecondsSinceEpoch, 1700000000000);
+    expect(chat.otherUserId, 'bob-id');
+    expect(chat.otherUsername, 'bob');
+    expect(chat.disappearingTimer, 60);
+    expect(chat.unreadCount, 2);
+    expect(chat.lastMessageAt?.millisecondsSinceEpoch, 1700000000000);
   });
 
   test('parses the Worker message response', () {
     final message = Message.fromJson(const {
       'id': 'message-id',
-      'conversationId': 'conversation-id',
+      'chatId': 'chat-id',
       'senderId': 'alice-id',
       'encryptionVersion': 2,
       'ciphertext': 'ciphertext',
@@ -41,7 +41,7 @@ void main() {
       'systemData': null,
     });
 
-    expect(message.conversationId, 'conversation-id');
+    expect(message.chatId, 'chat-id');
     expect(message.senderId, 'alice-id');
     expect(message.encryptionVersion, 2);
     expect(message.encryptedPayload, 'ciphertext');
@@ -57,7 +57,7 @@ void main() {
   test('parses and manipulates message emoji reactions', () {
     final message = Message.fromJson(const {
       'id': 'msg-1',
-      'conversationId': 'conv-1',
+      'chatId': 'conv-1',
       'senderId': 'user-1',
       'messageType': 'signal',
       'version': 1,
@@ -76,8 +76,8 @@ void main() {
     expect(cleared.toJson().containsKey('reaction'), isFalse);
   });
 
-  test('parses conversation pinned, muted, restricted flags', () {
-    final conv = Conversation.fromJson(const {
+  test('parses chat pinned, muted, restricted flags', () {
+    final conv = Chat.fromJson(const {
       'id': 'conv-1',
       'conversant': {'id': 'user-2', 'username': 'charlie'},
       'createdAt': 1700000000,

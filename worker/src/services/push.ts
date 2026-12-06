@@ -365,7 +365,7 @@ export async function sendMessagePush(
   params: {
     senderId: string;
     recipientId: string;
-    conversationId: string;
+    chatId: string;
     recipientHasActiveSocket: boolean;
   },
 ): Promise<void> {
@@ -406,14 +406,14 @@ export async function sendMessagePush(
         .prepare(
           `SELECT COUNT(*) AS cnt
            FROM messages m
-           LEFT JOIN conversation_user_state s
-             ON s.conversation_id = m.conversation_id AND s.user_id = ?
-           WHERE m.conversation_id = ?
+           LEFT JOIN chat_user_state s
+             ON s.chat_id = m.chat_id AND s.user_id = ?
+           WHERE m.chat_id = ?
              AND m.sender_id = ?
              AND m.is_unsent = 0
              AND m.created_at > COALESCE(s.last_read_at, 0)`,
         )
-        .bind(params.recipientId, params.conversationId, params.senderId)
+        .bind(params.recipientId, params.chatId, params.senderId)
         .first<{ cnt: number }>(),
     ]);
 
@@ -423,10 +423,10 @@ export async function sendMessagePush(
     await sendPushToUser(env, params.recipientId, {
       title: sender?.username ?? 'New message',
       body,
-      tag: params.conversationId,
+      tag: params.chatId,
       data: {
         type: 'message',
-        conversationId: params.conversationId,
+        chatId: params.chatId,
         unreadCount: String(unreadCount),
       },
     });

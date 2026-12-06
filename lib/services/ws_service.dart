@@ -30,15 +30,15 @@ class RealChannel implements ChannelLike {
   Future<void> get ready => _channel.ready;
 }
 
-/// WebSocket connection for a single conversation with automatic reconnection.
+/// WebSocket connection for a single chat with automatic reconnection.
 class WsService {
   WsService({
-    this.conversationId,
+    this.chatId,
     required this.wsUrl,
     ChannelLike? channel,
   }) : _channel = channel;
 
-  final String? conversationId;
+  final String? chatId;
   final String wsUrl;
 
   ChannelLike? _channel;

@@ -24,7 +24,7 @@ class PairedDevice {
   final int? revokedAt;
 
   bool get isActive => status == 'active';
-  bool get supportsConversationKeys => encryptionVersion >= 2;
+  bool get supportsChatKeys => encryptionVersion >= 2;
   bool get wasRevoked => revokedAt != null || status == 'revoked';
 
   factory PairedDevice.fromJson(Map<String, dynamic> json) {

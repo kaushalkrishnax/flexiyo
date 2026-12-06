@@ -128,7 +128,7 @@ class ApiService {
     await _post('/api/push/unregister', {'token': token});
   }
 
-  Future<Map<String, dynamic>> registerConversationKeyDevice({
+  Future<Map<String, dynamic>> registerChatKeyDevice({
     required String installationId,
     required String identityPublicKey,
     String? sessionDeviceHash,
@@ -139,7 +139,7 @@ class ApiService {
         if (sessionDeviceHash != null) 'sessionDeviceHash': sessionDeviceHash,
       });
 
-  Future<List<Map<String, dynamic>>> fetchConversationDeviceKeys(
+  Future<List<Map<String, dynamic>>> fetchChatDeviceKeys(
     String userId,
   ) async {
     final data = await _get('/api/devices/identity-keys/$userId')
@@ -148,38 +148,38 @@ class ApiService {
         .cast<Map<String, dynamic>>();
   }
 
-  Future<Map<String, dynamic>> fetchConversationKeyEpochs(
-    String conversationId,
+  Future<Map<String, dynamic>> fetchChatKeyEpochs(
+    String chatId,
   ) async =>
-      await _get('/api/conversations/$conversationId/key-epochs')
+      await _get('/api/chats/$chatId/key-epochs')
           as Map<String, dynamic>;
 
-  Future<Map<String, dynamic>> publishConversationKeyEpoch({
-    required String conversationId,
+  Future<Map<String, dynamic>> publishChatKeyEpoch({
+    required String chatId,
     required int epoch,
     required List<Map<String, dynamic>> envelopes,
   }) =>
-      _post('/api/conversations/$conversationId/key-epochs', {
+      _post('/api/chats/$chatId/key-epochs', {
         'epoch': epoch,
         'envelopes': envelopes,
       });
 
-  Future<Map<String, dynamic>> addConversationKeyEnvelopes({
-    required String conversationId,
+  Future<Map<String, dynamic>> addChatKeyEnvelopes({
+    required String chatId,
     required int epoch,
     required List<Map<String, dynamic>> envelopes,
   }) =>
-      _post('/api/conversations/$conversationId/key-envelopes', {
+      _post('/api/chats/$chatId/key-envelopes', {
         'epoch': epoch,
         'envelopes': envelopes,
       });
 
-  Future<Map<String, dynamic>> fetchConversationKeyEnvelopes(
-    String conversationId, {
+  Future<Map<String, dynamic>> fetchChatKeyEnvelopes(
+    String chatId, {
     int? epoch,
   }) async =>
       await _get(
-        '/api/conversations/$conversationId/key-envelopes',
+        '/api/chats/$chatId/key-envelopes',
         params: epoch == null ? null : {'epoch': epoch},
       ) as Map<String, dynamic>;
 
@@ -433,94 +433,94 @@ class ApiService {
     );
   }
 
-  Future<Conversation> createConversationWithProfile(String profileId) async {
-    final data = await _post('/api/conversations', {
+  Future<Chat> createChatWithProfile(String profileId) async {
+    final data = await _post('/api/chats', {
       'participantProfileId': profileId,
     });
-    return Conversation.fromJson(data);
+    return Chat.fromJson(data);
   }
 
   /// One-seed REST payload: accepted chats + request queue in a single call.
   /// Used once after login; after that the inbox WebSocket keeps state fresh.
-  Future<({List<Conversation> conversations, List<Conversation> requests})>
-      getConversationSeed() async {
-    final data = await _get('/api/conversations', params: {'scope': 'all'});
+  Future<({List<Chat> chats, List<Chat> requests})>
+      getChatSeed() async {
+    final data = await _get('/api/chats', params: {'scope': 'all'});
     final map = data as Map<String, dynamic>;
-    final conversations = ((map['conversations'] as List<dynamic>?) ?? const [])
-        .map((c) => Conversation.fromJson(c as Map<String, dynamic>))
+    final chats = ((map['chats'] as List<dynamic>?) ?? const [])
+        .map((c) => Chat.fromJson(c as Map<String, dynamic>))
         .toList();
     final requests = ((map['requests'] as List<dynamic>?) ?? const [])
-        .map((r) => Conversation.fromJson(r as Map<String, dynamic>))
+        .map((r) => Chat.fromJson(r as Map<String, dynamic>))
         .toList();
-    return (conversations: conversations, requests: requests);
+    return (chats: chats, requests: requests);
   }
 
   /// Inboxes list and message requests are the same projection — one merged
   /// endpoint. scope: 'inbox' (default) | 'requests' | 'all'.
-  Future<List<Conversation>> getConversations({String scope = 'inbox'}) async {
-    final data = await _get('/api/conversations', params: {'scope': scope});
+  Future<List<Chat>> getChats({String scope = 'inbox'}) async {
+    final data = await _get('/api/chats', params: {'scope': scope});
     final List<dynamic> rawList = data is List
         ? data
-        : data['conversations'] as List<dynamic>? ?? const [];
+        : data['chats'] as List<dynamic>? ?? const [];
     return rawList
-        .map((c) => Conversation.fromJson(c as Map<String, dynamic>))
+        .map((c) => Chat.fromJson(c as Map<String, dynamic>))
         .toList();
   }
 
-  Future<List<Conversation>> getMessageRequests() async {
+  Future<List<Chat>> getMessageRequests() async {
     final data =
-        await _get('/api/conversations', params: {'scope': 'requests'});
+        await _get('/api/chats', params: {'scope': 'requests'});
     final List<dynamic> rows =
         data is List ? data : data['requests'] as List<dynamic>? ?? const [];
     return rows
-        .map((row) => Conversation.fromJson(row as Map<String, dynamic>))
+        .map((row) => Chat.fromJson(row as Map<String, dynamic>))
         .toList();
   }
 
   /// Accepts or rejects an incoming message request.
-  /// Merged endpoint: PATCH /api/conversations/:id/request
+  /// Merged endpoint: PATCH /api/chats/:id/request
   Future<void> respondToMessageRequest(
-    String conversationId, {
+    String chatId, {
     required bool accept,
   }) async {
-    await _patch('/api/conversations/$conversationId/request', {
+    await _patch('/api/chats/$chatId/request', {
       'action': accept ? 'accept' : 'reject',
     });
   }
 
-  Future<Conversation> getConversation(String conversationId) async {
-    final data = await _get('/api/conversations/$conversationId');
-    return Conversation.fromJson(data as Map<String, dynamic>);
+  Future<Chat> getChat(String chatId) async {
+    final data = await _get('/api/chats/$chatId');
+    return Chat.fromJson(data as Map<String, dynamic>);
   }
 
-  Future<Conversation> getOrCreateConversation(String otherUserId) async {
+  Future<Chat> getOrCreateChat(String otherUserId) async {
     final data =
-        await _post('/api/conversations', {'participantId': otherUserId});
-    final payload = data['conversation'] is Map<String, dynamic>
-        ? data['conversation'] as Map<String, dynamic>
+        await _post('/api/chats', {'participantId': otherUserId});
+    final payload = data['chat'] is Map<String, dynamic>
+        ? data['chat'] as Map<String, dynamic>
         : data;
-    return Conversation.fromJson(payload);
+    return Chat.fromJson(payload);
   }
 
   Future<void> updateDisappearingTimer(
-    String conversationId,
+    String chatId,
     int timerSeconds,
   ) async {
-    await _patch('/api/conversations/$conversationId/disappearing', {
+    await _patch('/api/chats/$chatId/disappearing', {
       'timer': timerSeconds,
     });
   }
 
-  Future<void> blockConversation(String conversationId) async {
-    await _post('/api/conversations/$conversationId/block', const {});
+  Future<void> blockChat(String chatId) async {
+    await _post('/api/chats/$chatId/block', const {});
   }
 
-  Future<void> unblockConversation(String conversationId) async {
-    await _delete('/api/conversations/$conversationId/block');
+  Future<void> unblockChat(String chatId) async {
+    await _delete('/api/chats/$chatId/block');
   }
 
   Future<List<Message>> getMessages(
-    String conversationId, {
+    String chatId, {
     int limit = 10,
     int? after,
     String? before,
@@ -535,7 +535,7 @@ class ApiService {
       params['beforeCreatedAt'] = beforeCreatedAt.millisecondsSinceEpoch ~/ 1000;
     }
     final data = await _get(
-      '/api/conversations/$conversationId/messages',
+      '/api/chats/$chatId/messages',
       params: params,
     );
     final List<dynamic> rawList =
@@ -546,7 +546,7 @@ class ApiService {
   }
 
   Future<void> editMessageV2(
-    String conversationId,
+    String chatId,
     String messageId, {
     required String ciphertext,
     required String nonce,
@@ -554,7 +554,7 @@ class ApiService {
     required int keyEpoch,
     required int version,
   }) async {
-    await _patch('/api/conversations/$conversationId/messages/$messageId', {
+    await _patch('/api/chats/$chatId/messages/$messageId', {
       'encryptionVersion': 2,
       'ciphertext': ciphertext,
       'nonce': nonce,
@@ -566,43 +566,43 @@ class ApiService {
 
   /// Unsend (retract for everyone). Only the original sender may call this.
   Future<void> unsendMessage(
-    String conversationId,
+    String chatId,
     String messageId,
   ) async {
-    await _delete('/api/conversations/$conversationId/messages/$messageId');
+    await _delete('/api/chats/$chatId/messages/$messageId');
   }
 
   /// React to a message with an emoji (or toggles it off if same emoji is tapped).
   Future<Map<String, dynamic>> sendReaction(
-    String conversationId,
+    String chatId,
     String messageId,
     String emoji,
   ) async {
     return _post(
-      '/api/conversations/$conversationId/messages/$messageId/reaction',
+      '/api/chats/$chatId/messages/$messageId/reaction',
       {'emoji': emoji},
     );
   }
 
   Future<void> deleteMessagesForMe(
-    String conversationId,
+    String chatId,
     List<String> messageIds,
   ) async {
     await _post(
-      '/api/conversations/$conversationId/messages/delete-for-me',
+      '/api/chats/$chatId/messages/delete-for-me',
       {'messageIds': messageIds},
     );
   }
 
-  /// Builds the WebSocket URL for a given conversation, appending the JWT token.
-  Future<String> buildWsUrl(String conversationId) async {
+  /// Builds the WebSocket URL for a given chat, appending the JWT token.
+  Future<String> buildWsUrl(String chatId) async {
     final token = await _secureKeys.getJwt();
     final deviceHash = await DeviceFingerprintService.getDeviceRateLimitHash();
     final base = AppConstants.apiBaseUrl
         .replaceFirst('https://', 'wss://')
         .replaceFirst('http://', 'ws://');
     final encoded = Uri.encodeComponent(token ?? '');
-    return '$base/api/ws/$conversationId?token=$encoded&deviceHash=$deviceHash';
+    return '$base/api/ws/$chatId?token=$encoded&deviceHash=$deviceHash';
   }
 
   Future<String> buildInboxWsUrl() async {
@@ -691,8 +691,8 @@ class ApiService {
     return ApiException(message, statusCode: status);
   }
 
-  Future<Map<String, dynamic>> markConversationRead(String conversationId) {
-    return _post('/api/conversations/$conversationId/read', const {});
+  Future<Map<String, dynamic>> markChatRead(String chatId) {
+    return _post('/api/chats/$chatId/read', const {});
   }
 }
 

@@ -1,14 +1,7 @@
 import 'package:flexiyo/services/link_preview_service.dart';
+import 'package:flexiyo/widgets/external_link_dialog.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
-
-Future<void> openLinkInBrowser(String rawUrl) async {
-  final uri = Uri.tryParse(LinkPreviewService.normalizeUrl(rawUrl));
-  if (uri != null) {
-    await launchUrl(uri, mode: LaunchMode.externalApplication);
-  }
-}
 
 class LinkifiedMessageText extends StatefulWidget {
   const LinkifiedMessageText({
@@ -63,7 +56,7 @@ class _LinkifiedMessageTextState extends State<LinkifiedMessageText> {
 
       if (trimmed.isNotEmpty) {
         final recognizer = TapGestureRecognizer()
-          ..onTap = () => openLinkInBrowser(trimmed);
+          ..onTap = () => confirmAndOpenExternalLink(context, trimmed);
         _recognizers.add(recognizer);
         spans.add(
           TextSpan(
@@ -150,7 +143,7 @@ class _BubbleLinkPreviewState extends State<BubbleLinkPreview> {
           borderRadius: BorderRadius.circular(18),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
-            onTap: () => openLinkInBrowser(meta.url),
+            onTap: () => confirmAndOpenExternalLink(context, meta.url),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,

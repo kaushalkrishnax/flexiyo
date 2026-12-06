@@ -46,7 +46,7 @@ MediaRef _mediaRef(ViewPolicy policy) {
 Message _mediaMessage(ViewPolicy policy, {String senderId = 'them'}) {
   return Message(
     id: 'm1',
-    conversationId: 'conversation-1',
+    chatId: 'chat-1',
     senderId: senderId,
     messageType: MessageType.signal,
     version: 1,

@@ -42,7 +42,7 @@ class LocalDb {
 
     final database = await openDatabase(
       path,
-      version: 13,
+      version: 15,
       onCreate: _createSchema,
       onUpgrade: _onUpgrade,
     );
@@ -59,7 +59,7 @@ class LocalDb {
     await database.execute('''
       CREATE TABLE messages (
         id TEXT PRIMARY KEY,
-        conversation_id TEXT NOT NULL,
+        chat_id TEXT NOT NULL,
         sender_id TEXT NOT NULL,
         sender_device_id INTEGER,
         encrypted_payload TEXT,
@@ -85,7 +85,7 @@ class LocalDb {
     ''');
 
     await database.execute('''
-      CREATE TABLE conversations (
+      CREATE TABLE chats (
         id TEXT PRIMARY KEY,
         other_user_id TEXT NOT NULL,
         other_username TEXT NOT NULL,
@@ -98,9 +98,9 @@ class LocalDb {
     ''');
 
     await database.execute('''
-      CREATE TABLE conversation_settings (
+      CREATE TABLE chat_settings (
         id TEXT PRIMARY KEY,
-        conversation_id TEXT NOT NULL,
+        chat_id TEXT NOT NULL,
         is_restricted INTEGER NOT NULL DEFAULT 0,
         is_deleted INTEGER NOT NULL DEFAULT 0,
         is_muted INTEGER NOT NULL DEFAULT 0,
@@ -108,7 +108,7 @@ class LocalDb {
       );
     ''');
     await database.execute(
-      'CREATE UNIQUE INDEX idx_conversation_settings_conversation ON conversation_settings(conversation_id);',
+      'CREATE UNIQUE INDEX idx_chat_settings_chat ON chat_settings(chat_id);',
     );
     await _createUserProfilesTable(database);
   }
@@ -157,17 +157,17 @@ class LocalDb {
     if (oldVersion < 3) {
       try {
         await database.execute(
-          'ALTER TABLE conversations ADD COLUMN is_pinned INTEGER NOT NULL DEFAULT 0;',
+          'ALTER TABLE chats ADD COLUMN is_pinned INTEGER NOT NULL DEFAULT 0;',
         );
       } catch (_) {}
       try {
         await database.execute(
-          'ALTER TABLE conversations ADD COLUMN is_muted INTEGER NOT NULL DEFAULT 0;',
+          'ALTER TABLE chats ADD COLUMN is_muted INTEGER NOT NULL DEFAULT 0;',
         );
       } catch (_) {}
       try {
         await database.execute(
-          'ALTER TABLE conversations ADD COLUMN is_restricted INTEGER NOT NULL DEFAULT 0;',
+          'ALTER TABLE chats ADD COLUMN is_restricted INTEGER NOT NULL DEFAULT 0;',
         );
       } catch (_) {}
     }
@@ -179,13 +179,13 @@ class LocalDb {
       } catch (_) {}
     }
     if (oldVersion < 5) {
-      // conversation_settings takes over per-user flags; carry any existing ones over,
-      // then drop the flag columns from conversations (schema rebuild —
+      // chat_settings takes over per-user flags; carry any existing ones over,
+      // then drop the flag columns from chats (schema rebuild —
       // SQLite DROP COLUMN is not available across all bundled engines).
       await database.execute('''
-        CREATE TABLE IF NOT EXISTS conversation_settings (
+        CREATE TABLE IF NOT EXISTS chat_settings (
           id TEXT PRIMARY KEY,
-          conversation_id TEXT NOT NULL,
+          chat_id TEXT NOT NULL,
           is_restricted INTEGER NOT NULL DEFAULT 0,
           is_deleted INTEGER NOT NULL DEFAULT 0,
           is_muted INTEGER NOT NULL DEFAULT 0,
@@ -194,17 +194,17 @@ class LocalDb {
       ''');
       try {
         await database.execute('''
-          INSERT OR IGNORE INTO conversation_settings (id, conversation_id, is_restricted, is_muted, is_pinned)
-          SELECT conversation_id, conversation_id, is_restricted, is_muted, is_pinned
-          FROM conversations;
+          INSERT OR IGNORE INTO chat_settings (id, chat_id, is_restricted, is_muted, is_pinned)
+          SELECT chat_id, chat_id, is_restricted, is_muted, is_pinned
+          FROM chats;
         ''');
         await database.execute(
-          'CREATE UNIQUE INDEX IF NOT EXISTS idx_conversation_settings_conversation ON conversation_settings(conversation_id);',
+          'CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_settings_chat ON chat_settings(chat_id);',
         );
         await database
-            .execute('ALTER TABLE conversations RENAME TO conversations_old;');
+            .execute('ALTER TABLE chats RENAME TO chats_old;');
         await database.execute('''
-          CREATE TABLE conversations (
+          CREATE TABLE chats (
             id TEXT PRIMARY KEY,
             other_user_id TEXT NOT NULL,
             other_username TEXT NOT NULL,
@@ -216,14 +216,14 @@ class LocalDb {
           );
         ''');
         await database.execute('''
-          INSERT INTO conversations
+          INSERT INTO chats
             (id, other_user_id, other_username, disappearing_timer, last_message_at,
              last_message_preview, unread_count, created_at)
           SELECT id, other_user_id, other_username, disappearing_timer, last_message_at,
              last_message_preview, unread_count, created_at
-          FROM conversations_old;
+          FROM chats_old;
         ''');
-        await database.execute('DROP TABLE conversations_old;');
+        await database.execute('DROP TABLE chats_old;');
       } catch (_) {
         // Fresh installs or old upgrades already on the new layout.
       }
@@ -238,7 +238,7 @@ class LocalDb {
     if (oldVersion < 7) {
       await database.delete('messages', where: 'is_unsent = 1');
       await database.update(
-        'conversations',
+        'chats',
         {'last_message_preview': null},
         where: 'last_message_preview = ?',
         whereArgs: ['Message unsent'],
@@ -279,6 +279,70 @@ class LocalDb {
       await database.execute('DROP TABLE IF EXISTS user_profiles;');
       await _createUserProfilesTable(database);
     }
+    if (oldVersion < 15) {
+      Future<bool> hasTable(String name) async {
+        final rs = await database.rawQuery(
+          "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ? LIMIT 1",
+          [name],
+        );
+        return rs.isNotEmpty;
+      }
+
+      Future<bool> hasColumn(String table, String col) async {
+        final rs = await database.rawQuery('PRAGMA table_info($table)');
+        return rs.any((row) => row['name'] == col);
+      }
+
+      if (await hasTable('conversations') && !await hasTable('chats')) {
+        await database.execute('ALTER TABLE conversations RENAME TO chats;');
+      }
+      if (await hasTable('conversation_settings') &&
+          !await hasTable('chat_settings')) {
+        await database.execute(
+          'ALTER TABLE conversation_settings RENAME TO chat_settings;',
+        );
+      }
+      if (await hasTable('messages') &&
+          await hasColumn('messages', 'conversation_id') &&
+          !await hasColumn('messages', 'chat_id')) {
+        await database.execute(
+          'ALTER TABLE messages RENAME COLUMN conversation_id TO chat_id;',
+        );
+      }
+      if (await hasTable('chat_settings') &&
+          await hasColumn('chat_settings', 'conversation_id') &&
+          !await hasColumn('chat_settings', 'chat_id')) {
+        await database.execute(
+          'ALTER TABLE chat_settings RENAME COLUMN conversation_id TO chat_id;',
+        );
+      }
+
+      await database.execute('''
+        CREATE TABLE IF NOT EXISTS chats (
+          id TEXT PRIMARY KEY,
+          other_user_id TEXT NOT NULL,
+          other_username TEXT NOT NULL,
+          disappearing_timer INTEGER NOT NULL DEFAULT 0,
+          last_message_at INTEGER,
+          last_message_preview TEXT,
+          unread_count INTEGER NOT NULL DEFAULT 0,
+          created_at INTEGER NOT NULL
+        );
+      ''');
+      await database.execute('''
+        CREATE TABLE IF NOT EXISTS chat_settings (
+          id TEXT PRIMARY KEY,
+          chat_id TEXT NOT NULL,
+          is_restricted INTEGER NOT NULL DEFAULT 0,
+          is_deleted INTEGER NOT NULL DEFAULT 0,
+          is_muted INTEGER NOT NULL DEFAULT 0,
+          is_pinned INTEGER NOT NULL DEFAULT 0
+        );
+      ''');
+      await database.execute(
+        'CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_settings_chat ON chat_settings(chat_id);',
+      );
+    }
   }
 
   Future<void> upsertMessage(Map<String, dynamic> row) async {
@@ -291,24 +355,24 @@ class LocalDb {
   }
 
   Future<List<Map<String, dynamic>>> getMessages(
-    String conversationId, {
+    String chatId, {
     int limit = 10,
     String? beforeMessageId,
     int? beforeCreatedAt,
   }) async {
     final database = await db;
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    var where = 'conversation_id = ? AND is_locally_deleted = 0 AND is_unsent = 0 '
+    var where = 'chat_id = ? AND is_locally_deleted = 0 AND is_unsent = 0 '
         "AND message_type != 'system' "
         'AND (expires_at IS NULL OR expires_at > ?)';
-    final args = <Object?>[conversationId, nowMs];
+    final args = <Object?>[chatId, nowMs];
 
     if (beforeMessageId != null) {
       final cursor = await database.query(
         'messages',
         columns: ['created_at', 'id'],
-        where: 'conversation_id = ? AND id = ?',
-        whereArgs: [conversationId, beforeMessageId],
+        where: 'chat_id = ? AND id = ?',
+        whereArgs: [chatId, beforeMessageId],
         limit: 1,
       );
       if (cursor.isEmpty) return [];
@@ -349,23 +413,23 @@ class LocalDb {
   }
 
   /// Removes messages whose read-based disappearing timer has elapsed.
-  Future<void> purgeExpiredMessages(String conversationId) async {
+  Future<void> purgeExpiredMessages(String chatId) async {
     final database = await db;
     await database.delete(
       'messages',
       where:
-          'conversation_id = ? AND expires_at IS NOT NULL AND expires_at <= ?',
-      whereArgs: [conversationId, DateTime.now().millisecondsSinceEpoch],
+          'chat_id = ? AND expires_at IS NOT NULL AND expires_at <= ?',
+      whereArgs: [chatId, DateTime.now().millisecondsSinceEpoch],
     );
   }
 
-  Future<void> clearMessageExpiries(String conversationId) async {
+  Future<void> clearMessageExpiries(String chatId) async {
     final database = await db;
     await database.update(
       'messages',
       {'expires_at': null},
-      where: 'conversation_id = ?',
-      whereArgs: [conversationId],
+      where: 'chat_id = ?',
+      whereArgs: [chatId],
     );
   }
 
@@ -399,34 +463,34 @@ class LocalDb {
     );
   }
 
-  Future<void> upsertConversation(Map<String, dynamic> row) async {
+  Future<void> upsertChat(Map<String, dynamic> row) async {
     final database = await db;
     await database.insert(
-      'conversations',
+      'chats',
       row,
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
   }
 
-  Future<void> deleteConversation(String conversationId) async {
+  Future<void> deleteChat(String chatId) async {
     final database = await db;
     await database.delete(
-      'conversations',
+      'chats',
       where: 'id = ?',
-      whereArgs: [conversationId],
+      whereArgs: [chatId],
     );
   }
 
-  /// Removes every trace of a conversation from the device and returns the
+  /// Removes every trace of a chat from the device and returns the
   /// affected message ids so callers can also purge plaintext caches. The
   /// re-seeds never resurrect the chat.
-  Future<List<String>> deleteConversationData(String conversationId) async {
+  Future<List<String>> deleteChatData(String chatId) async {
     final database = await db;
     final messageIds = (await database.query(
       'messages',
       columns: ['id'],
-      where: 'conversation_id = ?',
-      whereArgs: [conversationId],
+      where: 'chat_id = ?',
+      whereArgs: [chatId],
     ))
         .map((row) => row['id'] as String)
         .toList();
@@ -434,13 +498,13 @@ class LocalDb {
     await database.transaction((txn) async {
       await txn.delete(
         'messages',
-        where: 'conversation_id = ?',
-        whereArgs: [conversationId],
+        where: 'chat_id = ?',
+        whereArgs: [chatId],
       );
       await txn.delete(
-        'conversations',
+        'chats',
         where: 'id = ?',
-        whereArgs: [conversationId],
+        whereArgs: [chatId],
       );
     });
     return messageIds;
@@ -448,7 +512,7 @@ class LocalDb {
 
   /// Rows without any flag set are dropped so the table stays small.
   Future<void> applyChatState(
-    String conversationId, {
+    String chatId, {
     bool? isRestricted,
     bool? isDeleted,
     bool? isMuted,
@@ -456,9 +520,9 @@ class LocalDb {
   }) async {
     final database = await db;
     final existing = await database.query(
-      'conversation_settings',
-      where: 'conversation_id = ?',
-      whereArgs: [conversationId],
+      'chat_settings',
+      where: 'chat_id = ?',
+      whereArgs: [chatId],
       limit: 1,
     );
 
@@ -466,8 +530,8 @@ class LocalDb {
         existing.isNotEmpty && (existing.first[key] as int? ?? 0) == 1;
 
     final row = {
-      'id': conversationId,
-      'conversation_id': conversationId,
+      'id': chatId,
+      'chat_id': chatId,
       'is_restricted': (isRestricted ?? flag('is_restricted')) ? 1 : 0,
       'is_deleted': (isDeleted ?? flag('is_deleted')) ? 1 : 0,
       'is_muted': (isMuted ?? flag('is_muted')) ? 1 : 0,
@@ -479,15 +543,15 @@ class LocalDb {
         row['is_muted'] == 0 &&
         row['is_pinned'] == 0) {
       await database.delete(
-        'conversation_settings',
-        where: 'conversation_id = ?',
-        whereArgs: [conversationId],
+        'chat_settings',
+        where: 'chat_id = ?',
+        whereArgs: [chatId],
       );
       return;
     }
 
     await database.insert(
-      'conversation_settings',
+      'chat_settings',
       row,
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
@@ -495,57 +559,57 @@ class LocalDb {
 
   Future<Map<String, Map<String, dynamic>>> getChatStates() async {
     final database = await db;
-    final rows = await database.query('conversation_settings');
+    final rows = await database.query('chat_settings');
     return {
-      for (final row in rows) row['conversation_id'] as String: row,
+      for (final row in rows) row['chat_id'] as String: row,
     };
   }
 
   /// rows are filtered out.
-  Future<List<Map<String, dynamic>>> getAllConversations() async {
+  Future<List<Map<String, dynamic>>> getAllChats() async {
     final database = await db;
     return database.rawQuery('''
       SELECT c.*
-      FROM conversations c
-      LEFT JOIN conversation_settings cs ON cs.conversation_id = c.id
+      FROM chats c
+      LEFT JOIN chat_settings cs ON cs.chat_id = c.id
       WHERE COALESCE(cs.is_deleted, 0) = 0
         AND COALESCE(cs.is_restricted, 0) = 0
       ORDER BY COALESCE(cs.is_pinned, 0) DESC, c.last_message_at DESC NULLS LAST, c.created_at DESC
     ''');
   }
 
-  Future<List<Map<String, dynamic>>> getRestrictedConversations() async {
+  Future<List<Map<String, dynamic>>> getRestrictedChats() async {
     final database = await db;
     return database.rawQuery('''
       SELECT c.*
-      FROM conversations c
-      JOIN conversation_settings cs ON cs.conversation_id = c.id
+      FROM chats c
+      JOIN chat_settings cs ON cs.chat_id = c.id
       WHERE cs.is_restricted = 1 AND cs.is_deleted = 0
       ORDER BY c.last_message_at DESC NULLS LAST, c.created_at DESC
     ''');
   }
 
-  Future<List<Map<String, dynamic>>> getBlockedConversations() async {
+  Future<List<Map<String, dynamic>>> getBlockedChats() async {
     final database = await db;
     return database.rawQuery('''
       SELECT c.*
-      FROM conversations c
-      JOIN conversation_settings cs ON cs.conversation_id = c.id
+      FROM chats c
+      JOIN chat_settings cs ON cs.chat_id = c.id
       ORDER BY c.last_message_at DESC NULLS LAST, c.created_at DESC
     ''');
   }
 
-  Future<void> updateConversationPreview(
-    String conversationId, {
+  Future<void> updateChatPreview(
+    String chatId, {
     required String preview,
     required int lastMessageAt,
     int unreadDelta = 0,
   }) async {
     final database = await db;
     final existing = await database.query(
-      'conversations',
+      'chats',
       where: 'id = ?',
-      whereArgs: [conversationId],
+      whereArgs: [chatId],
       limit: 1,
     );
     if (existing.isEmpty) return;
@@ -554,24 +618,24 @@ class LocalDb {
     final newUnread = (currentUnread + unreadDelta).clamp(0, 9999);
 
     await database.update(
-      'conversations',
+      'chats',
       {
         'last_message_preview': preview,
         'last_message_at': lastMessageAt,
         'unread_count': newUnread,
       },
       where: 'id = ?',
-      whereArgs: [conversationId],
+      whereArgs: [chatId],
     );
   }
 
-  Future<void> clearUnreadCount(String conversationId) async {
+  Future<void> clearUnreadCount(String chatId) async {
     final database = await db;
     await database.update(
-      'conversations',
+      'chats',
       {'unread_count': 0},
       where: 'id = ?',
-      whereArgs: [conversationId],
+      whereArgs: [chatId],
     );
   }
 
@@ -623,8 +687,8 @@ class LocalDb {
     final database = await db;
     await database.transaction((txn) async {
       await txn.delete('messages');
-      await txn.delete('conversations');
-      await txn.delete('conversation_settings');
+      await txn.delete('chats');
+      await txn.delete('chat_settings');
       await txn.delete('user_profiles');
     });
   }

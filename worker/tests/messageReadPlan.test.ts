@@ -5,9 +5,9 @@ import {
   countRows,
   db,
   resetDatabase,
-  seedConversation,
-  seedConversationKeyDevice,
-  seedConversationKeyEpoch,
+  seedChat,
+  seedChatKeyDevice,
+  seedChatKeyEpoch,
   seedUser,
   testEnv,
   tokenFor,
@@ -15,7 +15,7 @@ import {
 
 const ALICE = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const BOB = 'bbbbbbbb-bbbb-4bbb-9bbb-bbbbbbbbbbbb';
-const CONVERSATION = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
+const CHAT = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
 
 const HISTORY = 1200;
 
@@ -46,13 +46,13 @@ async function insertHistory(rows: HistoryRow[]): Promise<void> {
     db
       .prepare(
         `INSERT INTO messages
-           (id, conversation_id, sender_id, message_type, version, is_unsent, created_at,
+           (id, chat_id, sender_id, message_type, version, is_unsent, created_at,
             read_at, delivered_at, expires_at)
          VALUES (?, ?, ?, 'signal', 1, 0, ?, ?, ?, ?)`,
       )
       .bind(
         row.id,
-        CONVERSATION,
+        CHAT,
         row.senderId,
         row.createdAt,
         row.readAt ?? null,
@@ -66,7 +66,7 @@ async function insertHistory(rows: HistoryRow[]): Promise<void> {
 }
 
 /** `history` already-read messages plus `unread` peer messages at the tail. */
-async function seedConversationHistory(
+async function seedChatHistory(
   unread: number,
   history = HISTORY,
 ): Promise<{ unreadIds: string[]; ownUnreadId: string | null }> {
@@ -95,23 +95,23 @@ async function seedConversationHistory(
   await db.batch([
     db
       .prepare(
-        `UPDATE conversations SET last_message_at = ?, last_message_sender_id = ? WHERE id = ?`,
+        `UPDATE chats SET last_message_at = ?, last_message_sender_id = ? WHERE id = ?`,
       )
       .bind(
         history + unread + (unread > 0 ? 1 : 0),
         unread > 0 ? ALICE : BOB,
-        CONVERSATION,
+        CHAT,
       ),
     db
       .prepare(
-        `UPDATE conversation_user_state SET unread_count = ? WHERE conversation_id = ? AND user_id = ?`,
+        `UPDATE chat_user_state SET unread_count = ? WHERE chat_id = ? AND user_id = ?`,
       )
-      .bind(unread, CONVERSATION, ALICE),
+      .bind(unread, CHAT, ALICE),
     db
       .prepare(
-        `UPDATE conversation_user_state SET unread_count = ? WHERE conversation_id = ? AND user_id = ?`,
+        `UPDATE chat_user_state SET unread_count = ? WHERE chat_id = ? AND user_id = ?`,
       )
-      .bind(unread, CONVERSATION, BOB),
+      .bind(unread, CHAT, BOB),
   ]);
   return { unreadIds, ownUnreadId };
 }
@@ -133,8 +133,8 @@ async function api(
   );
 }
 
-async function readConversation(userId = ALICE): Promise<Response> {
-  return api('POST', `/api/conversations/${CONVERSATION}/read`, { userId, body: {} });
+async function readChat(userId = ALICE): Promise<Response> {
+  return api('POST', `/api/chats/${CHAT}/read`, { userId, body: {} });
 }
 
 async function readState(
@@ -143,9 +143,9 @@ async function readState(
   const row = await db
     .prepare(
       `SELECT unread_count, last_read_at, peer_seen_at
-       FROM conversation_user_state WHERE conversation_id = ? AND user_id = ?`,
+       FROM chat_user_state WHERE chat_id = ? AND user_id = ?`,
     )
-    .bind(CONVERSATION, userId)
+    .bind(CHAT, userId)
     .first<{ unread_count: number; last_read_at: number | null; peer_seen_at: number | null }>();
   expect(row).toBeTruthy();
   return row!;
@@ -168,17 +168,17 @@ beforeEach(async () => {
   await resetDatabase();
   await seedUser(ALICE);
   await seedUser(BOB);
-  aliceDevice = await seedConversationKeyDevice(ALICE, 'install-alice');
-  bobDevice = await seedConversationKeyDevice(BOB, 'install-bob');
-  await seedConversation(CONVERSATION, ALICE, BOB);
-  await seedConversationKeyEpoch(CONVERSATION, 1, aliceDevice, [aliceDevice, bobDevice]);
+  aliceDevice = await seedChatKeyDevice(ALICE, 'install-alice');
+  bobDevice = await seedChatKeyDevice(BOB, 'install-bob');
+  await seedChat(CHAT, ALICE, BOB);
+  await seedChatKeyEpoch(CHAT, 1, aliceDevice, [aliceDevice, bobDevice]);
 });
 
 describe('read receipts over a large message history', () => {
   it('marks only unread peer messages read and keeps receipts + counters consistent', async () => {
-    const { unreadIds, ownUnreadId } = await seedConversationHistory(3);
+    const { unreadIds, ownUnreadId } = await seedChatHistory(3);
 
-    const response = await readConversation();
+    const response = await readChat();
     expect(response.status).toBe(200);
     const body = (await response.json()) as { read: boolean; readAt: number };
     expect(body.read).toBe(true);
@@ -203,31 +203,31 @@ describe('read receipts over a large message history', () => {
   });
 
   it('applies read state per account so a second device sees the same receipts', async () => {
-    const { unreadIds } = await seedConversationHistory(1);
-    await seedConversationKeyDevice(ALICE, 'install-alice-second');
+    const { unreadIds } = await seedChatHistory(1);
+    await seedChatKeyDevice(ALICE, 'install-alice-second');
 
-    const { readAt } = (await (await readConversation()).json()) as { readAt: number };
+    const { readAt } = (await (await readChat()).json()) as { readAt: number };
 
-    const detail = await api('GET', `/api/conversations/${CONVERSATION}`);
+    const detail = await api('GET', `/api/chats/${CHAT}`);
     expect(await detail.json()).toMatchObject({ unreadCount: 0, peerSeenAt: null });
 
-    const history = await api('GET', `/api/conversations/${CONVERSATION}/messages?limit=5`, {
+    const history = await api('GET', `/api/chats/${CHAT}/messages?limit=5`, {
       installation: 'install-alice-second',
     });
     const messages = (await history.json()) as Array<{ id: string; readAt: number | null }>;
     const unreadMessage = messages.find((message) => message.id === unreadIds[0]);
     expect(unreadMessage?.readAt).toBe(readAt);
 
-    const bobDetail = await api('GET', `/api/conversations/${CONVERSATION}`, { userId: BOB });
+    const bobDetail = await api('GET', `/api/chats/${CHAT}`, { userId: BOB });
     expect(await bobDetail.json()).toMatchObject({ peerSeenAt: readAt });
   });
 
   it('is idempotent for repeated read requests and does not re-stamp receipts', async () => {
-    const { unreadIds } = await seedConversationHistory(2);
+    const { unreadIds } = await seedChatHistory(2);
 
-    const first = (await (await readConversation()).json()) as { readAt: number };
+    const first = (await (await readChat()).json()) as { readAt: number };
     const afterFirst = await readState(ALICE);
-    const second = (await (await readConversation()).json()) as { read: boolean; readAt: number };
+    const second = (await (await readChat()).json()) as { read: boolean; readAt: number };
     const afterSecond = await readState(ALICE);
 
     expect(second.read).toBe(true);
@@ -238,30 +238,30 @@ describe('read receipts over a large message history', () => {
     for (const row of receipts) expect(row.read_at).toBe(first.readAt);
   });
 
-  it('treats a conversation with no unread messages as read and repairs a drifted counter', async () => {
-    await seedConversationHistory(0);
+  it('treats a chat with no unread messages as read and repairs a drifted counter', async () => {
+    await seedChatHistory(0);
     await db
       .prepare(
-        `UPDATE conversation_user_state SET unread_count = 7 WHERE conversation_id = ? AND user_id = ?`,
+        `UPDATE chat_user_state SET unread_count = 7 WHERE chat_id = ? AND user_id = ?`,
       )
-      .bind(CONVERSATION, ALICE)
+      .bind(CHAT, ALICE)
       .run();
 
     const before = await db
       .prepare(
-        `SELECT MAX(read_at) AS read_at FROM messages WHERE conversation_id = ?`,
+        `SELECT MAX(read_at) AS read_at FROM messages WHERE chat_id = ?`,
       )
-      .bind(CONVERSATION)
+      .bind(CHAT)
       .first<{ read_at: number | null }>();
 
-    const response = await readConversation();
+    const response = await readChat();
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ read: true });
 
     expect((await readState(ALICE)).unread_count).toBe(0);
     const after = await db
-      .prepare(`SELECT MAX(read_at) AS read_at FROM messages WHERE conversation_id = ?`)
-      .bind(CONVERSATION)
+      .prepare(`SELECT MAX(read_at) AS read_at FROM messages WHERE chat_id = ?`)
+      .bind(CHAT)
       .first<{ read_at: number | null }>();
     expect(after?.read_at).toBe(before?.read_at ?? null);
     expect(await countRows('SELECT COUNT(*) AS n FROM messages WHERE read_at IS NULL')).toBe(0);
@@ -269,12 +269,12 @@ describe('read receipts over a large message history', () => {
 
   it('arms disappearing messages only for the messages it newly read', async () => {
     await db
-      .prepare('UPDATE conversations SET disappearing_timer = 600 WHERE id = ?')
-      .bind(CONVERSATION)
+      .prepare('UPDATE chats SET disappearing_timer = 600 WHERE id = ?')
+      .bind(CHAT)
       .run();
-    const { unreadIds } = await seedConversationHistory(2);
+    const { unreadIds } = await seedChatHistory(2);
 
-    const { readAt } = (await (await readConversation()).json()) as { readAt: number };
+    const { readAt } = (await (await readChat()).json()) as { readAt: number };
     const receipts = await messageReceipts(unreadIds);
     for (const row of receipts) {
       expect(row.read_at).toBe(readAt);
@@ -290,12 +290,12 @@ describe('read receipts over a large message history', () => {
 
   it('deletes on read when the disappearing timer is -1 and clears the counter once', async () => {
     await db
-      .prepare('UPDATE conversations SET disappearing_timer = -1 WHERE id = ?')
-      .bind(CONVERSATION)
+      .prepare('UPDATE chats SET disappearing_timer = -1 WHERE id = ?')
+      .bind(CHAT)
       .run();
-    const { unreadIds } = await seedConversationHistory(2);
+    const { unreadIds } = await seedChatHistory(2);
 
-    await readConversation();
+    await readChat();
 
     expect(await countRows('SELECT COUNT(*) AS n FROM messages WHERE read_at IS NULL')).toBe(1);
     for (const id of unreadIds) {
@@ -311,66 +311,66 @@ describe('read receipts over a large message history', () => {
 
 describe('read receipt query plan and rows read', () => {
   it('uses one index seek and scans only the unread set', async () => {
-    await seedConversationHistory(3);
+    await seedChatHistory(3);
 
     const plan = await db
       .prepare(
         `EXPLAIN QUERY PLAN
          UPDATE messages
          SET delivered_at = COALESCE(delivered_at, 1), read_at = 1
-         WHERE conversation_id = ? AND sender_id = ? AND is_unsent = 0 AND read_at IS NULL
+         WHERE chat_id = ? AND sender_id = ? AND is_unsent = 0 AND read_at IS NULL
          RETURNING id`,
       )
-      .bind(CONVERSATION, BOB)
+      .bind(CHAT, BOB)
       .all<{ detail: string }>();
     const detail = (plan.results ?? []).map((row) => row.detail).join('\n');
 
     expect(detail).toContain('idx_messages_conv_sender_read');
-    expect(detail).toMatch(/conversation_id=\?/);
+    expect(detail).toMatch(/chat_id=\?/);
     expect(detail).toMatch(/sender_id=\?/);
     expect(detail).toMatch(/read_at=\?/);
     expect(detail).not.toMatch(/\bSCAN\b/);
   });
 
   it('reads rows on the order of the unread count, not the history length', async () => {
-    await seedConversationHistory(3);
+    await seedChatHistory(3);
 
     const unreadUpdate = await db
       .prepare(
         `UPDATE messages
          SET delivered_at = COALESCE(delivered_at, 9), read_at = 9
-         WHERE conversation_id = ? AND sender_id = ? AND is_unsent = 0 AND read_at IS NULL
+         WHERE chat_id = ? AND sender_id = ? AND is_unsent = 0 AND read_at IS NULL
          RETURNING id`,
       )
-      .bind(CONVERSATION, BOB)
+      .bind(CHAT, BOB)
       .all<{ id: string }>();
 
     expect(unreadUpdate.results?.length).toBe(3);
     expect(unreadUpdate.meta.rows_read).toBeLessThanOrEqual(20);
 
     // The previous predicate shape (`sender_id != ?`) degrades to a range scan
-    // over the whole conversation even when almost everything is read.
+    // over the whole chat even when almost everything is read.
     const previousShape = await db
       .prepare(
         `SELECT id FROM messages
-         WHERE conversation_id = ? AND sender_id != ? AND is_unsent = 0 AND read_at IS NULL`,
+         WHERE chat_id = ? AND sender_id != ? AND is_unsent = 0 AND read_at IS NULL`,
       )
-      .bind(CONVERSATION, ALICE)
+      .bind(CHAT, ALICE)
       .all<{ id: string }>();
     expect(previousShape.meta.rows_read).toBeGreaterThan(HISTORY);
   });
 
-  it('returns no rows and reads nothing when the conversation has no unread messages', async () => {
-    await seedConversationHistory(0);
+  it('returns no rows and reads nothing when the chat has no unread messages', async () => {
+    await seedChatHistory(0);
 
     const result = await db
       .prepare(
         `UPDATE messages
          SET delivered_at = COALESCE(delivered_at, 9), read_at = 9
-         WHERE conversation_id = ? AND sender_id = ? AND is_unsent = 0 AND read_at IS NULL
+         WHERE chat_id = ? AND sender_id = ? AND is_unsent = 0 AND read_at IS NULL
          RETURNING id`,
       )
-      .bind(CONVERSATION, BOB)
+      .bind(CHAT, BOB)
       .all<{ id: string }>();
 
     expect(result.results).toEqual([]);
@@ -380,7 +380,7 @@ describe('read receipt query plan and rows read', () => {
 
 describe('deletion and expiration over a large message history', () => {
   it('decrements unread state and re-derives the last message without scanning history', async () => {
-    const { unreadIds } = await seedConversationHistory(3);
+    const { unreadIds } = await seedChatHistory(3);
 
     const idsPayload = JSON.stringify([unreadIds[2]]);
     const impactPlan = await db
@@ -391,10 +391,10 @@ describe('deletion and expiration over a large message history', () => {
                 SUM(CASE WHEN m.read_at IS NOT NULL THEN 1 ELSE 0 END) AS read_deleted
          FROM json_each(?) ids
          CROSS JOIN messages m
-         WHERE m.id = ids.value AND m.conversation_id = ? AND m.is_unsent = 0
+         WHERE m.id = ids.value AND m.chat_id = ? AND m.is_unsent = 0
          GROUP BY m.sender_id`,
       )
-      .bind(idsPayload, CONVERSATION)
+      .bind(idsPayload, CHAT)
       .all<{ detail: string }>();
     const impactDetail = (impactPlan.results ?? []).map((row) => row.detail).join('\n');
     expect(impactDetail).toContain('sqlite_autoindex_messages_1');
@@ -407,35 +407,35 @@ describe('deletion and expiration over a large message history', () => {
                 SUM(CASE WHEN m.read_at IS NOT NULL THEN 1 ELSE 0 END) AS read_deleted
          FROM json_each(?) ids
          CROSS JOIN messages m
-         WHERE m.id = ids.value AND m.conversation_id = ? AND m.is_unsent = 0
+         WHERE m.id = ids.value AND m.chat_id = ? AND m.is_unsent = 0
          GROUP BY m.sender_id`,
       )
-      .bind(idsPayload, CONVERSATION)
+      .bind(idsPayload, CHAT)
       .all<{ sender_id: string; unread_deleted: number; read_deleted: number }>();
     expect(impact.meta.rows_read).toBeLessThanOrEqual(10);
     expect(impact.results).toEqual([{ sender_id: BOB, unread_deleted: 1, read_deleted: 0 }]);
 
     const unsend = await api(
       'DELETE',
-      `/api/conversations/${CONVERSATION}/messages/${unreadIds[2]}`,
+      `/api/chats/${CHAT}/messages/${unreadIds[2]}`,
       { userId: BOB },
     );
     expect(unsend.status).toBe(200);
 
     expect((await readState(ALICE)).unread_count).toBe(2);
-    const conversation = await db
-      .prepare('SELECT last_message_at, last_message_sender_id FROM conversations WHERE id = ?')
-      .bind(CONVERSATION)
+    const chat = await db
+      .prepare('SELECT last_message_at, last_message_sender_id FROM chats WHERE id = ?')
+      .bind(CHAT)
       .first<{ last_message_at: number | null; last_message_sender_id: string | null }>();
     // The reader's own message is now the newest surviving message.
-    expect(conversation).toEqual({
+    expect(chat).toEqual({
       last_message_at: HISTORY + 4,
       last_message_sender_id: ALICE,
     });
   });
 
   it('keeps unread counts consistent when an unread message expires', async () => {
-    const { unreadIds } = await seedConversationHistory(2);
+    const { unreadIds } = await seedChatHistory(2);
     const nowSeconds = Math.floor(Date.now() / 1000);
     await db
       .prepare('UPDATE messages SET expires_at = ? WHERE id = ?')
@@ -455,12 +455,12 @@ describe('deletion and expiration over a large message history', () => {
     expect(await countRows('SELECT COUNT(*) AS n FROM messages WHERE id = ?', unreadIds[1])).toBe(1);
     expect((await readState(ALICE)).unread_count).toBe(1);
     expect(
-      await countRows('SELECT COUNT(*) AS n FROM conversation_user_state WHERE conversation_id = ?', CONVERSATION),
+      await countRows('SELECT COUNT(*) AS n FROM chat_user_state WHERE chat_id = ?', CHAT),
     ).toBe(2);
   });
 
-  it('validates delete-for-me against a large history without a conversation scan', async () => {
-    const { unreadIds } = await seedConversationHistory(2);
+  it('validates delete-for-me against a large history without a chat scan', async () => {
+    const { unreadIds } = await seedChatHistory(2);
     const payload = [unreadIds[0], historyId(5)];
 
     const lookup = await db
@@ -468,16 +468,16 @@ describe('deletion and expiration over a large message history', () => {
         `SELECT m.id AS id
          FROM json_each(?) ids
          CROSS JOIN messages m
-         WHERE m.id = ids.value AND m.conversation_id = ?`,
+         WHERE m.id = ids.value AND m.chat_id = ?`,
       )
-      .bind(JSON.stringify(payload), CONVERSATION)
+      .bind(JSON.stringify(payload), CHAT)
       .all<{ id: string }>();
     expect(lookup.results?.length).toBe(2);
     expect(lookup.meta.rows_read).toBeLessThanOrEqual(10);
 
     const response = await api(
       'POST',
-      `/api/conversations/${CONVERSATION}/messages/delete-for-me`,
+      `/api/chats/${CHAT}/messages/delete-for-me`,
       { body: { messageIds: payload } },
     );
     expect(response.status).toBe(200);
@@ -485,7 +485,7 @@ describe('deletion and expiration over a large message history', () => {
 
     const missing = await api(
       'POST',
-      `/api/conversations/${CONVERSATION}/messages/delete-for-me`,
+      `/api/chats/${CHAT}/messages/delete-for-me`,
       {
         body: {
           messageIds: [unreadIds[1], '33333333-3333-4333-8333-333333333333'],

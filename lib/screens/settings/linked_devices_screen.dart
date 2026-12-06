@@ -11,7 +11,7 @@ import 'package:hugeicons/hugeicons.dart';
 
 /// Lists every installation registered to the account and exposes the
 /// pairing entry points. Keys are provisioned per device, so a device that is
-/// not listed here cannot read conversation-key messages.
+/// not listed here cannot read chat-key messages.
 class LinkedDevicesScreen extends ConsumerStatefulWidget {
   const LinkedDevicesScreen({super.key});
 
@@ -49,12 +49,12 @@ class _LinkedDevicesScreenState extends ConsumerState<LinkedDevicesScreen> {
     });
 
     try {
-      final store = ref.read(localConversationKeyStoreProvider);
+      final store = ref.read(localChatKeyStoreProvider);
       // Resolve/register this installation so its row can be labelled. On an
       // unpaired installation this throws pairing_required, which is expected.
       try {
         await ref
-            .read(conversationCryptoProvider)
+            .read(chatCryptoProvider)
             .ensureDeviceRegistered(userId: user.id);
       } catch (_) {}
       final currentDeviceId = await store.readDeviceId(user.id);
@@ -98,7 +98,7 @@ class _LinkedDevicesScreenState extends ConsumerState<LinkedDevicesScreen> {
       context,
       title: 'Revoke device?',
       message:
-          'The device is signed out immediately. Every conversation rotates '
+          'The device is signed out immediately. Every chat rotates '
           'to a new key that the revoked device cannot read.',
       confirmLabel: 'Revoke',
       cancelLabel: 'Cancel',
@@ -149,9 +149,9 @@ class _LinkedDevicesScreenState extends ConsumerState<LinkedDevicesScreen> {
                 child: Text(
                   username == null
                       ? 'Each linked device holds its own copy of your '
-                          'conversation keys.'
+                          'chat keys.'
                       : 'Devices linked to $username each hold their own copy '
-                          'of your conversation keys.',
+                          'of your chat keys.',
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                     height: 1.4,
@@ -227,7 +227,7 @@ class _LinkedDevicesScreenState extends ConsumerState<LinkedDevicesScreen> {
                     Expanded(
                       child: Text(
                         'Pairing is approved on a device you already trust. '
-                        'Flexiyo never sends plaintext conversation keys to '
+                        'Flexiyo never sends plaintext chat keys to '
                         'the server.',
                         style: TextStyle(fontSize: 12, height: 1.4),
                       ),
@@ -261,7 +261,7 @@ class _DeviceTile extends StatelessWidget {
     final theme = Theme.of(context);
     final subtitle = <String>[
       current ? 'This device' : _statusLabel(device),
-      'Conversation key',
+      'Chat key',
       if (device.lastSeenAt != null) _relativeTime(device.lastSeenAt!),
     ].join(' • ');
 

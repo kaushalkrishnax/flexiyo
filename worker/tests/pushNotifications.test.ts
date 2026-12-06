@@ -6,9 +6,9 @@ import {
   resetDatabase,
   roomStub,
   seedBlock,
-  seedConversation,
-  seedConversationKeyDevice,
-  seedConversationKeyEpoch,
+  seedChat,
+  seedChatKeyDevice,
+  seedChatKeyEpoch,
   seedPushToken,
   seedUser,
   tokenFor,
@@ -16,7 +16,7 @@ import {
 
 const ALICE = 'a1a1a1a1-a1a1-4a1a-8a1a-a1a1a1a1a1a1';
 const BOB = 'b2b2b2b2-b2b2-4b2b-8b2b-b2b2b2b2b2b2';
-const CONVERSATION = 'c3c3c3c3-c3c3-4c3c-8c3c-c3c3c3c3c3c3';
+const CHAT = 'c3c3c3c3-c3c3-4c3c-8c3c-c3c3c3c3c3c3';
 const MSG_ID = '11111111-1111-4111-8111-111111111111';
 const NONCE = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
 const TAG = 'AAAAAAAAAAAAAAAAAAAAAA==';
@@ -29,10 +29,10 @@ beforeEach(async () => {
   await resetDatabase();
   await seedUser(ALICE);
   await seedUser(BOB);
-  aliceDevice = await seedConversationKeyDevice(ALICE, 'install-alice');
-  bobDevice = await seedConversationKeyDevice(BOB, 'install-bob');
-  await seedConversation(CONVERSATION, ALICE, BOB);
-  await seedConversationKeyEpoch(CONVERSATION, 1, aliceDevice, [aliceDevice, bobDevice]);
+  aliceDevice = await seedChatKeyDevice(ALICE, 'install-alice');
+  bobDevice = await seedChatKeyDevice(BOB, 'install-bob');
+  await seedChat(CHAT, ALICE, BOB);
+  await seedChatKeyEpoch(CHAT, 1, aliceDevice, [aliceDevice, bobDevice]);
 });
 
 afterEach(() => {
@@ -75,7 +75,7 @@ function message(
     type: 'send_message',
     requestId: 'req-1',
     id,
-    conversationId: CONVERSATION,
+    chatId: CHAT,
     recipientId: BOB,
     encryptionVersion: 2,
     ciphertext: CIPHERTEXT,
@@ -89,7 +89,7 @@ function message(
 async function sendViaSocket(
   frame: Record<string, unknown>,
 ): Promise<Array<Record<string, unknown>>> {
-  return runInDurableObject(roomStub(CONVERSATION), async (instance) => {
+  return runInDurableObject(roomStub(CHAT), async (instance) => {
     const frames: string[] = [];
     const ws = {
       readyState: 1,
@@ -135,7 +135,7 @@ describe('WebSocket message push notifications', () => {
     const event = await inbox.next((frame) => frame.type === 'inbox_message');
     expect(event).toMatchObject({
       type: 'inbox_message',
-      conversationId: CONVERSATION,
+      chatId: CHAT,
       senderId: ALICE,
       isIncoming: true,
     });
@@ -152,7 +152,7 @@ describe('WebSocket message push notifications', () => {
     expect(calls.map((call) => call.token)).toEqual(['bob-tok']);
   });
 
-  it('does not notify restricted (blocked) conversations', async () => {
+  it('does not notify restricted (blocked) chats', async () => {
     await seedBlock(BOB, ALICE);
     await seedPushToken(BOB, 'bob-tok');
     const calls = stubFcm();
@@ -197,7 +197,7 @@ describe('WebSocket message push notifications', () => {
     const calls = stubFcm();
 
     const response = await SELF.fetch(
-      new Request(`https://example.com/api/conversations/${CONVERSATION}/messages`, {
+      new Request(`https://example.com/api/chats/${CHAT}/messages`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

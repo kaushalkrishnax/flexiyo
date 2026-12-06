@@ -5,11 +5,11 @@ import { authMiddleware } from '../middleware/auth.js';
 import { isActiveV2Device, resolveRequestDevice } from '../middleware/device.js';
 import { generateId } from '../utils/crypto.js';
 import { readJsonBody } from '../utils/http.js';
-import { getConversationForMember } from './conversations.js';
+import { getChatForMember } from './conversations.js';
 import { validateKeyEnvelope } from '../services/conversationKeys.js';
 import { getSqlDb, type SqlDatabase } from '../database/turso.js';
 
-export const keysRouter = Router({ base: '/api/conversations' });
+export const keysRouter = Router({ base: '/api/chats' });
 
 const envelopeSchema = z.object({
   recipientDeviceId: z.number().int().positive(),
@@ -72,20 +72,20 @@ keysRouter.get(
     const userId = (request as unknown as AuthenticatedRequest).user.sub;
     const { id } = request.params as { id: string };
     const db = getSqlDb(env, request as unknown as Request);
-    const conversation = await getConversationForMember(id, userId, db);
-    if (!conversation) return json({ error: 'Conversation not found' }, 404);
+    const chat = await getChatForMember(id, userId, db);
+    if (!chat) return json({ error: 'Chat not found' }, 404);
 
     const rows = await db.prepare(
       `SELECT epoch, created_by_device_id, created_at
-       FROM conversation_key_epochs WHERE conversation_id = ? ORDER BY epoch ASC`,
+       FROM chat_key_epochs WHERE chat_id = ? ORDER BY epoch ASC`,
     )
       .bind(id)
       .all<{ epoch: number; created_by_device_id: number | null; created_at: number }>();
 
     return json({
-      conversationId: id,
-      currentEpoch: conversation.key_epoch,
-      keyRotationRequired: conversation.key_rotation_required === 1,
+      chatId: id,
+      currentEpoch: chat.key_epoch,
+      keyRotationRequired: chat.key_rotation_required === 1,
       epochs: rows.results ?? [],
     });
   },
@@ -98,15 +98,15 @@ keysRouter.post(
     const userId = (request as unknown as AuthenticatedRequest).user.sub;
     const { id } = request.params as { id: string };
     const db = getSqlDb(env, request as unknown as Request);
-    const conversation = await getConversationForMember(id, userId, db);
-    if (!conversation) return json({ error: 'Conversation not found' }, 404);
-    if (conversation.request_status === 'rejected') {
-      return json({ error: 'Conversation is closed' }, 403);
+    const chat = await getChatForMember(id, userId, db);
+    if (!chat) return json({ error: 'Chat not found' }, 404);
+    if (chat.request_status === 'rejected') {
+      return json({ error: 'Chat is closed' }, 403);
     }
 
     const device = await resolveRequestDevice(request, env, userId);
     if (!isActiveV2Device(device)) {
-      return json({ error: 'An active conversation-key device is required' }, 403);
+      return json({ error: 'An active chat-key device is required' }, 403);
     }
 
     const bodyResult = await readJsonBody(request);
@@ -119,18 +119,18 @@ keysRouter.post(
     const parsedEnvelopes = parseEnvelopes(parsed.data.envelopes);
     if (!parsedEnvelopes.ok) return json({ error: parsedEnvelopes.error }, 400);
 
-    if (parsed.data.epoch !== conversation.key_epoch + 1) {
+    if (parsed.data.epoch !== chat.key_epoch + 1) {
       return json(
         {
           error: 'epoch_conflict',
-          currentEpoch: conversation.key_epoch,
+          currentEpoch: chat.key_epoch,
         },
         409,
       );
     }
 
     const peerId =
-      conversation.user_a_id === userId ? conversation.user_b_id : conversation.user_a_id;
+      chat.user_a_id === userId ? chat.user_b_id : chat.user_a_id;
     const participantDeviceCounts = await db.prepare(
       `SELECT
          (SELECT COUNT(*) FROM user_sessions
@@ -163,27 +163,27 @@ keysRouter.post(
     const now = Math.floor(Date.now() / 1000);
     const statements = [
       db.prepare(
-        `UPDATE conversations
+        `UPDATE chats
          SET key_epoch = ?, key_rotation_required = 0
          WHERE id = ? AND key_epoch = ?`,
-      ).bind(parsed.data.epoch, id, conversation.key_epoch),
+      ).bind(parsed.data.epoch, id, chat.key_epoch),
       db.prepare(
-        `INSERT INTO conversation_key_epochs
-           (conversation_id, epoch, created_by_device_id, created_at)
+        `INSERT INTO chat_key_epochs
+           (chat_id, epoch, created_by_device_id, created_at)
          SELECT ?, ?, ?, ?
          WHERE EXISTS (
-           SELECT 1 FROM conversations WHERE id = ? AND key_epoch = ?
+           SELECT 1 FROM chats WHERE id = ? AND key_epoch = ?
          )`,
       ).bind(id, parsed.data.epoch, device.id, now, id, parsed.data.epoch),
       ...parsedEnvelopes.rows.map((envelope) =>
         db.prepare(
           `INSERT INTO device_key_envelopes
-             (id, conversation_id, epoch, recipient_device_id, sender_device_id,
+             (id, chat_id, epoch, recipient_device_id, sender_device_id,
               ephemeral_public_key, nonce, ciphertext, mac, created_at)
            SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
            WHERE EXISTS (
-             SELECT 1 FROM conversation_key_epochs
-             WHERE conversation_id = ? AND epoch = ?
+             SELECT 1 FROM chat_key_epochs
+             WHERE chat_id = ? AND epoch = ?
            )`,
         ).bind(
           generateId(),
@@ -206,7 +206,7 @@ keysRouter.post(
       const results = await db.batch(statements);
       if ((results[0].meta.changes ?? 0) !== 1) {
         const current = await db.prepare(
-          'SELECT key_epoch FROM conversations WHERE id = ?',
+          'SELECT key_epoch FROM chats WHERE id = ?',
         )
           .bind(id)
           .first<{ key_epoch: number }>();
@@ -214,7 +214,7 @@ keysRouter.post(
       }
     } catch {
       const current = await db.prepare(
-        'SELECT key_epoch FROM conversations WHERE id = ?',
+        'SELECT key_epoch FROM chats WHERE id = ?',
       )
         .bind(id)
         .first<{ key_epoch: number }>();
@@ -223,7 +223,7 @@ keysRouter.post(
 
     return json(
       {
-        conversationId: id,
+        chatId: id,
         epoch: parsed.data.epoch,
         envelopes: parsedEnvelopes.rows.length,
       },
@@ -239,12 +239,12 @@ keysRouter.post(
     const userId = (request as unknown as AuthenticatedRequest).user.sub;
     const { id } = request.params as { id: string };
     const db = getSqlDb(env, request as unknown as Request);
-    const conversation = await getConversationForMember(id, userId, db);
-    if (!conversation) return json({ error: 'Conversation not found' }, 404);
+    const chat = await getChatForMember(id, userId, db);
+    if (!chat) return json({ error: 'Chat not found' }, 404);
 
     const device = await resolveRequestDevice(request, env, userId);
     if (!isActiveV2Device(device)) {
-      return json({ error: 'An active conversation-key device is required' }, 403);
+      return json({ error: 'An active chat-key device is required' }, 403);
     }
 
     const bodyResult = await readJsonBody(request);
@@ -256,12 +256,12 @@ keysRouter.post(
     const parsedEnvelopes = parseEnvelopes(parsed.data.envelopes);
     if (!parsedEnvelopes.ok) return json({ error: parsedEnvelopes.error }, 400);
 
-    if (parsed.data.epoch > conversation.key_epoch || parsed.data.epoch <= 0) {
-      return json({ error: 'unknown_epoch', currentEpoch: conversation.key_epoch }, 409);
+    if (parsed.data.epoch > chat.key_epoch || parsed.data.epoch <= 0) {
+      return json({ error: 'unknown_epoch', currentEpoch: chat.key_epoch }, 409);
     }
 
     const epochExists = await db.prepare(
-      `SELECT 1 FROM conversation_key_epochs WHERE conversation_id = ? AND epoch = ?`,
+      `SELECT 1 FROM chat_key_epochs WHERE chat_id = ? AND epoch = ?`,
     )
       .bind(id, parsed.data.epoch)
       .first<{ 1: number }>();
@@ -285,10 +285,10 @@ keysRouter.post(
       parsedEnvelopes.rows.map((envelope) =>
         db.prepare(
           `INSERT INTO device_key_envelopes
-             (id, conversation_id, epoch, recipient_device_id, sender_device_id,
+             (id, chat_id, epoch, recipient_device_id, sender_device_id,
               ephemeral_public_key, nonce, ciphertext, mac, created_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-           ON CONFLICT(conversation_id, epoch, recipient_device_id) DO UPDATE SET
+           ON CONFLICT(chat_id, epoch, recipient_device_id) DO UPDATE SET
              sender_device_id = excluded.sender_device_id,
              ephemeral_public_key = excluded.ephemeral_public_key,
              nonce = excluded.nonce,
@@ -326,8 +326,8 @@ keysRouter.get(
     const userId = (request as unknown as AuthenticatedRequest).user.sub;
     const { id } = request.params as { id: string };
     const db = getSqlDb(env, request as unknown as Request);
-    const conversation = await getConversationForMember(id, userId, db);
-    if (!conversation) return json({ error: 'Conversation not found' }, 404);
+    const chat = await getChatForMember(id, userId, db);
+    if (!chat) return json({ error: 'Chat not found' }, 404);
 
     const device = await resolveRequestDevice(request, env, userId);
     if (!isActiveV2Device(device)) {
@@ -339,26 +339,26 @@ keysRouter.get(
     const rows =
       epoch == null
         ? await db.prepare(
-            `SELECT conversation_id, epoch, ephemeral_public_key, nonce, ciphertext, mac
+            `SELECT chat_id, epoch, ephemeral_public_key, nonce, ciphertext, mac
              FROM device_key_envelopes
-             WHERE conversation_id = ? AND recipient_device_id = ?
+             WHERE chat_id = ? AND recipient_device_id = ?
              ORDER BY epoch ASC`,
           )
             .bind(id, device.id)
             .all<Record<string, unknown>>()
         : await db.prepare(
-            `SELECT conversation_id, epoch, ephemeral_public_key, nonce, ciphertext, mac
+            `SELECT chat_id, epoch, ephemeral_public_key, nonce, ciphertext, mac
              FROM device_key_envelopes
-             WHERE conversation_id = ? AND recipient_device_id = ? AND epoch = ?`,
+             WHERE chat_id = ? AND recipient_device_id = ? AND epoch = ?`,
           )
             .bind(id, device.id, Number.isInteger(epoch) ? epoch : -1)
             .all<Record<string, unknown>>();
 
     return json({
-      conversationId: id,
-      currentEpoch: conversation.key_epoch,
+      chatId: id,
+      currentEpoch: chat.key_epoch,
       envelopes: (rows.results ?? []).map((row) => ({
-        conversationId: row.conversation_id,
+        chatId: row.chat_id,
         epoch: row.epoch,
         ephemeralPublicKey: row.ephemeral_public_key,
         nonce: row.nonce,

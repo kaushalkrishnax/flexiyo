@@ -4,15 +4,15 @@ import 'package:flexiyo/widgets/conversation/avatar.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
-/// Flat conversation list row with avatar, preview, timestamp, and unread badge.
+/// Flat chat list row with avatar, preview, timestamp, and unread badge.
 class ChatTile extends StatelessWidget {
   const ChatTile({
     super.key,
-    required this.conversation,
+    required this.chat,
     required this.onTap,
   });
 
-  final Conversation conversation;
+  final Chat chat;
   final VoidCallback onTap;
 
   /// Formats [dt] as a compact relative timestamp.
@@ -35,9 +35,9 @@ class ChatTile extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
 
-    final hasUnread = conversation.unreadCount > 0;
-    final preview = Message.formatPreview(conversation.lastMessagePreview);
-    final timestamp = conversation.lastMessageAt;
+    final hasUnread = chat.unreadCount > 0;
+    final preview = Message.formatPreview(chat.lastMessagePreview);
+    final timestamp = chat.lastMessageAt;
 
     return InkWell(
       onTap: onTap,
@@ -48,7 +48,7 @@ class ChatTile extends StatelessWidget {
           child: Row(
             children: [
               // Avatar
-              UserAvatar(username: conversation.otherUsername, radius: 26),
+              UserAvatar(username: chat.otherUsername, radius: 26),
               const SizedBox(width: 12),
 
               // Title and preview
@@ -59,7 +59,7 @@ class ChatTile extends StatelessWidget {
                   children: [
                     // Username
                     Text(
-                      conversation.otherUsername,
+                      chat.otherUsername,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: tt.bodyLarge?.copyWith(
@@ -71,11 +71,11 @@ class ChatTile extends StatelessWidget {
                     // Last message preview / message count
                     Text(
                       hasUnread
-                          ? (conversation.unreadCount >= 4
+                          ? (chat.unreadCount >= 4
                               ? '4+ new messages'
-                              : conversation.unreadCount == 3
+                              : chat.unreadCount == 3
                                   ? '3 new messages'
-                                  : conversation.unreadCount == 2
+                                  : chat.unreadCount == 2
                                       ? '2 new messages'
                                       : (preview != null &&
                                               preview != 'Encrypted message'
@@ -83,9 +83,9 @@ class ChatTile extends StatelessWidget {
                                           : 'Sent a message'))
                           : (preview != null && preview != 'Encrypted message'
                               ? preview
-                              : conversation.lastMessageAt != null
+                              : chat.lastMessageAt != null
                                   ? 'Sent a message'
-                                  : 'New conversation'),
+                                  : 'New chat'),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: tt.bodySmall?.copyWith(
@@ -127,9 +127,9 @@ class ChatTile extends StatelessWidget {
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: Text(
-                        conversation.unreadCount > 99
+                        chat.unreadCount > 99
                             ? '99+'
-                            : '${conversation.unreadCount}',
+                            : '${chat.unreadCount}',
                         textAlign: TextAlign.center,
                         style: tt.labelSmall?.copyWith(
                           color: cs.onPrimary,

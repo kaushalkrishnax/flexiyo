@@ -20,18 +20,18 @@ class PushService {
   static bool _foregroundListenerAttached = false;
   static bool _initialMessageChecked = false;
 
-  /// Invoked with the conversation id when the user taps a message
+  /// Invoked with the chat id when the user taps a message
   /// notification; the app shell owns the actual navigation.
-  static void Function(String conversationId)? onConversationOpened;
+  static void Function(String chatId)? onChatOpened;
 
   /// Invoked when a message push arrives while the app is in the foreground.
-  static void Function(String conversationId, String title, String body)?
+  static void Function(String chatId, String title, String body)?
       onForegroundMessage;
 
   static void _handleNotificationTap(RemoteMessage message) {
-    final conversationId = message.data['conversationId'];
-    if (conversationId is String && conversationId.isNotEmpty) {
-      onConversationOpened?.call(conversationId);
+    final chatId = message.data['chatId'];
+    if (chatId is String && chatId.isNotEmpty) {
+      onChatOpened?.call(chatId);
     }
   }
 
@@ -79,11 +79,11 @@ class PushService {
       if (!_foregroundListenerAttached) {
         _foregroundListenerAttached = true;
         FirebaseMessaging.onMessage.listen((message) {
-          final conversationId = message.data['conversationId'];
-          if (conversationId is! String || conversationId.isEmpty) return;
+          final chatId = message.data['chatId'];
+          if (chatId is! String || chatId.isEmpty) return;
           final title = message.notification?.title ?? 'New message';
           final body = message.notification?.body ?? 'Sent you a message';
-          onForegroundMessage?.call(conversationId, title, body);
+          onForegroundMessage?.call(chatId, title, body);
         });
       }
 

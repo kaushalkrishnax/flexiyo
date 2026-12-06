@@ -25,21 +25,21 @@ export async function cleanExpiredMessages(env: Env): Promise<void> {
 
   const expired = await db
     .prepare(
-      `SELECT id, conversation_id FROM messages
+      `SELECT id, chat_id FROM messages
        WHERE expires_at IS NOT NULL AND expires_at <= ?
        ORDER BY expires_at ASC
        LIMIT ?`,
     )
     .bind(now, MAX_EXPIRED_PER_RUN)
-    .all<{ id: string; conversation_id: string }>();
+    .all<{ id: string; chat_id: string }>();
 
-  const byConversation = new Map<string, string[]>();
+  const byChat = new Map<string, string[]>();
   for (const message of expired.results ?? []) {
-    const ids = byConversation.get(message.conversation_id) ?? [];
+    const ids = byChat.get(message.chat_id) ?? [];
     ids.push(message.id);
-    byConversation.set(message.conversation_id, ids);
+    byChat.set(message.chat_id, ids);
   }
-  for (const [conversationId, ids] of byConversation) {
-    await deleteMessages(env, conversationId, ids);
+  for (const [chatId, ids] of byChat) {
+    await deleteMessages(env, chatId, ids);
   }
 }

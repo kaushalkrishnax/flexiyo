@@ -5,6 +5,11 @@ class AppConstants {
   static const String productionApiUrl =
       'https://flexiyo.kaushalkrishnax.workers.dev';
 
+  static const String appBaseUrl = String.fromEnvironment(
+    'APP_BASE_URL',
+    defaultValue: 'https://flexiyo.pages.dev',
+  );
+
   /// Override via --dart-define=API_BASE_URL=http://localhost:8787 for local dev.
   static const String apiBaseUrl = String.fromEnvironment(
     'API_BASE_URL',

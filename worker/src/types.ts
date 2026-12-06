@@ -25,7 +25,7 @@ export type ViewPolicy = 'once' | 'twice' | 'unlimited';
 
 export interface MediaRow {
   id: string;
-  conversation_id: string;
+  chat_id: string;
   sender_id: string;
   kind: 'image' | 'voice';
   view_policy: ViewPolicy;
@@ -133,7 +133,7 @@ export interface PairingTokenRow {
   claimed_at: number | null;
 }
 
-export interface ConversationRow {
+export interface ChatRow {
   id: string;
   user_a_id: string;
   user_b_id: string;
@@ -147,8 +147,8 @@ export interface ConversationRow {
   key_rotation_required: number;
 }
 
-export interface ConversationUserStateRow {
-  conversation_id: string;
+export interface ChatUserStateRow {
+  chat_id: string;
   user_id: string;
   unread_count: number;
   last_read_at: number | null;
@@ -157,7 +157,7 @@ export interface ConversationUserStateRow {
 
 export interface MessageRow {
   id: string;
-  conversation_id: string;
+  chat_id: string;
   sender_id: string;
   sender_device_id?: number | null;
   message_type: string;
@@ -182,7 +182,7 @@ export interface MessageRow {
 export interface MessageReactionRow {
   id: string;
   message_id: string;
-  conversation_id: string;
+  chat_id: string;
   user_id: string;
   emoji: string;
   created_at: number;
@@ -206,7 +206,7 @@ export interface LoginBody {
   password: string;
 }
 
-export interface CreateConversationBody {
+export interface CreateChatBody {
   participantId: string;
 }
 
@@ -214,7 +214,7 @@ export interface DisappearingTimerBody {
   timer: 0 | 30 | 60 | 300 | 3600 | 86400 | 604800;
 }
 
-export interface ConversationKeyMessageBody {
+export interface ChatKeyMessageBody {
   id: string;
   encryptionVersion: 2;
   ciphertext: string;
@@ -226,7 +226,7 @@ export interface ConversationKeyMessageBody {
   replyToId?: string | null;
 }
 
-export interface ConversationKeyEditBody {
+export interface ChatKeyEditBody {
   encryptionVersion: 2;
   ciphertext: string;
   nonce: string;
@@ -270,7 +270,7 @@ export interface AuthResponse {
   };
 }
 
-export interface ConversationResponse {
+export interface ChatResponse {
   id: string;
   conversant: {
     id: string;
@@ -289,7 +289,7 @@ export interface ConversationResponse {
 
 export interface MessageResponse {
   id: string;
-  conversationId: string;
+  chatId: string;
   senderId: string;
   senderDeviceId: number | null;
   encryptedPayload: string | null;
@@ -315,7 +315,7 @@ export type DOEvent =
   | {
       type: 'new_message';
       messageId: string;
-      conversationId: string;
+      chatId: string;
       senderId: string;
       senderDeviceId: number | null;
       recipients: string[];
@@ -333,7 +333,7 @@ export type DOEvent =
   | {
       type: 'message_edited';
       messageId: string;
-      conversationId: string;
+      chatId: string;
       recipients: string[];
       encryptionVersion: 2;
       ciphertext: string;
@@ -347,11 +347,11 @@ export type DOEvent =
   | {
       type: 'message_deleted';
       messageId: string;
-      conversationId: string;
+      chatId: string;
     }
   | {
       type: 'message_reaction';
-      conversationId: string;
+      chatId: string;
       messageId: string;
       userId: string;
       emoji: string | null;
@@ -359,7 +359,7 @@ export type DOEvent =
     }
   | {
       type: 'inbox_message';
-      conversationId: string;
+      chatId: string;
       senderId: string;
       preview: string;
       lastMessageAt: number;
@@ -374,13 +374,13 @@ export type DOEvent =
     }
   | {
       type: 'messages_read';
-      conversationId: string;
+      chatId: string;
       readBy: string;
       readAt: number;
     }
   | {
       type: 'disappearing_timer_changed';
-      conversationId: string;
+      chatId: string;
       timer: number;
       changedBy: string;
     }
@@ -394,6 +394,6 @@ export type DOEvent =
     }
   | {
       type: 'request_accepted' | 'request_rejected';
-      conversationId: string;
+      chatId: string;
       changedBy: string;
     };

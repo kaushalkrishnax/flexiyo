@@ -40,7 +40,7 @@ class _RestrictedChatsScreenState extends ConsumerState<RestrictedChatsScreen> {
                   itemBuilder: (context, index) {
                     final conv = items[index];
                     return _StateChatTile(
-                      conversation: conv,
+                      chat: conv,
                       onTap: () =>
                           context.go('/chats/${conv.id}?browse=restricted'),
                     );
@@ -83,7 +83,7 @@ class _BlockedChatsScreenState extends ConsumerState<BlockedChatsScreen> {
                   itemBuilder: (context, index) {
                     final conv = items[index];
                     return _StateChatTile(
-                      conversation: conv,
+                      chat: conv,
                       onTap: () =>
                           context.go('/chats/${conv.id}?browse=blocked'),
                     );
@@ -94,22 +94,22 @@ class _BlockedChatsScreenState extends ConsumerState<BlockedChatsScreen> {
 }
 
 class _StateChatTile extends StatelessWidget {
-  const _StateChatTile({required this.conversation, required this.onTap});
+  const _StateChatTile({required this.chat, required this.onTap});
 
-  final Conversation conversation;
+  final Chat chat;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     return ListTile(
       onTap: onTap,
-      leading: UserAvatar(username: conversation.otherUsername, radius: 24),
+      leading: UserAvatar(username: chat.otherUsername, radius: 24),
       title: Text(
-        conversation.otherUsername,
+        chat.otherUsername,
         style: const TextStyle(fontWeight: FontWeight.w600),
       ),
       subtitle: Text(
-        conversation.lastMessagePreview ?? 'Encrypted message',
+        chat.lastMessagePreview ?? 'Encrypted message',
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),

@@ -21,7 +21,7 @@ class MessageRequestsScreen extends ConsumerStatefulWidget {
 }
 
 class _MessageRequestsScreenState extends ConsumerState<MessageRequestsScreen> {
-  List<Conversation> _requests = const [];
+  List<Chat> _requests = const [];
   final Set<String> _responding = {};
   bool _loading = true;
   bool _loadInFlight = false;
@@ -52,8 +52,8 @@ class _MessageRequestsScreenState extends ConsumerState<MessageRequestsScreen> {
       if (userId == null) throw StateError('Your account is still loading');
       final requests = await api.getMessageRequests();
 
-      final crypto = ref.read(conversationCryptoProvider);
-      final hydrated = <Conversation>[];
+      final crypto = ref.read(chatCryptoProvider);
+      final hydrated = <Chat>[];
 
       for (final request in requests) {
         var preview = 'Encrypted message';
@@ -67,7 +67,7 @@ class _MessageRequestsScreenState extends ConsumerState<MessageRequestsScreen> {
                 message.keyEpoch != null) {
               final plaintext = await crypto.decryptMessage(
                 userId: userId,
-                conversationId: request.id,
+                chatId: request.id,
                 messageId: message.id,
                 keyEpoch: message.keyEpoch!,
                 ciphertext: message.encryptedPayload!,
@@ -96,7 +96,7 @@ class _MessageRequestsScreenState extends ConsumerState<MessageRequestsScreen> {
     }
   }
 
-  Future<void> _respond(Conversation request, {required bool accept}) async {
+  Future<void> _respond(Chat request, {required bool accept}) async {
     setState(() => _responding.add(request.id));
     try {
       await ref.read(apiServiceProvider).respondToMessageRequest(
@@ -104,7 +104,7 @@ class _MessageRequestsScreenState extends ConsumerState<MessageRequestsScreen> {
             accept: accept,
           );
       if (accept) {
-        await ref.read(chatsProvider.notifier).upsertConversation(
+        await ref.read(chatsProvider.notifier).upsertChat(
               request.copyWith(requestStatus: 'accepted'),
             );
       }

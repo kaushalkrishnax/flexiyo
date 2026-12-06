@@ -6,15 +6,15 @@ import {
   countRows,
   db,
   resetDatabase,
-  seedConversation,
-  seedConversationKeyDevice,
+  seedChat,
+  seedChatKeyDevice,
   seedUser,
   testEnv,
 } from './support.js';
 
 const ALICE = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const BOB = 'bbbbbbbb-bbbb-4bbb-9bbb-bbbbbbbbbbbb';
-const CONVERSATION = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
+const CHAT = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
 const NONCE = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
 const TAG = 'AAAAAAAAAAAAAAAAAAAAAA==';
 const CIPHERTEXT = 'YWJj';
@@ -29,9 +29,9 @@ beforeEach(async () => {
   await resetDatabase();
   await seedUser(ALICE);
   await seedUser(BOB);
-  aliceDevice = await seedConversationKeyDevice(ALICE, 'install-alice');
-  await seedConversationKeyDevice(BOB, 'install-bob');
-  await seedConversation(CONVERSATION, ALICE, BOB);
+  aliceDevice = await seedChatKeyDevice(ALICE, 'install-alice');
+  await seedChatKeyDevice(BOB, 'install-bob');
+  await seedChat(CHAT, ALICE, BOB);
 });
 
 async function flush(statements: D1PreparedStatement[], size = 100): Promise<void> {
@@ -44,10 +44,10 @@ function mediaInsert(id: string, expiresAt: number): D1PreparedStatement {
   return db
     .prepare(
       `INSERT INTO media
-         (id, conversation_id, sender_id, kind, size, mime_type, r2_key, created_at, expires_at)
+         (id, chat_id, sender_id, kind, size, mime_type, r2_key, created_at, expires_at)
        VALUES (?, ?, ?, 'image', 10, 'image/png', ?, 0, ?)`,
     )
-    .bind(id, CONVERSATION, ALICE, `media/${id}`, expiresAt);
+    .bind(id, CHAT, ALICE, `media/${id}`, expiresAt);
 }
 
 function messageInsert(
@@ -58,11 +58,11 @@ function messageInsert(
   return db
     .prepare(
       `INSERT INTO messages
-         (id, conversation_id, sender_id, sender_device_id, message_type, version, is_unsent,
+         (id, chat_id, sender_id, sender_device_id, message_type, version, is_unsent,
           created_at, expires_at, ciphertext, nonce, auth_tag, key_epoch)
        VALUES (?, ?, ?, ?, 'signal', 1, 0, ?, ?, ?, ?, ?, 1)`,
     )
-    .bind(id, CONVERSATION, ALICE, aliceDevice, createdAt, expiresAt, CIPHERTEXT, NONCE, TAG);
+    .bind(id, CHAT, ALICE, aliceDevice, createdAt, expiresAt, CIPHERTEXT, NONCE, TAG);
 }
 
 async function setLastCleanup(timestamp: number): Promise<void> {
@@ -216,7 +216,7 @@ describe('cleanExpiredMessages', () => {
     expect(await countRows('SELECT COUNT(*) AS n FROM messages')).toBe(1);
   });
 
-  it('deletes expired messages and updates conversation state once the window elapsed', async () => {
+  it('deletes expired messages and updates chat state once the window elapsed', async () => {
     await setLastCleanup(now() - 61);
     const expired = crypto.randomUUID();
     const alive = crypto.randomUUID();
@@ -224,11 +224,11 @@ describe('cleanExpiredMessages', () => {
       messageInsert(alive, now() + 3_600, 100),
       messageInsert(expired, now() - 5, 200),
       db
-        .prepare('UPDATE conversations SET last_message_at = 200, last_message_sender_id = ? WHERE id = ?')
-        .bind(ALICE, CONVERSATION),
+        .prepare('UPDATE chats SET last_message_at = 200, last_message_sender_id = ? WHERE id = ?')
+        .bind(ALICE, CHAT),
       db
-        .prepare('UPDATE conversation_user_state SET unread_count = 2 WHERE conversation_id = ? AND user_id = ?')
-        .bind(CONVERSATION, BOB),
+        .prepare('UPDATE chat_user_state SET unread_count = 2 WHERE chat_id = ? AND user_id = ?')
+        .bind(CHAT, BOB),
     ]);
 
     await cleanExpiredMessages(testEnv);
@@ -237,14 +237,14 @@ describe('cleanExpiredMessages', () => {
     expect(await countRows('SELECT COUNT(*) AS n FROM messages WHERE id = ?', alive)).toBe(1);
 
     const conv = await db
-      .prepare('SELECT last_message_at, last_message_sender_id FROM conversations WHERE id = ?')
-      .bind(CONVERSATION)
+      .prepare('SELECT last_message_at, last_message_sender_id FROM chats WHERE id = ?')
+      .bind(CHAT)
       .first<{ last_message_at: number | null; last_message_sender_id: string | null }>();
     expect(conv).toEqual({ last_message_at: 100, last_message_sender_id: ALICE });
 
     const bobState = await db
-      .prepare('SELECT unread_count FROM conversation_user_state WHERE conversation_id = ? AND user_id = ?')
-      .bind(CONVERSATION, BOB)
+      .prepare('SELECT unread_count FROM chat_user_state WHERE chat_id = ? AND user_id = ?')
+      .bind(CHAT, BOB)
       .first<{ unread_count: number }>();
     expect(bobState?.unread_count).toBe(1);
 

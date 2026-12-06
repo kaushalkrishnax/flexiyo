@@ -320,7 +320,7 @@ describe('sendMessagePush policy', () => {
     await sendMessagePush(makeEnv(['tok'], account), {
       senderId: 'user-1',
       recipientId: 'user-2',
-      conversationId: 'conv',
+      chatId: 'conv',
       recipientHasActiveSocket: true,
     });
 
@@ -342,7 +342,7 @@ describe('sendMessagePush policy', () => {
     await sendMessagePush(makeEnv(['tok'], account), {
       senderId: 'user-1',
       recipientId: 'user-2',
-      conversationId: 'conv',
+      chatId: 'conv',
       recipientHasActiveSocket: false,
     });
 
@@ -357,7 +357,7 @@ describe('sendMessagePush policy', () => {
       title: 'sender-name',
       body: 'Sent you a message',
     });
-    expect(body.message.data).toEqual({ type: 'message', conversationId: 'conv' });
+    expect(body.message.data).toEqual({ type: 'message', chatId: 'conv' });
   });
 
   it('never throws when the underlying lookup fails', async () => {
@@ -374,7 +374,7 @@ describe('sendMessagePush policy', () => {
       sendMessagePush(brokenEnv, {
         senderId: 'user-1',
         recipientId: 'user-2',
-        conversationId: 'conv',
+        chatId: 'conv',
         recipientHasActiveSocket: false,
       }),
     ).resolves.toBeUndefined();

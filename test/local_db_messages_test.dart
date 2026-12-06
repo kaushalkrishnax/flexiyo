@@ -6,11 +6,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
-/// Shaped exactly like a row hydrated from `GET /api/conversations/:id/messages`,
+/// Shaped exactly like a row hydrated from `GET /api/chats/:id/messages`,
 /// which always carries the sender's device id.
 Message serverShapedMessage(String id) => Message(
       id: id,
-      conversationId: 'conv-1',
+      chatId: 'conv-1',
       senderId: 'user-a',
       senderDeviceId: 3,
       encryptedPayload: 'c2lnbmFsLWNpcGhlcnRleHQ=',
@@ -27,7 +27,7 @@ Message serverShapedMessage(String id) => Message(
 const _v7MessagesSchema = '''
   CREATE TABLE messages (
     id TEXT PRIMARY KEY,
-    conversation_id TEXT NOT NULL,
+    chat_id TEXT NOT NULL,
     sender_id TEXT NOT NULL,
     encrypted_payload TEXT,
     decrypted_text TEXT,
@@ -46,8 +46,8 @@ const _v7MessagesSchema = '''
   );
 ''';
 
-const _v7ConversationsSchema = '''
-  CREATE TABLE conversations (
+const _v7ChatsSchema = '''
+  CREATE TABLE chats (
     id TEXT PRIMARY KEY,
     other_user_id TEXT NOT NULL,
     other_username TEXT NOT NULL,
@@ -59,10 +59,10 @@ const _v7ConversationsSchema = '''
   );
 ''';
 
-const _v7ConversationSettingsSchema = '''
-  CREATE TABLE conversation_settings (
+const _v7ChatSettingsSchema = '''
+  CREATE TABLE chat_settings (
     id TEXT PRIMARY KEY,
-    conversation_id TEXT NOT NULL,
+    chat_id TEXT NOT NULL,
     is_restricted INTEGER NOT NULL DEFAULT 0,
     is_deleted INTEGER NOT NULL DEFAULT 0,
     is_muted INTEGER NOT NULL DEFAULT 0,
@@ -113,8 +113,8 @@ void main() {
         version: 7,
         onCreate: (db, version) async {
           await db.execute(_v7MessagesSchema);
-          await db.execute(_v7ConversationsSchema);
-          await db.execute(_v7ConversationSettingsSchema);
+          await db.execute(_v7ChatsSchema);
+          await db.execute(_v7ChatSettingsSchema);
           await db.execute('''
             CREATE TABLE signal_sessions (
               id TEXT PRIMARY KEY,
@@ -128,7 +128,7 @@ void main() {
     );
     await oldDb.insert('messages', {
       'id': 'm-old-v1',
-      'conversation_id': 'conv-1',
+      'chat_id': 'conv-1',
       'sender_id': 'user-b',
       'decrypted_text': 'legacy plaintext',
       'message_type': 'signal',

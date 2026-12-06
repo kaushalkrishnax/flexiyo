@@ -237,14 +237,14 @@ async function closeRevokedDeviceSockets(
   deviceId: number,
 ): Promise<void> {
   const [rooms] = await db.batch([
-    db.prepare(`SELECT id FROM conversations WHERE user_a_id = ? OR user_b_id = ?`).bind(
+    db.prepare(`SELECT id FROM chats WHERE user_a_id = ? OR user_b_id = ?`).bind(
       userId,
       userId,
     ),
     db.prepare(
-      `UPDATE conversations SET key_rotation_required = 1
+      `UPDATE chats SET key_rotation_required = 1
        WHERE key_epoch > 0 AND id IN (
-         SELECT conversation_id FROM device_key_envelopes WHERE recipient_device_id = ?
+         SELECT chat_id FROM device_key_envelopes WHERE recipient_device_id = ?
        )`,
     ).bind(deviceId),
     db.prepare('DELETE FROM device_key_envelopes WHERE recipient_device_id = ?').bind(deviceId),
@@ -371,7 +371,7 @@ devicesRouter.delete(
     await db.batch([
       db
         .prepare(
-          `UPDATE conversations SET key_rotation_required = 1
+          `UPDATE chats SET key_rotation_required = 1
            WHERE (user_a_id = ? OR user_b_id = ?) AND key_epoch > 0`,
         )
         .bind(userId, userId),

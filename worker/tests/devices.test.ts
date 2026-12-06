@@ -5,9 +5,9 @@ import {
   db,
   resetDatabase,
   seedBlock,
-  seedConversation,
-  seedConversationKeyDevice,
-  seedConversationKeyEpoch,
+  seedChat,
+  seedChatKeyDevice,
+  seedChatKeyEpoch,
   seedUser,
   tokenFor,
 } from './support.js';
@@ -38,7 +38,7 @@ async function api(
 
 async function seedActiveDevices(count: number): Promise<void> {
   for (let i = 0; i < count; i += 1) {
-    await seedConversationKeyDevice(ALICE, `install-${i}`, IDENTITY, 'active');
+    await seedChatKeyDevice(ALICE, `install-${i}`, IDENTITY, 'active');
   }
 }
 
@@ -82,7 +82,7 @@ describe('v2 device registration and bootstrap', () => {
   });
 
   it('requires pairing when registering a second installation', async () => {
-    await seedConversationKeyDevice(ALICE, 'v2-alice', IDENTITY);
+    await seedChatKeyDevice(ALICE, 'v2-alice', IDENTITY);
 
     const second = await api('POST', '/api/devices/v2/register', {
       installationId: 'install-extra',
@@ -108,8 +108,8 @@ describe('v2 device registration and bootstrap', () => {
   });
 
   it('lists account devices and identity keys for non-blocked peers', async () => {
-    await seedConversationKeyDevice(ALICE, 'v2-alice-1', IDENTITY, 'active');
-    await seedConversationKeyDevice(ALICE, 'v2-alice-disabled', OTHER_IDENTITY, 'disabled');
+    await seedChatKeyDevice(ALICE, 'v2-alice-1', IDENTITY, 'active');
+    await seedChatKeyDevice(ALICE, 'v2-alice-disabled', OTHER_IDENTITY, 'disabled');
 
     const listRes = await api('GET', '/api/devices');
     expect(listRes.status).toBe(200);
@@ -143,7 +143,7 @@ describe('device status transitions and revocation', () => {
 
   it('promotes a pending device even when counted slots match MAX_ACTIVE_DEVICES', async () => {
     await seedActiveDevices(MAX_ACTIVE_DEVICES - 1);
-    const pending = await seedConversationKeyDevice(ALICE, 'install-pending', IDENTITY, 'pending');
+    const pending = await seedChatKeyDevice(ALICE, 'install-pending', IDENTITY, 'pending');
 
     const response = await api('POST', `/api/devices/${pending}/enable`);
 
@@ -153,7 +153,7 @@ describe('device status transitions and revocation', () => {
 
   it('keeps a disabled device disabled when every slot is used', async () => {
     await seedActiveDevices(MAX_ACTIVE_DEVICES);
-    const disabled = await seedConversationKeyDevice(ALICE, 'install-disabled', IDENTITY, 'disabled');
+    const disabled = await seedChatKeyDevice(ALICE, 'install-disabled', IDENTITY, 'disabled');
 
     const response = await api('POST', `/api/devices/${disabled}/enable`);
 
@@ -163,7 +163,7 @@ describe('device status transitions and revocation', () => {
 
   it('reactivates a disabled device when a slot is available', async () => {
     await seedActiveDevices(MAX_ACTIVE_DEVICES - 1);
-    const disabled = await seedConversationKeyDevice(ALICE, 'install-disabled', IDENTITY, 'disabled');
+    const disabled = await seedChatKeyDevice(ALICE, 'install-disabled', IDENTITY, 'disabled');
 
     const response = await api('POST', `/api/devices/${disabled}/enable`);
 
@@ -171,12 +171,12 @@ describe('device status transitions and revocation', () => {
     expect(await response.json()).toMatchObject({ deviceId: disabled, status: 'active' });
   });
 
-  it('revokes a device, deletes its envelopes, and marks conversations for key rotation', async () => {
-    const aliceDevice = await seedConversationKeyDevice(ALICE, 'v2-alice', IDENTITY);
-    const bobDevice = await seedConversationKeyDevice(BOB, 'v2-bob', IDENTITY);
+  it('revokes a device, deletes its envelopes, and marks chats for key rotation', async () => {
+    const aliceDevice = await seedChatKeyDevice(ALICE, 'v2-alice', IDENTITY);
+    const bobDevice = await seedChatKeyDevice(BOB, 'v2-bob', IDENTITY);
     const convId = 'c0c0c0c0-c0c0-4c0c-8c0c-c0c0c0c0c0c0';
-    await seedConversation(convId, ALICE, BOB);
-    await seedConversationKeyEpoch(convId, 1, aliceDevice, [aliceDevice, bobDevice]);
+    await seedChat(convId, ALICE, BOB);
+    await seedChatKeyEpoch(convId, 1, aliceDevice, [aliceDevice, bobDevice]);
 
     const response = await api('DELETE', `/api/devices/${aliceDevice}`);
     expect(response.status).toBe(200);
@@ -187,7 +187,7 @@ describe('device status transitions and revocation', () => {
       await countRows('SELECT COUNT(*) AS n FROM device_key_envelopes WHERE recipient_device_id = ?', aliceDevice),
     ).toBe(0);
     const conv = await db
-      .prepare('SELECT key_rotation_required FROM conversations WHERE id = ?')
+      .prepare('SELECT key_rotation_required FROM chats WHERE id = ?')
       .bind(convId)
       .first<{ key_rotation_required: number }>();
     expect(conv?.key_rotation_required).toBe(1);

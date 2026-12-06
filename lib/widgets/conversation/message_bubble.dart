@@ -212,7 +212,7 @@ class MessageBubble extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final screenWidth = MediaQuery.sizeOf(context).width;
 
-    final verticalPad = isLast ? 14.0 : 6.0;
+    final verticalPad = isLast ? 10.0 : 4.0;
 
     final isMediaMessage = message.isMedia;
     final gifRef = message.gifRef;
@@ -420,38 +420,58 @@ class MessageBubble extends StatelessWidget {
                 ),
               ),
             ),
-          if (message.reaction != null && message.reaction!.isNotEmpty)
-            // Reaction pill hangs below-left of the bubble, aligning with the
-            // start of the message content.
+          if (message.reactionMap.isNotEmpty)
             Positioned(
-              bottom: -9,
+              bottom: -14,
               left: 10,
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-                decoration: BoxDecoration(
-                  color: isDark ? const Color(0xFF262626) : Colors.white,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: isDark
-                        ? const Color(0xFF383838)
-                        : const Color(0xFFE5E5EA),
-                    width: 1.2,
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color:
-                          Colors.black.withValues(alpha: isDark ? 0.35 : 0.12),
-                      blurRadius: 4,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
-                ),
-                child: Text(
-                  message.reaction!,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    height: 1.1,
-                  ),
+              child: GestureDetector(
+                onTap: onReactionTap,
+                child: Builder(
+                  builder: (context) {
+                    final rMap = message.reactionMap;
+                    final counts = <String, int>{};
+                    for (final emoji in rMap.values) {
+                      counts[emoji] = (counts[emoji] ?? 0) + 1;
+                    }
+                    final sorted = counts.entries.toList()
+                      ..sort((a, b) => b.value.compareTo(a.value));
+                    final topTwo = sorted.take(2).map((e) => e.key).join();
+                    final total = rMap.length;
+                    final label = total > 2 ? '$topTwo $total' : topTwo;
+                    final outerRing = Theme.of(context).scaffoldBackgroundColor;
+
+                    return Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: isDark ? const Color(0xFF262626) : Colors.white,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: outerRing,
+                          width: 2.5,
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black
+                                .withValues(alpha: isDark ? 0.35 : 0.12),
+                            blurRadius: 4,
+                            offset: const Offset(0, 2),
+                          ),
+                        ],
+                      ),
+                      child: Text(
+                        label,
+                        style: TextStyle(
+                          fontSize: 13,
+                          height: 1.1,
+                          color: isDark ? Colors.white : Colors.black,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    );
+                  },
                 ),
               ),
             ),
@@ -715,7 +735,7 @@ class _BubbleRow extends StatelessWidget {
         left: 8,
         right: isMine ? 4 : 8,
         top: verticalPad / 2,
-        bottom: verticalPad / 2 + (hasReaction ? 8.0 : 0.0),
+        bottom: verticalPad / 2 + (hasReaction ? 12.0 : 0.0),
       ),
       child: rowContent,
     );

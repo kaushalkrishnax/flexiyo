@@ -1,6 +1,6 @@
 import 'package:flexiyo/services/music/itunes_music_service.dart';
+import 'package:flexiyo/widgets/external_link_dialog.dart';
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 class VinylMusicCard extends StatefulWidget {
   const VinylMusicCard({
@@ -51,11 +51,7 @@ class _VinylMusicCardState extends State<VinylMusicCard>
   Future<void> _openStoreUrl() async {
     final raw = widget.track.storeUrl;
     if (raw.isEmpty) return;
-    final uri = Uri.tryParse(raw);
-    if (uri == null) return;
-    try {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
-    } catch (_) {}
+    await confirmAndOpenExternalLink(context, raw);
   }
 
   @override

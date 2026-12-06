@@ -70,7 +70,7 @@ pairingRouter.post(
     const db = getSqlDb(env, request as unknown as Request);
     const device = await resolveRequestDevice(request, env, userId);
     if (!isActiveV2Device(device)) {
-      return json({ error: 'An active conversation-key device is required' }, 403);
+      return json({ error: 'An active chat-key device is required' }, 403);
     }
 
     const bodyResult = await readJsonBody(request);
@@ -251,7 +251,7 @@ pairingRouter.post(
     const db = getSqlDb(env, request as unknown as Request);
     const device = await resolveRequestDevice(request, env, userId);
     if (!isActiveV2Device(device)) {
-      return json({ error: 'An active conversation-key device is required' }, 403);
+      return json({ error: 'An active chat-key device is required' }, 403);
     }
 
     const bodyResult = await readJsonBody(request);
@@ -423,7 +423,7 @@ pairingRouter.post(
     const db = getSqlDb(env, request as unknown as Request);
     const initiator = await resolveRequestDevice(request, env, userId);
     if (!isActiveV2Device(initiator)) {
-      return json({ error: 'An active conversation-key device is required' }, 403);
+      return json({ error: 'An active chat-key device is required' }, 403);
     }
 
     const now = Math.floor(Date.now() / 1000);
@@ -508,7 +508,7 @@ pairingRouter.post(
     const db = getSqlDb(env, request as unknown as Request);
     const device = await resolveRequestDevice(request, env, userId);
     if (!isActiveV2Device(device)) {
-      return json({ error: 'An active conversation-key device is required' }, 403);
+      return json({ error: 'An active chat-key device is required' }, 403);
     }
     const result = await db.prepare(
       `UPDATE pairing_sessions SET status = 'cancelled'

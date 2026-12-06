@@ -21,12 +21,12 @@ import 'package:image/image.dart' as img;
 class CameraScreen extends ConsumerStatefulWidget {
   const CameraScreen({
     super.key,
-    required this.conversationId,
+    required this.chatId,
     this.initialImage,
     this.otherUsername,
   });
 
-  final String conversationId;
+  final String chatId;
   final Uint8List? initialImage;
   final String? otherUsername;
 
@@ -324,12 +324,12 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
       final service = ref.read(mediaServiceProvider);
       final mediaRef = await service.encryptAndUpload(
         bytes: bytes,
-        conversationId: widget.conversationId,
+        chatId: widget.chatId,
         kind: MediaKind.image,
         policy: _policy,
       );
       await ref
-          .read(conversationProvider(widget.conversationId).notifier)
+          .read(chatProvider(widget.chatId).notifier)
           .sendMessage(mediaRef.toEnvelopeString());
       if (mounted) Navigator.of(context).pop();
     } catch (e) {
@@ -345,8 +345,8 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
   String get _otherUsername {
     return widget.otherUsername ??
         ref
-            .read(conversationProvider(widget.conversationId))
-            .conversation
+            .read(chatProvider(widget.chatId))
+            .chat
             ?.otherUsername ??
         '';
   }

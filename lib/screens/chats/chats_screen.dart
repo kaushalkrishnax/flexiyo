@@ -21,9 +21,9 @@ import 'package:hugeicons/hugeicons.dart';
 import 'package:intl/intl.dart';
 
 class ChatsScreen extends ConsumerStatefulWidget {
-  const ChatsScreen({super.key, this.selectedConversationId});
+  const ChatsScreen({super.key, this.selectedChatId});
 
-  final String? selectedConversationId;
+  final String? selectedChatId;
 
   @override
   ConsumerState<ChatsScreen> createState() => _ChatsScreenState();
@@ -61,7 +61,7 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState lifecycle) {
-    // Inbox WebSocket already streams updates; avoid polling conversations on every window focus.
+    // Inbox WebSocket already streams updates; avoid polling chats on every window focus.
     if (lifecycle == AppLifecycleState.resumed) {
       ref.read(chatsProvider.notifier).load();
     }
@@ -114,7 +114,7 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
   Future<void> _startChatWithProfile(UserProfile profile) async {
     final existingConv = ref
         .read(chatsProvider)
-        .conversations
+        .chats
         .where((c) => c.otherUserId == (profile.userId ?? profile.id))
         .firstOrNull;
     if (existingConv != null) {
@@ -123,8 +123,8 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
     }
     try {
       final api = ref.read(apiServiceProvider);
-      final conv = await api.createConversationWithProfile(profile.id);
-      await ref.read(chatsProvider.notifier).upsertConversation(conv);
+      final conv = await api.createChatWithProfile(profile.id);
+      await ref.read(chatsProvider.notifier).upsertChat(conv);
       if (!mounted) return;
       context.go('/chats/${conv.id}');
     } catch (error) {
@@ -150,14 +150,14 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
       });
     }
 
-    final totalUnread = chatsState.conversations.fold<int>(
+    final totalUnread = chatsState.chats.fold<int>(
       0,
       (sum, conv) => sum + conv.unreadCount,
     );
     final hasActivityBadge = totalUnread > 0 || chatsState.requestCount > 0;
 
     final isSearching = _searchQuery.trim().isNotEmpty;
-    final conversations = chatsState.conversations.where((conv) {
+    final chats = chatsState.chats.where((conv) {
       if (isSearching) {
         return conv.otherUsername
             .toLowerCase()
@@ -311,8 +311,8 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
                     padding: const EdgeInsets.only(top: 6, bottom: 10),
                     child: _NotesRail(
                       myUsername: authState.activeProfile?.username ?? 'You',
-                      conversations: chatsState.conversations,
-                      onSelectConversation: (conv) =>
+                      chats: chatsState.chats,
+                      onSelectChat: (conv) =>
                           context.go('/chats/${conv.id}'),
                     ),
                   ),
@@ -377,7 +377,7 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
                 ),
               if (authState.user == null ||
                   (!chatsState.hasLoaded &&
-                      chatsState.conversations.isEmpty &&
+                      chatsState.chats.isEmpty &&
                       chatsState.restrictedChats.isEmpty))
                 // Skeleton mirrors the exact tile layout — no spinners.
                 const SliverFillRemaining(
@@ -385,7 +385,7 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
                   child: ChatsSkeletonList(),
                 )
               else if (chatsState.error != null &&
-                  chatsState.conversations.isEmpty)
+                  chatsState.chats.isEmpty)
                 SliverFillRemaining(
                   child: _ErrorState(
                     message: chatsState.error!,
@@ -397,12 +397,12 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
               else if (isSearching)
                 ..._searchSlivers(
                   context,
-                  conversations,
+                  chats,
                   userResults,
                   userId: userId,
                   isDark: isDark,
                 )
-              else if (conversations.isEmpty)
+              else if (chats.isEmpty)
                 SliverFillRemaining(
                   child: _EmptyState(
                     onSearchTapped: () => _searchFocus.requestFocus(),
@@ -413,11 +413,11 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
                   delegate: SliverChildBuilderDelegate(
                     (context, index) => _chatTile(
                       context,
-                      conversations[index],
+                      chats[index],
                       userId: userId,
                       isDark: isDark,
                     ),
-                    childCount: conversations.length,
+                    childCount: chats.length,
                   ),
                 ),
             ],
@@ -429,20 +429,20 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
 
   Widget _chatTile(
     BuildContext context,
-    Conversation conv, {
+    Chat conv, {
     required String? userId,
     required bool isDark,
   }) {
     return _ChatTile(
-      conversation: conv,
+      chat: conv,
       currentUserId: userId,
       isDark: isDark,
-      isSelected: widget.selectedConversationId == conv.id,
+      isSelected: widget.selectedChatId == conv.id,
       onTap: () => context.go('/chats/${conv.id}'),
       onLongPress: () {
         AppPopupMenu.showInboxModal(
           context,
-          conversation: conv,
+          chat: conv,
           onTogglePin: () =>
               ref.read(chatsProvider.notifier).togglePin(conv.id),
           onToggleMute: () =>
@@ -452,23 +452,23 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
           onToggleBlock: () =>
               ref.read(chatsProvider.notifier).toggleBlock(conv.id),
           onSetDisappearingTimer: () => _pickDisappearingTimer(conv),
-          onDelete: () => _confirmDeleteConversation(conv.id),
+          onDelete: () => _confirmDeleteChat(conv.id),
         );
       },
     );
   }
 
-  Future<void> _pickDisappearingTimer(Conversation conversation) async {
+  Future<void> _pickDisappearingTimer(Chat chat) async {
     final seconds = await AppPopupMenu.showDisappearingTimerPicker(
       context,
-      currentSeconds: conversation.disappearingTimer,
+      currentSeconds: chat.disappearingTimer,
     );
     if (seconds == null || !mounted) return;
 
     try {
       await ref
           .read(chatsProvider.notifier)
-          .updateDisappearingTimer(conversation.id, seconds);
+          .updateDisappearingTimer(chat.id, seconds);
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -478,21 +478,21 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
     }
   }
 
-  Future<void> _confirmDeleteConversation(String conversationId) async {
+  Future<void> _confirmDeleteChat(String chatId) async {
     final confirmed = await ConfirmPopup.show(
       context,
-      title: 'Delete conversation?',
-      message: 'Remove this conversation and its messages from your inbox?',
+      title: 'Delete chat?',
+      message: 'Remove this chat and its messages from your inbox?',
       confirmLabel: 'Delete',
       cancelLabel: 'Cancel',
     );
     if (!confirmed || !mounted) return;
-    await ref.read(chatsProvider.notifier).removeConversation(conversationId);
+    await ref.read(chatsProvider.notifier).removeChat(chatId);
   }
 
   List<Widget> _searchSlivers(
     BuildContext context,
-    List<Conversation> friends,
+    List<Chat> friends,
     List<UserProfile> results, {
     required String? userId,
     required bool isDark,
@@ -555,7 +555,7 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
 
   Future<void> _warmUpCrypto(String userId) async {
     try {
-      await ref.read(conversationCryptoProvider).ensureDeviceRegistered(userId: userId);
+      await ref.read(chatCryptoProvider).ensureDeviceRegistered(userId: userId);
     } catch (_) {}
   }
 }
@@ -648,13 +648,13 @@ class _UserTile extends StatelessWidget {
 class _NotesRail extends StatelessWidget {
   const _NotesRail({
     required this.myUsername,
-    required this.conversations,
-    required this.onSelectConversation,
+    required this.chats,
+    required this.onSelectChat,
   });
 
   final String myUsername;
-  final List<Conversation> conversations;
-  final ValueChanged<Conversation> onSelectConversation;
+  final List<Chat> chats;
+  final ValueChanged<Chat> onSelectChat;
 
   @override
   Widget build(BuildContext context) {
@@ -666,7 +666,7 @@ class _NotesRail extends StatelessWidget {
       child: ListView.separated(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
         scrollDirection: Axis.horizontal,
-        itemCount: 1 + conversations.length,
+        itemCount: 1 + chats.length,
         separatorBuilder: (_, __) => const SizedBox(width: 14),
         itemBuilder: (context, index) {
           if (index == 0) {
@@ -722,11 +722,11 @@ class _NotesRail extends StatelessWidget {
             );
           }
 
-          final conv = conversations[index - 1];
+          final conv = chats[index - 1];
           final hasUnread = conv.unreadCount > 0;
 
           return GestureDetector(
-            onTap: () => onSelectConversation(conv),
+            onTap: () => onSelectChat(conv),
             child: SizedBox(
               width: 78,
               child: Column(
@@ -757,7 +757,7 @@ class _NotesRail extends StatelessWidget {
 
 class _ChatTile extends StatelessWidget {
   const _ChatTile({
-    required this.conversation,
+    required this.chat,
     required this.currentUserId,
     required this.isDark,
     required this.onTap,
@@ -765,7 +765,7 @@ class _ChatTile extends StatelessWidget {
     this.onLongPress,
   });
 
-  final Conversation conversation;
+  final Chat chat;
   final String? currentUserId;
   final bool isDark;
   final bool isSelected;
@@ -787,19 +787,19 @@ class _ChatTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final hasUnread = conversation.unreadCount > 0;
-    final isRequestSent = conversation.requestStatus == 'pending' &&
-        conversation.initiatedById == currentUserId;
-    final preview = Message.formatPreview(conversation.lastMessagePreview);
-    final timestamp = _formatSubtitleTimestamp(conversation.lastMessageAt);
+    final hasUnread = chat.unreadCount > 0;
+    final isRequestSent = chat.requestStatus == 'pending' &&
+        chat.initiatedById == currentUserId;
+    final preview = Message.formatPreview(chat.lastMessagePreview);
+    final timestamp = _formatSubtitleTimestamp(chat.lastMessageAt);
 
     // Read receipt replaces the preview while my newest message is the last
     // one and the conversant has already seen it.
-    final peerSeenAt = conversation.peerSeenAt;
-    final lastMessageAt = conversation.lastMessageAt;
+    final peerSeenAt = chat.peerSeenAt;
+    final lastMessageAt = chat.lastMessageAt;
     final isSeen = !hasUnread &&
         !isRequestSent &&
-        conversation.lastMessageIsMine &&
+        chat.lastMessageIsMine &&
         peerSeenAt != null &&
         (lastMessageAt == null || !peerSeenAt.isBefore(lastMessageAt));
 
@@ -807,11 +807,11 @@ class _ChatTile extends StatelessWidget {
     if (isRequestSent) {
       rawSubtitle = 'Request sent';
     } else if (hasUnread) {
-      if (conversation.unreadCount >= 4) {
+      if (chat.unreadCount >= 4) {
         rawSubtitle = '4+ new messages';
-      } else if (conversation.unreadCount == 3) {
+      } else if (chat.unreadCount == 3) {
         rawSubtitle = '3 new messages';
-      } else if (conversation.unreadCount == 2) {
+      } else if (chat.unreadCount == 2) {
         rawSubtitle = '2 new messages';
       } else {
         rawSubtitle = preview != null && preview != 'Encrypted message'
@@ -822,10 +822,10 @@ class _ChatTile extends StatelessWidget {
       rawSubtitle = seenStatusLabel(peerSeenAt);
     } else if (preview != null && preview != 'Encrypted message') {
       rawSubtitle = preview;
-    } else if (conversation.lastMessageAt != null) {
+    } else if (chat.lastMessageAt != null) {
       rawSubtitle = 'Sent a message';
     } else {
-      rawSubtitle = 'New conversation';
+      rawSubtitle = 'New chat';
     }
 
     // Preview carries the readable content; the timestamp trails dimmed.
@@ -847,7 +847,7 @@ class _ChatTile extends StatelessWidget {
         child: Row(
           children: [
             UserAvatar(
-              username: conversation.otherUsername,
+              username: chat.otherUsername,
               radius: 28,
             ),
             const SizedBox(width: 14),
@@ -860,7 +860,7 @@ class _ChatTile extends StatelessWidget {
                     children: [
                       Flexible(
                         child: Text(
-                          conversation.otherUsername,
+                          chat.otherUsername,
                           style: TextStyle(
                             fontSize: 17,
                             fontWeight: FontWeight.w700,
@@ -903,7 +903,7 @@ class _ChatTile extends StatelessWidget {
                 ],
               ),
             ),
-            if (conversation.isMuted) ...[
+            if (chat.isMuted) ...[
               const SizedBox(width: 6),
               HugeIcon(
                 icon: HugeIcons.strokeRoundedBellOff,

@@ -19,7 +19,7 @@ class FlexiyoApp extends ConsumerStatefulWidget {
 }
 
 class _FlexiyoAppState extends ConsumerState<FlexiyoApp> {
-  ({String conversationId, String title, String body})? _banner;
+  ({String chatId, String title, String body})? _banner;
   final Map<String, int> _fgUnreadByConv = {};
   Timer? _bannerTimer;
   String? _lastBannerKey;
@@ -28,8 +28,8 @@ class _FlexiyoAppState extends ConsumerState<FlexiyoApp> {
   @override
   void initState() {
     super.initState();
-    // Notification taps open the conversation the message belongs to.
-    PushService.onConversationOpened = _openConversationFromPush;
+    // Notification taps open the chat the message belongs to.
+    PushService.onChatOpened = _openChatFromPush;
     PushService.onForegroundMessage = _showForegroundBanner;
     // Fire the in-app update check once on launch (Android + iOS).
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -50,20 +50,20 @@ class _FlexiyoAppState extends ConsumerState<FlexiyoApp> {
     return '4+ new messages';
   }
 
-  void _showForegroundBanner(String conversationId, String title, String body) {
+  void _showForegroundBanner(String chatId, String title, String body) {
     if (!mounted) return;
     final notifSettings = ref.read(notificationSettingsProvider);
     if (notifSettings.receiveMode == NotificationAudience.disabled) return;
 
     final currentPath =
         ref.read(routerProvider).routerDelegate.currentConfiguration.uri.path;
-    if (currentPath == '/chats/$conversationId') {
-      _fgUnreadByConv.remove(conversationId);
+    if (currentPath == '/chats/$chatId') {
+      _fgUnreadByConv.remove(chatId);
       return;
     }
 
     final now = DateTime.now();
-    final key = '$conversationId:$title:$body';
+    final key = '$chatId:$title:$body';
     if (_lastBannerKey == key &&
         _lastBannerAt != null &&
         now.difference(_lastBannerAt!) < const Duration(milliseconds: 800)) {
@@ -72,8 +72,8 @@ class _FlexiyoAppState extends ConsumerState<FlexiyoApp> {
     _lastBannerKey = key;
     _lastBannerAt = now;
 
-    final nextCount = (_fgUnreadByConv[conversationId] ?? 0) + 1;
-    _fgUnreadByConv[conversationId] = nextCount;
+    final nextCount = (_fgUnreadByConv[chatId] ?? 0) + 1;
+    _fgUnreadByConv[chatId] = nextCount;
     final displayBody =
         notifSettings.showContentMode == NotificationAudience.disabled ||
                 nextCount > 1
@@ -82,16 +82,16 @@ class _FlexiyoAppState extends ConsumerState<FlexiyoApp> {
 
     _bannerTimer?.cancel();
     setState(() {
-      _banner = (conversationId: conversationId, title: title, body: displayBody);
+      _banner = (chatId: chatId, title: title, body: displayBody);
     });
     _bannerTimer = Timer(const Duration(seconds: 4), () {
       if (mounted) setState(() => _banner = null);
     });
   }
 
-  void _openConversationFromPush(String conversationId) {
-    _fgUnreadByConv.remove(conversationId);
-    final path = '/chats/$conversationId';
+  void _openChatFromPush(String chatId) {
+    _fgUnreadByConv.remove(chatId);
+    final path = '/chats/$chatId';
     if (!ref.read(authProvider).isAuthenticated) {
       // Session not ready yet (cold start): let the redirect pick it up.
       ref.read(routerNotifierProvider).queueDeepLink(path);
@@ -131,7 +131,7 @@ class _FlexiyoAppState extends ConsumerState<FlexiyoApp> {
                     onTap: () {
                       _bannerTimer?.cancel();
                       setState(() => _banner = null);
-                      _openConversationFromPush(banner.conversationId);
+                      _openChatFromPush(banner.chatId);
                     },
                     child: Container(
                       padding: const EdgeInsets.symmetric(

@@ -2,7 +2,7 @@ import type { Env, DOEvent, JWTPayload, MessageEffectId } from '../types.js';
 import { verifyJWT } from '../utils/jwt.js';
 import { notifyInboxes } from '../services/inbox.js';
 import { sendMessagePush } from '../services/push.js';
-import { validateConversationEnvelope } from '../services/conversationKeys.js';
+import { validateChatEnvelope } from '../services/conversationKeys.js';
 import { consumeWindowBudget } from '../utils/windowBudget.js';
 import { getSqlDb, type SqlDatabase } from '../database/turso.js';
 import { MessageRateLimiter } from '../utils/messageRateLimit.js';
@@ -32,7 +32,7 @@ interface Session extends SessionState {
   ws: WebSocket;
 }
 
-interface ConversationGateRow {
+interface ChatGateRow {
   user_a_id: string;
   user_b_id: string;
   request_status: string;
@@ -62,7 +62,7 @@ const SOCKET_OPEN = 1;
 const PING_FRAME = '{"type":"ping"}';
 const PONG_FRAME = '{"type":"pong"}';
 
-const CONVERSATION_GATE_SQL = `
+const CHAT_GATE_SQL = `
   SELECT
     c.user_a_id,
     c.user_b_id,
@@ -82,9 +82,9 @@ const CONVERSATION_GATE_SQL = `
     EXISTS (SELECT 1 FROM messages m WHERE m.id = ?) AS message_exists,
     EXISTS (
       SELECT 1 FROM messages m
-      WHERE m.id = ? AND m.sender_id = ? AND m.conversation_id = ?
+      WHERE m.id = ? AND m.sender_id = ? AND m.chat_id = ?
     ) AS message_owned
-  FROM conversations c
+  FROM chats c
   WHERE c.id = ? AND (c.user_a_id = ? OR c.user_b_id = ?)`;
 
 export class ChatRoom {
@@ -617,10 +617,10 @@ export class ChatRoom {
       return;
     }
 
-    const targetConversationId =
-      typeof msg.conversationId === 'string' ? msg.conversationId : null;
-    if (!targetConversationId) {
-      sendAck({ type: 'error', code: 'invalid_conversation', message: 'conversationId required' });
+    const targetChatId =
+      typeof msg.chatId === 'string' ? msg.chatId : null;
+    if (!targetChatId) {
+      sendAck({ type: 'error', code: 'invalid_chat', message: 'chatId required' });
       return;
     }
 
@@ -641,7 +641,7 @@ export class ChatRoom {
     const effectId = rawEffectId as MessageEffectId | null;
     const declaredType = msg.messageType === 'gif' ? 'gif' : 'signal';
 
-    const conv = await this.db.prepare(CONVERSATION_GATE_SQL)
+    const conv = await this.db.prepare(CHAT_GATE_SQL)
       .bind(
         userId,
         userId,
@@ -650,14 +650,14 @@ export class ChatRoom {
         msgId,
         msgId,
         userId,
-        targetConversationId,
-        targetConversationId,
+        targetChatId,
+        targetChatId,
         userId,
         userId,
       )
-      .first<ConversationGateRow>();
+      .first<ChatGateRow>();
     if (!conv) {
-      sendAck({ type: 'error', code: 'forbidden', message: 'Conversation not found' });
+      sendAck({ type: 'error', code: 'forbidden', message: 'Chat not found' });
       return;
     }
 
@@ -671,7 +671,7 @@ export class ChatRoom {
       sendAck({
         type: 'error',
         code: 'blocked',
-        message: 'Messaging is blocked for this conversation',
+        message: 'Messaging is blocked for this chat',
       });
       return;
     }
@@ -679,15 +679,15 @@ export class ChatRoom {
       sendAck({
         type: 'error',
         code: 'request_pending',
-        message: 'Accept the conversation before sending',
+        message: 'Accept the chat before sending',
       });
       return;
     }
     if (conv.request_status === 'pending') {
       const prior = await this.db.prepare(
-        `SELECT id FROM messages WHERE conversation_id = ? AND sender_id = ? AND is_unsent = 0 LIMIT 1`,
+        `SELECT id FROM messages WHERE chat_id = ? AND sender_id = ? AND is_unsent = 0 LIMIT 1`,
       )
-        .bind(targetConversationId, userId)
+        .bind(targetChatId, userId)
         .first<{ id: string }>();
       if (prior) {
         sendAck({
@@ -728,7 +728,7 @@ export class ChatRoom {
       return;
     }
 
-    const envelope = validateConversationEnvelope({ ciphertext, nonce, authTag, keyEpoch });
+    const envelope = validateChatEnvelope({ ciphertext, nonce, authTag, keyEpoch });
     if (!envelope.ok) {
       sendAck({ type: 'error', code: envelope.error });
       return;
@@ -747,7 +747,7 @@ export class ChatRoom {
 
     const rateLimit = await this.messageRateLimiter.checkAndConsume({
       userId,
-      chatId: targetConversationId,
+      chatId: targetChatId,
       ciphertext,
       deviceRateLimitHash: session.deviceRateLimitHash,
     });
@@ -777,8 +777,8 @@ export class ChatRoom {
       mediaId
         ? this.db.prepare(
             `SELECT id FROM media
-             WHERE id = ? AND conversation_id = ? AND sender_id = ? AND consumed = 0`,
-          ).bind(mediaId, targetConversationId, userId)
+             WHERE id = ? AND chat_id = ? AND sender_id = ? AND consumed = 0`,
+          ).bind(mediaId, targetChatId, userId)
         : this.db.prepare('SELECT NULL AS id WHERE 0'),
       this.db.prepare(
         `SELECT
@@ -790,7 +790,7 @@ export class ChatRoom {
             WHERE user_id = ? AND status = 'active' AND identity_public_key IS NOT NULL) AS recipient_count,
            (SELECT COUNT(*) FROM device_key_envelopes e
             JOIN user_sessions d ON d.id = e.recipient_device_id
-            WHERE e.conversation_id = ? AND e.epoch = ?
+            WHERE e.chat_id = ? AND e.epoch = ?
               AND d.user_id IN (?, ?) AND d.status = 'active'
               AND d.identity_public_key IS NOT NULL) AS envelope_count`,
       ).bind(
@@ -798,7 +798,7 @@ export class ChatRoom {
         expectedRecipient,
         userId,
         expectedRecipient,
-        targetConversationId,
+        targetChatId,
         keyEpoch,
         userId,
         expectedRecipient,
@@ -827,7 +827,7 @@ export class ChatRoom {
       coverage.recipient_count < 1 ||
       coverage.active_count !== coverage.envelope_count
     ) {
-      sendAck({ type: 'error', code: 'conversation_keys_not_provisioned' });
+      sendAck({ type: 'error', code: 'chat_keys_not_provisioned' });
       return;
     }
 
@@ -837,13 +837,13 @@ export class ChatRoom {
       await this.db.batch([
         this.db.prepare(
           `INSERT INTO messages
-             (id, conversation_id, sender_id, sender_device_id, message_type,
+             (id, chat_id, sender_id, sender_device_id, message_type,
               reply_to_id, media_id, version, is_unsent, created_at, expires_at,
               ciphertext, nonce, auth_tag, key_epoch)
            VALUES (?, ?, ?, ?, 'signal', ?, ?, 1, 0, ?, ?, ?, ?, ?, ?)`,
         ).bind(
           msgId,
-          targetConversationId,
+          targetChatId,
           userId,
           deviceId,
           replyToId,
@@ -856,18 +856,18 @@ export class ChatRoom {
           keyEpoch,
         ),
         this.db.prepare(
-          'UPDATE conversations SET last_message_at = ?, last_message_sender_id = ? WHERE id = ?',
-        ).bind(now, userId, targetConversationId),
+          'UPDATE chats SET last_message_at = ?, last_message_sender_id = ? WHERE id = ?',
+        ).bind(now, userId, targetChatId),
         this.db.prepare(
-          `INSERT INTO conversation_user_state (conversation_id, user_id, unread_count)
+          `INSERT INTO chat_user_state (chat_id, user_id, unread_count)
            VALUES (?, ?, 1)
-           ON CONFLICT(conversation_id, user_id) DO UPDATE SET
-             unread_count = conversation_user_state.unread_count + 1`,
-        ).bind(targetConversationId, expectedRecipient),
+           ON CONFLICT(chat_id, user_id) DO UPDATE SET
+             unread_count = chat_user_state.unread_count + 1`,
+        ).bind(targetChatId, expectedRecipient),
         this.db.prepare(
-          `INSERT OR IGNORE INTO conversation_user_state (conversation_id, user_id, unread_count)
+          `INSERT OR IGNORE INTO chat_user_state (chat_id, user_id, unread_count)
            VALUES (?, ?, 0)`,
-        ).bind(targetConversationId, userId),
+        ).bind(targetChatId, userId),
         ...(effectId
           ? [
               this.db.prepare(
@@ -879,13 +879,13 @@ export class ChatRoom {
         ...(mediaId
           ? [
               this.db.prepare(
-                'UPDATE media SET consumed = 1 WHERE id = ? AND conversation_id = ? AND sender_id = ?',
-              ).bind(mediaId, targetConversationId, userId),
+                'UPDATE media SET consumed = 1 WHERE id = ? AND chat_id = ? AND sender_id = ?',
+              ).bind(mediaId, targetChatId, userId),
             ]
           : []),
       ]);
     } catch (error) {
-      console.error('Conversation-key message persistence failed', error);
+      console.error('Chat-key message persistence failed', error);
       sendAck({ type: 'error', code: 'send_failed', message: 'Message could not be stored' });
       return;
     }
@@ -893,7 +893,7 @@ export class ChatRoom {
     const event: DOEvent = {
       type: 'new_message',
       messageId: msgId,
-      conversationId: targetConversationId,
+      chatId: targetChatId,
       senderId: userId,
       senderDeviceId: deviceId,
       recipients: [userId, expectedRecipient],
@@ -915,7 +915,7 @@ export class ChatRoom {
       activeUsers = await notifyInboxes(this.env, [userId, expectedRecipient], (targetUserId) => [
         {
           type: 'inbox_message',
-          conversationId: targetConversationId,
+          chatId: targetChatId,
           senderId: userId,
           preview: 'New message',
           lastMessageAt: now,
@@ -930,7 +930,7 @@ export class ChatRoom {
     await sendMessagePush(this.env, {
       senderId: userId,
       recipientId: expectedRecipient,
-      conversationId: targetConversationId,
+      chatId: targetChatId,
       recipientHasActiveSocket: activeUsers.has(expectedRecipient),
     });
   }

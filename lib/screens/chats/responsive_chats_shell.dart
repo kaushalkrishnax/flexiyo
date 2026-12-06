@@ -6,12 +6,12 @@ import 'package:hugeicons/hugeicons.dart';
 class ResponsiveChatsShell extends StatelessWidget {
   const ResponsiveChatsShell({
     super.key,
-    this.conversationId,
+    this.chatId,
     this.isMessageRequest = false,
     this.browseMode,
   });
 
-  final String? conversationId;
+  final String? chatId;
   final bool isMessageRequest;
   final String? browseMode;
 
@@ -24,10 +24,10 @@ class ResponsiveChatsShell extends StatelessWidget {
         final showSplitPane = remainingWidth >= 420.0;
 
         if (!showSplitPane) {
-          if (conversationId != null) {
-            return ConversationScreen(
-              key: ValueKey(conversationId),
-              conversationId: conversationId!,
+          if (chatId != null) {
+            return ChatScreen(
+              key: ValueKey(chatId),
+              chatId: chatId!,
               isMessageRequest: isMessageRequest,
               browseMode: browseMode,
               embeddedInSplitPane: false,
@@ -42,7 +42,7 @@ class ResponsiveChatsShell extends StatelessWidget {
             children: [
               SizedBox(
                 width: leftWidth,
-                child: ChatsScreen(selectedConversationId: conversationId),
+                child: ChatsScreen(selectedChatId: chatId),
               ),
               VerticalDivider(
                 width: 1,
@@ -50,15 +50,15 @@ class ResponsiveChatsShell extends StatelessWidget {
                 color: cs.outlineVariant.withValues(alpha: 0.6),
               ),
               Expanded(
-                child: conversationId != null
-                    ? ConversationScreen(
-                        key: ValueKey(conversationId),
-                        conversationId: conversationId!,
+                child: chatId != null
+                    ? ChatScreen(
+                        key: ValueKey(chatId),
+                        chatId: chatId!,
                         isMessageRequest: isMessageRequest,
                         browseMode: browseMode,
                         embeddedInSplitPane: true,
                       )
-                    : _EmptyConversationPane(colorScheme: cs),
+                    : _EmptyChatPane(colorScheme: cs),
               ),
             ],
           ),
@@ -68,8 +68,8 @@ class ResponsiveChatsShell extends StatelessWidget {
   }
 }
 
-class _EmptyConversationPane extends StatelessWidget {
-  const _EmptyConversationPane({required this.colorScheme});
+class _EmptyChatPane extends StatelessWidget {
+  const _EmptyChatPane({required this.colorScheme});
 
   final ColorScheme colorScheme;
 
@@ -98,7 +98,7 @@ class _EmptyConversationPane extends StatelessWidget {
             ),
             const SizedBox(height: 16),
             Text(
-              'Select a conversation',
+              'Select a chat',
               style: Theme.of(context)
                   .textTheme
                   .titleMedium

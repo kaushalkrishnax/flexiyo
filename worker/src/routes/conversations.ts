@@ -3,14 +3,14 @@ import { z } from 'zod';
 import type {
   Env,
   AuthenticatedRequest,
-  ConversationRow,
+  ChatRow,
 } from '../types.js';
 import { authMiddleware } from '../middleware/auth.js';
 import { generateId } from '../utils/crypto.js';
 import {
-  listAllConversations,
-  listConversations,
-  mapConversationRow,
+  listAllChats,
+  listChats,
+  mapChatRow,
   parseScope,
 } from '../services/conversationList.js';
 import { notifyInboxes } from '../services/inbox.js';
@@ -20,9 +20,9 @@ import { readJsonBody } from '../utils/http.js';
 import { postChatRoomJson } from '../utils/durableObject.js';
 import { getSqlDb, type SqlDatabase } from '../database/turso.js';
 
-export const conversationsRouter = Router({ base: '/api/conversations' });
+export const chatsRouter = Router({ base: '/api/chats' });
 
-const createConversationSchema = z
+const createChatSchema = z
   .object({
     participantId: z.string().uuid('participantId must be a valid UUID').optional(),
     participantProfileId: z.string().min(1).optional(),
@@ -46,30 +46,30 @@ const disappearingTimerSchema = z.object({
   ]),
 });
 
-async function getConversationForMember(
-  conversationId: string,
+async function getChatForMember(
+  chatId: string,
   userId: string,
   db: SqlDatabase,
-): Promise<ConversationRow | null> {
+): Promise<ChatRow | null> {
   const conv = await db
     .prepare(
-      `SELECT * FROM conversations WHERE id = ?
+      `SELECT * FROM chats WHERE id = ?
        AND (user_a_id = ? OR user_b_id = ?)`,
     )
-    .bind(conversationId, userId, userId)
-    .first<ConversationRow>();
+    .bind(chatId, userId, userId)
+    .first<ChatRow>();
   return conv ?? null;
 }
 
-export interface ConversationAccessRow extends ConversationRow {
+export interface ChatAccessRow extends ChatRow {
   is_blocked: number;
 }
 
-export async function getConversationAccess(
-  conversationId: string,
+export async function getChatAccess(
+  chatId: string,
   userId: string,
   db: SqlDatabase,
-): Promise<ConversationAccessRow | null> {
+): Promise<ChatAccessRow | null> {
   const conv = await db
     .prepare(
       `SELECT c.*,
@@ -81,15 +81,15 @@ export async function getConversationAccess(
                    CASE WHEN c.user_a_id = ? THEN c.user_b_id ELSE c.user_a_id END
                   AND ub.blocked_id = ?)
          ) AS is_blocked
-       FROM conversations c
+       FROM chats c
        WHERE c.id = ? AND (c.user_a_id = ? OR c.user_b_id = ?)`,
     )
-    .bind(userId, userId, userId, userId, conversationId, userId, userId)
-    .first<ConversationAccessRow>();
+    .bind(userId, userId, userId, userId, chatId, userId, userId)
+    .first<ChatAccessRow>();
   return conv ?? null;
 }
 
-conversationsRouter.post(
+chatsRouter.post(
   '/',
   (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
   async (request: IRequest, env: Env): Promise<Response> => {
@@ -101,7 +101,7 @@ conversationsRouter.post(
     if (!bodyResult.ok) return bodyResult.response;
     const body = bodyResult.body;
 
-    const parsed = createConversationSchema.safeParse(body);
+    const parsed = createChatSchema.safeParse(body);
     if (!parsed.success) {
       return new Response(
         JSON.stringify({ error: 'Validation failed', details: parsed.error.flatten() }),
@@ -115,17 +115,25 @@ conversationsRouter.post(
         .prepare('SELECT user_id FROM user_profiles WHERE id = ? LIMIT 1')
         .bind(parsed.data.participantProfileId)
         .first<{ user_id: string }>();
-      if (!targetProfile) {
-        return new Response(JSON.stringify({ error: 'Participant profile not found' }), {
-          status: 404,
-          headers: { 'Content-Type': 'application/json' },
-        });
+      if (targetProfile) {
+        participantId = targetProfile.user_id;
+      } else {
+        const targetUser = await db
+          .prepare('SELECT id FROM users WHERE id = ? LIMIT 1')
+          .bind(parsed.data.participantProfileId)
+          .first<{ id: string }>();
+        if (!targetUser) {
+          return new Response(JSON.stringify({ error: 'Participant profile not found' }), {
+            status: 404,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        participantId = targetUser.id;
       }
-      participantId = targetProfile.user_id;
     }
 
     if (!participantId || participantId === userId) {
-      return new Response(JSON.stringify({ error: 'Cannot start a conversation with yourself' }), {
+      return new Response(JSON.stringify({ error: 'Cannot start a chat with yourself' }), {
         status: 400,
         headers: { 'Content-Type': 'application/json' },
       });
@@ -152,13 +160,13 @@ conversationsRouter.post(
 
     const existing = await db.prepare(
       `SELECT c.*, COALESCE(cus.unread_count, 0) AS unread_count
-       FROM conversations c
-       LEFT JOIN conversation_user_state cus
-         ON cus.conversation_id = c.id AND cus.user_id = ?
+       FROM chats c
+       LEFT JOIN chat_user_state cus
+         ON cus.chat_id = c.id AND cus.user_id = ?
        WHERE c.user_a_id = ? AND c.user_b_id = ?`,
     )
       .bind(userId, userA, userB)
-      .first<ConversationRow & { unread_count: number }>();
+      .first<ChatRow & { unread_count: number }>();
 
     if (existing) {
       if (existing.request_status === 'rejected') {
@@ -193,16 +201,16 @@ conversationsRouter.post(
 
     await db.batch([
       db.prepare(
-        `INSERT INTO conversations
+        `INSERT INTO chats
            (id, user_a_id, user_b_id, initiated_by_id, request_status, disappearing_timer, created_at)
          VALUES (?, ?, ?, ?, 'pending', 0, ?)`,
       ).bind(convId, userA, userB, userId, now),
       db.prepare(
-        `INSERT OR IGNORE INTO conversation_user_state (conversation_id, user_id, unread_count)
+        `INSERT OR IGNORE INTO chat_user_state (chat_id, user_id, unread_count)
          VALUES (?, ?, 0)`,
       ).bind(convId, userA),
       db.prepare(
-        `INSERT OR IGNORE INTO conversation_user_state (conversation_id, user_id, unread_count)
+        `INSERT OR IGNORE INTO chat_user_state (chat_id, user_id, unread_count)
          VALUES (?, ?, 0)`,
       ).bind(convId, userB),
     ]);
@@ -217,8 +225,8 @@ conversationsRouter.post(
       const requesterName = myUser?.username ?? 'unknown';
       activeUsers = await notifyInboxes(env, [userId, participantId], (targetUserId) => [
         {
-          type: 'conversation_upsert',
-          conversation: {
+          type: 'chat_upsert',
+          chat: {
             id: convId,
             conversant:
               targetUserId === userId
@@ -246,11 +254,11 @@ conversationsRouter.post(
         await sendPushToUser(env, participantId, {
           title: myUser?.username ?? 'New message request',
           body: 'Sent you a message request',
-          data: { type: 'request', conversationId: convId },
+          data: { type: 'request', chatId: convId },
         });
       }
     } catch {
-      // Push failures must not abort conversation creation.
+      // Push failures must not abort chat creation.
     }
 
     return new Response(
@@ -270,7 +278,7 @@ conversationsRouter.post(
   },
 );
 
-conversationsRouter.patch(
+chatsRouter.patch(
   '/:id/request',
   (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
   async (request: IRequest, env: Env): Promise<Response> => {
@@ -278,8 +286,8 @@ conversationsRouter.patch(
     const userId = authReq.user.sub;
     const { id } = request.params as { id: string };
     const db = getSqlDb(env, request as unknown as Request);
-    const conversation = await getConversationForMember(id, userId, db);
-    if (!conversation) {
+    const chat = await getChatForMember(id, userId, db);
+    if (!chat) {
       return new Response(JSON.stringify({ error: 'Message request not found' }), {
         status: 404,
         headers: { 'Content-Type': 'application/json' },
@@ -296,7 +304,7 @@ conversationsRouter.patch(
       });
     }
 
-    if (conversation.initiated_by_id === userId) {
+    if (chat.initiated_by_id === userId) {
       return new Response(JSON.stringify({ error: 'Only the recipient can respond to a request' }), {
         status: 403,
         headers: { 'Content-Type': 'application/json' },
@@ -304,8 +312,8 @@ conversationsRouter.patch(
     }
 
     const nextStatus = parsed.data.action === 'accept' ? 'accepted' : 'rejected';
-    if (conversation.request_status !== 'pending') {
-      if (conversation.request_status === nextStatus) {
+    if (chat.request_status !== 'pending') {
+      if (chat.request_status === nextStatus) {
         return new Response(JSON.stringify({ requestStatus: nextStatus }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
@@ -318,7 +326,7 @@ conversationsRouter.patch(
     }
 
     await db.prepare(
-      `UPDATE conversations SET request_status = ?
+      `UPDATE chats SET request_status = ?
        WHERE id = ? AND request_status = 'pending'`,
     )
       .bind(nextStatus, id)
@@ -329,7 +337,7 @@ conversationsRouter.patch(
         events: [
           {
             type: nextStatus === 'accepted' ? 'request_accepted' : 'request_rejected',
-            conversationId: id,
+            chatId: id,
             changedBy: userId,
           },
         ],
@@ -340,15 +348,15 @@ conversationsRouter.patch(
 
     try {
       const otherId =
-        conversation.user_a_id === userId ? conversation.user_b_id : conversation.user_a_id;
+        chat.user_a_id === userId ? chat.user_b_id : chat.user_a_id;
       const [namesResult, stateResult] = await db.batch([
         db.prepare(
           `SELECT user_id AS id, username FROM user_profiles
            WHERE user_id IN (?, ?) AND profile_number = 1`,
         ).bind(userId, otherId),
         db.prepare(
-          `SELECT user_id, unread_count FROM conversation_user_state
-           WHERE conversation_id = ? AND user_id IN (?, ?)`,
+          `SELECT user_id, unread_count FROM chat_user_state
+           WHERE chat_id = ? AND user_id IN (?, ?)`,
         ).bind(id, userId, otherId),
       ]);
       const names = new Map(
@@ -364,8 +372,8 @@ conversationsRouter.patch(
       );
 
       const upsertEvent = (targetUserId: string) => ({
-        type: 'conversation_upsert',
-        conversation: {
+        type: 'chat_upsert',
+        chat: {
           id,
           conversant: {
             id: targetUserId === userId ? otherId : userId,
@@ -374,13 +382,13 @@ conversationsRouter.patch(
                 ? names.get(otherId) ?? 'unknown'
                 : names.get(userId) ?? 'unknown',
           },
-          disappearingTimer: conversation.disappearing_timer ?? 0,
+          disappearingTimer: chat.disappearing_timer ?? 0,
           requestStatus: nextStatus,
-          initiatedById: conversation.initiated_by_id,
-          lastMessageAt: conversation.last_message_at ?? null,
+          initiatedById: chat.initiated_by_id,
+          lastMessageAt: chat.last_message_at ?? null,
           lastMessagePreview: null,
           unreadCount: unreadMap.get(targetUserId) ?? 0,
-          createdAt: conversation.created_at,
+          createdAt: chat.created_at,
           isPinned: false,
           isMuted: false,
           isRestricted: false,
@@ -398,7 +406,7 @@ conversationsRouter.patch(
   },
 );
 
-conversationsRouter.get(
+chatsRouter.get(
   '/',
   (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
   async (request: IRequest, env: Env): Promise<Response> => {
@@ -407,25 +415,25 @@ conversationsRouter.get(
     const scope = parseScope(new URL(request.url));
 
     if (scope === 'all') {
-      const { conversations, requests } = await listAllConversations(env, userId);
+      const { chats, requests } = await listAllChats(env, userId);
       return new Response(
         JSON.stringify({
-          conversations: conversations.map((row) => mapConversationRow(row)),
-          requests: requests.map((row) => mapConversationRow(row)),
+          chats: chats.map((row) => mapChatRow(row)),
+          requests: requests.map((row) => mapChatRow(row)),
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } },
       );
     }
 
-    const rows = await listConversations(env, userId, scope);
-    return new Response(JSON.stringify(rows.map((row) => mapConversationRow(row))), {
+    const rows = await listChats(env, userId, scope);
+    return new Response(JSON.stringify(rows.map((row) => mapChatRow(row))), {
       status: 200,
       headers: { 'Content-Type': 'application/json' },
     });
   },
 );
 
-conversationsRouter.get(
+chatsRouter.get(
   '/:id',
   (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
   async (request: IRequest, env: Env): Promise<Response> => {
@@ -447,13 +455,13 @@ conversationsRouter.get(
          cus.peer_seen_at,
          u.id AS conversant_id,
          COALESCE(up.username, 'unknown') AS conversant_username
-       FROM conversations c
+       FROM chats c
        JOIN users u
          ON u.id = CASE WHEN c.user_a_id = ? THEN c.user_b_id ELSE c.user_a_id END
        LEFT JOIN user_profiles up
          ON up.user_id = u.id AND up.profile_number = 1
-       LEFT JOIN conversation_user_state cus
-         ON cus.conversation_id = c.id AND cus.user_id = ?
+       LEFT JOIN chat_user_state cus
+         ON cus.chat_id = c.id AND cus.user_id = ?
        WHERE c.id = ? AND (c.user_a_id = ? OR c.user_b_id = ?)`,
     )
       .bind(userId, userId, id, userId, userId)
@@ -472,7 +480,7 @@ conversationsRouter.get(
       }>();
 
     if (!row) {
-      return new Response(JSON.stringify({ error: 'Conversation not found' }), {
+      return new Response(JSON.stringify({ error: 'Chat not found' }), {
         status: 404,
         headers: { 'Content-Type': 'application/json' },
       });
@@ -497,7 +505,7 @@ conversationsRouter.get(
   },
 );
 
-conversationsRouter.patch(
+chatsRouter.patch(
   '/:id/disappearing',
   (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
   async (request: IRequest, env: Env): Promise<Response> => {
@@ -506,9 +514,9 @@ conversationsRouter.patch(
     const { id } = request.params as { id: string };
     const db = getSqlDb(env, request as unknown as Request);
 
-    const conv = await getConversationForMember(id, userId, db);
+    const conv = await getChatForMember(id, userId, db);
     if (!conv) {
-      return new Response(JSON.stringify({ error: 'Conversation not found' }), {
+      return new Response(JSON.stringify({ error: 'Chat not found' }), {
         status: 404,
         headers: { 'Content-Type': 'application/json' },
       });
@@ -531,14 +539,14 @@ conversationsRouter.patch(
     const { timer } = parsed.data;
 
     await db.prepare(
-      'UPDATE conversations SET disappearing_timer = ? WHERE id = ?',
+      'UPDATE chats SET disappearing_timer = ? WHERE id = ?',
     )
       .bind(timer, id)
       .run();
 
     if (timer === 0) {
       await db.prepare(
-        'UPDATE messages SET expires_at = NULL WHERE conversation_id = ?',
+        'UPDATE messages SET expires_at = NULL WHERE chat_id = ?',
       )
         .bind(id)
         .run();
@@ -548,7 +556,7 @@ conversationsRouter.patch(
       events: [
         {
           type: 'disappearing_timer_changed',
-          conversationId: id,
+          chatId: id,
           timer,
           changedBy: userId,
         },
@@ -556,17 +564,17 @@ conversationsRouter.patch(
     });
 
     await notifyInboxes(env, [conv.user_a_id, conv.user_b_id], () => [
-      { type: 'conversation_refresh', conversationId: id },
+      { type: 'chat_refresh', chatId: id },
     ]);
 
     return new Response(
-      JSON.stringify({ conversationId: id, disappearingTimer: timer }),
+      JSON.stringify({ chatId: id, disappearingTimer: timer }),
       { status: 200, headers: { 'Content-Type': 'application/json' } },
     );
   },
 );
 
-conversationsRouter.post(
+chatsRouter.post(
   '/:id/block',
   (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
   async (request: IRequest, env: Env): Promise<Response> => {
@@ -575,16 +583,16 @@ conversationsRouter.post(
     const { id } = request.params as { id: string };
     const db = getSqlDb(env, request as unknown as Request);
 
-    const conversation = await getConversationForMember(id, userId, db);
-    if (!conversation) {
-      return new Response(JSON.stringify({ error: 'Conversation not found' }), {
+    const chat = await getChatForMember(id, userId, db);
+    if (!chat) {
+      return new Response(JSON.stringify({ error: 'Chat not found' }), {
         status: 404,
         headers: { 'Content-Type': 'application/json' },
       });
     }
 
     const otherUserId =
-      conversation.user_a_id === userId ? conversation.user_b_id : conversation.user_a_id;
+      chat.user_a_id === userId ? chat.user_b_id : chat.user_a_id;
     const blockId = generateId();
     const now = Math.floor(Date.now() / 1000);
 
@@ -602,7 +610,7 @@ conversationsRouter.post(
   },
 );
 
-conversationsRouter.delete(
+chatsRouter.delete(
   '/:id/block',
   (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
   async (request: IRequest, env: Env): Promise<Response> => {
@@ -611,16 +619,16 @@ conversationsRouter.delete(
     const { id } = request.params as { id: string };
     const db = getSqlDb(env, request as unknown as Request);
 
-    const conversation = await getConversationForMember(id, userId, db);
-    if (!conversation) {
-      return new Response(JSON.stringify({ error: 'Conversation not found' }), {
+    const chat = await getChatForMember(id, userId, db);
+    if (!chat) {
+      return new Response(JSON.stringify({ error: 'Chat not found' }), {
         status: 404,
         headers: { 'Content-Type': 'application/json' },
       });
     }
 
     const otherUserId =
-      conversation.user_a_id === userId ? conversation.user_b_id : conversation.user_a_id;
+      chat.user_a_id === userId ? chat.user_b_id : chat.user_a_id;
     await db.prepare(
       'DELETE FROM user_blocks WHERE blocker_id = ? AND blocked_id = ?',
     )
@@ -634,4 +642,4 @@ conversationsRouter.delete(
   },
 );
 
-export { getConversationForMember };
+export { getChatForMember };

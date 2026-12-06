@@ -173,12 +173,12 @@ final routerProvider = Provider<GoRouter>((ref) {
             ],
           ),
           GoRoute(
-            path: ':conversationId',
-            name: 'conversation',
+            path: ':chatId',
+            name: 'chat',
             builder: (context, state) {
-              final conversationId = state.pathParameters['conversationId']!;
+              final chatId = state.pathParameters['chatId']!;
               return ResponsiveChatsShell(
-                conversationId: conversationId,
+                chatId: chatId,
                 isMessageRequest:
                     state.uri.queryParameters['request'] == 'true',
                 browseMode: state.uri.queryParameters['browse'],
@@ -189,7 +189,7 @@ final routerProvider = Provider<GoRouter>((ref) {
                 path: 'info',
                 name: 'chat-info',
                 builder: (context, state) => ChatInfoScreen(
-                  conversationId: state.pathParameters['conversationId']!,
+                  chatId: state.pathParameters['chatId']!,
                 ),
               ),
             ],

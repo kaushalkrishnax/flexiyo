@@ -111,10 +111,10 @@ class _FakePairingApi extends ApiService {
   }
 
   @override
-  Future<List<Conversation>> getConversations({String scope = 'inbox'}) async {
+  Future<List<Chat>> getChats({String scope = 'inbox'}) async {
     return const [
-      Conversation(
-        id: 'conversation-1',
+      Chat(
+        id: 'chat-1',
         otherUserId: 'bbbbbbbb-bbbb-4bbb-9bbb-bbbbbbbbbbbb',
         otherUsername: 'bob',
         disappearingTimer: 0,
@@ -123,8 +123,8 @@ class _FakePairingApi extends ApiService {
   }
 }
 
-class _FakeCrypto extends ConversationCryptoService {
-  _FakeCrypto(ApiService api, LocalConversationKeyStore store)
+class _FakeCrypto extends ChatCryptoService {
+  _FakeCrypto(ApiService api, LocalChatKeyStore store)
       : super(api: api, store: store);
 
   final List<String> provisioned = [];
@@ -134,21 +134,21 @@ class _FakeCrypto extends ConversationCryptoService {
 
   @override
   Future<void> provisionCurrentEpochForDevice({
-    required String conversationId,
+    required String chatId,
     required String myUserId,
     required String peerUserId,
     required int newDeviceId,
     required String newIdentityPublicKey,
   }) async {
-    provisioned.add('$conversationId:$newDeviceId');
+    provisioned.add('$chatId:$newDeviceId');
   }
 }
 
 void main() {
   test('QR pairing exchanges a verifiable proof and provisions keys', () async {
     final api = _FakePairingApi();
-    final initiatorStore = LocalConversationKeyStore(_MemorySecureStore());
-    final joiningStore = LocalConversationKeyStore(_MemorySecureStore());
+    final initiatorStore = LocalChatKeyStore(_MemorySecureStore());
+    final joiningStore = LocalChatKeyStore(_MemorySecureStore());
     final initiatorCrypto = _FakeCrypto(api, initiatorStore);
     final joiningCrypto = _FakeCrypto(api, joiningStore);
 
@@ -184,7 +184,7 @@ void main() {
     );
     expect(deviceId, 77);
     expect(api.approveCalls, 1);
-    expect(initiatorCrypto.provisioned, ['conversation-1:77']);
+    expect(initiatorCrypto.provisioned, ['chat-1:77']);
 
     // One-time secrets are cleared once provisioning succeeds.
     expect(await initiatorStore.readPairingSecret(_sessionId), isNull);
@@ -196,8 +196,8 @@ void main() {
 
   test('a tampered joining proof is rejected', () async {
     final api = _FakePairingApi();
-    final initiatorStore = LocalConversationKeyStore(_MemorySecureStore());
-    final joiningStore = LocalConversationKeyStore(_MemorySecureStore());
+    final initiatorStore = LocalChatKeyStore(_MemorySecureStore());
+    final joiningStore = LocalChatKeyStore(_MemorySecureStore());
     final initiator = DevicePairingService(
       api: api,
       store: initiatorStore,
@@ -224,7 +224,7 @@ void main() {
 
   test('an invalid QR payload is rejected before contacting the server', () async {
     final api = _FakePairingApi();
-    final joiningStore = LocalConversationKeyStore(_MemorySecureStore());
+    final joiningStore = LocalChatKeyStore(_MemorySecureStore());
     final joining = DevicePairingService(
       api: api,
       store: joiningStore,

@@ -1,9 +1,9 @@
 import 'package:flutter/foundation.dart';
 
-/// A one-to-one conversation between the current user and another user.
+/// A one-to-one chat between the current user and another user.
 @immutable
-class Conversation {
-  const Conversation({
+class Chat {
+  const Chat({
     required this.id,
     required this.otherUserId,
     required this.otherUsername,
@@ -38,10 +38,10 @@ class Conversation {
   /// When the other user last read a message of mine; drives "Seen …".
   final DateTime? peerSeenAt;
 
-  /// Whether the newest message in the conversation is mine.
+  /// Whether the newest message in the chat is mine.
   final bool lastMessageIsMine;
 
-  factory Conversation.fromJson(Map<String, dynamic> json) {
+  factory Chat.fromJson(Map<String, dynamic> json) {
     final otherUser =
         json['conversant'] is Map ? json['conversant'] as Map : const {};
     final otherUserId =
@@ -58,7 +58,7 @@ class Conversation {
       parsedLastMessageAt = DateTime.fromMillisecondsSinceEpoch(ts.toInt());
     }
 
-    return Conversation(
+    return Chat(
       id: json['id'] as String,
       otherUserId: otherUserId,
       otherUsername: otherUsername,
@@ -87,9 +87,9 @@ class Conversation {
     return null;
   }
 
-  factory Conversation.fromDbJson(Map<String, dynamic> row) {
+  factory Chat.fromDbJson(Map<String, dynamic> row) {
     final lastMessageAt = row['last_message_at'] as int?;
-    return Conversation(
+    return Chat(
       id: row['id'] as String,
       otherUserId: row['other_user_id'] as String,
       otherUsername: row['other_username'] as String,
@@ -119,7 +119,7 @@ class Conversation {
         'is_restricted': isRestricted ? 1 : 0,
       };
 
-  Conversation copyWith({
+  Chat copyWith({
     String? id,
     String? otherUserId,
     String? otherUsername,
@@ -136,7 +136,7 @@ class Conversation {
     DateTime? peerSeenAt,
     bool? lastMessageIsMine,
   }) {
-    return Conversation(
+    return Chat(
       id: id ?? this.id,
       otherUserId: otherUserId ?? this.otherUserId,
       otherUsername: otherUsername ?? this.otherUsername,
@@ -156,12 +156,12 @@ class Conversation {
 
   @override
   bool operator ==(Object other) =>
-      identical(this, other) || (other is Conversation && other.id == id);
+      identical(this, other) || (other is Chat && other.id == id);
 
   @override
   int get hashCode => id.hashCode;
 
   @override
   String toString() =>
-      'Conversation(id: $id, otherUsername: $otherUsername, isPinned: $isPinned, isMuted: $isMuted, isRestricted: $isRestricted)';
+      'Chat(id: $id, otherUsername: $otherUsername, isPinned: $isPinned, isMuted: $isMuted, isRestricted: $isRestricted)';
 }

@@ -5,9 +5,9 @@ import {
   db,
   resetDatabase,
   seedBlock,
-  seedConversation,
-  seedConversationKeyDevice,
-  seedConversationKeyEpoch,
+  seedChat,
+  seedChatKeyDevice,
+  seedChatKeyEpoch,
   seedMessage,
   seedUser,
   testEnv,
@@ -17,8 +17,8 @@ import {
 const ALICE = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const BOB = 'bbbbbbbb-bbbb-4bbb-9bbb-bbbbbbbbbbbb';
 const CAROL = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
-const CONVERSATION = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
-const OTHER_CONVERSATION = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+const CHAT = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+const OTHER_CHAT = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
 const NONCE = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
 const TAG = 'AAAAAAAAAAAAAAAAAAAAAA==';
 const CIPHERTEXT = 'YWJj';
@@ -32,11 +32,11 @@ beforeEach(async () => {
   await seedUser(ALICE);
   await seedUser(BOB);
   await seedUser(CAROL);
-  aliceDevice = await seedConversationKeyDevice(ALICE, 'install-alice');
-  bobDevice = await seedConversationKeyDevice(BOB, 'install-bob');
-  await seedConversationKeyDevice(CAROL, 'install-carol');
-  await seedConversation(CONVERSATION, ALICE, BOB);
-  await seedConversationKeyEpoch(CONVERSATION, 1, aliceDevice, [aliceDevice, bobDevice]);
+  aliceDevice = await seedChatKeyDevice(ALICE, 'install-alice');
+  bobDevice = await seedChatKeyDevice(BOB, 'install-bob');
+  await seedChatKeyDevice(CAROL, 'install-carol');
+  await seedChat(CHAT, ALICE, BOB);
+  await seedChatKeyEpoch(CHAT, 1, aliceDevice, [aliceDevice, bobDevice]);
 });
 
 interface ApiOptions {
@@ -77,10 +77,10 @@ function sendBody(overrides: Record<string, unknown> = {}): Record<string, unkno
   };
 }
 
-describe('POST /api/conversations/:id/messages', () => {
-  it('commits the v2 message, returns it, and updates conversation state', async () => {
+describe('POST /api/chats/:id/messages', () => {
+  it('commits the v2 message, returns it, and updates chat state', async () => {
     const body = sendBody();
-    const response = await api('POST', `/api/conversations/${CONVERSATION}/messages`, {
+    const response = await api('POST', `/api/chats/${CHAT}/messages`, {
       installation: 'install-alice',
       body,
     });
@@ -89,7 +89,7 @@ describe('POST /api/conversations/:id/messages', () => {
     const created = (await response.json()) as Record<string, unknown>;
     expect(created).toMatchObject({
       id: body.id,
-      conversationId: CONVERSATION,
+      chatId: CHAT,
       senderId: ALICE,
       senderDeviceId: aliceDevice,
       encryptionVersion: 2,
@@ -105,15 +105,15 @@ describe('POST /api/conversations/:id/messages', () => {
 
     expect(await countRows('SELECT COUNT(*) AS n FROM messages')).toBe(1);
     const conv = await db
-      .prepare('SELECT last_message_at, last_message_sender_id FROM conversations WHERE id = ?')
-      .bind(CONVERSATION)
+      .prepare('SELECT last_message_at, last_message_sender_id FROM chats WHERE id = ?')
+      .bind(CHAT)
       .first<{ last_message_at: number | null; last_message_sender_id: string | null }>();
     expect(conv?.last_message_at).toBeGreaterThan(0);
     expect(conv?.last_message_sender_id).toBe(ALICE);
 
     const bobState = await db
-      .prepare('SELECT unread_count FROM conversation_user_state WHERE conversation_id = ? AND user_id = ?')
-      .bind(CONVERSATION, BOB)
+      .prepare('SELECT unread_count FROM chat_user_state WHERE chat_id = ? AND user_id = ?')
+      .bind(CHAT, BOB)
       .first<{ unread_count: number }>();
     expect(bobState?.unread_count).toBe(1);
   });
@@ -121,13 +121,13 @@ describe('POST /api/conversations/:id/messages', () => {
   it('reports a retry of the same id as already committed without double-counting unread', async () => {
     const body = sendBody();
 
-    const first = await api('POST', `/api/conversations/${CONVERSATION}/messages`, {
+    const first = await api('POST', `/api/chats/${CHAT}/messages`, {
       installation: 'install-alice',
       body,
     });
     expect(first.status).toBe(201);
 
-    const retry = await api('POST', `/api/conversations/${CONVERSATION}/messages`, {
+    const retry = await api('POST', `/api/chats/${CHAT}/messages`, {
       installation: 'install-alice',
       body,
     });
@@ -136,14 +136,14 @@ describe('POST /api/conversations/:id/messages', () => {
     expect(await countRows('SELECT COUNT(*) AS n FROM messages')).toBe(1);
 
     const bobState = await db
-      .prepare('SELECT unread_count FROM conversation_user_state WHERE conversation_id = ? AND user_id = ?')
-      .bind(CONVERSATION, BOB)
+      .prepare('SELECT unread_count FROM chat_user_state WHERE chat_id = ? AND user_id = ?')
+      .bind(CHAT, BOB)
       .first<{ unread_count: number }>();
     expect(bobState?.unread_count).toBe(1);
   });
 
   it('rejects a legacy v1 payloads body', async () => {
-    const response = await api('POST', `/api/conversations/${CONVERSATION}/messages`, {
+    const response = await api('POST', `/api/chats/${CHAT}/messages`, {
       installation: 'install-alice',
       body: {
         id: crypto.randomUUID(),
@@ -157,8 +157,8 @@ describe('POST /api/conversations/:id/messages', () => {
 
   it('rejects an id used by another sender', async () => {
     const takenId = crypto.randomUUID();
-    await seedMessage(takenId, CONVERSATION, BOB, { senderDeviceId: bobDevice });
-    const response = await api('POST', `/api/conversations/${CONVERSATION}/messages`, {
+    await seedMessage(takenId, CHAT, BOB, { senderDeviceId: bobDevice });
+    const response = await api('POST', `/api/chats/${CHAT}/messages`, {
       installation: 'install-alice',
       body: sendBody({ id: takenId }),
     });
@@ -167,8 +167,8 @@ describe('POST /api/conversations/:id/messages', () => {
   });
 
   it('rejects a send from a non-member', async () => {
-    await seedConversation(OTHER_CONVERSATION, BOB, CAROL);
-    const response = await api('POST', `/api/conversations/${OTHER_CONVERSATION}/messages`, {
+    await seedChat(OTHER_CHAT, BOB, CAROL);
+    const response = await api('POST', `/api/chats/${OTHER_CHAT}/messages`, {
       installation: 'install-alice',
       body: sendBody({ recipientId: CAROL }),
     });
@@ -177,16 +177,16 @@ describe('POST /api/conversations/:id/messages', () => {
   });
 
   it('rejects a mismatched recipient', async () => {
-    const response = await api('POST', `/api/conversations/${CONVERSATION}/messages`, {
+    const response = await api('POST', `/api/chats/${CHAT}/messages`, {
       installation: 'install-alice',
       body: sendBody({ recipientId: CAROL }),
     });
     expect(response.status).toBe(400);
   });
 
-  it('rejects blocked conversations in both directions', async () => {
+  it('rejects blocked chats in both directions', async () => {
     await seedBlock(BOB, ALICE);
-    const blockedByPeer = await api('POST', `/api/conversations/${CONVERSATION}/messages`, {
+    const blockedByPeer = await api('POST', `/api/chats/${CHAT}/messages`, {
       installation: 'install-alice',
       body: sendBody(),
     });
@@ -195,13 +195,13 @@ describe('POST /api/conversations/:id/messages', () => {
     await resetDatabase();
     await seedUser(ALICE);
     await seedUser(BOB);
-    aliceDevice = await seedConversationKeyDevice(ALICE, 'install-alice');
-    bobDevice = await seedConversationKeyDevice(BOB, 'install-bob');
-    await seedConversation(CONVERSATION, ALICE, BOB);
-    await seedConversationKeyEpoch(CONVERSATION, 1, aliceDevice, [aliceDevice, bobDevice]);
+    aliceDevice = await seedChatKeyDevice(ALICE, 'install-alice');
+    bobDevice = await seedChatKeyDevice(BOB, 'install-bob');
+    await seedChat(CHAT, ALICE, BOB);
+    await seedChatKeyEpoch(CHAT, 1, aliceDevice, [aliceDevice, bobDevice]);
     await seedBlock(ALICE, BOB);
 
-    const blockedBySender = await api('POST', `/api/conversations/${CONVERSATION}/messages`, {
+    const blockedBySender = await api('POST', `/api/chats/${CHAT}/messages`, {
       installation: 'install-alice',
       body: sendBody(),
     });
@@ -210,11 +210,11 @@ describe('POST /api/conversations/:id/messages', () => {
 
   it('rejects the recipient until the request is accepted', async () => {
     await db
-      .prepare('UPDATE conversations SET request_status = ?, initiated_by_id = ? WHERE id = ?')
-      .bind('pending', ALICE, CONVERSATION)
+      .prepare('UPDATE chats SET request_status = ?, initiated_by_id = ? WHERE id = ?')
+      .bind('pending', ALICE, CHAT)
       .run();
 
-    const response = await api('POST', `/api/conversations/${CONVERSATION}/messages`, {
+    const response = await api('POST', `/api/chats/${CHAT}/messages`, {
       userId: BOB,
       installation: 'install-bob',
       body: sendBody({ recipientId: ALICE }),
@@ -224,17 +224,17 @@ describe('POST /api/conversations/:id/messages', () => {
 
   it('allows the initiator exactly one pending-request message', async () => {
     await db
-      .prepare('UPDATE conversations SET request_status = ?, initiated_by_id = ? WHERE id = ?')
-      .bind('pending', ALICE, CONVERSATION)
+      .prepare('UPDATE chats SET request_status = ?, initiated_by_id = ? WHERE id = ?')
+      .bind('pending', ALICE, CHAT)
       .run();
 
-    const first = await api('POST', `/api/conversations/${CONVERSATION}/messages`, {
+    const first = await api('POST', `/api/chats/${CHAT}/messages`, {
       installation: 'install-alice',
       body: sendBody(),
     });
     expect(first.status).toBe(201);
 
-    const second = await api('POST', `/api/conversations/${CONVERSATION}/messages`, {
+    const second = await api('POST', `/api/chats/${CHAT}/messages`, {
       installation: 'install-alice',
       body: sendBody(),
     });
@@ -243,19 +243,19 @@ describe('POST /api/conversations/:id/messages', () => {
   });
 
   it('requires an active registered v2 sender installation', async () => {
-    const missing = await api('POST', `/api/conversations/${CONVERSATION}/messages`, {
+    const missing = await api('POST', `/api/chats/${CHAT}/messages`, {
       body: sendBody(),
     });
     expect(missing.status).toBe(403);
 
-    const unknown = await api('POST', `/api/conversations/${CONVERSATION}/messages`, {
+    const unknown = await api('POST', `/api/chats/${CHAT}/messages`, {
       installation: 'install-nobody',
       body: sendBody(),
     });
     expect(unknown.status).toBe(403);
 
     await db.prepare("UPDATE devices SET status = 'disabled' WHERE id = ?").bind(aliceDevice).run();
-    const disabled = await api('POST', `/api/conversations/${CONVERSATION}/messages`, {
+    const disabled = await api('POST', `/api/chats/${CHAT}/messages`, {
       installation: 'install-alice',
       body: sendBody(),
     });
@@ -265,39 +265,39 @@ describe('POST /api/conversations/:id/messages', () => {
 
   it('rejects when a recipient has no active devices or is missing a key envelope', async () => {
     await db.prepare("UPDATE devices SET status = 'disabled' WHERE user_id = ?").bind(BOB).run();
-    const noRecipient = await api('POST', `/api/conversations/${CONVERSATION}/messages`, {
+    const noRecipient = await api('POST', `/api/chats/${CHAT}/messages`, {
       installation: 'install-alice',
       body: sendBody(),
     });
     expect(noRecipient.status).toBe(409);
 
     await db.prepare("UPDATE devices SET status = 'active' WHERE user_id = ?").bind(BOB).run();
-    await seedConversationKeyDevice(BOB, 'install-bob-2');
-    const missingEnvelope = await api('POST', `/api/conversations/${CONVERSATION}/messages`, {
+    await seedChatKeyDevice(BOB, 'install-bob-2');
+    const missingEnvelope = await api('POST', `/api/chats/${CHAT}/messages`, {
       installation: 'install-alice',
       body: sendBody(),
     });
     expect(missingEnvelope.status).toBe(409);
     expect(await missingEnvelope.json()).toMatchObject({
-      error: 'conversation_keys_not_provisioned',
+      error: 'chat_keys_not_provisioned',
     });
   });
 
   it('validates the body and auth', async () => {
-    const badId = await api('POST', `/api/conversations/${CONVERSATION}/messages`, {
+    const badId = await api('POST', `/api/chats/${CHAT}/messages`, {
       installation: 'install-alice',
       body: sendBody({ id: 'not-a-uuid' }),
     });
     expect(badId.status).toBe(400);
 
-    const empty = await api('POST', `/api/conversations/${CONVERSATION}/messages`, {
+    const empty = await api('POST', `/api/chats/${CHAT}/messages`, {
       installation: 'install-alice',
       body: sendBody({ ciphertext: '' }),
     });
     expect(empty.status).toBe(400);
 
     const noAuth = await SELF.fetch(
-      new Request(`https://example.com/api/conversations/${CONVERSATION}/messages`, {
+      new Request(`https://example.com/api/chats/${CHAT}/messages`, {
         method: 'POST',
         body: JSON.stringify(sendBody()),
       }),
@@ -306,10 +306,10 @@ describe('POST /api/conversations/:id/messages', () => {
   });
 });
 
-describe('GET /api/conversations/:id/messages', () => {
+describe('GET /api/chats/:id/messages', () => {
   async function postMessage(): Promise<string> {
     const body = sendBody();
-    const response = await api('POST', `/api/conversations/${CONVERSATION}/messages`, {
+    const response = await api('POST', `/api/chats/${CHAT}/messages`, {
       installation: 'install-alice',
       body,
     });
@@ -317,10 +317,10 @@ describe('GET /api/conversations/:id/messages', () => {
     return body.id as string;
   }
 
-  it('returns the conversation-key message for both participants', async () => {
+  it('returns the chat-key message for both participants', async () => {
     const messageId = await postMessage();
 
-    const asBob = await api('GET', `/api/conversations/${CONVERSATION}/messages`, {
+    const asBob = await api('GET', `/api/chats/${CHAT}/messages`, {
       userId: BOB,
       installation: 'install-bob',
     });
@@ -338,7 +338,7 @@ describe('GET /api/conversations/:id/messages', () => {
       isSentByMe: false,
     });
 
-    const asAlice = await api('GET', `/api/conversations/${CONVERSATION}/messages`, {
+    const asAlice = await api('GET', `/api/chats/${CHAT}/messages`, {
       installation: 'install-alice',
     });
     const aliceMessages = (await asAlice.json()) as Array<Record<string, unknown>>;
@@ -352,14 +352,14 @@ describe('GET /api/conversations/:id/messages', () => {
 
   it('requires the requesting device', async () => {
     await postMessage();
-    const response = await api('GET', `/api/conversations/${CONVERSATION}/messages`);
+    const response = await api('GET', `/api/chats/${CHAT}/messages`);
     expect(response.status).toBe(403);
   });
 
   it('hides locally deleted messages from the deleting user only', async () => {
     const messageId = await postMessage();
 
-    const del = await api('POST', `/api/conversations/${CONVERSATION}/messages/delete-for-me`, {
+    const del = await api('POST', `/api/chats/${CHAT}/messages/delete-for-me`, {
       userId: BOB,
       installation: 'install-bob',
       body: { messageIds: [messageId] },
@@ -368,7 +368,7 @@ describe('GET /api/conversations/:id/messages', () => {
     expect(await del.json()).toEqual({ deleted: 1, scope: 'local' });
 
     const bobHistory = (await (
-      await api('GET', `/api/conversations/${CONVERSATION}/messages`, {
+      await api('GET', `/api/chats/${CHAT}/messages`, {
         userId: BOB,
         installation: 'install-bob',
       })
@@ -376,7 +376,7 @@ describe('GET /api/conversations/:id/messages', () => {
     expect(bobHistory).toEqual([]);
 
     const aliceHistory = (await (
-      await api('GET', `/api/conversations/${CONVERSATION}/messages`, {
+      await api('GET', `/api/chats/${CHAT}/messages`, {
         installation: 'install-alice',
       })
     ).json()) as Array<Record<string, unknown>>;
@@ -389,10 +389,10 @@ describe('GET /api/conversations/:id/messages', () => {
     for (let i = 0; i < 100; i++) {
       const id = crypto.randomUUID();
       ids.push(id);
-      await seedMessage(id, CONVERSATION, ALICE, { senderDeviceId: aliceDevice });
+      await seedMessage(id, CHAT, ALICE, { senderDeviceId: aliceDevice });
     }
 
-    const response = await api('POST', `/api/conversations/${CONVERSATION}/messages/delete-for-me`, {
+    const response = await api('POST', `/api/chats/${CHAT}/messages/delete-for-me`, {
       installation: 'install-alice',
       body: { messageIds: ids },
     });
@@ -402,11 +402,11 @@ describe('GET /api/conversations/:id/messages', () => {
     expect(await countRows('SELECT COUNT(*) AS n FROM messages')).toBe(100);
   });
 
-  it('does not leak messages from other conversations', async () => {
+  it('does not leak messages from other chats', async () => {
     await postMessage();
-    await seedConversation(OTHER_CONVERSATION, BOB, CAROL);
+    await seedChat(OTHER_CHAT, BOB, CAROL);
 
-    const response = await api('GET', `/api/conversations/${OTHER_CONVERSATION}/messages`, {
+    const response = await api('GET', `/api/chats/${OTHER_CHAT}/messages`, {
       userId: BOB,
       installation: 'install-bob',
     });
@@ -415,16 +415,16 @@ describe('GET /api/conversations/:id/messages', () => {
   });
 });
 
-describe('PATCH /api/conversations/:id/messages/:messageId', () => {
+describe('PATCH /api/chats/:id/messages/:messageId', () => {
   it('edits a v2 message and increments its version', async () => {
     const body = sendBody();
-    const sent = await api('POST', `/api/conversations/${CONVERSATION}/messages`, {
+    const sent = await api('POST', `/api/chats/${CHAT}/messages`, {
       installation: 'install-alice',
       body,
     });
     expect(sent.status).toBe(201);
 
-    const editRes = await api('PATCH', `/api/conversations/${CONVERSATION}/messages/${body.id}`, {
+    const editRes = await api('PATCH', `/api/chats/${CHAT}/messages/${body.id}`, {
       installation: 'install-alice',
       body: {
         encryptionVersion: 2,
@@ -443,7 +443,7 @@ describe('PATCH /api/conversations/:id/messages/:messageId', () => {
       version: 2,
     });
 
-    const staleEdit = await api('PATCH', `/api/conversations/${CONVERSATION}/messages/${body.id}`, {
+    const staleEdit = await api('PATCH', `/api/chats/${CHAT}/messages/${body.id}`, {
       installation: 'install-alice',
       body: {
         encryptionVersion: 2,
@@ -456,7 +456,7 @@ describe('PATCH /api/conversations/:id/messages/:messageId', () => {
     });
     expect(staleEdit.status).toBe(409);
 
-    const v1Edit = await api('PATCH', `/api/conversations/${CONVERSATION}/messages/${body.id}`, {
+    const v1Edit = await api('PATCH', `/api/chats/${CHAT}/messages/${body.id}`, {
       installation: 'install-alice',
       body: {
         payloads: [{ deviceId: bobDevice, ciphertext: 'ct' }],
@@ -467,15 +467,15 @@ describe('PATCH /api/conversations/:id/messages/:messageId', () => {
   });
 });
 
-describe('POST /api/conversations/:id/read', () => {
-  it('marks peer messages delivered/read and updates conversation_user_state', async () => {
+describe('POST /api/chats/:id/read', () => {
+  it('marks peer messages delivered/read and updates chat_user_state', async () => {
     const body = sendBody();
-    await api('POST', `/api/conversations/${CONVERSATION}/messages`, {
+    await api('POST', `/api/chats/${CHAT}/messages`, {
       installation: 'install-alice',
       body,
     });
 
-    const response = await api('POST', `/api/conversations/${CONVERSATION}/read`, {
+    const response = await api('POST', `/api/chats/${CHAT}/read`, {
       userId: BOB,
       installation: 'install-bob',
     });
@@ -492,41 +492,41 @@ describe('POST /api/conversations/:id/read', () => {
     expect(stored?.read_at).toBe(payload.readAt);
 
     const aliceState = await db
-      .prepare('SELECT peer_seen_at FROM conversation_user_state WHERE conversation_id = ? AND user_id = ?')
-      .bind(CONVERSATION, ALICE)
+      .prepare('SELECT peer_seen_at FROM chat_user_state WHERE chat_id = ? AND user_id = ?')
+      .bind(CHAT, ALICE)
       .first<{ peer_seen_at: number | null }>();
     expect(aliceState?.peer_seen_at).toBe(payload.readAt);
 
     const bobState = await db
-      .prepare('SELECT unread_count, last_read_at FROM conversation_user_state WHERE conversation_id = ? AND user_id = ?')
-      .bind(CONVERSATION, BOB)
+      .prepare('SELECT unread_count, last_read_at FROM chat_user_state WHERE chat_id = ? AND user_id = ?')
+      .bind(CHAT, BOB)
       .first<{ unread_count: number; last_read_at: number | null }>();
     expect(bobState).toEqual({ unread_count: 0, last_read_at: payload.readAt });
   });
 
-  it('does not send receipts for pending or blocked conversations', async () => {
+  it('does not send receipts for pending or blocked chats', async () => {
     const body = sendBody();
-    await api('POST', `/api/conversations/${CONVERSATION}/messages`, {
+    await api('POST', `/api/chats/${CHAT}/messages`, {
       installation: 'install-alice',
       body,
     });
 
     await db
-      .prepare('UPDATE conversations SET request_status = ? WHERE id = ?')
-      .bind('pending', CONVERSATION)
+      .prepare('UPDATE chats SET request_status = ? WHERE id = ?')
+      .bind('pending', CHAT)
       .run();
-    const pending = await api('POST', `/api/conversations/${CONVERSATION}/read`, {
+    const pending = await api('POST', `/api/chats/${CHAT}/read`, {
       userId: BOB,
       installation: 'install-bob',
     });
     expect(await pending.json()).toEqual({ read: false, reason: 'pending_request' });
 
     await db
-      .prepare('UPDATE conversations SET request_status = ?, disappearing_timer = 0 WHERE id = ?')
-      .bind('accepted', CONVERSATION)
+      .prepare('UPDATE chats SET request_status = ?, disappearing_timer = 0 WHERE id = ?')
+      .bind('accepted', CHAT)
       .run();
     await seedBlock(ALICE, BOB);
-    const blocked = await api('POST', `/api/conversations/${CONVERSATION}/read`, {
+    const blocked = await api('POST', `/api/chats/${CHAT}/read`, {
       userId: BOB,
       installation: 'install-bob',
     });
@@ -541,17 +541,17 @@ describe('POST /api/conversations/:id/read', () => {
 
   it('deletes the message immediately when the disappearing timer is -1 and resets state cleanly', async () => {
     await db
-      .prepare('UPDATE conversations SET disappearing_timer = -1 WHERE id = ?')
-      .bind(CONVERSATION)
+      .prepare('UPDATE chats SET disappearing_timer = -1 WHERE id = ?')
+      .bind(CHAT)
       .run();
     const body = sendBody();
-    const send = await api('POST', `/api/conversations/${CONVERSATION}/messages`, {
+    const send = await api('POST', `/api/chats/${CHAT}/messages`, {
       installation: 'install-alice',
       body,
     });
     expect(send.status).toBe(201);
 
-    const response = await api('POST', `/api/conversations/${CONVERSATION}/read`, {
+    const response = await api('POST', `/api/chats/${CHAT}/read`, {
       userId: BOB,
       installation: 'install-bob',
     });
@@ -559,28 +559,28 @@ describe('POST /api/conversations/:id/read', () => {
     expect(await countRows('SELECT COUNT(*) AS n FROM messages')).toBe(0);
 
     const bobState = await db
-      .prepare('SELECT unread_count FROM conversation_user_state WHERE conversation_id = ? AND user_id = ?')
-      .bind(CONVERSATION, BOB)
+      .prepare('SELECT unread_count FROM chat_user_state WHERE chat_id = ? AND user_id = ?')
+      .bind(CHAT, BOB)
       .first<{ unread_count: number }>();
     expect(bobState?.unread_count).toBe(0);
 
     const aliceState = await db
-      .prepare('SELECT peer_seen_at FROM conversation_user_state WHERE conversation_id = ? AND user_id = ?')
-      .bind(CONVERSATION, ALICE)
+      .prepare('SELECT peer_seen_at FROM chat_user_state WHERE chat_id = ? AND user_id = ?')
+      .bind(CHAT, ALICE)
       .first<{ peer_seen_at: number | null }>();
     expect(aliceState?.peer_seen_at).toBeNull();
 
     const conv = await db
-      .prepare('SELECT last_message_at, last_message_sender_id FROM conversations WHERE id = ?')
-      .bind(CONVERSATION)
+      .prepare('SELECT last_message_at, last_message_sender_id FROM chats WHERE id = ?')
+      .bind(CHAT)
       .first<{ last_message_at: number | null; last_message_sender_id: string | null }>();
     expect(conv).toEqual({ last_message_at: null, last_message_sender_id: null });
   });
 
   it('arms expires_at for more than 100 messages in one read', async () => {
     await db
-      .prepare('UPDATE conversations SET disappearing_timer = 300 WHERE id = ?')
-      .bind(CONVERSATION)
+      .prepare('UPDATE chats SET disappearing_timer = 300 WHERE id = ?')
+      .bind(CHAT)
       .run();
 
     const statements: D1PreparedStatement[] = [];
@@ -590,16 +590,16 @@ describe('POST /api/conversations/:id/read', () => {
         db
           .prepare(
             `INSERT INTO messages
-               (id, conversation_id, sender_id, sender_device_id, message_type, version, is_unsent, created_at,
+               (id, chat_id, sender_id, sender_device_id, message_type, version, is_unsent, created_at,
                 ciphertext, nonce, auth_tag, key_epoch)
              VALUES (?, ?, ?, ?, 'signal', 1, 0, 0, ?, ?, ?, 1)`,
           )
-          .bind(id, CONVERSATION, ALICE, aliceDevice, CIPHERTEXT, NONCE, TAG),
+          .bind(id, CHAT, ALICE, aliceDevice, CIPHERTEXT, NONCE, TAG),
       );
     }
     await db.batch(statements);
 
-    const response = await api('POST', `/api/conversations/${CONVERSATION}/read`, {
+    const response = await api('POST', `/api/chats/${CHAT}/read`, {
       userId: BOB,
       installation: 'install-bob',
     });
@@ -618,15 +618,15 @@ describe('POST /api/conversations/:id/read', () => {
   });
 });
 
-describe('DELETE /api/conversations/:id/messages/:messageId', () => {
+describe('DELETE /api/chats/:id/messages/:messageId', () => {
   function mediaRow(id: string, r2Key: string) {
     return db
       .prepare(
         `INSERT INTO media
-           (id, conversation_id, sender_id, kind, view_policy, size, mime_type, r2_key, created_at, expires_at)
+           (id, chat_id, sender_id, kind, view_policy, size, mime_type, r2_key, created_at, expires_at)
          VALUES (?, ?, ?, 'image', 'unlimited', 10, 'image/png', ?, 0, 9999999999)`,
       )
-      .bind(id, CONVERSATION, ALICE, r2Key);
+      .bind(id, CHAT, ALICE, r2Key);
   }
 
   async function sendMediaMessage(): Promise<{ messageId: string; mediaId: string; r2Key: string }> {
@@ -636,7 +636,7 @@ describe('DELETE /api/conversations/:id/messages/:messageId', () => {
     await testEnv.MEDIA.put(r2Key, 'bytes');
 
     const body = sendBody({ mediaId });
-    const response = await api('POST', `/api/conversations/${CONVERSATION}/messages`, {
+    const response = await api('POST', `/api/chats/${CHAT}/messages`, {
       installation: 'install-alice',
       body,
     });
@@ -644,10 +644,10 @@ describe('DELETE /api/conversations/:id/messages/:messageId', () => {
     return { messageId: body.id as string, mediaId, r2Key };
   }
 
-  it('unsends the message, purges its media from R2, and resets conversation state', async () => {
+  it('unsends the message, purges its media from R2, and resets chat state', async () => {
     const { messageId, mediaId, r2Key } = await sendMediaMessage();
 
-    const response = await api('DELETE', `/api/conversations/${CONVERSATION}/messages/${messageId}`, {
+    const response = await api('DELETE', `/api/chats/${CHAT}/messages/${messageId}`, {
       installation: 'install-alice',
     });
     expect(response.status).toBe(200);
@@ -657,15 +657,15 @@ describe('DELETE /api/conversations/:id/messages/:messageId', () => {
     expect(await countRows('SELECT COUNT(*) AS n FROM media WHERE id = ?', mediaId)).toBe(0);
     expect(await testEnv.MEDIA.get(r2Key)).toBeNull();
 
-    const conversation = await db
-      .prepare('SELECT last_message_at, last_message_sender_id FROM conversations WHERE id = ?')
-      .bind(CONVERSATION)
+    const chat = await db
+      .prepare('SELECT last_message_at, last_message_sender_id FROM chats WHERE id = ?')
+      .bind(CHAT)
       .first<{ last_message_at: number | null; last_message_sender_id: string | null }>();
-    expect(conversation).toEqual({ last_message_at: null, last_message_sender_id: null });
+    expect(chat).toEqual({ last_message_at: null, last_message_sender_id: null });
 
     const bobState = await db
-      .prepare('SELECT unread_count FROM conversation_user_state WHERE conversation_id = ? AND user_id = ?')
-      .bind(CONVERSATION, BOB)
+      .prepare('SELECT unread_count FROM chat_user_state WHERE chat_id = ? AND user_id = ?')
+      .bind(CHAT, BOB)
       .first<{ unread_count: number }>();
     expect(bobState?.unread_count).toBe(0);
   });
@@ -673,7 +673,7 @@ describe('DELETE /api/conversations/:id/messages/:messageId', () => {
   it('lets only the sender unsend', async () => {
     const { messageId } = await sendMediaMessage();
 
-    const response = await api('DELETE', `/api/conversations/${CONVERSATION}/messages/${messageId}`, {
+    const response = await api('DELETE', `/api/chats/${CHAT}/messages/${messageId}`, {
       userId: BOB,
       installation: 'install-bob',
     });
@@ -682,13 +682,13 @@ describe('DELETE /api/conversations/:id/messages/:messageId', () => {
   });
 });
 
-describe('GET /api/conversations/:id/messages pagination', () => {
+describe('GET /api/chats/:id/messages pagination', () => {
   async function seedTimeline(count: number): Promise<string[]> {
     const ids: string[] = [];
     for (let i = 1; i <= count; i += 1) {
       const id = crypto.randomUUID();
       ids.push(id);
-      await seedMessage(id, CONVERSATION, ALICE, {
+      await seedMessage(id, CHAT, ALICE, {
         senderDeviceId: aliceDevice,
         createdAt: i,
       });
@@ -699,7 +699,7 @@ describe('GET /api/conversations/:id/messages pagination', () => {
   it('returns the latest page and an older page without duplicates', async () => {
     const ids = await seedTimeline(25);
 
-    const first = await api('GET', `/api/conversations/${CONVERSATION}/messages?limit=10`, {
+    const first = await api('GET', `/api/chats/${CHAT}/messages?limit=10`, {
       installation: 'install-alice',
     });
     expect(first.status).toBe(200);
@@ -709,7 +709,7 @@ describe('GET /api/conversations/:id/messages pagination', () => {
     const cursor = firstPage[firstPage.length - 1].id;
     const second = await api(
       'GET',
-      `/api/conversations/${CONVERSATION}/messages?limit=10&before=${cursor}&beforeCreatedAt=16`,
+      `/api/chats/${CHAT}/messages?limit=10&before=${cursor}&beforeCreatedAt=16`,
       { installation: 'install-alice' },
     );
     expect(second.status).toBe(200);
@@ -725,14 +725,14 @@ describe('GET /api/conversations/:id/messages pagination', () => {
 
     const withoutTimestamp = await api(
       'GET',
-      `/api/conversations/${CONVERSATION}/messages?limit=10&before=${cursor}`,
+      `/api/chats/${CHAT}/messages?limit=10&before=${cursor}`,
       { installation: 'install-alice' },
     );
     expect(withoutTimestamp.status).toBe(404);
 
     const response = await api(
       'GET',
-      `/api/conversations/${CONVERSATION}/messages?limit=10&before=${cursor}&beforeCreatedAt=16`,
+      `/api/chats/${CHAT}/messages?limit=10&before=${cursor}&beforeCreatedAt=16`,
       { installation: 'install-alice' },
     );
     expect(response.status).toBe(200);

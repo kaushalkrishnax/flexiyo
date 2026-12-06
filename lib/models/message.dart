@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flexiyo/services/cutout/sticker_cutout_service.dart';
 import 'package:flexiyo/services/klipy_service.dart';
 import 'package:flexiyo/services/media/media_service.dart';
@@ -10,12 +12,12 @@ enum MessageStatus { sending, sent, delivered, read, failed }
 /// Type of encrypted message envelope.
 enum MessageType { signal, system }
 
-/// An end-to-end encrypted message in a conversation.
+/// An end-to-end encrypted message in a chat.
 @immutable
 class Message {
   const Message({
     required this.id,
-    required this.conversationId,
+    required this.chatId,
     required this.senderId,
     this.senderDeviceId,
     required this.messageType,
@@ -40,7 +42,7 @@ class Message {
   });
 
   final String id;
-  final String conversationId;
+  final String chatId;
   final String senderId;
   final int? senderDeviceId;
 
@@ -126,6 +128,22 @@ class Message {
   /// Returns true if the message is past its expiry time.
   bool get isExpired => expiresAt != null && DateTime.now().isAfter(expiresAt!);
 
+  Map<String, String> get reactionMap {
+    final raw = reaction;
+    if (raw == null || raw.isEmpty) return const {};
+    if (raw.startsWith('{')) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map) {
+          return decoded.map(
+            (k, v) => MapEntry(k.toString(), v.toString()),
+          );
+        }
+      } catch (_) {}
+    }
+    return {senderId: raw};
+  }
+
   /// Returns true if the message can still be edited (within 15-minute window).
   /// Uses the original [createdAt] timestamp, not [editedAt].
   bool get isEditEligible {
@@ -145,7 +163,7 @@ class Message {
 
     return Message(
       id: json['id'] as String,
-      conversationId: json['conversationId'] as String? ?? '',
+      chatId: json['chatId'] as String? ?? '',
       senderId: json['senderId'] as String? ?? '',
       senderDeviceId: json['senderDeviceId'] as int?,
       encryptedPayload: (json['ciphertext'] as String?) ?? json['encryptedPayload'] as String?,
@@ -180,7 +198,7 @@ class Message {
     final status = json['status'] as String? ?? 'sent';
     return Message(
       id: json['id'] as String,
-      conversationId: json['conversation_id'] as String,
+      chatId: json['chat_id'] as String,
       senderId: json['sender_id'] as String,
       senderDeviceId: json['sender_device_id'] as int?,
       decryptedText: json['decrypted_text'] as String?,
@@ -227,7 +245,7 @@ class Message {
 
   Map<String, dynamic> toJson() => {
         'id': id,
-        'conversation_id': conversationId,
+        'chat_id': chatId,
         'sender_id': senderId,
         if (senderDeviceId != null) 'sender_device_id': senderDeviceId,
         if (decryptedText != null) 'decrypted_text': decryptedText,
@@ -253,7 +271,7 @@ class Message {
 
   Message copyWith({
     String? id,
-    String? conversationId,
+    String? chatId,
     String? senderId,
     int? senderDeviceId,
     String? decryptedText,
@@ -283,7 +301,7 @@ class Message {
   }) {
     return Message(
       id: id ?? this.id,
-      conversationId: conversationId ?? this.conversationId,
+      chatId: chatId ?? this.chatId,
       senderId: senderId ?? this.senderId,
       senderDeviceId: senderDeviceId ?? this.senderDeviceId,
       decryptedText:

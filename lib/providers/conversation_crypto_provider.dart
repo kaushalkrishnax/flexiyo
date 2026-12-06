@@ -6,23 +6,23 @@ import 'package:flexiyo/storage/local_conversation_key_store.dart';
 import 'package:flexiyo/storage/secure_keys.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-final localConversationKeyStoreProvider =
-    Provider<LocalConversationKeyStore>((ref) {
-  return LocalConversationKeyStore(ref.watch(secureKeysProvider));
+final localChatKeyStoreProvider =
+    Provider<LocalChatKeyStore>((ref) {
+  return LocalChatKeyStore(ref.watch(secureKeysProvider));
 });
 
-final conversationCryptoProvider =
-    Provider<ConversationCryptoService>((ref) {
-  return ConversationCryptoService(
+final chatCryptoProvider =
+    Provider<ChatCryptoService>((ref) {
+  return ChatCryptoService(
     api: ref.watch(apiServiceProvider),
-    store: ref.watch(localConversationKeyStoreProvider),
+    store: ref.watch(localChatKeyStoreProvider),
   );
 });
 
 final devicePairingProvider = Provider<DevicePairingService>((ref) {
   return DevicePairingService(
     api: ref.watch(apiServiceProvider),
-    store: ref.watch(localConversationKeyStoreProvider),
-    crypto: ref.watch(conversationCryptoProvider),
+    store: ref.watch(localChatKeyStoreProvider),
+    crypto: ref.watch(chatCryptoProvider),
   );
 });

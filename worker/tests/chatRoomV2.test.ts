@@ -5,13 +5,13 @@ import {
   db,
   resetDatabase,
   roomStub,
-  seedConversation,
-  seedConversationKeyDevice,
-  seedConversationKeyEpoch,
+  seedChat,
+  seedChatKeyDevice,
+  seedChatKeyEpoch,
   seedUser,
 } from './support.js';
 
-const CONVERSATION = 'conv-v2-send';
+const CHAT = 'conv-v2-send';
 const ALICE = 'user-alice';
 const BOB = 'user-bob';
 const NONCE = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
@@ -25,11 +25,11 @@ beforeEach(async () => {
   await resetDatabase();
   await seedUser(ALICE);
   await seedUser(BOB);
-  aliceDevice = await seedConversationKeyDevice(ALICE, 'v2-alice');
-  bobDevice = await seedConversationKeyDevice(BOB, 'v2-bob');
-  await seedConversation(CONVERSATION, ALICE, BOB);
-  await seedConversationKeyEpoch(
-    CONVERSATION,
+  aliceDevice = await seedChatKeyDevice(ALICE, 'v2-alice');
+  bobDevice = await seedChatKeyDevice(BOB, 'v2-bob');
+  await seedChat(CHAT, ALICE, BOB);
+  await seedChatKeyEpoch(
+    CHAT,
     1,
     aliceDevice,
     [aliceDevice, bobDevice],
@@ -47,7 +47,7 @@ async function send(
   const userId = options.userId ?? ALICE;
   const deviceId = options.deviceId === undefined ? aliceDevice : options.deviceId;
 
-  return runInDurableObject(roomStub(CONVERSATION), async (instance) => {
+  return runInDurableObject(roomStub(CHAT), async (instance) => {
     const frames: string[] = [];
     const ws = {
       readyState: 1,
@@ -83,7 +83,7 @@ function v2Frame(
     type: 'send_message',
     requestId: 'req-v2',
     id,
-    conversationId: CONVERSATION,
+    chatId: CHAT,
     recipientId: BOB,
     messageType: 'signal',
     encryptionVersion: 2,
@@ -95,8 +95,8 @@ function v2Frame(
   };
 }
 
-describe('ChatRoom v2 conversation-key sends', () => {
-  it('persists one ciphertext and updates conversation_user_state', async () => {
+describe('ChatRoom v2 chat-key sends', () => {
+  it('persists one ciphertext and updates chat_user_state', async () => {
     const outcome = await send(v2Frame());
 
     expect(outcome.ack).toMatchObject({
@@ -109,9 +109,9 @@ describe('ChatRoom v2 conversation-key sends', () => {
       .prepare(
         `SELECT ciphertext, nonce, auth_tag, key_epoch,
                 sender_device_id, delivered_at, read_at
-         FROM messages WHERE conversation_id = ?`,
+         FROM messages WHERE chat_id = ?`,
       )
-      .bind(CONVERSATION)
+      .bind(CHAT)
       .first<{
         ciphertext: string;
         nonce: string;
@@ -128,20 +128,20 @@ describe('ChatRoom v2 conversation-key sends', () => {
     });
     expect(
       await countRows(
-        'SELECT COUNT(*) AS n FROM messages WHERE conversation_id = ? AND delivered_at IS NULL',
-        CONVERSATION,
+        'SELECT COUNT(*) AS n FROM messages WHERE chat_id = ? AND delivered_at IS NULL',
+        CHAT,
       ),
     ).toBe(1);
 
     const bobState = await db
-      .prepare('SELECT unread_count FROM conversation_user_state WHERE conversation_id = ? AND user_id = ?')
-      .bind(CONVERSATION, BOB)
+      .prepare('SELECT unread_count FROM chat_user_state WHERE chat_id = ? AND user_id = ?')
+      .bind(CHAT, BOB)
       .first<{ unread_count: number }>();
     expect(bobState?.unread_count).toBe(1);
 
     const conv = await db
-      .prepare('SELECT last_message_sender_id FROM conversations WHERE id = ?')
-      .bind(CONVERSATION)
+      .prepare('SELECT last_message_sender_id FROM chats WHERE id = ?')
+      .bind(CHAT)
       .first<{ last_message_sender_id: string | null }>();
     expect(conv?.last_message_sender_id).toBe(ALICE);
   });
@@ -151,7 +151,7 @@ describe('ChatRoom v2 conversation-key sends', () => {
       type: 'send_message',
       requestId: 'req-v1',
       id: '11111111-1111-4111-8111-111111111111',
-      conversationId: CONVERSATION,
+      chatId: CHAT,
       recipientId: BOB,
       payloads: [{ deviceId: bobDevice, ciphertext: 'ct' }],
     });
@@ -175,16 +175,16 @@ describe('ChatRoom v2 conversation-key sends', () => {
     });
     expect(await countRows('SELECT COUNT(*) AS n FROM messages')).toBe(1);
     const bobState = await db
-      .prepare('SELECT unread_count FROM conversation_user_state WHERE conversation_id = ? AND user_id = ?')
-      .bind(CONVERSATION, BOB)
+      .prepare('SELECT unread_count FROM chat_user_state WHERE chat_id = ? AND user_id = ?')
+      .bind(CHAT, BOB)
       .first<{ unread_count: number }>();
     expect(bobState?.unread_count).toBe(1);
   });
 
   it('rejects a send while key rotation is required', async () => {
     await db
-      .prepare('UPDATE conversations SET key_rotation_required = 1 WHERE id = ?')
-      .bind(CONVERSATION)
+      .prepare('UPDATE chats SET key_rotation_required = 1 WHERE id = ?')
+      .bind(CHAT)
       .run();
 
     const outcome = await send(v2Frame());
@@ -210,16 +210,16 @@ describe('ChatRoom v2 conversation-key sends', () => {
   it('rejects a send when a device has no key envelope', async () => {
     await db
       .prepare(
-        'DELETE FROM device_key_envelopes WHERE conversation_id = ? AND recipient_device_id = ?',
+        'DELETE FROM device_key_envelopes WHERE chat_id = ? AND recipient_device_id = ?',
       )
-      .bind(CONVERSATION, bobDevice)
+      .bind(CHAT, bobDevice)
       .run();
 
     const outcome = await send(v2Frame());
 
     expect(outcome.ack).toMatchObject({
       type: 'error',
-      code: 'conversation_keys_not_provisioned',
+      code: 'chat_keys_not_provisioned',
     });
     expect(await countRows('SELECT COUNT(*) AS n FROM messages')).toBe(0);
   });

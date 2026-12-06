@@ -1,9 +1,9 @@
 import type { Env } from '../types.js';
 import { getSqlDb } from '../database/turso.js';
 
-export type ConversationScope = 'inbox' | 'requests' | 'blocked' | 'all';
+export type ChatScope = 'inbox' | 'requests' | 'blocked' | 'all';
 
-export interface ConversationListRow {
+export interface ChatListRow {
   id: string;
   disappearing_timer: number;
   created_at: number;
@@ -17,15 +17,15 @@ export interface ConversationListRow {
   last_message_is_mine: number | null;
 }
 
-export function parseScope(url: URL): ConversationScope {
+export function parseScope(url: URL): ChatScope {
   const value = (url.searchParams.get('scope') || 'inbox').toLowerCase();
   if (value === 'requests' || value === 'blocked' || value === 'all') return value;
   return 'inbox';
 }
 
-export function conversationListQuery(
+export function chatListQuery(
   userId: string,
-  scope: ConversationScope,
+  scope: ChatScope,
 ): { sql: string; binds: string[] } {
   const binds = [
     userId,
@@ -90,8 +90,8 @@ export function conversationListQuery(
       END AS last_message_is_mine,
       CASE WHEN c.user_a_id = ? THEN COALESCE(ubp.username, 'unknown') ELSE COALESCE(uap.username, 'unknown') END AS conversant_username,
       CASE WHEN c.user_a_id = ? THEN c.user_b_id ELSE c.user_a_id END AS conversant_id
-    FROM conversation_user_state cus
-    JOIN conversations c ON c.id = cus.conversation_id
+    FROM chat_user_state cus
+    JOIN chats c ON c.id = cus.chat_id
     LEFT JOIN user_profiles uap ON uap.user_id = c.user_a_id AND uap.profile_number = 1
     LEFT JOIN user_profiles ubp ON ubp.user_id = c.user_b_id AND ubp.profile_number = 1
     LEFT JOIN user_blocks blk
@@ -104,8 +104,8 @@ export function conversationListQuery(
   return { sql, binds };
 }
 
-export function mapConversationRow(
-  row: ConversationListRow,
+export function mapChatRow(
+  row: ChatListRow,
 ): Record<string, unknown> {
   return {
     id: row.id,
@@ -122,34 +122,34 @@ export function mapConversationRow(
   };
 }
 
-export async function listConversations(
+export async function listChats(
   env: Env,
   userId: string,
-  scope: Exclude<ConversationScope, 'all'>,
-): Promise<ConversationListRow[]> {
+  scope: Exclude<ChatScope, 'all'>,
+): Promise<ChatListRow[]> {
   const db = getSqlDb(env);
-  const { sql, binds } = conversationListQuery(userId, scope);
-  const rows = await db.prepare(sql).bind(...binds).all<ConversationListRow>();
+  const { sql, binds } = chatListQuery(userId, scope);
+  const rows = await db.prepare(sql).bind(...binds).all<ChatListRow>();
   return rows.results ?? [];
 }
 
-export async function listAllConversations(
+export async function listAllChats(
   env: Env,
   userId: string,
-): Promise<{ conversations: ConversationListRow[]; requests: ConversationListRow[] }> {
+): Promise<{ chats: ChatListRow[]; requests: ChatListRow[] }> {
   const db = getSqlDb(env);
-  const { sql, binds } = conversationListQuery(userId, 'all');
-  const result = await db.prepare(sql).bind(...binds).all<ConversationListRow>();
-  const conversations: ConversationListRow[] = [];
-  const requests: ConversationListRow[] = [];
+  const { sql, binds } = chatListQuery(userId, 'all');
+  const result = await db.prepare(sql).bind(...binds).all<ChatListRow>();
+  const chats: ChatListRow[] = [];
+  const requests: ChatListRow[] = [];
 
   for (const row of result.results ?? []) {
     if (row.request_status === 'pending' && row.initiated_by_id !== userId) {
       requests.push(row);
     } else {
-      conversations.push(row);
+      chats.push(row);
     }
   }
 
-  return { conversations, requests };
+  return { chats, requests };
 }

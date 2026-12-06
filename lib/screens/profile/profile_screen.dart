@@ -1,5 +1,6 @@
 import 'dart:ui';
 
+import 'package:flexiyo/core/constants.dart';
 import 'package:flexiyo/models/user_profile.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/providers/chat/chat_provider.dart';
@@ -7,6 +8,7 @@ import 'package:flexiyo/screens/profile/edit_profile_screen.dart';
 import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/storage/local_db.dart';
 import 'package:flexiyo/widgets/context_menu.dart';
+import 'package:flexiyo/widgets/external_link_dialog.dart';
 import 'package:flexiyo/widgets/profile/banner_network_painter.dart';
 import 'package:flexiyo/widgets/profile/follow_list_sheet.dart';
 import 'package:flexiyo/widgets/profile/profile_switcher_sheet.dart';
@@ -15,7 +17,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons/hugeicons.dart';
-import 'package:url_launcher/url_launcher.dart';
+import 'package:share_plus/share_plus.dart';
 
 class ProfileScreen extends ConsumerStatefulWidget {
   const ProfileScreen({super.key, this.profileId});
@@ -39,7 +41,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   static const Color _lightBg = Color(0xFFF8FAFC);
   static const Color _mutedColor = Color(0xFF8B98A5);
   static const Color _followBlue = Color(0xFF1D9BF0);
-  static const Color _messageGreen = Color(0xFF0F9D58);
 
   String? get _resolvedProfileId =>
       widget.profileId ?? ref.read(authProvider).activeProfile?.id;
@@ -172,8 +173,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     setState(() => _messageBusy = true);
     try {
       final api = ref.read(apiServiceProvider);
-      final conv = await api.createConversationWithProfile(p.id);
-      await ref.read(chatsProvider.notifier).upsertConversation(conv);
+      final conv = await api.createChatWithProfile(p.id);
+      await ref.read(chatsProvider.notifier).upsertChat(conv);
       if (!mounted) return;
       context.go('/chats/${conv.id}');
     } catch (e) {
@@ -198,7 +199,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   }
 
   void _copyProfileUrl(UserProfile profile) {
-    final url = 'https://flexiyo.pages.dev/profile/${profile.id}';
+    final url = '${AppConstants.appBaseUrl}/${profile.username}';
     Clipboard.setData(ClipboardData(text: url));
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Profile URL copied')),
@@ -206,12 +207,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   }
 
   void _shareProfile(UserProfile profile) {
-    Clipboard.setData(
-      ClipboardData(text: 'https://flexiyo.pages.dev/profile/${profile.id}'),
-    );
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Share link for @${profile.username} copied')),
-    );
+    final url = '${AppConstants.appBaseUrl}/${profile.username}';
+    SharePlus.instance.share(ShareParams(text: url));
   }
 
   Future<void> _openProfileMenu(UserProfile profile) async {
@@ -252,7 +249,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           id: 'block',
           label: 'Block',
           icon: HugeIcons.strokeRoundedCircleSlash2,
-          destructive: true,
         ),
         const FlexiyoContextMenuItem(
           id: 'report',
@@ -415,8 +411,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     bool isDark,
     Color bgColor,
   ) {
-    final displayUsername =
-        profile?.username ?? auth.activeProfile?.username ?? '';
+    final displayUsername = profile?.username;
     final isOwn = _isOwnProfile;
     final fgColor = isDark ? Colors.white : const Color(0xFF0F172A);
 
@@ -431,51 +426,46 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               icon: Icon(Icons.arrow_back, color: fgColor, size: 22),
               onPressed: () => context.pop(),
             ),
-          InkWell(
-            borderRadius: BorderRadius.circular(20),
-            onTap: isOwn
-                ? () => ProfileSwitcherSheet.show(
-                      context,
-                      onProfileSelected: (selected) {
-                        if (widget.profileId == null) {
-                          _fetchById(selected.id);
-                        } else {
-                          context.go('/profile');
-                        }
-                      },
-                    )
-                : null,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  ProfileAvatarImage(
-                    username: displayUsername.isEmpty ? 'U' : displayUsername,
-                    avatarUrl: profile?.avatarUrl,
-                    radius: 16,
-                  ),
-                  const SizedBox(width: 10),
-                  Text(
-                    displayUsername,
-                    style: TextStyle(
-                      color: fgColor,
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
+          if (displayUsername != null)
+            InkWell(
+              borderRadius: BorderRadius.circular(20),
+              onTap: isOwn
+                  ? () => ProfileSwitcherSheet.show(
+                        context,
+                        onProfileSelected: (selected) {
+                          if (widget.profileId == null) {
+                            _fetchById(selected.id);
+                          } else {
+                            context.go('/profile');
+                          }
+                        },
+                      )
+                  : null,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      displayUsername,
+                      style: TextStyle(
+                        color: fgColor,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
-                  ),
-                  if (isOwn) ...[
-                    const SizedBox(width: 4),
-                    Icon(
-                      Icons.keyboard_arrow_down_rounded,
-                      color: fgColor.withValues(alpha: 0.7),
-                      size: 18,
-                    ),
+                    if (isOwn) ...[
+                      const SizedBox(width: 4),
+                      Icon(
+                        Icons.keyboard_arrow_down_rounded,
+                        color: fgColor.withValues(alpha: 0.7),
+                        size: 18,
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
-          ),
           const Spacer(),
           if (profile != null)
             IconButton(
@@ -585,8 +575,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                     Expanded(
                                       child: _ActionPill(
                                         label: 'Edit Profile',
-                                        backgroundColor: _followBlue,
-                                        textColor: Colors.white,
+                                        backgroundColor: isDark
+                                            ? Colors.white.withValues(alpha: 0.14)
+                                            : Colors.black.withValues(alpha: 0.08),
+                                        textColor: primaryText,
                                         onTap: _openEdit,
                                       ),
                                     ),
@@ -624,8 +616,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                     Expanded(
                                       child: _ActionPill(
                                         label: _messageBusy ? '...' : 'Message',
-                                        backgroundColor: _messageGreen,
-                                        textColor: Colors.white,
+                                        backgroundColor: isDark
+                                            ? Colors.white.withValues(alpha: 0.14)
+                                            : Colors.black.withValues(alpha: 0.08),
+                                        textColor: primaryText,
                                         onTap: _openMessage,
                                       ),
                                     ),
@@ -679,8 +673,19 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   fontSize: 13.5,
                 ),
               ),
+              if (profile.bioText?.isNotEmpty ?? false) ...[
+                const SizedBox(height: 10),
+                Text(
+                  profile.bioText!,
+                  style: TextStyle(
+                    color: primaryText,
+                    fontSize: 13.5,
+                    height: 1.4,
+                  ),
+                ),
+              ],
               if (profile.bioWork?.isNotEmpty ?? false) ...[
-                const SizedBox(height: 6),
+                const SizedBox(height: 8),
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -702,17 +707,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   ],
                 ),
               ],
-              if (profile.bioText?.isNotEmpty ?? false) ...[
-                const SizedBox(height: 10),
-                Text(
-                  profile.bioText!,
-                  style: TextStyle(
-                    color: primaryText,
-                    fontSize: 13.5,
-                    height: 1.4,
-                  ),
-                ),
-              ],
               if (profile.bioLinks?.isNotEmpty ?? false) ...[
                 const SizedBox(height: 10),
                 Wrap(
@@ -720,15 +714,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   runSpacing: 6,
                   children: profile.bioLinks!.map((link) {
                     return InkWell(
-                      onTap: () async {
-                        final uri = Uri.tryParse(link.url);
-                        if (uri != null) {
-                          await launchUrl(
-                            uri,
-                            mode: LaunchMode.externalApplication,
-                          );
-                        }
-                      },
+                      onTap: () =>
+                          confirmAndOpenExternalLink(context, link.url),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [

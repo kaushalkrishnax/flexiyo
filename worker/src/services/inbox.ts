@@ -10,7 +10,7 @@ import { postChatRoomJson } from '../utils/durableObject.js';
 export type InboxEvent =
   | {
       type: 'inbox_message';
-      conversationId: string;
+      chatId: string;
       senderId: string;
       preview: string;
       lastMessageAt: number;
@@ -18,20 +18,20 @@ export type InboxEvent =
     }
   | {
       /** Full upsert row for the chats list (creation, status flips, settings). */
-      type: 'conversation_upsert';
-      conversation: Record<string, unknown>;
+      type: 'chat_upsert';
+      chat: Record<string, unknown>;
     }
   | {
-      type: 'conversation_removed';
-      conversationId: string;
+      type: 'chat_removed';
+      chatId: string;
     }
   | {
       type: 'unread_reset';
-      conversationId: string;
+      chatId: string;
     }
   | {
-      type: 'conversation_refresh';
-      conversationId: string;
+      type: 'chat_refresh';
+      chatId: string;
     };
 
 /**

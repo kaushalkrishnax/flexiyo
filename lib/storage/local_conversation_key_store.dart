@@ -4,8 +4,8 @@ import 'dart:typed_data';
 import 'package:flexiyo/storage/secure_keys.dart';
 import 'package:uuid/uuid.dart';
 
-class LocalConversationKeyStore {
-  LocalConversationKeyStore(this._storage);
+class LocalChatKeyStore {
+  LocalChatKeyStore(this._storage);
 
   final SecureKeyValueStore _storage;
   static const _uuid = Uuid();
@@ -19,8 +19,8 @@ class LocalConversationKeyStore {
   String _identityPublicKey(String userId) =>
       '${_accountPrefix(userId)}.identity.public';
   String _deviceIdKey(String userId) => '${_accountPrefix(userId)}.device_id';
-  String _conversationKeyName(String userId, String conversationId, int epoch) =>
-      '${_accountPrefix(userId)}.ck.$conversationId.$epoch';
+  String _chatKeyName(String userId, String chatId, int epoch) =>
+      '${_accountPrefix(userId)}.ck.$chatId.$epoch';
 
   Future<String> getOrCreateInstallationId() async {
     final existing = await _storage.readString(_installationKey);
@@ -67,26 +67,26 @@ class LocalConversationKeyStore {
     return value == null ? null : int.tryParse(value);
   }
 
-  Future<void> saveConversationKey({
+  Future<void> saveChatKey({
     required String userId,
-    required String conversationId,
+    required String chatId,
     required int epoch,
     required Uint8List key,
   }) async {
-    if (key.length != 32) throw ArgumentError('Conversation keys must be 32 bytes');
+    if (key.length != 32) throw ArgumentError('Chat keys must be 32 bytes');
     await _storage.saveString(
-      _conversationKeyName(userId, conversationId, epoch),
+      _chatKeyName(userId, chatId, epoch),
       base64Encode(key),
     );
   }
 
-  Future<Uint8List?> readConversationKey({
+  Future<Uint8List?> readChatKey({
     required String userId,
-    required String conversationId,
+    required String chatId,
     required int epoch,
   }) async {
     final value = await _storage.readString(
-      _conversationKeyName(userId, conversationId, epoch),
+      _chatKeyName(userId, chatId, epoch),
     );
     if (value == null) return null;
     try {

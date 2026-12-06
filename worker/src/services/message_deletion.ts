@@ -12,7 +12,7 @@ interface DeletionImpactRow {
 
 export async function deleteMessages(
   env: Env,
-  conversationId: string,
+  chatId: string,
   messageIds: string[],
 ): Promise<void> {
   const ids = [...new Set(messageIds)];
@@ -26,8 +26,8 @@ export async function deleteMessages(
        FROM json_each(?) ids
        CROSS JOIN messages m
        JOIN media ON media.id = m.media_id
-       WHERE m.id = ids.value AND m.conversation_id = ?`,
-    ).bind(idSet, conversationId),
+       WHERE m.id = ids.value AND m.chat_id = ?`,
+    ).bind(idSet, chatId),
     db.prepare(
       `SELECT
          m.sender_id AS sender_id,
@@ -36,19 +36,19 @@ export async function deleteMessages(
        FROM json_each(?) ids
        CROSS JOIN messages m
        WHERE m.id = ids.value
-         AND m.conversation_id = ?
+         AND m.chat_id = ?
          AND m.is_unsent = 0
        GROUP BY m.sender_id`,
-    ).bind(idSet, conversationId),
+    ).bind(idSet, chatId),
     db.prepare(
       `DELETE FROM messages
        WHERE rowid IN (
          SELECT m.rowid
          FROM json_each(?) ids
          CROSS JOIN messages m
-         WHERE m.id = ids.value AND m.conversation_id = ?
+         WHERE m.id = ids.value AND m.chat_id = ?
        )`,
-    ).bind(idSet, conversationId),
+    ).bind(idSet, chatId),
   ]);
 
   const media = (deletedMedia.results ?? []) as Array<{ id: string; r2_key: string }>;
@@ -75,20 +75,20 @@ export async function deleteMessages(
     }
   }
 
-  const [conversationResult, latestResult] = await db.batch([
-    db.prepare('SELECT user_a_id, user_b_id FROM conversations WHERE id = ?').bind(
-      conversationId,
+  const [chatResult, latestResult] = await db.batch([
+    db.prepare('SELECT user_a_id, user_b_id FROM chats WHERE id = ?').bind(
+      chatId,
     ),
     db.prepare(
       `SELECT created_at, sender_id
        FROM messages
-       WHERE conversation_id = ? AND is_unsent = 0
+       WHERE chat_id = ? AND is_unsent = 0
        ORDER BY created_at DESC, id DESC
        LIMIT 1`,
-    ).bind(conversationId),
+    ).bind(chatId),
   ]);
 
-  const conversation = conversationResult.results?.[0] as
+  const chat = chatResult.results?.[0] as
     | { user_a_id: string; user_b_id: string }
     | undefined;
   const latest = latestResult.results?.[0] as
@@ -97,40 +97,40 @@ export async function deleteMessages(
 
   const stateStatements: SqlStatement[] = [
     db.prepare(
-      `UPDATE conversations
+      `UPDATE chats
        SET last_message_at = ?, last_message_sender_id = ?
        WHERE id = ?`,
-    ).bind(latest?.created_at ?? null, latest?.sender_id ?? null, conversationId),
+    ).bind(latest?.created_at ?? null, latest?.sender_id ?? null, chatId),
   ];
 
-  if (conversation) {
+  if (chat) {
     const impacts = (deletionImpacts.results ?? []) as unknown as DeletionImpactRow[];
     for (const impact of impacts) {
       const recipientId =
-        impact.sender_id === conversation.user_a_id
-          ? conversation.user_b_id
-          : conversation.user_a_id;
+        impact.sender_id === chat.user_a_id
+          ? chat.user_b_id
+          : chat.user_a_id;
 
       if (impact.unread_deleted > 0) {
         stateStatements.push(
           db.prepare(
-            `UPDATE conversation_user_state
+            `UPDATE chat_user_state
              SET unread_count = MAX(0, unread_count - ?)
-             WHERE conversation_id = ? AND user_id = ?`,
-          ).bind(impact.unread_deleted, conversationId, recipientId),
+             WHERE chat_id = ? AND user_id = ?`,
+          ).bind(impact.unread_deleted, chatId, recipientId),
         );
       }
 
       if (impact.read_deleted > 0) {
         stateStatements.push(
           db.prepare(
-            `UPDATE conversation_user_state
+            `UPDATE chat_user_state
              SET peer_seen_at = (
                SELECT MAX(read_at) FROM messages
-               WHERE conversation_id = ? AND sender_id = ? AND is_unsent = 0 AND read_at IS NOT NULL
+               WHERE chat_id = ? AND sender_id = ? AND is_unsent = 0 AND read_at IS NOT NULL
              )
-             WHERE conversation_id = ? AND user_id = ?`,
-          ).bind(conversationId, impact.sender_id, conversationId, impact.sender_id),
+             WHERE chat_id = ? AND user_id = ?`,
+          ).bind(chatId, impact.sender_id, chatId, impact.sender_id),
         );
       }
     }
@@ -138,17 +138,17 @@ export async function deleteMessages(
 
   await runBatched(db, stateStatements);
 
-  await postChatRoomJson(env, conversationId, '/broadcast', {
+  await postChatRoomJson(env, chatId, '/broadcast', {
     events: ids.map((messageId) => ({
       type: 'message_deleted',
       messageId,
-      conversationId,
+      chatId,
     })),
   });
 
-  if (conversation) {
-    await notifyInboxes(env, [conversation.user_a_id, conversation.user_b_id], () => [
-      { type: 'conversation_refresh', conversationId },
+  if (chat) {
+    await notifyInboxes(env, [chat.user_a_id, chat.user_b_id], () => [
+      { type: 'chat_refresh', chatId },
     ]);
   }
 }

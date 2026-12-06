@@ -3,7 +3,7 @@ import type { Env, AuthenticatedRequest, MediaDto, MediaRow, ViewPolicy } from '
 import { authMiddleware } from '../middleware/auth.js';
 import { decideView, viewLimit } from '../services/mediaViews.js';
 import { generateId } from '../utils/crypto.js';
-import { getConversationForMember } from './conversations.js';
+import { getChatForMember } from './conversations.js';
 import { getSqlDb, type SqlDatabase } from '../database/turso.js';
 import { releaseLimit, reserveLimit } from '../services/limits.js';
 import {
@@ -122,7 +122,7 @@ mediaRouter.post(
     }
 
     const url = new URL(request.url);
-    const conversationId = url.searchParams.get('conversationId');
+    const chatId = url.searchParams.get('chatId');
     const kindRaw = (url.searchParams.get('kind') ?? 'image');
     const viewPolicyRaw = (url.searchParams.get('viewPolicy') ?? 'unlimited');
     const durationMsRaw = url.searchParams.get('durationMs');
@@ -134,16 +134,16 @@ mediaRouter.post(
         : 'unlimited';
     const durationMs = durationMsRaw ? parseInt(durationMsRaw, 10) : null;
 
-    if (!conversationId) {
-      return new Response(JSON.stringify({ error: 'conversationId is required' }), {
+    if (!chatId) {
+      return new Response(JSON.stringify({ error: 'chatId is required' }), {
         status: 400,
         headers: { 'Content-Type': 'application/json' },
       });
     }
 
-    const conv = await getConversationForMember(conversationId, userId, db);
+    const conv = await getChatForMember(chatId, userId, db);
     if (!conv) {
-      return new Response(JSON.stringify({ error: 'Conversation not found' }), {
+      return new Response(JSON.stringify({ error: 'Chat not found' }), {
         status: 404,
         headers: { 'Content-Type': 'application/json' },
       });
@@ -182,7 +182,7 @@ mediaRouter.post(
       await env.MEDIA.put(r2Key, body, {
         httpMetadata: { contentType: 'application/octet-stream' },
         customMetadata: {
-          conversationId,
+          chatId,
           senderId: userId,
           kind,
           viewPolicy,
@@ -201,11 +201,11 @@ mediaRouter.post(
     try {
       await db.prepare(
         `INSERT INTO media
-          (id, conversation_id, sender_id, kind, view_policy, size, mime_type,
+          (id, chat_id, sender_id, kind, view_policy, size, mime_type,
            r2_key, duration_ms, created_at, expires_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-        .bind(id, conversationId, userId, kind, viewPolicy, size, mimeType, r2Key,
+        .bind(id, chatId, userId, kind, viewPolicy, size, mimeType, r2Key,
               durationMs ?? null, now, expiresAt)
         .run();
     } catch (error) {
@@ -253,9 +253,9 @@ mediaRouter.get(
       });
     }
 
-    const conv = await getConversationForMember(media.conversation_id, userId, db);
+    const conv = await getChatForMember(media.chat_id, userId, db);
     if (!conv) {
-      return new Response(JSON.stringify({ error: 'Not a conversation participant' }), {
+      return new Response(JSON.stringify({ error: 'Not a chat participant' }), {
         status: 403,
         headers: { 'Content-Type': 'application/json' },
       });
@@ -352,9 +352,9 @@ mediaRouter.post(
       });
     }
 
-    const conv = await getConversationForMember(media.conversation_id, userId, db);
+    const conv = await getChatForMember(media.chat_id, userId, db);
     if (!conv) {
-      return new Response(JSON.stringify({ error: 'Not a conversation participant' }), {
+      return new Response(JSON.stringify({ error: 'Not a chat participant' }), {
         status: 403,
         headers: { 'Content-Type': 'application/json' },
       });
@@ -420,10 +420,10 @@ mediaRouter.delete(
     const db = getSqlDb(env, request as unknown as Request);
 
     const media = await db.prepare(
-      'SELECT id, conversation_id, r2_key, sender_id FROM media WHERE id = ?',
+      'SELECT id, chat_id, r2_key, sender_id FROM media WHERE id = ?',
     )
       .bind(mediaId)
-      .first<{ id: string; conversation_id: string; r2_key: string; sender_id: string }>();
+      .first<{ id: string; chat_id: string; r2_key: string; sender_id: string }>();
 
     if (media) {
       if (media.sender_id !== userId) {

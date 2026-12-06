@@ -124,7 +124,7 @@ export async function disconnectUserDevicesInRooms(
 ): Promise<void> {
   if (deviceIds.length === 0) return;
   const rooms = await db
-    .prepare('SELECT id FROM conversations WHERE user_a_id = ? OR user_b_id = ?')
+    .prepare('SELECT id FROM chats WHERE user_a_id = ? OR user_b_id = ?')
     .bind(userId, userId)
     .all<{ id: string }>();
   const roomIds = (rooms.results ?? []).map((r) => r.id);

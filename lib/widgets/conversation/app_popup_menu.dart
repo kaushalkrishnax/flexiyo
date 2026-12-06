@@ -106,7 +106,7 @@ class AppPopupMenu {
 
   static Future<void> showInboxModal(
     BuildContext context, {
-    required Conversation conversation,
+    required Chat chat,
     FlexiyoContextMenuAnchor? anchor,
     required VoidCallback onTogglePin,
     required VoidCallback onToggleMute,
@@ -118,13 +118,13 @@ class AppPopupMenu {
     final items = <FlexiyoContextMenuItem>[
       FlexiyoContextMenuItem(
         id: 'pin',
-        label: conversation.isPinned ? 'Unpin' : 'Pin',
+        label: chat.isPinned ? 'Unpin' : 'Pin',
         icon: HugeIcons.strokeRoundedPin,
       ),
       FlexiyoContextMenuItem(
         id: 'mute',
-        label: conversation.isMuted ? 'Unmute' : 'Mute',
-        icon: conversation.isMuted
+        label: chat.isMuted ? 'Unmute' : 'Mute',
+        icon: chat.isMuted
             ? HugeIcons.strokeRoundedBellOff
             : HugeIcons.strokeRoundedBell,
       ),
@@ -135,20 +135,18 @@ class AppPopupMenu {
       ),
       FlexiyoContextMenuItem(
         id: 'restrict',
-        label: conversation.isRestricted ? 'Unrestrict' : 'Restrict',
+        label: chat.isRestricted ? 'Unrestrict' : 'Restrict',
         icon: HugeIcons.strokeRoundedUserBlock01,
       ),
       const FlexiyoContextMenuItem(
         id: 'block',
         label: 'Block',
         icon: HugeIcons.strokeRoundedCircleSlash2,
-        destructive: true,
       ),
       const FlexiyoContextMenuItem(
         id: 'delete',
         label: 'Delete',
         icon: HugeIcons.strokeRoundedDelete01,
-        destructive: true,
       ),
     ];
 
@@ -269,7 +267,6 @@ Future<void> showRequestsListsMenu(
         id: 'blocked',
         label: 'Blocked',
         icon: HugeIcons.strokeRoundedCircleSlash2,
-        destructive: true,
       ),
     ],
   );

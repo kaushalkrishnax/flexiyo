@@ -213,7 +213,7 @@ class MediaService {
 
   Future<MediaRef> encryptAndUpload({
     required Uint8List bytes,
-    required String conversationId,
+    required String chatId,
     required MediaKind kind,
     required ViewPolicy policy,
     int? durationMs,
@@ -230,7 +230,7 @@ class MediaService {
 
     final url = Uri.parse('${AppConstants.apiBaseUrl}/api/media').replace(
       queryParameters: {
-        'conversationId': conversationId,
+        'chatId': chatId,
         'kind': kind.value,
         'viewPolicy': policy.value,
         'mimeType': mimeType ?? sniffMime(bytes),

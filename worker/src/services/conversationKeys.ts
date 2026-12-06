@@ -1,10 +1,10 @@
-export const ENCRYPTION_VERSION_CONVERSATION_KEY = 2;
+export const ENCRYPTION_VERSION_CHAT_KEY = 2;
 export const XCHACHA20_NONCE_BYTES = 24;
 export const POLY1305_TAG_BYTES = 16;
 export const MAX_CIPHERTEXT_BYTES = 64 * 1024;
 const MAX_KEY_BYTES = 64;
 
-export interface ConversationEnvelope {
+export interface ChatEnvelope {
   ciphertext: string;
   nonce: string;
   authTag: string;
@@ -12,7 +12,7 @@ export interface ConversationEnvelope {
 }
 
 export type EnvelopeValidation =
-  | { ok: true; envelope: ConversationEnvelope }
+  | { ok: true; envelope: ChatEnvelope }
   | { ok: false; error: string };
 
 function decodeBase64(value: string): Uint8Array | null {
@@ -28,7 +28,7 @@ function decodeBase64(value: string): Uint8Array | null {
  * lengths are fixed by XChaCha20-Poly1305; a mismatch is a protocol error, not
  * something the server may paper over.
  */
-export function validateConversationEnvelope(input: Record<string, unknown>): EnvelopeValidation {
+export function validateChatEnvelope(input: Record<string, unknown>): EnvelopeValidation {
   const ciphertext = input.ciphertext;
   const nonce = input.nonce;
   const authTag = input.authTag;
@@ -89,12 +89,12 @@ export function validateKeyEnvelope(input: Record<string, unknown>): string | nu
   return null;
 }
 
-export function isConversationKeyMessage(body: unknown): boolean {
+export function isChatKeyMessage(body: unknown): boolean {
   return (
     typeof body === 'object' &&
     body !== null &&
     (body as { encryptionVersion?: unknown }).encryptionVersion ===
-      ENCRYPTION_VERSION_CONVERSATION_KEY
+      ENCRYPTION_VERSION_CHAT_KEY
   );
 }
 

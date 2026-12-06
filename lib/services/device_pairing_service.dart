@@ -44,15 +44,15 @@ class ClaimedPairingResult {
 class DevicePairingService {
   DevicePairingService({
     required ApiService api,
-    required LocalConversationKeyStore store,
-    required ConversationCryptoService crypto,
+    required LocalChatKeyStore store,
+    required ChatCryptoService crypto,
   })  : _api = api,
         _store = store,
         _crypto = crypto;
 
   final ApiService _api;
-  final LocalConversationKeyStore _store;
-  final ConversationCryptoService _crypto;
+  final LocalChatKeyStore _store;
+  final ChatCryptoService _crypto;
 
   static final X25519 _x25519 = X25519();
   static final Xchacha20 _aead = Xchacha20.poly1305Aead();
@@ -366,14 +366,14 @@ class DevicePairingService {
       throw StateError('Joining device identity is missing');
     }
 
-    // Provision every currently available conversation. On retry this is
+    // Provision every currently available chat. On retry this is
     // idempotent and repairs a partial pass after the server approved pairing.
-    final conversations = await _api.getConversations(scope: 'all');
-    for (final conversation in conversations) {
+    final chats = await _api.getChats(scope: 'all');
+    for (final chat in chats) {
       await _crypto.provisionCurrentEpochForDevice(
-        conversationId: conversation.id,
+        chatId: chat.id,
         myUserId: myUserId,
-        peerUserId: conversation.otherUserId,
+        peerUserId: chat.otherUserId,
         newDeviceId: deviceId,
         newIdentityPublicKey: identityPublic,
       );

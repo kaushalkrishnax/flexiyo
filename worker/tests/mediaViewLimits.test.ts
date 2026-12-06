@@ -4,7 +4,7 @@ import {
   countRows,
   db,
   resetDatabase,
-  seedConversation,
+  seedChat,
   seedDevice,
   seedMedia,
   seedUser,
@@ -14,7 +14,7 @@ import {
 
 const ALICE = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const BOB = 'bbbbbbbb-bbbb-4bbb-9bbb-bbbbbbbbbbbb';
-const CONVERSATION = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+const CHAT = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
 
 async function getMedia(mediaId: string, userId = BOB): Promise<Response> {
   return SELF.fetch(
@@ -31,13 +31,13 @@ describe('view-limited media', () => {
     await seedUser(BOB);
     await seedDevice(ALICE, 'install-alice');
     await seedDevice(BOB, 'install-bob');
-    await seedConversation(CONVERSATION, ALICE, BOB);
+    await seedChat(CHAT, ALICE, BOB);
   });
 
   it('serves view-once media to only one of two concurrent requests', async () => {
     const mediaId = crypto.randomUUID();
     const r2Key = `media/${mediaId}`;
-    await seedMedia(mediaId, CONVERSATION, ALICE, { viewPolicy: 'once', r2Key });
+    await seedMedia(mediaId, CHAT, ALICE, { viewPolicy: 'once', r2Key });
     await testEnv.MEDIA.put(r2Key, 'ciphertext-bytes');
 
     const responses = await Promise.all([getMedia(mediaId), getMedia(mediaId)]);
@@ -52,7 +52,7 @@ describe('view-limited media', () => {
   it('allows exactly two sequential views for view-twice media', async () => {
     const mediaId = crypto.randomUUID();
     const r2Key = `media/${mediaId}`;
-    await seedMedia(mediaId, CONVERSATION, ALICE, { viewPolicy: 'twice', r2Key });
+    await seedMedia(mediaId, CHAT, ALICE, { viewPolicy: 'twice', r2Key });
     await testEnv.MEDIA.put(r2Key, 'ciphertext-bytes');
 
     const first = await getMedia(mediaId);
@@ -68,7 +68,7 @@ describe('view-limited media', () => {
   it('does not consume a view when the daily download quota is exhausted', async () => {
     const mediaId = crypto.randomUUID();
     const r2Key = `media/${mediaId}`;
-    await seedMedia(mediaId, CONVERSATION, ALICE, { viewPolicy: 'once', r2Key });
+    await seedMedia(mediaId, CHAT, ALICE, { viewPolicy: 'once', r2Key });
     await testEnv.MEDIA.put(r2Key, 'ciphertext-bytes');
 
     const day = new Date().toISOString().slice(0, 10);

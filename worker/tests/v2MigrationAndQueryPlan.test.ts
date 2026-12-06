@@ -1,7 +1,7 @@
 import { env, runInDurableObject } from 'cloudflare:test';
 import type { D1Migration } from '@cloudflare/vitest-pool-workers/config';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { conversationListQuery } from '../src/services/conversationList.js';
+import { chatListQuery } from '../src/services/conversationList.js';
 import { db, resetDatabase, roomStub } from './support.js';
 
 interface ExplainRow {
@@ -11,7 +11,7 @@ interface ExplainRow {
   detail: string;
 }
 
-const CONVERSATION_DETAIL_SQL = `
+const CHAT_DETAIL_SQL = `
   SELECT
     c.id,
     c.disappearing_timer,
@@ -24,11 +24,11 @@ const CONVERSATION_DETAIL_SQL = `
     cus.peer_seen_at,
     u.id AS conversant_id,
     u.username AS conversant_username
-  FROM conversations c
+  FROM chats c
   JOIN users u
     ON u.id = CASE WHEN c.user_a_id = ? THEN c.user_b_id ELSE c.user_a_id END
-  LEFT JOIN conversation_user_state cus
-    ON cus.conversation_id = c.id AND cus.user_id = ?
+  LEFT JOIN chat_user_state cus
+    ON cus.chat_id = c.id AND cus.user_id = ?
   WHERE c.id = ? AND (c.user_a_id = ? OR c.user_b_id = ?)`;
 
 describe('V2-only schema, EXPLAIN QUERY PLAN, and 0014 migration', () => {
@@ -43,12 +43,12 @@ describe('V2-only schema, EXPLAIN QUERY PLAN, and 0014 migration', () => {
     const tableNames = (tables.results ?? []).map((row) => row.name);
     expect(tableNames).not.toContain('message_deliveries');
     expect(tableNames).not.toContain('pre_keys');
-    expect(tableNames).toContain('conversation_user_state');
+    expect(tableNames).toContain('chat_user_state');
 
     const [msgCols, deviceCols, convCols, indexes] = await Promise.all([
       db.prepare(`PRAGMA table_info(messages)`).all<{ name: string }>(),
       db.prepare(`PRAGMA table_info(devices)`).all<{ name: string }>(),
-      db.prepare(`PRAGMA table_info(conversations)`).all<{ name: string }>(),
+      db.prepare(`PRAGMA table_info(chats)`).all<{ name: string }>(),
       db.prepare(`SELECT name FROM sqlite_master WHERE type = 'index'`).all<{ name: string }>(),
     ]);
 
@@ -72,7 +72,7 @@ describe('V2-only schema, EXPLAIN QUERY PLAN, and 0014 migration', () => {
     expect(convColNames).toContain('last_message_sender_id');
 
     const indexNames = (indexes.results ?? []).map((i) => i.name);
-    expect(indexNames).toContain('idx_conversation_user_state_user');
+    expect(indexNames).toContain('idx_chat_user_state_user');
     expect(indexNames).toContain('idx_messages_conv_sender_read');
     for (const obsoleteIndex of [
       'idx_messages_conv_version_created',
@@ -88,18 +88,18 @@ describe('V2-only schema, EXPLAIN QUERY PLAN, and 0014 migration', () => {
   it('executes inbox, requests, blocked, all, and detail queries without scanning messages', async () => {
     const userId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
     for (const scope of ['inbox', 'requests', 'blocked', 'all'] as const) {
-      const { sql, binds } = conversationListQuery(userId, scope);
+      const { sql, binds } = chatListQuery(userId, scope);
       const plan = await db.prepare(`EXPLAIN QUERY PLAN ${sql}`).bind(...binds).all<ExplainRow>();
       const details = (plan.results ?? []).map((r) => r.detail);
       const joined = details.join('\n');
 
       expect(joined).not.toMatch(/\b(messages|message_deliveries|pre_keys)\b/);
-      expect(joined).toContain('idx_conversation_user_state_user');
+      expect(joined).toContain('idx_chat_user_state_user');
       expect(joined).not.toMatch(/\bSCAN\b/);
     }
 
     const detailPlan = await db
-      .prepare(`EXPLAIN QUERY PLAN ${CONVERSATION_DETAIL_SQL}`)
+      .prepare(`EXPLAIN QUERY PLAN ${CHAT_DETAIL_SQL}`)
       .bind(userId, userId, 'conv-1', userId, userId)
       .all<ExplainRow>();
     const detailJoined = (detailPlan.results ?? []).map((r) => r.detail).join('\n');
@@ -107,7 +107,7 @@ describe('V2-only schema, EXPLAIN QUERY PLAN, and 0014 migration', () => {
     expect(detailJoined).not.toMatch(/\bSCAN\b/);
   });
 
-  it('migrates mixed V1+V2 data via 0014, deletes V1 rows, and backfills conversation_user_state', async () => {
+  it('migrates mixed V1+V2 data via 0014, deletes V1 rows, and backfills chat_user_state', async () => {
     const migrations = (env as unknown as { TEST_MIGRATIONS: D1Migration[] }).TEST_MIGRATIONS;
     const pre0014 = migrations.filter((m) => !m.name.startsWith('0014_'));
     const migration0014 = migrations.find((m) => m.name.startsWith('0014_'));
@@ -154,7 +154,7 @@ describe('V2-only schema, EXPLAIN QUERY PLAN, and 0014 migration', () => {
 
       // Conv1: mixed V1 + V2 messages (read + unread + unsent). Conv2: V1-only messages.
       state.storage.sql.exec(
-        `INSERT INTO conversations (id, user_a_id, user_b_id, request_status, created_at, last_message_at, key_epoch)
+        `INSERT INTO chats (id, user_a_id, user_b_id, request_status, created_at, last_message_at, key_epoch)
          VALUES
            ('conv-mixed', ?, ?, 'accepted', 0, 999, 1),
            ('conv-v1-only', ?, ?, 'accepted', 0, 50, 0)`,
@@ -165,7 +165,7 @@ describe('V2-only schema, EXPLAIN QUERY PLAN, and 0014 migration', () => {
       );
 
       state.storage.sql.exec(
-        `INSERT INTO conversation_key_epochs (conversation_id, epoch, created_by_device_id, created_at)
+        `INSERT INTO chat_key_epochs (chat_id, epoch, created_by_device_id, created_at)
          VALUES ('conv-mixed', 1, 2, 0)`,
       );
 
@@ -176,7 +176,7 @@ describe('V2-only schema, EXPLAIN QUERY PLAN, and 0014 migration', () => {
       // - m-v2-unread-2 (v2, bob -> alice, unread, created_at = 400) -> latest!
       // - m-v2-unsent (v2, bob -> alice, is_unsent = 1, created_at = 500) -> ignored in unread and last_message
       state.storage.sql.exec(
-        `INSERT INTO messages (id, conversation_id, sender_id, sender_device_id, encryption_version, ciphertext, nonce, auth_tag, key_epoch, message_type, version, is_unsent, created_at, delivered_at, read_at)
+        `INSERT INTO messages (id, chat_id, sender_id, sender_device_id, encryption_version, ciphertext, nonce, auth_tag, key_epoch, message_type, version, is_unsent, created_at, delivered_at, read_at)
          VALUES
            ('m-v1-old', 'conv-mixed', ?, 1, 1, NULL, NULL, NULL, NULL, 'signal', 1, 0, 100, NULL, NULL),
            ('m-v2-read', 'conv-mixed', ?, 2, 2, 'YWJj', 'n', 't', 1, 'signal', 1, 0, 200, 200, 200),
@@ -209,12 +209,12 @@ describe('V2-only schema, EXPLAIN QUERY PLAN, and 0014 migration', () => {
         (r) => String(r.id),
       );
       const convRows = [...state.storage.sql.exec(
-        `SELECT id, last_message_at, last_message_sender_id FROM conversations ORDER BY id`,
+        `SELECT id, last_message_at, last_message_sender_id FROM chats ORDER BY id`,
       )];
       const stateRows = [...state.storage.sql.exec(
-        `SELECT conversation_id, user_id, unread_count, last_read_at, peer_seen_at
-         FROM conversation_user_state
-         ORDER BY conversation_id, user_id`,
+        `SELECT chat_id, user_id, unread_count, last_read_at, peer_seen_at
+         FROM chat_user_state
+         ORDER BY chat_id, user_id`,
       )];
 
       return {
@@ -228,7 +228,7 @@ describe('V2-only schema, EXPLAIN QUERY PLAN, and 0014 migration', () => {
 
     expect(result.remainingTables).not.toContain('message_deliveries');
     expect(result.remainingTables).not.toContain('pre_keys');
-    expect(result.remainingTables).toContain('conversation_user_state');
+    expect(result.remainingTables).toContain('chat_user_state');
     expect(result.remainingDeviceIds).toEqual([2, 3]);
     expect(result.remainingMessageIds).toEqual([
       'm-v2-read',
@@ -250,28 +250,28 @@ describe('V2-only schema, EXPLAIN QUERY PLAN, and 0014 migration', () => {
     ]);
     expect(result.stateRows).toEqual([
       {
-        conversation_id: 'conv-mixed',
+        chat_id: 'conv-mixed',
         user_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
         unread_count: 2,
         last_read_at: null,
         peer_seen_at: 200,
       },
       {
-        conversation_id: 'conv-mixed',
+        chat_id: 'conv-mixed',
         user_id: 'bbbbbbbb-bbbb-4bbb-9bbb-bbbbbbbbbbbb',
         unread_count: 0,
         last_read_at: 200,
         peer_seen_at: null,
       },
       {
-        conversation_id: 'conv-v1-only',
+        chat_id: 'conv-v1-only',
         user_id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
         unread_count: 0,
         last_read_at: null,
         peer_seen_at: null,
       },
       {
-        conversation_id: 'conv-v1-only',
+        chat_id: 'conv-v1-only',
         user_id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
         unread_count: 0,
         last_read_at: null,

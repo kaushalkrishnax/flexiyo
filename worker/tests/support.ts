@@ -20,12 +20,12 @@ export async function resetDatabase(): Promise<void> {
     'device_key_envelopes',
     'pairing_tokens',
     'pairing_sessions',
-    'conversation_key_epochs',
-    'conversation_user_state',
+    'chat_key_epochs',
+    'chat_user_state',
     'local_deletions',
     'messages',
     'media',
-    'conversations',
+    'chats',
     'push_tokens',
     'user_limits',
     'email_verification_codes',
@@ -76,7 +76,7 @@ export async function seedDevice(
   return Number(result.meta.last_row_id);
 }
 
-export async function seedConversationKeyDevice(
+export async function seedChatKeyDevice(
   userId: string,
   installationId: string,
   identityPublicKey = DEFAULT_IDENTITY_PUB,
@@ -85,28 +85,28 @@ export async function seedConversationKeyDevice(
   return seedDevice(userId, installationId, status, identityPublicKey);
 }
 
-export async function seedConversationKeyEpoch(
-  conversationId: string,
+export async function seedChatKeyEpoch(
+  chatId: string,
   epoch: number,
   senderDeviceId: number,
   recipientDeviceIds: number[],
 ): Promise<void> {
   await db.batch([
     db.prepare(
-      `UPDATE conversations SET key_epoch = ?, key_rotation_required = 0 WHERE id = ?`,
-    ).bind(epoch, conversationId),
+      `UPDATE chats SET key_epoch = ?, key_rotation_required = 0 WHERE id = ?`,
+    ).bind(epoch, chatId),
     db.prepare(
-      `INSERT INTO conversation_key_epochs (conversation_id, epoch, created_by_device_id, created_at)
+      `INSERT INTO chat_key_epochs (chat_id, epoch, created_by_device_id, created_at)
        VALUES (?, ?, ?, 0)`,
-    ).bind(conversationId, epoch, senderDeviceId),
+    ).bind(chatId, epoch, senderDeviceId),
     ...recipientDeviceIds.map((recipientDeviceId) => db.prepare(
       `INSERT INTO device_key_envelopes
-         (id, conversation_id, epoch, recipient_device_id, sender_device_id,
+         (id, chat_id, epoch, recipient_device_id, sender_device_id,
           ephemeral_public_key, nonce, ciphertext, mac, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
     ).bind(
       crypto.randomUUID(),
-      conversationId,
+      chatId,
       epoch,
       recipientDeviceId,
       senderDeviceId,
@@ -118,7 +118,7 @@ export async function seedConversationKeyEpoch(
   ]);
 }
 
-export async function seedConversation(
+export async function seedChat(
   id: string,
   userA: string,
   userB: string,
@@ -127,7 +127,7 @@ export async function seedConversation(
   const [a, b] = userA < userB ? [userA, userB] : [userB, userA];
   await db.batch([
     db.prepare(
-      `INSERT INTO conversations
+      `INSERT INTO chats
          (id, user_a_id, user_b_id, initiated_by_id, request_status, disappearing_timer, created_at)
        VALUES (?, ?, ?, ?, ?, ?, 0)`,
     ).bind(
@@ -139,11 +139,11 @@ export async function seedConversation(
       options.disappearingTimer ?? 0,
     ),
     db.prepare(
-      `INSERT OR IGNORE INTO conversation_user_state (conversation_id, user_id, unread_count)
+      `INSERT OR IGNORE INTO chat_user_state (chat_id, user_id, unread_count)
        VALUES (?, ?, 0)`,
     ).bind(id, a),
     db.prepare(
-      `INSERT OR IGNORE INTO conversation_user_state (conversation_id, user_id, unread_count)
+      `INSERT OR IGNORE INTO chat_user_state (chat_id, user_id, unread_count)
        VALUES (?, ?, 0)`,
     ).bind(id, b),
   ]);
@@ -158,7 +158,7 @@ export async function seedBlock(blockerId: string, blockedId: string): Promise<v
 
 export async function seedMessage(
   id: string,
-  conversationId: string,
+  chatId: string,
   senderId: string,
   options: {
     senderDeviceId?: number | null;
@@ -180,13 +180,13 @@ export async function seedMessage(
   await db
     .prepare(
       `INSERT INTO messages
-         (id, conversation_id, sender_id, sender_device_id, message_type, version, is_unsent, created_at,
+         (id, chat_id, sender_id, sender_device_id, message_type, version, is_unsent, created_at,
           delivered_at, read_at, expires_at, ciphertext, nonce, auth_tag, key_epoch)
        VALUES (?, ?, ?, ?, 'signal', 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .bind(
       id,
-      conversationId,
+      chatId,
       senderId,
       options.senderDeviceId ?? null,
       isUnsent,
@@ -215,20 +215,20 @@ export async function seedPushToken(userId: string, token: string): Promise<void
 
 export async function seedMedia(
   id: string,
-  conversationId: string,
+  chatId: string,
   senderId: string,
   options: { consumed?: boolean; viewPolicy?: 'once' | 'twice' | 'unlimited'; r2Key?: string } = {},
 ): Promise<void> {
   await db
     .prepare(
       `INSERT INTO media
-         (id, conversation_id, sender_id, kind, view_policy, size, mime_type,
+         (id, chat_id, sender_id, kind, view_policy, size, mime_type,
           r2_key, created_at, expires_at, consumed)
        VALUES (?, ?, ?, 'image', ?, 10, 'image/png', ?, 0, 9999999999, ?)`,
     )
     .bind(
       id,
-      conversationId,
+      chatId,
       senderId,
       options.viewPolicy ?? 'unlimited',
       options.r2Key ?? `media/${id}`,

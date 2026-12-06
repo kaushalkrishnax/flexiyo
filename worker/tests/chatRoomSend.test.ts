@@ -6,16 +6,16 @@ import {
   resetDatabase,
   roomStub,
   seedBlock,
-  seedConversation,
-  seedConversationKeyDevice,
-  seedConversationKeyEpoch,
+  seedChat,
+  seedChatKeyDevice,
+  seedChatKeyEpoch,
   seedMedia,
   seedMessage,
   seedUser,
 } from './support.js';
 
-const CONVERSATION = 'conv-send';
-const OTHER_CONVERSATION = 'conv-send-other';
+const CHAT = 'conv-send';
+const OTHER_CHAT = 'conv-send-other';
 const ALICE = 'user-alice';
 const BOB = 'user-bob';
 const CAROL = 'user-carol';
@@ -32,11 +32,11 @@ beforeEach(async () => {
   await seedUser(ALICE);
   await seedUser(BOB);
   await seedUser(CAROL);
-  aliceDevice = await seedConversationKeyDevice(ALICE, 'install-alice');
-  bobDevice = await seedConversationKeyDevice(BOB, 'install-bob');
-  carolDevice = await seedConversationKeyDevice(CAROL, 'install-carol');
-  await seedConversation(CONVERSATION, ALICE, BOB);
-  await seedConversationKeyEpoch(CONVERSATION, 1, aliceDevice, [aliceDevice, bobDevice]);
+  aliceDevice = await seedChatKeyDevice(ALICE, 'install-alice');
+  bobDevice = await seedChatKeyDevice(BOB, 'install-bob');
+  carolDevice = await seedChatKeyDevice(CAROL, 'install-carol');
+  await seedChat(CHAT, ALICE, BOB);
+  await seedChatKeyEpoch(CHAT, 1, aliceDevice, [aliceDevice, bobDevice]);
 });
 
 interface SendOutcome {
@@ -51,7 +51,7 @@ async function send(
   const userId = options.userId ?? ALICE;
   const deviceId = options.deviceId === undefined ? aliceDevice : options.deviceId;
 
-  return runInDurableObject(roomStub(CONVERSATION), async (instance) => {
+  return runInDurableObject(roomStub(CHAT), async (instance) => {
     const frames: string[] = [];
     let closed: { code: number; reason: string } | null = null;
     const ws = {
@@ -88,7 +88,7 @@ async function sendDirect(
   const userId = options.userId ?? ALICE;
   const deviceId = options.deviceId === undefined ? aliceDevice : options.deviceId;
 
-  return runInDurableObject(roomStub(CONVERSATION), async (instance) => {
+  return runInDurableObject(roomStub(CHAT), async (instance) => {
     const frames: string[] = [];
     const ws = {
       send: (data: string) => {
@@ -124,7 +124,7 @@ function message(
     type: 'send_message',
     requestId: 'req-1',
     id,
-    conversationId: CONVERSATION,
+    chatId: CHAT,
     recipientId: BOB,
     encryptionVersion: 2,
     ciphertext: CIPHERTEXT,
@@ -136,7 +136,7 @@ function message(
 }
 
 describe('send_message', () => {
-  it('commits the v2 message and updates conversation metadata and unread state', async () => {
+  it('commits the v2 message and updates chat metadata and unread state', async () => {
     const { ack, closed } = await send(message());
 
     expect(closed).toBeNull();
@@ -150,14 +150,14 @@ describe('send_message', () => {
 
     const stored = await db
       .prepare(
-        `SELECT conversation_id, sender_id, sender_device_id, message_type, reply_to_id, media_id,
+        `SELECT chat_id, sender_id, sender_device_id, message_type, reply_to_id, media_id,
                 version, is_unsent, created_at, expires_at, ciphertext, nonce, auth_tag, key_epoch
          FROM messages WHERE id = ?`,
       )
       .bind('11111111-1111-4111-8111-111111111111')
       .first<Record<string, unknown>>();
     expect(stored).toMatchObject({
-      conversation_id: CONVERSATION,
+      chat_id: CHAT,
       sender_id: ALICE,
       sender_device_id: aliceDevice,
       message_type: 'signal',
@@ -170,31 +170,31 @@ describe('send_message', () => {
     });
     expect(Number(stored?.created_at)).toBeGreaterThan(0);
 
-    const conversation = await db
-      .prepare('SELECT last_message_at, last_message_sender_id FROM conversations WHERE id = ?')
-      .bind(CONVERSATION)
+    const chat = await db
+      .prepare('SELECT last_message_at, last_message_sender_id FROM chats WHERE id = ?')
+      .bind(CHAT)
       .first<{ last_message_at: number | null; last_message_sender_id: string | null }>();
-    expect(conversation?.last_message_at).toBeGreaterThan(0);
-    expect(conversation?.last_message_sender_id).toBe(ALICE);
+    expect(chat?.last_message_at).toBeGreaterThan(0);
+    expect(chat?.last_message_sender_id).toBe(ALICE);
 
     const bobState = await db
-      .prepare('SELECT unread_count FROM conversation_user_state WHERE conversation_id = ? AND user_id = ?')
-      .bind(CONVERSATION, BOB)
+      .prepare('SELECT unread_count FROM chat_user_state WHERE chat_id = ? AND user_id = ?')
+      .bind(CHAT, BOB)
       .first<{ unread_count: number }>();
     expect(bobState?.unread_count).toBe(1);
   });
 
-  it('rejects a conversation the sender is not a party to', async () => {
-    await seedConversation(OTHER_CONVERSATION, BOB, CAROL);
-    await seedConversationKeyEpoch(OTHER_CONVERSATION, 1, bobDevice, [bobDevice, carolDevice]);
+  it('rejects a chat the sender is not a party to', async () => {
+    await seedChat(OTHER_CHAT, BOB, CAROL);
+    await seedChatKeyEpoch(OTHER_CHAT, 1, bobDevice, [bobDevice, carolDevice]);
     const { ack } = await send(
-      message({ conversationId: OTHER_CONVERSATION, recipientId: CAROL }),
+      message({ chatId: OTHER_CHAT, recipientId: CAROL }),
     );
     expect(ack).toMatchObject({ type: 'error', code: 'forbidden' });
     expect(await countRows('SELECT COUNT(*) AS n FROM messages')).toBe(0);
   });
 
-  it('rejects a recipient that is not the conversation peer', async () => {
+  it('rejects a recipient that is not the chat peer', async () => {
     const { ack } = await send(message({ recipientId: CAROL }));
     expect(ack).toMatchObject({ type: 'error', code: 'invalid_recipient' });
     expect(await countRows('SELECT COUNT(*) AS n FROM messages')).toBe(0);
@@ -215,8 +215,8 @@ describe('send_message', () => {
 
   it('rejects the recipient before the request has been accepted', async () => {
     await db
-      .prepare('UPDATE conversations SET request_status = ?, initiated_by_id = ? WHERE id = ?')
-      .bind('pending', ALICE, CONVERSATION)
+      .prepare('UPDATE chats SET request_status = ?, initiated_by_id = ? WHERE id = ?')
+      .bind('pending', ALICE, CHAT)
       .run();
 
     const { ack } = await send(message({ recipientId: ALICE }), { userId: BOB, deviceId: bobDevice });
@@ -226,8 +226,8 @@ describe('send_message', () => {
 
   it('allows the initiator exactly one message while the request is pending', async () => {
     await db
-      .prepare('UPDATE conversations SET request_status = ?, initiated_by_id = ? WHERE id = ?')
-      .bind('pending', ALICE, CONVERSATION)
+      .prepare('UPDATE chats SET request_status = ?, initiated_by_id = ? WHERE id = ?')
+      .bind('pending', ALICE, CHAT)
       .run();
 
     const first = await send(message());
@@ -245,29 +245,29 @@ describe('send_message', () => {
   });
 
   it('rejects a send from a device that is no longer active', async () => {
-    const disabled = await seedConversationKeyDevice(ALICE, 'install-alice-old', undefined, 'disabled');
+    const disabled = await seedChatKeyDevice(ALICE, 'install-alice-old', undefined, 'disabled');
     const { ack } = await send(message(), { deviceId: disabled });
     expect(ack).toMatchObject({ type: 'error', code: 'device_required' });
   });
 
   it('rejects a recipient with no active devices', async () => {
-    await seedConversation(OTHER_CONVERSATION, ALICE, CAROL);
-    await seedConversationKeyEpoch(OTHER_CONVERSATION, 1, aliceDevice, [aliceDevice, carolDevice]);
+    await seedChat(OTHER_CHAT, ALICE, CAROL);
+    await seedChatKeyEpoch(OTHER_CHAT, 1, aliceDevice, [aliceDevice, carolDevice]);
     await db.prepare("UPDATE devices SET status = 'pending' WHERE user_id = ?").bind(CAROL).run();
 
     const { ack } = await send(
       message({
-        conversationId: OTHER_CONVERSATION,
+        chatId: OTHER_CHAT,
         recipientId: CAROL,
       }),
     );
-    expect(ack).toMatchObject({ type: 'error', code: 'conversation_keys_not_provisioned' });
+    expect(ack).toMatchObject({ type: 'error', code: 'chat_keys_not_provisioned' });
   });
 
-  it('rejects sends without a conversation or message id', async () => {
-    expect((await send(message({ conversationId: undefined }))).ack).toMatchObject({
+  it('rejects sends without a chat or message id', async () => {
+    expect((await send(message({ chatId: undefined }))).ack).toMatchObject({
       type: 'error',
-      code: 'invalid_conversation',
+      code: 'invalid_chat',
     });
     expect((await send(message({ id: undefined }))).ack).toMatchObject({
       type: 'error',
@@ -320,15 +320,15 @@ describe('send_message', () => {
     });
     expect(await countRows('SELECT COUNT(*) AS n FROM messages')).toBe(1);
     const bobState = await db
-      .prepare('SELECT unread_count FROM conversation_user_state WHERE conversation_id = ? AND user_id = ?')
-      .bind(CONVERSATION, BOB)
+      .prepare('SELECT unread_count FROM chat_user_state WHERE chat_id = ? AND user_id = ?')
+      .bind(CHAT, BOB)
       .first<{ unread_count: number }>();
     expect(bobState?.unread_count).toBe(1);
   });
 
-  it('rejects an id already used by another conversation message', async () => {
+  it('rejects an id already used by another chat message', async () => {
     const takenId = '99999999-9999-4999-8999-999999999999';
-    await seedMessage(takenId, CONVERSATION, BOB, { senderDeviceId: bobDevice });
+    await seedMessage(takenId, CHAT, BOB, { senderDeviceId: bobDevice });
     const { ack } = await send(message({}, takenId));
     expect(ack).toMatchObject({ type: 'error', code: 'conflict' });
     expect(await countRows('SELECT COUNT(*) AS n FROM messages')).toBe(1);
@@ -339,22 +339,22 @@ describe('send_message', () => {
 
     expect(ack).toMatchObject({ type: 'error', code: 'send_failed' });
     expect(await countRows('SELECT COUNT(*) AS n FROM messages')).toBe(0);
-    const conversation = await db
-      .prepare('SELECT last_message_at, last_message_sender_id FROM conversations WHERE id = ?')
-      .bind(CONVERSATION)
+    const chat = await db
+      .prepare('SELECT last_message_at, last_message_sender_id FROM chats WHERE id = ?')
+      .bind(CHAT)
       .first<{ last_message_at: number | null; last_message_sender_id: string | null }>();
-    expect(conversation).toEqual({ last_message_at: null, last_message_sender_id: null });
+    expect(chat).toEqual({ last_message_at: null, last_message_sender_id: null });
     const bobState = await db
-      .prepare('SELECT unread_count FROM conversation_user_state WHERE conversation_id = ? AND user_id = ?')
-      .bind(CONVERSATION, BOB)
+      .prepare('SELECT unread_count FROM chat_user_state WHERE chat_id = ? AND user_id = ?')
+      .bind(CHAT, BOB)
       .first<{ unread_count: number }>();
     expect(bobState?.unread_count).toBe(0);
   });
 
   describe('media ownership', () => {
-    it('accepts media that belongs to the sender and conversation', async () => {
+    it('accepts media that belongs to the sender and chat', async () => {
       const mediaId = crypto.randomUUID();
-      await seedMedia(mediaId, CONVERSATION, ALICE);
+      await seedMedia(mediaId, CHAT, ALICE);
 
       const { ack } = await send(message({ mediaId }));
 
@@ -368,7 +368,7 @@ describe('send_message', () => {
 
     it('rejects media owned by another user', async () => {
       const mediaId = crypto.randomUUID();
-      await seedMedia(mediaId, CONVERSATION, BOB);
+      await seedMedia(mediaId, CHAT, BOB);
 
       const { ack } = await send(message({ mediaId }));
 
@@ -376,10 +376,10 @@ describe('send_message', () => {
       expect(await countRows('SELECT COUNT(*) AS n FROM messages')).toBe(0);
     });
 
-    it('rejects media from another conversation', async () => {
-      await seedConversation(OTHER_CONVERSATION, ALICE, CAROL);
+    it('rejects media from another chat', async () => {
+      await seedChat(OTHER_CHAT, ALICE, CAROL);
       const mediaId = crypto.randomUUID();
-      await seedMedia(mediaId, OTHER_CONVERSATION, ALICE);
+      await seedMedia(mediaId, OTHER_CHAT, ALICE);
 
       const { ack } = await send(message({ mediaId }));
 
@@ -389,7 +389,7 @@ describe('send_message', () => {
 
     it('rejects already consumed media', async () => {
       const mediaId = crypto.randomUUID();
-      await seedMedia(mediaId, CONVERSATION, ALICE, { consumed: true });
+      await seedMedia(mediaId, CHAT, ALICE, { consumed: true });
 
       const { ack } = await send(message({ mediaId }));
 

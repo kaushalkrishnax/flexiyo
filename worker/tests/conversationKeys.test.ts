@@ -4,9 +4,9 @@ import {
   countRows,
   db,
   resetDatabase,
-  seedConversation,
-  seedConversationKeyDevice,
-  seedConversationKeyEpoch,
+  seedChat,
+  seedChatKeyDevice,
+  seedChatKeyEpoch,
   seedDevice,
   seedUser,
   tokenFor,
@@ -14,7 +14,7 @@ import {
 
 const ALICE = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const BOB = 'bbbbbbbb-bbbb-4bbb-9bbb-bbbbbbbbbbbb';
-const CONVERSATION = 'c0c0c0c0-c0c0-4c0c-8c0c-c0c0c0c0c0c0';
+const CHAT = 'c0c0c0c0-c0c0-4c0c-8c0c-c0c0c0c0c0c0';
 const IDENTITY = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
 const EPHEMERAL = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
 const NONCE = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
@@ -47,23 +47,23 @@ beforeEach(async () => {
   await resetDatabase();
   await seedUser(ALICE);
   await seedUser(BOB);
-  aliceDevice = await seedConversationKeyDevice(ALICE, 'v2-alice', IDENTITY);
-  bobDevice = await seedConversationKeyDevice(BOB, 'v2-bob', IDENTITY);
-  await seedConversation(CONVERSATION, ALICE, BOB);
-  await seedConversationKeyEpoch(
-    CONVERSATION,
+  aliceDevice = await seedChatKeyDevice(ALICE, 'v2-alice', IDENTITY);
+  bobDevice = await seedChatKeyDevice(BOB, 'v2-bob', IDENTITY);
+  await seedChat(CHAT, ALICE, BOB);
+  await seedChatKeyEpoch(
+    CHAT,
     1,
     aliceDevice,
     [aliceDevice, bobDevice],
   );
 });
 
-describe('conversation-key v2 messages', () => {
-  it('persists one ciphertext and updates conversation state', async () => {
+describe('chat-key v2 messages', () => {
+  it('persists one ciphertext and updates chat state', async () => {
     const id = crypto.randomUUID();
     const response = await api(
       'POST',
-      `/api/conversations/${CONVERSATION}/messages`,
+      `/api/chats/${CHAT}/messages`,
       {
         installation: 'v2-alice',
         body: {
@@ -82,7 +82,7 @@ describe('conversation-key v2 messages', () => {
     const body = await response.json() as Record<string, unknown>;
     expect(body).toMatchObject({
       id,
-      conversationId: CONVERSATION,
+      chatId: CHAT,
       encryptionVersion: 2,
       ciphertext: CIPHERTEXT,
       nonce: NONCE,
@@ -104,12 +104,12 @@ describe('conversation-key v2 messages', () => {
 
   it('rejects a send while device revocation requires key rotation', async () => {
     await db.prepare(
-      'UPDATE conversations SET key_rotation_required = 1 WHERE id = ?',
-    ).bind(CONVERSATION).run();
+      'UPDATE chats SET key_rotation_required = 1 WHERE id = ?',
+    ).bind(CHAT).run();
 
     const response = await api(
       'POST',
-      `/api/conversations/${CONVERSATION}/messages`,
+      `/api/chats/${CHAT}/messages`,
       {
         installation: 'v2-alice',
         body: {
@@ -131,7 +131,7 @@ describe('conversation-key v2 messages', () => {
   it('rejects a stale encryption epoch', async () => {
     const response = await api(
       'POST',
-      `/api/conversations/${CONVERSATION}/messages`,
+      `/api/chats/${CHAT}/messages`,
       {
         installation: 'v2-alice',
         body: {
@@ -153,7 +153,7 @@ describe('conversation-key v2 messages', () => {
   });
 });
 
-describe('conversation-key device bootstrap and QR pairing', () => {
+describe('chat-key device bootstrap and QR pairing', () => {
   it('allows first-device bootstrap and requires pairing for another installation', async () => {
     await resetDatabase();
     await seedUser(ALICE);
@@ -226,7 +226,7 @@ describe('POST /key-envelopes: epoch_not_found', () => {
   it('returns 409 when posting envelopes for a non-existent epoch', async () => {
     const response = await api(
       'POST',
-      `/api/conversations/${CONVERSATION}/key-envelopes`,
+      `/api/chats/${CHAT}/key-envelopes`,
       {
         installation: 'v2-alice',
         body: {
@@ -264,7 +264,7 @@ describe('POST /key-envelopes: idempotency', () => {
 
     const first = await api(
       'POST',
-      `/api/conversations/${CONVERSATION}/key-envelopes`,
+      `/api/chats/${CHAT}/key-envelopes`,
       { installation: 'v2-alice', body: payload },
     );
     expect(first.status).toBe(200);
@@ -273,7 +273,7 @@ describe('POST /key-envelopes: idempotency', () => {
 
     const second = await api(
       'POST',
-      `/api/conversations/${CONVERSATION}/key-envelopes`,
+      `/api/chats/${CHAT}/key-envelopes`,
       { installation: 'v2-alice', body: payload },
     );
     expect(second.status).toBe(200);
@@ -286,7 +286,7 @@ describe('POST /key-epochs: stale epoch rejected', () => {
   it('returns 409 epoch_conflict when proposed epoch skips ahead', async () => {
     const response = await api(
       'POST',
-      `/api/conversations/${CONVERSATION}/key-epochs`,
+      `/api/chats/${CHAT}/key-epochs`,
       {
         installation: 'v2-alice',
         body: {
@@ -319,7 +319,7 @@ describe('POST /key-epochs: missing device envelope rejected', () => {
   it('returns 409 missing_device_envelopes when a device has no envelope', async () => {
     const response = await api(
       'POST',
-      `/api/conversations/${CONVERSATION}/key-epochs`,
+      `/api/chats/${CHAT}/key-epochs`,
       {
         installation: 'v2-alice',
         body: {
@@ -347,7 +347,7 @@ describe('POST /key-epochs: unprovisioned device rejected', () => {
 
     const response = await api(
       'POST',
-      `/api/conversations/${CONVERSATION}/key-epochs`,
+      `/api/chats/${CHAT}/key-epochs`,
       {
         installation: 'no-key-alice',
         body: {

@@ -6,16 +6,16 @@ import {
   openSocket,
   resetDatabase,
   roomStub,
-  seedConversation,
-  seedConversationKeyDevice,
-  seedConversationKeyEpoch,
+  seedChat,
+  seedChatKeyDevice,
+  seedChatKeyEpoch,
   seedUser,
   testEnv,
   tokenFor,
 } from './support.js';
 import type { Env } from '../src/types.js';
 
-const CONVERSATION = 'conv-sockets';
+const CHAT = 'conv-sockets';
 const ALICE = 'user-alice';
 const BOB = 'user-bob';
 const NONCE = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
@@ -29,19 +29,19 @@ beforeEach(async () => {
   await resetDatabase();
   await seedUser(ALICE);
   await seedUser(BOB);
-  aliceDevice = await seedConversationKeyDevice(ALICE, 'install-alice');
-  bobDevice = await seedConversationKeyDevice(BOB, 'install-bob');
-  await seedConversation(CONVERSATION, ALICE, BOB);
-  await seedConversationKeyEpoch(CONVERSATION, 1, aliceDevice, [aliceDevice, bobDevice]);
+  aliceDevice = await seedChatKeyDevice(ALICE, 'install-alice');
+  bobDevice = await seedChatKeyDevice(BOB, 'install-bob');
+  await seedChat(CHAT, ALICE, BOB);
+  await seedChatKeyEpoch(CHAT, 1, aliceDevice, [aliceDevice, bobDevice]);
 });
 
 describe('ChatRoom WebSocket lifecycle', () => {
   it('accepts an upgrade, reports the connected event and remains routable', async () => {
-    const socket = await openSocket(CONVERSATION, await tokenFor(ALICE), aliceDevice);
+    const socket = await openSocket(CHAT, await tokenFor(ALICE), aliceDevice);
 
     expect(await socket.next()).toMatchObject({ type: 'connected', userId: ALICE });
 
-    await runInDurableObject(roomStub(CONVERSATION), async (_instance, state) => {
+    await runInDurableObject(roomStub(CHAT), async (_instance, state) => {
       const sockets = state.getWebSockets(ALICE);
       expect(sockets).toHaveLength(1);
       expect(sockets[0].deserializeAttachment()).toMatchObject({
@@ -51,12 +51,12 @@ describe('ChatRoom WebSocket lifecycle', () => {
       expect(typeof sockets[0].deserializeAttachment().sessionId).toBe('string');
     });
 
-    await runInDurableObject(roomStub(CONVERSATION), async (_instance, state) => {
+    await runInDurableObject(roomStub(CHAT), async (_instance, state) => {
       const woken = new ChatRoom(state, testEnv as unknown as Env);
       expect(woken.broadcast({
         type: 'message_deleted',
         messageId: 'msg-1',
-        conversationId: CONVERSATION,
+        chatId: CHAT,
       })).toBe(1);
       expect(state.getWebSockets()).toHaveLength(1);
     });
@@ -65,10 +65,10 @@ describe('ChatRoom WebSocket lifecycle', () => {
   });
 
   it('answers the JSON heartbeat and any request-tagged ping', async () => {
-    const socket = await openSocket(CONVERSATION, await tokenFor(ALICE), aliceDevice);
+    const socket = await openSocket(CHAT, await tokenFor(ALICE), aliceDevice);
     await socket.next();
 
-    await runInDurableObject(roomStub(CONVERSATION), async (_instance, state) => {
+    await runInDurableObject(roomStub(CHAT), async (_instance, state) => {
       const pair = state.getWebSocketAutoResponse();
       expect(pair?.request).toBe('{"type":"ping"}');
       expect(pair?.response).toBe('{"type":"pong"}');
@@ -82,10 +82,10 @@ describe('ChatRoom WebSocket lifecycle', () => {
   });
 
   it('restores identity after hibernation instead of relying on instance memory', async () => {
-    const socket = await openSocket(CONVERSATION, await tokenFor(ALICE), aliceDevice);
+    const socket = await openSocket(CHAT, await tokenFor(ALICE), aliceDevice);
     await socket.next();
 
-    await runInDurableObject(roomStub(CONVERSATION), async (_instance, state) => {
+    await runInDurableObject(roomStub(CHAT), async (_instance, state) => {
       const woken = new ChatRoom(state, testEnv as unknown as Env);
       const [server] = state.getWebSockets();
       await woken.webSocketMessage(server, JSON.stringify({ type: 'ping', requestId: 'after-wake' }));
@@ -107,7 +107,7 @@ describe('ChatRoom WebSocket lifecycle', () => {
       },
     } as unknown as WebSocket;
 
-    await runInDurableObject(roomStub(CONVERSATION), async () => {
+    await runInDurableObject(roomStub(CHAT), async () => {
       const room = new ChatRoom(
         { setWebSocketAutoResponse: () => {}, getWebSockets: () => [] } as unknown as DurableObjectState,
         testEnv as unknown as Env,
@@ -123,7 +123,7 @@ describe('ChatRoom WebSocket lifecycle', () => {
     const token = await tokenFor(ALICE);
     const sockets = [];
     for (let i = 0; i < 9; i++) {
-      sockets.push(await openSocket(CONVERSATION, token, aliceDevice));
+      sockets.push(await openSocket(CHAT, token, aliceDevice));
     }
     for (const socket of sockets) await socket.next();
 
@@ -131,19 +131,19 @@ describe('ChatRoom WebSocket lifecycle', () => {
 
     await vi.waitFor(
       async () => {
-        await runInDurableObject(roomStub(CONVERSATION), async (_instance, state) => {
+        await runInDurableObject(roomStub(CHAT), async (_instance, state) => {
           expect(state.getWebSockets(ALICE)).toHaveLength(8);
         });
       },
       { timeout: 5_000, interval: 100 },
     );
 
-    await runInDurableObject(roomStub(CONVERSATION), async (_instance, state) => {
+    await runInDurableObject(roomStub(CHAT), async (_instance, state) => {
       const woken = new ChatRoom(state, testEnv as unknown as Env);
       expect(woken.broadcast({
         type: 'message_deleted',
         messageId: 'msg-cap',
-        conversationId: CONVERSATION,
+        chatId: CHAT,
       })).toBe(8);
     });
     expect(await sockets[8].next()).toMatchObject({ messageId: 'msg-cap' });
@@ -158,22 +158,22 @@ describe('ChatRoom WebSocket lifecycle', () => {
 
   it('broadcasts v2 new_message only to sessions bound to a device', async () => {
     const aliceToken = await tokenFor(ALICE);
-    const secondAliceDevice = await seedConversationKeyDevice(ALICE, 'install-alice-2');
-    const bobSocket = await openSocket(CONVERSATION, await tokenFor(BOB), bobDevice);
-    const alicePrimary = await openSocket(CONVERSATION, aliceToken, aliceDevice);
-    const aliceSecondary = await openSocket(CONVERSATION, aliceToken, secondAliceDevice);
-    const deviceLessSocket = await openSocket(CONVERSATION, aliceToken);
+    const secondAliceDevice = await seedChatKeyDevice(ALICE, 'install-alice-2');
+    const bobSocket = await openSocket(CHAT, await tokenFor(BOB), bobDevice);
+    const alicePrimary = await openSocket(CHAT, aliceToken, aliceDevice);
+    const aliceSecondary = await openSocket(CHAT, aliceToken, secondAliceDevice);
+    const deviceLessSocket = await openSocket(CHAT, aliceToken);
     await bobSocket.next();
     await alicePrimary.next();
     await aliceSecondary.next();
     await deviceLessSocket.next();
 
-    const delivered = await runInDurableObject(roomStub(CONVERSATION), async (_instance, state) => {
+    const delivered = await runInDurableObject(roomStub(CHAT), async (_instance, state) => {
       const woken = new ChatRoom(state, testEnv as unknown as Env);
       return woken.broadcast({
         type: 'new_message',
         messageId: 'msg-fanout',
-        conversationId: CONVERSATION,
+        chatId: CHAT,
         senderId: ALICE,
         senderDeviceId: aliceDevice,
         recipients: [ALICE, BOB],
@@ -207,15 +207,15 @@ describe('ChatRoom WebSocket lifecycle', () => {
 
   it('routes typing to the peer only and throttles repeats', async () => {
     const aliceToken = await tokenFor(ALICE);
-    const bobSocket = await openSocket(CONVERSATION, await tokenFor(BOB), bobDevice);
-    const aliceSocket = await openSocket(CONVERSATION, aliceToken, aliceDevice);
+    const bobSocket = await openSocket(CHAT, await tokenFor(BOB), bobDevice);
+    const aliceSocket = await openSocket(CHAT, aliceToken, aliceDevice);
     await bobSocket.next();
     await aliceSocket.next();
 
     aliceSocket.ws.send(JSON.stringify({ type: 'typing_start' }));
     expect(await bobSocket.next()).toEqual({ type: 'typing_start', userId: ALICE });
 
-    await runInDurableObject(roomStub(CONVERSATION), async (_instance, state) => {
+    await runInDurableObject(roomStub(CHAT), async (_instance, state) => {
       const [server] = state.getWebSockets(ALICE);
       expect(server.deserializeAttachment().typingCount).toBe(1);
     });
@@ -226,7 +226,7 @@ describe('ChatRoom WebSocket lifecycle', () => {
       aliceSocket.ws.send(JSON.stringify({ type: 'typing_start' }));
     }
     await vi.waitFor(async () => {
-      await runInDurableObject(roomStub(CONVERSATION), async (_instance, state) => {
+      await runInDurableObject(roomStub(CHAT), async (_instance, state) => {
         const [server] = state.getWebSockets(ALICE);
         expect(server.deserializeAttachment().typingCount).toBe(21);
       });
@@ -246,13 +246,13 @@ describe('ChatRoom WebSocket lifecycle', () => {
   });
 
   it('removes a socket from the Durable Object set when the client disconnects', async () => {
-    const socket = await openSocket(CONVERSATION, await tokenFor(ALICE), aliceDevice);
+    const socket = await openSocket(CHAT, await tokenFor(ALICE), aliceDevice);
     await socket.next();
 
     socket.close();
 
     await vi.waitFor(async () => {
-      await runInDurableObject(roomStub(CONVERSATION), async (_instance, state) => {
+      await runInDurableObject(roomStub(CHAT), async (_instance, state) => {
         expect(state.getWebSockets()).toHaveLength(0);
       });
     });
@@ -261,7 +261,7 @@ describe('ChatRoom WebSocket lifecycle', () => {
 
 describe('ChatRoom frame validation', () => {
   it('reports invalid JSON and non-string frames', async () => {
-    const socket = await openSocket(CONVERSATION, await tokenFor(ALICE), aliceDevice);
+    const socket = await openSocket(CHAT, await tokenFor(ALICE), aliceDevice);
     await socket.next();
 
     socket.ws.send('not-json');
@@ -272,7 +272,7 @@ describe('ChatRoom frame validation', () => {
   });
 
   it('reports missing and unknown event types', async () => {
-    const socket = await openSocket(CONVERSATION, await tokenFor(ALICE), aliceDevice);
+    const socket = await openSocket(CHAT, await tokenFor(ALICE), aliceDevice);
     await socket.next();
 
     socket.ws.send(JSON.stringify({ requestId: 'req-missing' }));
@@ -292,7 +292,7 @@ describe('ChatRoom frame validation', () => {
   });
 
   it('closes the socket when a frame exceeds the size limit', async () => {
-    const socket = await openSocket(CONVERSATION, await tokenFor(ALICE), aliceDevice);
+    const socket = await openSocket(CHAT, await tokenFor(ALICE), aliceDevice);
     await socket.next();
 
     socket.ws.send('x'.repeat(65 * 1024));
@@ -304,8 +304,8 @@ describe('ChatRoom frame validation', () => {
 describe('ChatRoom message delivery over sockets', () => {
   it('persists a v2 socket send, acknowledges it, and broadcasts the envelope', async () => {
     const aliceToken = await tokenFor(ALICE);
-    const bobSocket = await openSocket(CONVERSATION, await tokenFor(BOB), bobDevice);
-    const aliceSocket = await openSocket(CONVERSATION, aliceToken, aliceDevice);
+    const bobSocket = await openSocket(CHAT, await tokenFor(BOB), bobDevice);
+    const aliceSocket = await openSocket(CHAT, aliceToken, aliceDevice);
     await bobSocket.next();
     await aliceSocket.next();
 
@@ -314,7 +314,7 @@ describe('ChatRoom message delivery over sockets', () => {
       type: 'send_message',
       requestId: 'req-send',
       id: msgId,
-      conversationId: CONVERSATION,
+      chatId: CHAT,
       recipientId: BOB,
       encryptionVersion: 2,
       ciphertext: CIPHERTEXT,
@@ -354,8 +354,8 @@ describe('ChatRoom message delivery over sockets', () => {
 
   it('records delivered_at on messages and broadcasts delivery acknowledgements back to the sender', async () => {
     const aliceToken = await tokenFor(ALICE);
-    const bobSocket = await openSocket(CONVERSATION, await tokenFor(BOB), bobDevice);
-    const aliceSocket = await openSocket(CONVERSATION, aliceToken, aliceDevice);
+    const bobSocket = await openSocket(CHAT, await tokenFor(BOB), bobDevice);
+    const aliceSocket = await openSocket(CHAT, aliceToken, aliceDevice);
     await bobSocket.next();
     await aliceSocket.next();
 
@@ -364,7 +364,7 @@ describe('ChatRoom message delivery over sockets', () => {
       type: 'send_message',
       requestId: 'req-send',
       id: msgId,
-      conversationId: CONVERSATION,
+      chatId: CHAT,
       recipientId: BOB,
       encryptionVersion: 2,
       ciphertext: CIPHERTEXT,
@@ -395,19 +395,19 @@ describe('ChatRoom message delivery over sockets', () => {
     expect(row?.delivered_at).toBeGreaterThan(0);
   });
 
-  it('keeps sending after the conversation was re-created by a woken instance', async () => {
+  it('keeps sending after the chat was re-created by a woken instance', async () => {
     const aliceToken = await tokenFor(ALICE);
-    const aliceSocket = await openSocket(CONVERSATION, aliceToken, aliceDevice);
+    const aliceSocket = await openSocket(CHAT, aliceToken, aliceDevice);
     await aliceSocket.next();
 
-    await runInDurableObject(roomStub(CONVERSATION), async (_instance, state) => {
+    await runInDurableObject(roomStub(CHAT), async (_instance, state) => {
       const woken = new ChatRoom(state, testEnv as unknown as Env);
       const [server] = state.getWebSockets(ALICE);
       await woken.webSocketMessage(server, JSON.stringify({
         type: 'send_message',
         requestId: 'req-woken',
         id: '33333333-3333-4333-8333-333333333333',
-        conversationId: CONVERSATION,
+        chatId: CHAT,
         recipientId: BOB,
         encryptionVersion: 2,
         ciphertext: CIPHERTEXT,
@@ -437,7 +437,7 @@ describe('ChatRoom inbox hubs', () => {
         body: JSON.stringify({
           events: [{
             type: 'inbox_message',
-            conversationId: CONVERSATION,
+            chatId: CHAT,
             senderId: BOB,
             preview: 'New message',
             lastMessageAt: 123,
@@ -451,7 +451,7 @@ describe('ChatRoom inbox hubs', () => {
 
     expect(await inboxSocket.next()).toEqual({
       type: 'inbox_message',
-      conversationId: CONVERSATION,
+      chatId: CHAT,
       senderId: BOB,
       preview: 'New message',
       lastMessageAt: 123,
@@ -460,7 +460,7 @@ describe('ChatRoom inbox hubs', () => {
   });
 
   it('rejects socket upgrades with a bad token', async () => {
-    const stub = roomStub(CONVERSATION);
+    const stub = roomStub(CHAT);
     for (const query of ['', '?token=not-a-jwt']) {
       const response = await stub.fetch(new Request(`https://internal/ws${query}`, {
         headers: { Upgrade: 'websocket' },

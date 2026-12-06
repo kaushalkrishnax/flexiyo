@@ -11,16 +11,16 @@ import 'package:flexiyo/storage/local_db.dart';
 import 'package:flexiyo/widgets/context_menu.dart';
 import 'package:flexiyo/widgets/conversation/app_popup_menu.dart';
 import 'package:flexiyo/widgets/conversation/avatar.dart';
-import 'package:flexiyo/widgets/conversation/link_preview_card.dart';
+import 'package:flexiyo/widgets/external_link_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons/hugeicons.dart';
 
 class ChatInfoScreen extends ConsumerStatefulWidget {
-  const ChatInfoScreen({super.key, required this.conversationId});
+  const ChatInfoScreen({super.key, required this.chatId});
 
-  final String conversationId;
+  final String chatId;
 
   @override
   ConsumerState<ChatInfoScreen> createState() => _ChatInfoScreenState();
@@ -41,7 +41,7 @@ class _ChatInfoScreenState extends ConsumerState<ChatInfoScreen> {
   Future<void> _loadMessages() async {
     try {
       final rows = await LocalDb.instance.getMessages(
-        widget.conversationId,
+        widget.chatId,
         limit: 300,
       );
       final list = rows.map(Message.fromDbJson).toList()
@@ -67,7 +67,7 @@ class _ChatInfoScreenState extends ConsumerState<ChatInfoScreen> {
     };
   }
 
-  Future<void> _openDisappearingPicker(Conversation conv) async {
+  Future<void> _openDisappearingPicker(Chat conv) async {
     final seconds = await AppPopupMenu.showDisappearingTimerPicker(
       context,
       currentSeconds: conv.disappearingTimer,
@@ -85,7 +85,7 @@ class _ChatInfoScreenState extends ConsumerState<ChatInfoScreen> {
     }
   }
 
-  Future<void> _openOptionsMenu(Conversation conv) async {
+  Future<void> _openOptionsMenu(Chat conv) async {
     final anchorCtx = _optionsKey.currentContext ?? context;
     final anchor = FlexiyoContextMenuAnchor.fromContext(anchorCtx);
 
@@ -103,7 +103,6 @@ class _ChatInfoScreenState extends ConsumerState<ChatInfoScreen> {
           id: 'block',
           label: 'Block',
           icon: HugeIcons.strokeRoundedCircleSlash2,
-          destructive: true,
         ),
         const FlexiyoContextMenuItem(
           id: 'report',
@@ -130,14 +129,14 @@ class _ChatInfoScreenState extends ConsumerState<ChatInfoScreen> {
   @override
   Widget build(BuildContext context) {
     final chatsState = ref.watch(chatsProvider);
-    final conv = chatsState.conversations
-            .where((c) => c.id == widget.conversationId)
+    final conv = chatsState.chats
+            .where((c) => c.id == widget.chatId)
             .firstOrNull ??
         chatsState.restrictedChats
-            .where((c) => c.id == widget.conversationId)
+            .where((c) => c.id == widget.chatId)
             .firstOrNull ??
         chatsState.blockedChats
-            .where((c) => c.id == widget.conversationId)
+            .where((c) => c.id == widget.chatId)
             .firstOrNull;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final bgColor = isDark ? const Color(0xFF0A1017) : const Color(0xFFF8FAFC);
@@ -170,13 +169,13 @@ class _ChatInfoScreenState extends ConsumerState<ChatInfoScreen> {
         leading: IconButton(
           icon: Icon(Icons.arrow_back, color: fgColor),
           onPressed: () =>
-              context.canPop() ? context.pop() : context.go('/chats/${widget.conversationId}'),
+              context.canPop() ? context.pop() : context.go('/chats/${widget.chatId}'),
         ),
       ),
       body: conv == null
           ? Center(
               child: Text(
-                'Conversation not found',
+                'Chat not found',
                 style: TextStyle(color: mutedColor),
               ),
             )
@@ -204,43 +203,45 @@ class _ChatInfoScreenState extends ConsumerState<ChatInfoScreen> {
                       ),
                     ),
                     const SizedBox(height: 20),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 20),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                        children: [
-                          _QuickAction(
-                            icon: HugeIcons.strokeRoundedUser,
-                            label: 'Profile',
-                            color: fgColor,
-                            onTap: () =>
-                                context.push('/profile/${conv.otherUserId}'),
-                          ),
-                          _QuickAction(
-                            icon: HugeIcons.strokeRoundedSearch01,
-                            label: 'Search',
-                            color: mutedColor,
-                            disabled: true,
-                            onTap: null,
-                          ),
-                          _QuickAction(
-                            icon: conv.isMuted
-                                ? HugeIcons.strokeRoundedBellOff
-                                : HugeIcons.strokeRoundedBell,
-                            label: conv.isMuted ? 'Unmute' : 'Mute',
-                            color: fgColor,
-                            onTap: () => ref
-                                .read(chatsProvider.notifier)
-                                .toggleMute(conv.id),
-                          ),
-                          _QuickAction(
-                            key: _optionsKey,
-                            icon: HugeIcons.strokeRoundedEllipsis,
-                            label: 'Options',
-                            color: fgColor,
-                            onTap: () => _openOptionsMenu(conv),
-                          ),
-                        ],
+                    Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 300),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            _QuickAction(
+                              icon: HugeIcons.strokeRoundedUser,
+                              label: 'Profile',
+                              color: fgColor,
+                              onTap: () =>
+                                  context.push('/profile/${conv.otherUserId}'),
+                            ),
+                            _QuickAction(
+                              icon: HugeIcons.strokeRoundedSearch01,
+                              label: 'Search',
+                              color: mutedColor,
+                              disabled: true,
+                              onTap: null,
+                            ),
+                            _QuickAction(
+                              icon: conv.isMuted
+                                  ? HugeIcons.strokeRoundedBellOff
+                                  : HugeIcons.strokeRoundedBell,
+                              label: conv.isMuted ? 'Unmute' : 'Mute',
+                              color: fgColor,
+                              onTap: () => ref
+                                  .read(chatsProvider.notifier)
+                                  .toggleMute(conv.id),
+                            ),
+                            _QuickAction(
+                              key: _optionsKey,
+                              icon: HugeIcons.strokeRoundedEllipsis,
+                              label: 'Options',
+                              color: fgColor,
+                              onTap: () => _openOptionsMenu(conv),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                     const SizedBox(height: 22),
@@ -470,27 +471,32 @@ class _QuickAction extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Opacity(
-      opacity: disabled ? 0.45 : 1.0,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: disabled ? null : onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              HugeIcon(icon: icon, color: color, size: 24),
-              const SizedBox(height: 6),
-              Text(
-                label,
-                style: TextStyle(
-                  color: color,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
+    return SizedBox(
+      width: 68,
+      child: Opacity(
+        opacity: disabled ? 0.45 : 1.0,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: disabled ? null : onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                HugeIcon(icon: icon, color: color, size: 24),
+                const SizedBox(height: 6),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: color,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -654,7 +660,7 @@ class _SharedLinkTileState extends State<_SharedLinkTile> {
       borderRadius: BorderRadius.circular(18),
       child: InkWell(
         borderRadius: BorderRadius.circular(18),
-        onTap: () => openLinkInBrowser(widget.url),
+        onTap: () => confirmAndOpenExternalLink(context, widget.url),
         child: Padding(
           padding: const EdgeInsets.all(12),
           child: Row(

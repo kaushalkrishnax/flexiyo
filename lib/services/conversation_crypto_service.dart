@@ -10,17 +10,17 @@ import 'package:flexiyo/services/conversation_key_repository.dart';
 import 'package:flexiyo/services/device_fingerprint_service.dart';
 import 'package:flexiyo/storage/local_conversation_key_store.dart';
 
-class ConversationCryptoService {
-  ConversationCryptoService({
+class ChatCryptoService {
+  ChatCryptoService({
     required ApiService api,
-    required LocalConversationKeyStore store,
+    required LocalChatKeyStore store,
   })  : _api = api,
         _store = store,
-        _keys = ConversationKeyRepository(api);
+        _keys = ChatKeyRepository(api);
 
   final ApiService _api;
-  final LocalConversationKeyStore _store;
-  final ConversationKeyRepository _keys;
+  final LocalChatKeyStore _store;
+  final ChatKeyRepository _keys;
 
   static final Xchacha20 _aead = Xchacha20.poly1305Aead();
   static final X25519 _x25519 = X25519();
@@ -28,8 +28,8 @@ class ConversationCryptoService {
   final Map<String, Uint8List> _keyCache = {};
   final Map<String, int> _registeredDeviceIds = {};
 
-  String _cacheId(String userId, String conversationId, int epoch) =>
-      '$userId:$conversationId:$epoch';
+  String _cacheId(String userId, String chatId, int epoch) =>
+      '$userId:$chatId:$epoch';
 
   Uint8List _randomBytes(int length) {
     final random = Random.secure();
@@ -104,7 +104,7 @@ class ConversationCryptoService {
 
     if (existingDeviceId != null) {
       try {
-        final response = await _api.registerConversationKeyDevice(
+        final response = await _api.registerChatKeyDevice(
           installationId: installationId,
           identityPublicKey: identityPublicKey,
           sessionDeviceHash: sessionDeviceHash,
@@ -139,7 +139,7 @@ class ConversationCryptoService {
     }
 
     try {
-      final response = await _api.registerConversationKeyDevice(
+      final response = await _api.registerChatKeyDevice(
         installationId: installationId,
         identityPublicKey: identityPublicKey,
         sessionDeviceHash: sessionDeviceHash,
@@ -164,21 +164,21 @@ class ConversationCryptoService {
 
   Future<int?> getDeviceId(String userId) => _store.readDeviceId(userId);
 
-  Future<({Uint8List key, int epoch})> ensureConversationKey({
-    required String conversationId,
+  Future<({Uint8List key, int epoch})> ensureChatKey({
+    required String chatId,
     required String myUserId,
     required String peerUserId,
   }) async {
     await ensureDeviceRegistered(userId: myUserId);
-    var state = await _keys.getEpochs(conversationId);
+    var state = await _keys.getEpochs(chatId);
     var currentEpoch = (state['currentEpoch'] as num?)?.toInt() ?? 0;
     var rotationRequired = state['keyRotationRequired'] == true;
 
     if (currentEpoch > 0 && !rotationRequired) {
       try {
-        final cached = await _readKey(myUserId, conversationId, currentEpoch);
+        final cached = await _readKey(myUserId, chatId, currentEpoch);
         final key = cached ??
-            await _fetchAndUnwrapKey(myUserId, conversationId, currentEpoch);
+            await _fetchAndUnwrapKey(myUserId, chatId, currentEpoch);
         return (key: key, epoch: currentEpoch);
       } on StateError {
         // Current device lacks an envelope for currentEpoch (e.g. fresh login
@@ -189,7 +189,7 @@ class ConversationCryptoService {
     final nextEpoch = currentEpoch + 1;
     try {
       final key = await _createAndPublishKey(
-        conversationId: conversationId,
+        chatId: chatId,
         myUserId: myUserId,
         peerUserId: peerUserId,
         epoch: nextEpoch,
@@ -198,13 +198,13 @@ class ConversationCryptoService {
     } catch (_) {
       // Another participant/device may have won the epoch compare-and-swap.
       // Re-read and unwrap the committed epoch rather than failing a send.
-      state = await _keys.getEpochs(conversationId);
+      state = await _keys.getEpochs(chatId);
       currentEpoch = (state['currentEpoch'] as num?)?.toInt() ?? 0;
       rotationRequired = state['keyRotationRequired'] == true;
       if (currentEpoch > 0 && !rotationRequired) {
-        final cached = await _readKey(myUserId, conversationId, currentEpoch);
+        final cached = await _readKey(myUserId, chatId, currentEpoch);
         final key = cached ??
-            await _fetchAndUnwrapKey(myUserId, conversationId, currentEpoch);
+            await _fetchAndUnwrapKey(myUserId, chatId, currentEpoch);
         return (key: key, epoch: currentEpoch);
       }
       rethrow;
@@ -212,7 +212,7 @@ class ConversationCryptoService {
   }
 
   Future<Uint8List> _createAndPublishKey({
-    required String conversationId,
+    required String chatId,
     required String myUserId,
     required String peerUserId,
     required int epoch,
@@ -220,7 +220,7 @@ class ConversationCryptoService {
     final myDevices = await _keys.getDeviceKeys(myUserId);
     final peerDevices = await _keys.getDeviceKeys(peerUserId);
     if (myDevices.isEmpty || peerDevices.isEmpty) {
-      throw StateError('Both participants need an active conversation-key device');
+      throw StateError('Both participants need an active chat-key device');
     }
 
     final key = _randomBytes(32);
@@ -232,30 +232,30 @@ class ConversationCryptoService {
       if (deviceId == null || publicKey == null || !seen.add(deviceId)) {
         throw StateError('Invalid or duplicate active device identity');
       }
-      envelopes.add(await _sealConversationKey(
-        conversationId: conversationId,
+      envelopes.add(await _sealChatKey(
+        chatId: chatId,
         epoch: epoch,
         recipientDeviceId: deviceId,
         recipientPublicKey: publicKey,
-        conversationKey: key,
+        chatKey: key,
       ));
     }
 
     await _keys.publishEpoch(
-      conversationId: conversationId,
+      chatId: chatId,
       epoch: epoch,
       envelopes: envelopes,
     );
-    await _saveKey(myUserId, conversationId, epoch, key);
+    await _saveKey(myUserId, chatId, epoch, key);
     return key;
   }
 
-  Future<Map<String, dynamic>> _sealConversationKey({
-    required String conversationId,
+  Future<Map<String, dynamic>> _sealChatKey({
+    required String chatId,
     required int epoch,
     required int recipientDeviceId,
     required String recipientPublicKey,
-    required Uint8List conversationKey,
+    required Uint8List chatKey,
   }) async {
     final recipientBytes = base64Decode(recipientPublicKey);
     if (recipientBytes.length != 32) {
@@ -277,7 +277,7 @@ class ConversationCryptoService {
     final nonce = _aead.newNonce();
     final aad = utf8.encode(jsonEncode([
       'flexiyo-key-envelope-v2',
-      conversationId,
+      chatId,
       epoch,
       recipientDeviceId,
     ]));
@@ -287,7 +287,7 @@ class ConversationCryptoService {
       info: aad,
     );
     final box = await _aead.encrypt(
-      conversationKey,
+      chatKey,
       secretKey: wrappingKey,
       nonce: nonce,
       aad: aad,
@@ -302,9 +302,9 @@ class ConversationCryptoService {
     };
   }
 
-  Future<Uint8List> _unwrapConversationKey({
+  Future<Uint8List> _unwrapChatKey({
     required String userId,
-    required String conversationId,
+    required String chatId,
     required int epoch,
     required int recipientDeviceId,
     required Map<String, dynamic> envelope,
@@ -319,7 +319,7 @@ class ConversationCryptoService {
     final ciphertext = base64Decode(envelope['ciphertext'] as String);
     final mac = base64Decode(envelope['mac'] as String);
     if (ephemeral.length != 32 || nonce.length != 24 || mac.length != 16) {
-      throw StateError('Invalid conversation key envelope');
+      throw StateError('Invalid chat key envelope');
     }
     final sharedSecret = await _x25519.sharedSecretKey(
       keyPair: localPair,
@@ -330,7 +330,7 @@ class ConversationCryptoService {
     );
     final aad = utf8.encode(jsonEncode([
       'flexiyo-key-envelope-v2',
-      conversationId,
+      chatId,
       epoch,
       recipientDeviceId,
     ]));
@@ -344,21 +344,21 @@ class ConversationCryptoService {
       secretKey: wrappingKey,
       aad: aad,
     );
-    if (clear.length != 32) throw StateError('Invalid conversation key length');
+    if (clear.length != 32) throw StateError('Invalid chat key length');
     return Uint8List.fromList(clear);
   }
 
   Future<Uint8List?> _readKey(
     String userId,
-    String conversationId,
+    String chatId,
     int epoch,
   ) async {
-    final cacheKey = _cacheId(userId, conversationId, epoch);
+    final cacheKey = _cacheId(userId, chatId, epoch);
     final cached = _keyCache[cacheKey];
     if (cached != null) return Uint8List.fromList(cached);
-    final stored = await _store.readConversationKey(
+    final stored = await _store.readChatKey(
       userId: userId,
-      conversationId: conversationId,
+      chatId: chatId,
       epoch: epoch,
     );
     if (stored != null) _keyCache[cacheKey] = stored;
@@ -367,14 +367,14 @@ class ConversationCryptoService {
 
   Future<void> _saveKey(
     String userId,
-    String conversationId,
+    String chatId,
     int epoch,
     Uint8List key,
   ) async {
-    _keyCache[_cacheId(userId, conversationId, epoch)] = Uint8List.fromList(key);
-    await _store.saveConversationKey(
+    _keyCache[_cacheId(userId, chatId, epoch)] = Uint8List.fromList(key);
+    await _store.saveChatKey(
       userId: userId,
-      conversationId: conversationId,
+      chatId: chatId,
       epoch: epoch,
       key: key,
     );
@@ -382,45 +382,45 @@ class ConversationCryptoService {
 
   Future<Uint8List> _fetchAndUnwrapKey(
     String userId,
-    String conversationId,
+    String chatId,
     int epoch,
   ) async {
     final deviceId = await ensureDeviceRegistered(userId: userId);
-    final response = await _keys.getEnvelopes(conversationId, epoch: epoch);
+    final response = await _keys.getEnvelopes(chatId, epoch: epoch);
     final envelopes = (response['envelopes'] as List<dynamic>?) ?? const [];
     final envelope = envelopes.cast<Map<String, dynamic>>().firstWhere(
       (item) => (item['epoch'] as num?)?.toInt() == epoch,
       orElse: () => throw StateError(
-        'Conversation key for epoch $epoch has not been provisioned to this device',
+        'Chat key for epoch $epoch has not been provisioned to this device',
       ),
     );
-    final key = await _unwrapConversationKey(
+    final key = await _unwrapChatKey(
       userId: userId,
-      conversationId: conversationId,
+      chatId: chatId,
       epoch: epoch,
       recipientDeviceId: deviceId,
       envelope: envelope,
     );
-    await _saveKey(userId, conversationId, epoch, key);
+    await _saveKey(userId, chatId, epoch, key);
     return key;
   }
 
   Future<Map<String, dynamic>> encryptMessage({
-    required String conversationId,
+    required String chatId,
     required String messageId,
     required String myUserId,
     required String peerUserId,
     required String plaintext,
   }) async {
-    final current = await ensureConversationKey(
-      conversationId: conversationId,
+    final current = await ensureChatKey(
+      chatId: chatId,
       myUserId: myUserId,
       peerUserId: peerUserId,
     );
     final nonce = _aead.newNonce();
     final aad = utf8.encode(jsonEncode([
       'flexiyo-message-v2',
-      conversationId,
+      chatId,
       messageId,
       current.epoch,
     ]));
@@ -441,18 +441,18 @@ class ConversationCryptoService {
 
   Future<String> decryptMessage({
     required String userId,
-    required String conversationId,
+    required String chatId,
     required String messageId,
     required int keyEpoch,
     required String ciphertext,
     required String nonce,
     required String authTag,
   }) async {
-    final key = await _readKey(userId, conversationId, keyEpoch) ??
-        await _fetchAndUnwrapKey(userId, conversationId, keyEpoch);
+    final key = await _readKey(userId, chatId, keyEpoch) ??
+        await _fetchAndUnwrapKey(userId, chatId, keyEpoch);
     final aad = utf8.encode(jsonEncode([
       'flexiyo-message-v2',
-      conversationId,
+      chatId,
       messageId,
       keyEpoch,
     ]));
@@ -469,34 +469,34 @@ class ConversationCryptoService {
   }
 
   Future<void> provisionCurrentEpochForDevice({
-    required String conversationId,
+    required String chatId,
     required String myUserId,
     required String peerUserId,
     required int newDeviceId,
     required String newIdentityPublicKey,
   }) async {
-    final epochs = await _keys.getEpochs(conversationId);
+    final epochs = await _keys.getEpochs(chatId);
     final currentEpoch = (epochs['currentEpoch'] as num?)?.toInt() ?? 0;
     if (currentEpoch < 1) return;
     if (epochs['keyRotationRequired'] == true) {
-      await ensureConversationKey(
-        conversationId: conversationId,
+      await ensureChatKey(
+        chatId: chatId,
         myUserId: myUserId,
         peerUserId: peerUserId,
       );
       return;
     }
-    final key = await _readKey(myUserId, conversationId, currentEpoch) ??
-        await _fetchAndUnwrapKey(myUserId, conversationId, currentEpoch);
-    final envelope = await _sealConversationKey(
-      conversationId: conversationId,
+    final key = await _readKey(myUserId, chatId, currentEpoch) ??
+        await _fetchAndUnwrapKey(myUserId, chatId, currentEpoch);
+    final envelope = await _sealChatKey(
+      chatId: chatId,
       epoch: currentEpoch,
       recipientDeviceId: newDeviceId,
       recipientPublicKey: newIdentityPublicKey,
-      conversationKey: key,
+      chatKey: key,
     );
     await _keys.addEnvelopes(
-      conversationId: conversationId,
+      chatId: chatId,
       epoch: currentEpoch,
       envelopes: [envelope],
     );

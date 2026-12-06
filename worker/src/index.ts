@@ -1,6 +1,6 @@
 import { Router } from 'itty-router';
 import { authRouter } from './routes/auth.js';
-import { conversationsRouter } from './routes/conversations.js';
+import { chatsRouter } from './routes/conversations.js';
 import { devicesRouter } from './routes/devices.js';
 import { messagesRouter } from './routes/messages.js';
 import { keysRouter } from './routes/keys.js';
@@ -32,7 +32,7 @@ router.get('/api/health', () => new Response(JSON.stringify({ ok: true }), {
   headers: { 'Content-Type': 'application/json' },
 }));
 
-const routers = [authRouter, usersRouter, profilesRouter, conversationsRouter, messagesRouter, keysRouter, pairingRouter, mediaRouter, stickersRouter, devicesRouter, updateRouter, pushRouter];
+const routers = [authRouter, usersRouter, profilesRouter, chatsRouter, messagesRouter, keysRouter, pairingRouter, mediaRouter, stickersRouter, devicesRouter, updateRouter, pushRouter];
 
 export default {
   async fetch(request: Request, env: Env, _ctx: ExecutionContext): Promise<Response> {
@@ -81,20 +81,20 @@ export default {
         ));
       }
 
-      const conversationId = wsMatch![1];
+      const chatId = wsMatch![1];
       const conv = await db.prepare(
-        `SELECT id FROM conversations
+        `SELECT id FROM chats
          WHERE id = ? AND (user_a_id = ? OR user_b_id = ?)`,
-      ).bind(conversationId, userId, userId).first<{ id: string }>();
+      ).bind(chatId, userId, userId).first<{ id: string }>();
 
       if (!conv) {
-        return new Response(JSON.stringify({ error: 'Conversation not found' }), {
+        return new Response(JSON.stringify({ error: 'Chat not found' }), {
           status: 403,
           headers: { 'Content-Type': 'application/json' },
         });
       }
 
-      const doId = env.CHAT_ROOM.idFromName(conversationId);
+      const doId = env.CHAT_ROOM.idFromName(chatId);
       const stub = env.CHAT_ROOM.get(doId);
 
       const deviceIdParam = url.searchParams.get('deviceId');

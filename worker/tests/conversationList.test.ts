@@ -1,16 +1,16 @@
 import { SELF } from 'cloudflare:test';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
-  conversationListQuery,
+  chatListQuery,
   parseScope,
-} from '../src/services/conversationList.js';
+} from '../src/services/chatList.js';
 import {
   db,
   resetDatabase,
   seedBlock,
-  seedConversation,
-  seedConversationKeyDevice,
-  seedConversationKeyEpoch,
+  seedChat,
+  seedChatKeyDevice,
+  seedChatKeyEpoch,
   seedUser,
   tokenFor,
 } from './support.js';
@@ -42,24 +42,24 @@ async function api(
   );
 }
 
-describe('conversation list query', () => {
+describe('chat list query', () => {
   it('binds one value per placeholder for every scope', () => {
     for (const scope of ['inbox', 'requests', 'blocked', 'all'] as const) {
-      const { sql, binds } = conversationListQuery('user-1', scope);
+      const { sql, binds } = chatListQuery('user-1', scope);
       expect(binds).toHaveLength(placeholderCount(sql));
     }
   });
 
   it('defaults unknown scopes to the inbox and parses known scopes', () => {
-    expect(parseScope(new URL('https://x.test/api/conversations'))).toBe('inbox');
-    expect(parseScope(new URL('https://x.test/api/conversations?scope=requests'))).toBe('requests');
-    expect(parseScope(new URL('https://x.test/api/conversations?scope=blocked'))).toBe('blocked');
-    expect(parseScope(new URL('https://x.test/api/conversations?scope=all'))).toBe('all');
-    expect(parseScope(new URL('https://x.test/api/conversations?scope=bogus'))).toBe('inbox');
+    expect(parseScope(new URL('https://x.test/api/chats'))).toBe('inbox');
+    expect(parseScope(new URL('https://x.test/api/chats?scope=requests'))).toBe('requests');
+    expect(parseScope(new URL('https://x.test/api/chats?scope=blocked'))).toBe('blocked');
+    expect(parseScope(new URL('https://x.test/api/chats?scope=all'))).toBe('all');
+    expect(parseScope(new URL('https://x.test/api/chats?scope=bogus'))).toBe('inbox');
   });
 });
 
-describe('GET /api/conversations scopes and incremental state', () => {
+describe('GET /api/chats scopes and incremental state', () => {
   let aliceDevice = 0;
   let bobDevice = 0;
   let carolDevice = 0;
@@ -75,30 +75,30 @@ describe('GET /api/conversations scopes and incremental state', () => {
     await seedUser(BOB);
     await seedUser(CAROL);
     await seedUser(DAVE);
-    aliceDevice = await seedConversationKeyDevice(ALICE, 'install-alice');
-    bobDevice = await seedConversationKeyDevice(BOB, 'install-bob');
-    carolDevice = await seedConversationKeyDevice(CAROL, 'install-carol');
-    daveDevice = await seedConversationKeyDevice(DAVE, 'install-dave');
+    aliceDevice = await seedChatKeyDevice(ALICE, 'install-alice');
+    bobDevice = await seedChatKeyDevice(BOB, 'install-bob');
+    carolDevice = await seedChatKeyDevice(CAROL, 'install-carol');
+    daveDevice = await seedChatKeyDevice(DAVE, 'install-dave');
 
-    await seedConversation(CONV_ACCEPTED, ALICE, BOB, { requestStatus: 'accepted' });
-    await seedConversationKeyEpoch(CONV_ACCEPTED, 1, aliceDevice, [aliceDevice, bobDevice]);
+    await seedChat(CONV_ACCEPTED, ALICE, BOB, { requestStatus: 'accepted' });
+    await seedChatKeyEpoch(CONV_ACCEPTED, 1, aliceDevice, [aliceDevice, bobDevice]);
 
-    await seedConversation(CONV_OUTGOING_REQ, ALICE, CAROL, {
+    await seedChat(CONV_OUTGOING_REQ, ALICE, CAROL, {
       requestStatus: 'pending',
       initiatedById: ALICE,
     });
-    await seedConversationKeyEpoch(CONV_OUTGOING_REQ, 1, aliceDevice, [aliceDevice, carolDevice]);
+    await seedChatKeyEpoch(CONV_OUTGOING_REQ, 1, aliceDevice, [aliceDevice, carolDevice]);
 
-    await seedConversation(CONV_INCOMING_REQ, ALICE, DAVE, {
+    await seedChat(CONV_INCOMING_REQ, ALICE, DAVE, {
       requestStatus: 'pending',
       initiatedById: DAVE,
     });
-    await seedConversationKeyEpoch(CONV_INCOMING_REQ, 1, daveDevice, [aliceDevice, daveDevice]);
+    await seedChatKeyEpoch(CONV_INCOMING_REQ, 1, daveDevice, [aliceDevice, daveDevice]);
   });
 
   it('partitions accepted, outgoing requests, incoming requests, and blocked across scopes', async () => {
-    // Send messages in all three conversations
-    await api('POST', `/api/conversations/${CONV_ACCEPTED}/messages`, {
+    // Send messages in all three chats
+    await api('POST', `/api/chats/${CONV_ACCEPTED}/messages`, {
       userId: BOB,
       installation: 'install-bob',
       body: {
@@ -111,7 +111,7 @@ describe('GET /api/conversations scopes and incremental state', () => {
         recipientId: ALICE,
       },
     });
-    await api('POST', `/api/conversations/${CONV_OUTGOING_REQ}/messages`, {
+    await api('POST', `/api/chats/${CONV_OUTGOING_REQ}/messages`, {
       userId: ALICE,
       installation: 'install-alice',
       body: {
@@ -124,7 +124,7 @@ describe('GET /api/conversations scopes and incremental state', () => {
         recipientId: CAROL,
       },
     });
-    await api('POST', `/api/conversations/${CONV_INCOMING_REQ}/messages`, {
+    await api('POST', `/api/chats/${CONV_INCOMING_REQ}/messages`, {
       userId: DAVE,
       installation: 'install-dave',
       body: {
@@ -138,7 +138,7 @@ describe('GET /api/conversations scopes and incremental state', () => {
       },
     });
 
-    const inbox = (await (await api('GET', '/api/conversations?scope=inbox')).json()) as Array<{
+    const inbox = (await (await api('GET', '/api/chats?scope=inbox')).json()) as Array<{
       id: string;
       unreadCount: number;
       lastMessageIsMine: boolean;
@@ -153,40 +153,40 @@ describe('GET /api/conversations scopes and incremental state', () => {
       lastMessageIsMine: true,
     });
 
-    const requests = (await (await api('GET', '/api/conversations?scope=requests')).json()) as Array<{
+    const requests = (await (await api('GET', '/api/chats?scope=requests')).json()) as Array<{
       id: string;
       unreadCount: number;
     }>;
     expect(requests.map((c) => c.id)).toEqual([CONV_INCOMING_REQ]);
     expect(requests[0].unreadCount).toBe(1);
 
-    const all = (await (await api('GET', '/api/conversations?scope=all')).json()) as {
-      conversations: Array<{ id: string }>;
+    const all = (await (await api('GET', '/api/chats?scope=all')).json()) as {
+      chats: Array<{ id: string }>;
       requests: Array<{ id: string }>;
     };
-    expect(all.conversations.map((c) => c.id).sort()).toEqual([CONV_ACCEPTED, CONV_OUTGOING_REQ]);
+    expect(all.chats.map((c) => c.id).sort()).toEqual([CONV_ACCEPTED, CONV_OUTGOING_REQ]);
     expect(all.requests.map((c) => c.id)).toEqual([CONV_INCOMING_REQ]);
 
     // Blocking BOB moves CONV_ACCEPTED to blocked scope and excludes from inbox/all
     await seedBlock(ALICE, BOB);
-    const blocked = (await (await api('GET', '/api/conversations?scope=blocked')).json()) as Array<{
+    const blocked = (await (await api('GET', '/api/chats?scope=blocked')).json()) as Array<{
       id: string;
     }>;
     expect(blocked.map((c) => c.id)).toEqual([CONV_ACCEPTED]);
 
-    const afterBlockAll = (await (await api('GET', '/api/conversations?scope=all')).json()) as {
-      conversations: Array<{ id: string }>;
+    const afterBlockAll = (await (await api('GET', '/api/chats?scope=all')).json()) as {
+      chats: Array<{ id: string }>;
       requests: Array<{ id: string }>;
     };
-    expect(afterBlockAll.conversations.map((c) => c.id)).toEqual([CONV_OUTGOING_REQ]);
+    expect(afterBlockAll.chats.map((c) => c.id)).toEqual([CONV_OUTGOING_REQ]);
     expect(afterBlockAll.requests.map((c) => c.id)).toEqual([CONV_INCOMING_REQ]);
   });
 
-  it('creates conversation_user_state rows on POST /api/conversations', async () => {
+  it('creates chat_user_state rows on POST /api/chats', async () => {
     const EVE = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
     await seedUser(EVE);
 
-    const create = await api('POST', '/api/conversations', {
+    const create = await api('POST', '/api/chats', {
       userId: ALICE,
       body: { participantId: EVE },
     });
@@ -194,7 +194,7 @@ describe('GET /api/conversations scopes and incremental state', () => {
     const body = (await create.json()) as { id: string };
 
     const states = await db
-      .prepare('SELECT user_id, unread_count FROM conversation_user_state WHERE conversation_id = ? ORDER BY user_id')
+      .prepare('SELECT user_id, unread_count FROM chat_user_state WHERE chat_id = ? ORDER BY user_id')
       .bind(body.id)
       .all<{ user_id: string; unread_count: number }>();
     expect(states.results).toEqual([

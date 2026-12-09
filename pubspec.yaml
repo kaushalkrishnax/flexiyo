@@ -52,6 +52,8 @@ dependencies:
 
   # Icons
   hugeicons: ^1.2.0
+  flutter_svg: ^2.0.17
+  rive: ^0.13.20
   google_sign_in: ^7.2.0
   google_sign_in_web: ^1.1.3
   # Used by the web Google button to render the GIS button itself so it can be
@@ -91,6 +93,8 @@ flutter:
   uses-material-design: true
   assets:
     - assets/images/
+    - assets/icons/
+    - assets/rive_anims/
   config:
     enable-swift-package-manager: false
 

@@ -6,6 +6,7 @@ import 'package:dio/dio.dart';
 import 'package:flexiyo/core/constants.dart';
 import 'package:flexiyo/core/exceptions.dart';
 import 'package:flexiyo/models/chat.dart';
+import 'package:flexiyo/models/flick.dart';
 import 'package:flexiyo/models/message.dart';
 import 'package:flexiyo/models/pending_request.dart';
 import 'package:flexiyo/models/user.dart';
@@ -724,6 +725,55 @@ class ApiService {
 
   Future<Map<String, dynamic>> markChatRead(String chatId) {
     return _post('/api/chats/$chatId/read', const {});
+  }
+
+  Future<List<FlickItem>> getFlicks() async {
+    final data = await _get('/api/flicks');
+    final map = data is Map<String, dynamic> ? data : const <String, dynamic>{};
+    final raw = map['flicks'];
+    if (raw is! List) return const [];
+    return raw
+        .whereType<Map<String, dynamic>>()
+        .map(FlickItem.fromJson)
+        .toList();
+  }
+
+  Future<FlickItem> uploadFlick({
+    required Uint8List bytes,
+    required FlickCameraView cameraView,
+    required FlickViewPolicy viewPolicy,
+    String mimeType = 'image/jpeg',
+  }) async {
+    try {
+      final resp = await _dio.post<dynamic>(
+        '/api/flicks',
+        queryParameters: {
+          'cameraView': cameraView.apiValue,
+          'viewPolicy': viewPolicy.apiValue,
+        },
+        data: bytes,
+        options: Options(contentType: mimeType),
+      );
+      return FlickItem.fromJson(_unwrap(resp));
+    } on DioException catch (e) {
+      throw _mapDioError(e);
+    }
+  }
+
+  Future<void> recordFlickView(String flickId) async {
+    await _post('/api/flicks/$flickId/view', const {});
+  }
+
+  Future<Uint8List> fetchFlickImageBytes(String flickUrl) async {
+    try {
+      final resp = await _dio.get<List<int>>(
+        flickUrl,
+        options: Options(responseType: ResponseType.bytes),
+      );
+      return Uint8List.fromList(resp.data ?? const []);
+    } on DioException catch (e) {
+      throw _mapDioError(e);
+    }
   }
 }
 

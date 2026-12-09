@@ -14,6 +14,8 @@ const trackedRooms = new Set<string>();
 // isolation are incompatible), so each test starts from a known empty schema.
 export async function resetDatabase(): Promise<void> {
   const tables = [
+    'flick_views',
+    'flicks',
     'media_views',
     'message_effects',
     'message_reactions',

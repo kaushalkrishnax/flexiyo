@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000" fill="none">
+  <defs>
+    <linearGradient id="leftBladeGrad" x1="210" y1="190" x2="495" y2="830" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3A3AC6" />
+      <stop offset="52%" stop-color="#335DE8" />
+      <stop offset="100%" stop-color="#3892F6" />
+    </linearGradient>
+    <linearGradient id="rightBladeGrad" x1="440" y1="210" x2="880" y2="680" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFE4F3" />
+      <stop offset="38%" stop-color="#FFFFFF" />
+      <stop offset="82%" stop-color="#FFFFFF" />
+      <stop offset="100%" stop-color="#FCDCF0" />
+    </linearGradient>
+  </defs>
+
+  <g id="left-blade">
+    <path d="M 536 184 C 446 188, 360 326, 364 446 C 368 524, 408 574, 468 596 C 518 614, 545 648, 544 696 C 543 782, 468 842, 376 840 C 224 836, 102 702, 103 534 C 104 338, 268 182, 536 184 Z" fill="url(#leftBladeGrad)" />
+  </g>
+
+  <g id="right-blade">
+    <path d="M 548 158 C 748 168, 900 328, 900 526 C 900 692, 788 832, 627 862 C 674 780, 704 684, 702 592 C 700 484, 626 390, 524 366 C 464 352, 434 312, 435 258 C 436 196, 486 154, 548 158 Z" fill="url(#rightBladeGrad)" />
+  </g>
+
+  <g id="hinge-pin">
+    <circle cx="536" cy="256" r="35" fill="#2B38B8" />
+  </g>
+</svg>

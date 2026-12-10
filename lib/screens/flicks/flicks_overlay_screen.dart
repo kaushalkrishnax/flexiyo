@@ -537,17 +537,10 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
             : null;
 
     return Scaffold(
-      backgroundColor: Colors.transparent,
+      backgroundColor: const Color(0xFF0A0A0D),
       body: SafeArea(
         child: Stack(
           children: [
-            Positioned.fill(
-              child: GestureDetector(
-                onTap: () => Navigator.of(context).pop(),
-                behavior: HitTestBehavior.translucent,
-                child: const SizedBox.expand(),
-              ),
-            ),
             Positioned(
               top: 10,
               left: 14,
@@ -583,7 +576,7 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
                     ] else
                       const SizedBox(height: 38),
                     _buildLocketStage(currentFlick),
-                    const SizedBox(height: 22),
+                    const SizedBox(height: 24),
                     _buildPrimaryActionButton(),
                   ],
                 ),
@@ -607,25 +600,23 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
   }
 
   Widget _buildLocketStage(FlickItem? currentFlick) {
-    final size = (MediaQuery.sizeOf(context).width * 0.82).clamp(280.0, 380.0);
-    final apertureWidth = size * 0.71;
-    final apertureHeight = size * 0.71;
-
     return SizedBox(
-      width: size,
-      height: size,
+      width: 320,
+      height: 320,
       child: Stack(
         alignment: Alignment.center,
         children: [
           Positioned(
-            top: size * 0.175,
+            top: 48,
             child: SizedBox(
-              width: apertureWidth,
-              height: apertureHeight,
+              width: 240,
+              height: 260,
               child: _buildApertureContent(currentFlick),
             ),
           ),
-          Positioned.fill(
+          SizedBox(
+            width: 320,
+            height: 320,
             child: IgnorePointer(
               child: RiveAnimation.asset(
                 'assets/rive_anims/flexiyo_flicks.riv',
@@ -638,8 +629,8 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
           ),
           if (_mode == _FlicksMode.browsing)
             Positioned(
-              bottom: size * 0.14,
-              right: size * 0.17,
+              bottom: 44,
+              right: 52,
               child: _ApertureCornerIconButton(
                 icon: HugeIcons.strokeRoundedArrowRight01,
                 tooltip: 'Skip all',
@@ -648,8 +639,8 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
             ),
           if (_mode == _FlicksMode.camera)
             Positioned(
-              bottom: size * 0.14,
-              right: size * 0.17,
+              bottom: 44,
+              right: 52,
               child: _ApertureCornerIconButton(
                 icon: HugeIcons.strokeRoundedCameraRotated01,
                 tooltip: 'Flip camera',
@@ -734,7 +725,7 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
         ),
       );
     } else {
-      inner = const ColoredBox(color: Colors.transparent);
+      inner = const ColoredBox(color: Color(0xFF16161D));
     }
 
     return AnimatedBuilder(
@@ -801,7 +792,7 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
       child: const HugeIcon(
         icon: HugeIcons.strokeRoundedCameraLens,
         color: Colors.white,
-        size: 26,
+        size: 30,
       ),
     );
   }
@@ -907,10 +898,10 @@ class _CircularShutterButton extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Material(
-          color: const Color(0xFF0095F6),
+          color: const Color(0xFF2563EB),
           shape: const CircleBorder(),
           elevation: 6,
-          shadowColor: const Color(0xFF0095F6).withValues(alpha: 0.45),
+          shadowColor: const Color(0xFF2563EB).withValues(alpha: 0.45),
           child: InkWell(
             onTap: onTap,
             customBorder: const CircleBorder(),
@@ -920,7 +911,7 @@ class _CircularShutterButton extends StatelessWidget {
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 border: Border.all(
-                  color: Colors.white.withValues(alpha: 0.85),
+                  color: Colors.white.withValues(alpha: 0.9),
                   width: 3,
                 ),
               ),
@@ -929,12 +920,12 @@ class _CircularShutterButton extends StatelessWidget {
           ),
         ),
         if (label != null) ...[
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
           Text(
             label!,
             style: const TextStyle(
               color: Colors.white,
-              fontSize: 13,
+              fontSize: 14,
               fontWeight: FontWeight.w600,
               letterSpacing: 0.2,
             ),

@@ -742,6 +742,7 @@ class ApiService {
     required Uint8List bytes,
     required FlickCameraView cameraView,
     required FlickViewPolicy viewPolicy,
+    String? caption,
     String mimeType = 'image/jpeg',
   }) async {
     try {
@@ -750,6 +751,8 @@ class ApiService {
         queryParameters: {
           'cameraView': cameraView.apiValue,
           'viewPolicy': viewPolicy.apiValue,
+          if (caption != null && caption.trim().isNotEmpty)
+            'caption': caption.trim(),
         },
         data: bytes,
         options: Options(contentType: mimeType),

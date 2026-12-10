@@ -31,6 +31,7 @@ class FlickItem {
     required this.createdAt,
     this.avatarUrl,
     this.viewedTimes,
+    this.caption,
   });
 
   final String id;
@@ -42,6 +43,7 @@ class FlickItem {
   final String flickUrl;
   final String? viewedTimes;
   final int createdAt;
+  final String? caption;
 
   factory FlickItem.fromJson(Map<String, dynamic> json) {
     return FlickItem(
@@ -54,6 +56,7 @@ class FlickItem {
       flickUrl: json['flickUrl']?.toString() ?? '',
       viewedTimes: json['viewedTimes']?.toString(),
       createdAt: (json['createdAt'] as num?)?.toInt() ?? 0,
+      caption: json['caption']?.toString(),
     );
   }
 }

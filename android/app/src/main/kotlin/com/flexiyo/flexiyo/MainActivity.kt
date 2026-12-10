@@ -59,18 +59,34 @@ class MainActivity : FlutterActivity() {
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.flexiyo.flexiyo/screen_security")
             .setMethodCallHandler { call, result ->
-                if (call.method == "setSecure") {
-                    val enabled = call.argument<Boolean>("enabled") ?: false
-                    runOnUiThread {
-                        if (enabled) {
-                            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-                        } else {
-                            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                when (call.method) {
+                    "setSecure" -> {
+                        val enabled = call.argument<Boolean>("enabled") ?: false
+                        runOnUiThread {
+                            if (enabled) {
+                                window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                            } else {
+                                window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                            }
                         }
+                        result.success(null)
                     }
-                    result.success(null)
-                } else {
-                    result.notImplemented()
+
+                    "setMaxBrightness" -> {
+                        val enabled = call.argument<Boolean>("enabled") ?: false
+                        runOnUiThread {
+                            val lp = window.attributes
+                            lp.screenBrightness = if (enabled) {
+                                1.0f
+                            } else {
+                                WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                            }
+                            window.attributes = lp
+                        }
+                        result.success(null)
+                    }
+
+                    else -> result.notImplemented()
                 }
             }
     }

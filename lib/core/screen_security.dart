@@ -16,4 +16,16 @@ class ScreenSecurity {
       await _channel.invokeMethod<void>('setSecure', {'enabled': enabled});
     } catch (_) {}
   }
+
+  static Future<void> setMaxBrightness(bool enabled) async {
+    if (kIsWeb) return;
+    if (defaultTargetPlatform != TargetPlatform.android &&
+        defaultTargetPlatform != TargetPlatform.macOS) {
+      return;
+    }
+    try {
+      await _channel
+          .invokeMethod<void>('setMaxBrightness', {'enabled': enabled});
+    } catch (_) {}
+  }
 }

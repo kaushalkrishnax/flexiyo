@@ -5,7 +5,7 @@ class FlicksOrbButton extends StatelessWidget {
   const FlicksOrbButton({
     super.key,
     required this.onTap,
-    this.size = 58,
+    this.size = 72,
     this.semanticLabel = 'Open Flexiyo Flicks',
   });
 
@@ -16,10 +16,11 @@ class FlicksOrbButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final surfaceColor = isDark ? const Color(0xFF1A1F26) : Colors.white;
+    final surfaceColor =
+        isDark ? const Color(0xFF1A1F26) : const Color(0xFF262B34);
     final borderColor = isDark
         ? Colors.white.withValues(alpha: 0.14)
-        : Colors.black.withValues(alpha: 0.08);
+        : Colors.black.withValues(alpha: 0.18);
 
     return Semantics(
       button: true,
@@ -52,12 +53,12 @@ class FlicksOrbButton extends StatelessWidget {
                 ),
               ],
             ),
-            padding: const EdgeInsets.all(10),
+            padding: EdgeInsets.all(size * 0.16),
             child: Center(
               child: SvgPicture.asset(
                 'assets/icons/flexiyo_icon.svg',
-                width: 36,
-                height: 36,
+                width: size * 0.64,
+                height: size * 0.64,
                 fit: BoxFit.contain,
               ),
             ),

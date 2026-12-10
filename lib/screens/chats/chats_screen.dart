@@ -437,7 +437,7 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
                     ),
                   ),
                 const SliverToBoxAdapter(
-                  child: SizedBox(height: 88),
+                  child: SizedBox(height: 104),
                 ),
               ],
             ),

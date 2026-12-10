@@ -10,7 +10,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons/hugeicons.dart';
-import 'package:rive/rive.dart' hide Image;
+import 'package:rive/rive.dart';
 
 enum _FlicksMode {
   loading,
@@ -52,9 +52,10 @@ class FlicksOverlayScreen extends ConsumerStatefulWidget {
 
 class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
     with TickerProviderStateMixin {
-  SMIBool? _isOpenInput;
-  SMITrigger? _shakeTrigger;
-  StateMachineController? _riveController;
+  late final FileLoader _fileLoader;
+  BooleanInput? _isOpenInput;
+  TriggerInput? _shakeTrigger;
+  RiveWidgetController? _riveController;
   bool _isOpen = false;
 
   _FlicksMode _mode = _FlicksMode.loading;
@@ -82,6 +83,10 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
   @override
   void initState() {
     super.initState();
+    _fileLoader = FileLoader.fromAsset(
+      'assets/rive_anims/flexiyo_flicks.riv',
+      riveFactory: Factory.rive,
+    );
     _genieController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 360),
@@ -95,29 +100,27 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
 
   @override
   void dispose() {
-    _riveController?.removeEventListener(_onRiveEvent);
-    _riveController?.dispose();
+    _riveController?.stateMachine.removeEventListener(_onRiveEvent);
+    _fileLoader.dispose();
     _cameraController?.dispose();
     _genieController.dispose();
     _pulseController.dispose();
     super.dispose();
   }
 
-  void _onRiveInit(Artboard artboard) {
-    final controller = StateMachineController.fromArtboard(
-      artboard,
-      'FlickStateMachine',
-    );
-    if (controller == null) return;
-    artboard.addController(controller);
+  void _onRiveLoaded(RiveLoaded state) {
+    final controller = state.controller;
+    _riveController?.stateMachine.removeEventListener(_onRiveEvent);
     _riveController = controller;
-    _isOpenInput = controller.getBoolInput('isOpen');
+    // ignore: deprecated_member_use
+    _isOpenInput = controller.stateMachine.boolean('isOpen');
     _isOpenInput?.value = _isOpen;
-    _shakeTrigger = controller.findSMI<SMITrigger>('shake');
-    controller.addEventListener(_onRiveEvent);
+    // ignore: deprecated_member_use
+    _shakeTrigger = controller.stateMachine.trigger('shake');
+    controller.stateMachine.addEventListener(_onRiveEvent);
   }
 
-  void _onRiveEvent(RiveEvent event) {
+  void _onRiveEvent(Event event) {
     if (event.name == 'shutter_contact' && _shutterSoundArmed) {
       _shutterSoundArmed = false;
       unawaited(SystemSound.play(SystemSoundType.click));
@@ -618,12 +621,22 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
             width: 320,
             height: 320,
             child: IgnorePointer(
-              child: RiveAnimation.asset(
-                'assets/rive_anims/flexiyo_flicks.riv',
-                artboard: 'FlickBoard',
-                stateMachines: const ['FlickStateMachine'],
-                fit: BoxFit.contain,
-                onInit: _onRiveInit,
+              child: RiveWidgetBuilder(
+                fileLoader: _fileLoader,
+                artboardSelector: const ArtboardNamed('FlickBoard'),
+                stateMachineSelector:
+                    const StateMachineNamed('FlickStateMachine'),
+                onLoaded: _onRiveLoaded,
+                onFailed: (error, _) {
+                  debugPrint('Flicks: Rive failed to load ($error)');
+                },
+                builder: (context, state) => switch (state) {
+                  RiveLoaded(:final controller) => RiveWidget(
+                      controller: controller,
+                      fit: Fit.contain,
+                    ),
+                  _ => const SizedBox.shrink(),
+                },
               ),
             ),
           ),

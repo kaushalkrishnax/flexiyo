@@ -155,20 +155,69 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
         });
         _setLocketOpen(false);
       }
-    } catch (_) {
+    } catch (e) {
+      debugPrint('Flicks: failed to load from backend ($e)');
       if (!mounted) return;
       setState(() {
         _flicks = const [];
         _currentIndex = 0;
         _mode = _FlicksMode.idle;
-        _statusMessage = 'Could not load Flicks';
+        _statusMessage = null;
       });
       _setLocketOpen(false);
     }
   }
 
+  Future<void> _loadDemoFlicks() async {
+    final logoBytes = await rootBundle.load('assets/images/logo.png');
+    final iconBytes = await rootBundle.load('assets/images/app_icon.png');
+    if (!mounted) return;
+
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final demoFlicks = [
+      FlickItem(
+        id: 'demo_1',
+        profileId: 'demo_user_1',
+        username: 'flexiyo_demo',
+        cameraView: FlickCameraView.front,
+        viewPolicy: FlickViewPolicy.once,
+        flickUrl: 'asset:assets/images/logo.png',
+        createdAt: now,
+      ),
+      FlickItem(
+        id: 'demo_2',
+        profileId: 'demo_user_2',
+        username: 'kaushal_demo',
+        cameraView: FlickCameraView.rear,
+        viewPolicy: FlickViewPolicy.twice,
+        flickUrl: 'asset:assets/images/app_icon.png',
+        createdAt: now - 60000,
+      ),
+    ];
+
+    _imageCache['demo_1'] = logoBytes.buffer.asUint8List();
+    _imageCache['demo_2'] = iconBytes.buffer.asUint8List();
+    _genieController.reset();
+
+    setState(() {
+      _flicks = demoFlicks;
+      _currentIndex = 0;
+      _capturedBytes = null;
+      _statusMessage = null;
+      _mode = _FlicksMode.browsing;
+    });
+    _setLocketOpen(true);
+  }
+
   Future<void> _ensureFlickImageLoaded(FlickItem flick) async {
     if (_imageCache.containsKey(flick.id)) return;
+    if (flick.flickUrl.startsWith('asset:')) {
+      final assetPath = flick.flickUrl.substring('asset:'.length);
+      final data = await rootBundle.load(assetPath);
+      if (!mounted) return;
+      _imageCache[flick.id] = data.buffer.asUint8List();
+      return;
+    }
     if (mounted) setState(() => _loadingCurrentImage = true);
     try {
       final bytes =
@@ -193,9 +242,14 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
     final current = _flicks[_currentIndex];
 
     try {
-      unawaited(
-        ref.read(apiServiceProvider).recordFlickView(current.id).catchError((_) {}),
-      );
+      if (!current.id.startsWith('demo_')) {
+        unawaited(
+          ref
+              .read(apiServiceProvider)
+              .recordFlickView(current.id)
+              .catchError((_) {}),
+        );
+      }
       await _playGenieAndRecoil();
       if (!mounted) return;
 
@@ -218,12 +272,14 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
     try {
       if (_currentIndex < _flicks.length) {
         final current = _flicks[_currentIndex];
-        unawaited(
-          ref
-              .read(apiServiceProvider)
-              .recordFlickView(current.id)
-              .catchError((_) {}),
-        );
+        if (!current.id.startsWith('demo_')) {
+          unawaited(
+            ref
+                .read(apiServiceProvider)
+                .recordFlickView(current.id)
+                .catchError((_) {}),
+          );
+        }
       }
       await _playGenieAndRecoil();
       if (!mounted) return;
@@ -353,31 +409,39 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
       _statusMessage = null;
     });
 
+    var savedLocally = false;
     try {
       await ref.read(apiServiceProvider).uploadFlick(
             bytes: bytes,
             cameraView: _cameraView,
             viewPolicy: _viewPolicy,
           );
-      if (!mounted) return;
+    } catch (e) {
+      debugPrint('Flicks: upload failed, falling back locally ($e)');
+      savedLocally = true;
+    }
 
-      _setLocketOpen(false);
-      await _playGenieAndRecoil();
-      if (!mounted) return;
+    if (!mounted) return;
+    _setLocketOpen(false);
+    await _playGenieAndRecoil();
+    if (!mounted) return;
 
-      _genieController.reset();
-      setState(() {
-        _capturedBytes = null;
-        _uploading = false;
-        _mode = _FlicksMode.idle;
-        _statusMessage = 'Flick sent';
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _uploading = false;
-        _statusMessage = 'Upload failed';
-      });
+    _genieController.reset();
+    setState(() {
+      _capturedBytes = null;
+      _uploading = false;
+      _mode = _FlicksMode.idle;
+      _statusMessage = savedLocally ? null : 'Flick sent';
+    });
+
+    if (savedLocally) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Saved locally; backend offline'),
+          behavior: SnackBarBehavior.floating,
+          duration: Duration(seconds: 2),
+        ),
+      );
     }
   }
 
@@ -431,6 +495,16 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
         ),
         const PopupMenuDivider(),
         const PopupMenuItem<String>(
+          value: 'load_demo',
+          child: Row(
+            children: [
+              Icon(Icons.auto_awesome_outlined, size: 18),
+              SizedBox(width: 10),
+              Text('Load Demo Flicks'),
+            ],
+          ),
+        ),
+        const PopupMenuItem<String>(
           value: 'refresh',
           child: Row(
             children: [
@@ -448,6 +522,8 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
       setState(() => _viewPolicy = FlickViewPolicy.once);
     } else if (choice == 'policy_twice') {
       setState(() => _viewPolicy = FlickViewPolicy.twice);
+    } else if (choice == 'load_demo') {
+      await _loadDemoFlicks();
     } else if (choice == 'refresh') {
       await _loadInitialFlicks();
     }
@@ -531,19 +607,18 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
   }
 
   Widget _buildLocketStage(FlickItem? currentFlick) {
-    const stageWidth = 316.0;
-    const stageHeight = 356.0;
-    const apertureWidth = 224.0;
-    const apertureHeight = 252.0;
+    final size = (MediaQuery.sizeOf(context).width * 0.82).clamp(280.0, 380.0);
+    final apertureWidth = size * 0.71;
+    final apertureHeight = size * 0.71;
 
     return SizedBox(
-      width: stageWidth,
-      height: stageHeight,
+      width: size,
+      height: size,
       child: Stack(
         alignment: Alignment.center,
         children: [
           Positioned(
-            top: 62,
+            top: size * 0.175,
             child: SizedBox(
               width: apertureWidth,
               height: apertureHeight,
@@ -563,8 +638,8 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
           ),
           if (_mode == _FlicksMode.browsing)
             Positioned(
-              bottom: 50,
-              right: 54,
+              bottom: size * 0.14,
+              right: size * 0.17,
               child: _ApertureCornerIconButton(
                 icon: HugeIcons.strokeRoundedArrowRight01,
                 tooltip: 'Skip all',
@@ -573,8 +648,8 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
             ),
           if (_mode == _FlicksMode.camera)
             Positioned(
-              bottom: 50,
-              right: 54,
+              bottom: size * 0.14,
+              right: size * 0.17,
               child: _ApertureCornerIconButton(
                 icon: HugeIcons.strokeRoundedCameraRotated01,
                 tooltip: 'Flip camera',

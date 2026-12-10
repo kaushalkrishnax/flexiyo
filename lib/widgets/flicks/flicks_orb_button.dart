@@ -52,10 +52,14 @@ class FlicksOrbButton extends StatelessWidget {
                 ),
               ],
             ),
-            padding: EdgeInsets.all(size * 0.22),
-            child: SvgPicture.asset(
-              'assets/icons/flexiyo_icon.svg',
-              fit: BoxFit.contain,
+            padding: const EdgeInsets.all(10),
+            child: Center(
+              child: SvgPicture.asset(
+                'assets/icons/flexiyo_icon.svg',
+                width: 36,
+                height: 36,
+                fit: BoxFit.contain,
+              ),
             ),
           ),
         ),

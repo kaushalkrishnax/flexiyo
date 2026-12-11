@@ -7,28 +7,13 @@ export const TURSO_INDEX_STATEMENTS: readonly string[] = [
   'CREATE INDEX IF NOT EXISTS idx_user_sessions_user_status ON user_sessions(user_id, status)',
   'CREATE INDEX IF NOT EXISTS idx_user_sessions_jti ON user_sessions(jti)',
   'CREATE INDEX IF NOT EXISTS idx_token_revocations_user ON token_revocations(user_id)',
-  'CREATE INDEX IF NOT EXISTS idx_token_revocations_expires ON token_revocations(expires_at)',
-  'CREATE INDEX IF NOT EXISTS idx_chats_profile_a ON chats(profile_a_id)',
-  'CREATE INDEX IF NOT EXISTS idx_chats_profile_b ON chats(profile_b_id)',
   'CREATE INDEX IF NOT EXISTS idx_chats_profile_a_last_msg ON chats(profile_a_id, last_message_at DESC, created_at DESC)',
   'CREATE INDEX IF NOT EXISTS idx_chats_profile_b_last_msg ON chats(profile_b_id, last_message_at DESC, created_at DESC)',
-  'CREATE INDEX IF NOT EXISTS idx_chats_last_message ON chats(last_message_at)',
-  'CREATE INDEX IF NOT EXISTS idx_messages_chat_created ON messages(chat_id, created_at)',
   'CREATE INDEX IF NOT EXISTS idx_messages_chat_active_latest ON messages(chat_id, created_at DESC, id DESC)',
   'CREATE INDEX IF NOT EXISTS idx_messages_chat_sender_read ON messages(chat_id, sender_profile_id, read_at)',
-  'CREATE INDEX IF NOT EXISTS idx_messages_sender_created ON messages(sender_profile_id, created_at DESC)',
-  'CREATE INDEX IF NOT EXISTS idx_messages_reply_to ON messages(reply_to_id)',
-  'CREATE INDEX IF NOT EXISTS idx_messages_expires ON messages(expires_at)',
-  'CREATE INDEX IF NOT EXISTS idx_messages_media ON messages(media_id)',
-  'CREATE INDEX IF NOT EXISTS idx_messages_sender_device ON messages(sender_device_id)',
   'CREATE INDEX IF NOT EXISTS idx_message_reactions_message ON message_reactions(message_id)',
-  'CREATE INDEX IF NOT EXISTS idx_message_reactions_profile ON message_reactions(profile_id)',
   'CREATE INDEX IF NOT EXISTS idx_media_chat_id ON media(chat_id)',
-  'CREATE INDEX IF NOT EXISTS idx_media_sender_profile_id ON media(sender_profile_id)',
-  'CREATE INDEX IF NOT EXISTS idx_media_expires_consumed ON media(expires_at, consumed)',
-  'CREATE INDEX IF NOT EXISTS idx_media_attached ON media(attached)',
   'CREATE INDEX IF NOT EXISTS idx_media_views_media ON media_views(media_id)',
-  'CREATE INDEX IF NOT EXISTS idx_media_views_profile ON media_views(profile_id)',
   'CREATE INDEX IF NOT EXISTS idx_chat_user_state_profile ON chat_user_state(profile_id, chat_id)',
   'CREATE INDEX IF NOT EXISTS idx_device_key_envelopes_chat_epoch_recipient ON device_key_envelopes(chat_id, epoch, recipient_device_id)',
   'CREATE INDEX IF NOT EXISTS idx_device_key_envelopes_recipient ON device_key_envelopes(recipient_device_id)',
@@ -40,7 +25,25 @@ export const TURSO_INDEX_STATEMENTS: readonly string[] = [
   'CREATE INDEX IF NOT EXISTS idx_sticker_cutouts_creator_created ON sticker_cutouts(creator_id, created_at DESC)',
   'CREATE INDEX IF NOT EXISTS idx_user_blocks_blocker ON user_blocks(blocker_id, blocked_id)',
   'CREATE INDEX IF NOT EXISTS idx_user_blocks_blocked ON user_blocks(blocked_id, blocker_id)',
-  'CREATE INDEX IF NOT EXISTS idx_limits_scope_period ON limits(scope, period)',
+];
+
+export const TURSO_DROP_INDEX_STATEMENTS: readonly string[] = [
+  'DROP INDEX IF EXISTS idx_token_revocations_expires',
+  'DROP INDEX IF EXISTS idx_chats_profile_a',
+  'DROP INDEX IF EXISTS idx_chats_profile_b',
+  'DROP INDEX IF EXISTS idx_chats_last_message',
+  'DROP INDEX IF EXISTS idx_messages_chat_created',
+  'DROP INDEX IF EXISTS idx_messages_sender_created',
+  'DROP INDEX IF EXISTS idx_messages_reply_to',
+  'DROP INDEX IF EXISTS idx_messages_expires',
+  'DROP INDEX IF EXISTS idx_messages_media',
+  'DROP INDEX IF EXISTS idx_messages_sender_device',
+  'DROP INDEX IF EXISTS idx_message_reactions_profile',
+  'DROP INDEX IF EXISTS idx_media_sender_profile_id',
+  'DROP INDEX IF EXISTS idx_media_expires_consumed',
+  'DROP INDEX IF EXISTS idx_media_attached',
+  'DROP INDEX IF EXISTS idx_media_views_profile',
+  'DROP INDEX IF EXISTS idx_limits_scope_period',
 ];
 
 let ensuredPromise: Promise<void> | null = null;
@@ -49,7 +52,10 @@ export function ensureTursoIndexes(db: SqlDatabase): Promise<void> {
   if (ensuredPromise) return ensuredPromise;
   ensuredPromise = (async () => {
     try {
-      await db.batch(TURSO_INDEX_STATEMENTS.map((sql) => db.prepare(sql)));
+      await db.batch([
+        ...TURSO_DROP_INDEX_STATEMENTS.map((sql) => db.prepare(sql)),
+        ...TURSO_INDEX_STATEMENTS.map((sql) => db.prepare(sql)),
+      ]);
     } catch (error) {
       ensuredPromise = null;
       console.error('Failed to ensure Turso indexes', error);

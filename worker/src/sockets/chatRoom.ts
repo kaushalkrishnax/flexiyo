@@ -7,9 +7,25 @@ import { consumeWindowBudget } from '../utils/windowBudget.js';
 import { getSqlDb, type SqlDatabase } from '../database/turso.js';
 import { MessageRateLimiter } from '../utils/messageRateLimit.js';
 import { isEmailVerified } from '../services/userVerification.js';
-import { primaryProfileId, profileUserMap } from '../services/profileIdentity.js';
+import { primaryProfileId } from '../services/profileIdentity.js';
 
 const VALID_EFFECT_IDS = new Set<string>(['hearts', 'fire', 'water', 'pet_fur', 'sparkle']);
+const ROOM_META_TTL_MS = 60_000;
+const RECENT_MESSAGE_IDS_LIMIT = 500;
+
+interface CachedRoomMeta {
+  chatId: string;
+  profileAId: string;
+  profileBId: string;
+  userAId: string;
+  userBId: string;
+  keyEpoch: number;
+  keyRotationRequired: boolean;
+  isBlocked: boolean;
+  activeDeviceIds: number[];
+  keyProvisionedEpoch: number;
+  cachedAt: number;
+}
 
 interface SessionState {
   sessionId: string;
@@ -34,18 +50,6 @@ interface Session extends SessionState {
   ws: WebSocket;
 }
 
-interface ChatGateRow {
-  profile_a_id: string;
-  profile_b_id: string;
-  initiated_by_profile_id: string | null;
-  is_blocked: number;
-  message_exists: number;
-  message_owned: number;
-  key_epoch: number;
-  key_rotation_required: number;
-  disappearing_timer: number;
-}
-
 const MAX_FRAME_BYTES = 64 * 1024;
 const MAX_TYPING_PER_WINDOW = 20;
 const TYPING_WINDOW_MS = 10_000;
@@ -63,38 +67,14 @@ const SOCKET_OPEN = 1;
 const PING_FRAME = '{"type":"ping"}';
 const PONG_FRAME = '{"type":"pong"}';
 
-const CHAT_GATE_SQL = `
-  SELECT
-    c.profile_a_id,
-    c.profile_b_id,
-    c.initiated_by_profile_id,
-    c.key_epoch,
-    c.key_rotation_required,
-    c.disappearing_timer,
-    EXISTS (
-      SELECT 1 FROM user_blocks ub
-      JOIN user_profiles pa ON pa.id = c.profile_a_id
-      JOIN user_profiles pb ON pb.id = c.profile_b_id
-      JOIN user_profiles pm ON pm.id = ?
-      WHERE (ub.blocker_id = pm.user_id AND ub.blocked_id =
-              CASE WHEN c.profile_a_id = ? THEN pb.user_id ELSE pa.user_id END)
-         OR (ub.blocker_id =
-              CASE WHEN c.profile_a_id = ? THEN pb.user_id ELSE pa.user_id END
-             AND ub.blocked_id = pm.user_id)
-    ) AS is_blocked,
-    EXISTS (SELECT 1 FROM messages m WHERE m.id = ?) AS message_exists,
-    EXISTS (
-      SELECT 1 FROM messages m
-      WHERE m.id = ? AND m.sender_profile_id = ? AND m.chat_id = ?
-    ) AS message_owned
-  FROM chats c
-  WHERE c.id = ? AND (c.profile_a_id = ? OR c.profile_b_id = ?)`;
-
 export class ChatRoom {
   private state: DurableObjectState;
   private env: Env;
   private db: SqlDatabase;
   private readonly messageRateLimiter = new MessageRateLimiter();
+  private roomMeta: CachedRoomMeta | null = null;
+  private readonly verifiedUsers = new Map<string, boolean>();
+  private readonly recentMessageIds = new Set<string>();
 
   constructor(state: DurableObjectState, env: Env) {
     this.state = state;
@@ -179,56 +159,60 @@ export class ChatRoom {
     }
 
     const jwtPayload = payload as unknown as JWTPayload;
-    if (jwtPayload.jti) {
-      const revoked = await this.db.prepare(
-        'SELECT jti FROM token_revocations WHERE jti = ?',
-      )
-        .bind(jwtPayload.jti)
-        .first<{ jti: string }>();
-
-      if (revoked) {
-        return new Response(
-          JSON.stringify({ error: 'Token has been revoked' }),
-          { status: 401, headers: { 'Content-Type': 'application/json' } },
-        );
-      }
-    }
-
     const userId = jwtPayload.sub;
-
-    let deviceId: number | null = null;
     const deviceIdParam = url.searchParams.get('deviceId');
+    let parsedDeviceId: number | null = null;
     if (deviceIdParam) {
-      const parsedDeviceId = Number(deviceIdParam);
-      if (!Number.isInteger(parsedDeviceId) || parsedDeviceId <= 0) {
+      const n = Number(deviceIdParam);
+      if (!Number.isInteger(n) || n <= 0) {
         return new Response(JSON.stringify({ error: 'Invalid device' }), { status: 400 });
       }
-      const row = await this.db.prepare(
-        `SELECT id FROM user_sessions
-         WHERE id = ? AND user_id = ? AND status = 'active' AND identity_public_key IS NOT NULL`,
-      )
-        .bind(parsedDeviceId, userId)
-        .first<{ id: number }>();
-      if (!row) {
-        return new Response(JSON.stringify({ error: 'Unknown or inactive device' }), { status: 403 });
-      }
-      deviceId = row.id;
+      parsedDeviceId = n;
     }
 
     const requestedProfileId = url.searchParams.get('profileId');
-    let profileId: string | null = null;
-    if (requestedProfileId) {
-      const owned = await this.db
-        .prepare('SELECT id FROM user_profiles WHERE id = ? AND user_id = ? LIMIT 1')
-        .bind(requestedProfileId, userId)
-        .first<{ id: string }>();
-      if (!owned) {
-        return new Response(JSON.stringify({ error: 'Invalid profile' }), { status: 403 });
-      }
-      profileId = owned.id;
-    } else {
-      profileId = await primaryProfileId(this.db, userId);
+    const batchStmts = [
+      jwtPayload.jti
+        ? this.db.prepare('SELECT jti FROM token_revocations WHERE jti = ?').bind(jwtPayload.jti)
+        : this.db.prepare('SELECT NULL AS jti WHERE 0'),
+      parsedDeviceId !== null
+        ? this.db
+            .prepare(
+              `SELECT id FROM user_sessions
+               WHERE id = ? AND user_id = ? AND status = 'active' AND identity_public_key IS NOT NULL`,
+            )
+            .bind(parsedDeviceId, userId)
+        : this.db.prepare('SELECT NULL AS id WHERE 0'),
+      requestedProfileId
+        ? this.db
+            .prepare('SELECT id FROM user_profiles WHERE id = ? AND user_id = ? LIMIT 1')
+            .bind(requestedProfileId, userId)
+        : this.db
+            .prepare(
+              'SELECT id FROM user_profiles WHERE user_id = ? ORDER BY profile_number ASC LIMIT 1',
+            )
+            .bind(userId),
+    ];
+
+    const [revokedRes, deviceRes, profileRes] = await this.db.batch(batchStmts);
+    if (jwtPayload.jti && revokedRes?.results?.length) {
+      return new Response(
+        JSON.stringify({ error: 'Token has been revoked' }),
+        { status: 401, headers: { 'Content-Type': 'application/json' } },
+      );
     }
+
+    let deviceId: number | null = null;
+    if (parsedDeviceId !== null) {
+      const devRow = deviceRes?.results?.[0] as { id: number } | undefined;
+      if (!devRow) {
+        return new Response(JSON.stringify({ error: 'Unknown or inactive device' }), { status: 403 });
+      }
+      deviceId = devRow.id;
+    }
+
+    const profileRow = profileRes?.results?.[0] as { id: string } | undefined;
+    const profileId = profileRow?.id ?? (await primaryProfileId(this.db, userId));
     if (!profileId) {
       return new Response(JSON.stringify({ error: 'Profile not found' }), { status: 403 });
     }
@@ -412,6 +396,13 @@ export class ChatRoom {
 
     let delivered = 0;
     for (const event of events) {
+      if (
+        event.type === 'disappearing_timer_changed' ||
+        event.type === 'request_accepted' ||
+        event.type === 'request_rejected'
+      ) {
+        this.roomMeta = null;
+      }
       delivered += this.broadcast(event);
     }
 
@@ -634,6 +625,129 @@ export class ChatRoom {
     }
   }
 
+  private rememberMessageId(msgId: string): void {
+    if (this.recentMessageIds.size >= RECENT_MESSAGE_IDS_LIMIT) {
+      const oldest = this.recentMessageIds.values().next().value;
+      if (oldest) this.recentMessageIds.delete(oldest);
+    }
+    this.recentMessageIds.add(msgId);
+  }
+
+  private async getOrLoadRoomMeta(
+    chatId: string,
+    profileId: string,
+    forceRefresh = false,
+  ): Promise<CachedRoomMeta | null> {
+    const now = Date.now();
+    if (!forceRefresh) {
+      if (!this.roomMeta) {
+        const stored = await this.state.storage.get<CachedRoomMeta>('room_meta');
+        if (stored && stored.chatId === chatId) {
+          this.roomMeta = stored;
+        }
+      }
+      if (
+        this.roomMeta &&
+        this.roomMeta.chatId === chatId &&
+        now - this.roomMeta.cachedAt <= ROOM_META_TTL_MS
+      ) {
+        return this.roomMeta;
+      }
+    }
+
+    const row = await this.db
+      .prepare(
+        `SELECT
+           c.profile_a_id,
+           c.profile_b_id,
+           c.key_epoch,
+           c.key_rotation_required,
+           pa.user_id AS user_a_id,
+           pb.user_id AS user_b_id,
+           EXISTS (
+             SELECT 1 FROM user_blocks ub
+             WHERE (ub.blocker_id = pa.user_id AND ub.blocked_id = pb.user_id)
+                OR (ub.blocker_id = pb.user_id AND ub.blocked_id = pa.user_id)
+           ) AS is_blocked
+         FROM chats c
+         JOIN user_profiles pa ON pa.id = c.profile_a_id
+         JOIN user_profiles pb ON pb.id = c.profile_b_id
+         WHERE c.id = ? AND (c.profile_a_id = ? OR c.profile_b_id = ?)
+         LIMIT 1`,
+      )
+      .bind(chatId, profileId, profileId)
+      .first<{
+        profile_a_id: string;
+        profile_b_id: string;
+        key_epoch: number;
+        key_rotation_required: number;
+        user_a_id: string;
+        user_b_id: string;
+        is_blocked: number;
+      }>();
+
+    if (!row) return null;
+
+    const [devicesRes, coverageRes] = await this.db.batch([
+      this.db
+        .prepare(
+          `SELECT id, user_id FROM user_sessions
+           WHERE user_id IN (?, ?) AND status = 'active' AND identity_public_key IS NOT NULL`,
+        )
+        .bind(row.user_a_id, row.user_b_id),
+      this.db
+        .prepare(
+          `SELECT
+             (SELECT COUNT(*) FROM user_sessions
+              WHERE user_id = ? AND status = 'active' AND identity_public_key IS NOT NULL) AS a_count,
+             (SELECT COUNT(*) FROM user_sessions
+              WHERE user_id = ? AND status = 'active' AND identity_public_key IS NOT NULL) AS b_count,
+             (SELECT COUNT(*) FROM device_key_envelopes e
+              JOIN user_sessions d ON d.id = e.recipient_device_id
+              WHERE e.chat_id = ? AND e.epoch = ?
+                AND d.user_id IN (?, ?) AND d.status = 'active'
+                AND d.identity_public_key IS NOT NULL) AS envelope_count`,
+        )
+        .bind(
+          row.user_a_id,
+          row.user_b_id,
+          chatId,
+          row.key_epoch,
+          row.user_a_id,
+          row.user_b_id,
+        ),
+    ]);
+
+    const activeDevices = (devicesRes?.results ?? []) as Array<{ id: number; user_id: string }>;
+    const coverage = coverageRes?.results?.[0] as
+      | { a_count: number; b_count: number; envelope_count: number }
+      | undefined;
+
+    const provisioned =
+      coverage != null &&
+      coverage.a_count >= 1 &&
+      coverage.b_count >= 1 &&
+      coverage.a_count + coverage.b_count === coverage.envelope_count;
+
+    const meta: CachedRoomMeta = {
+      chatId,
+      profileAId: row.profile_a_id,
+      profileBId: row.profile_b_id,
+      userAId: row.user_a_id,
+      userBId: row.user_b_id,
+      keyEpoch: row.key_epoch,
+      keyRotationRequired: row.key_rotation_required === 1,
+      isBlocked: row.is_blocked === 1,
+      activeDeviceIds: activeDevices.map((d) => d.id),
+      keyProvisionedEpoch: provisioned ? row.key_epoch : -1,
+      cachedAt: now,
+    };
+
+    this.roomMeta = meta;
+    this.state.waitUntil(this.state.storage.put('room_meta', meta));
+    return meta;
+  }
+
   private async persistMessage(
     session: Session,
     msg: Record<string, unknown>,
@@ -671,50 +785,6 @@ export class ChatRoom {
     const effectId = rawEffectId as MessageEffectId | null;
     const declaredType = msg.messageType === 'gif' ? 'gif' : 'signal';
 
-    const conv = await this.db.prepare(CHAT_GATE_SQL)
-      .bind(
-        profileId,
-        profileId,
-        profileId,
-        msgId,
-        msgId,
-        profileId,
-        targetChatId,
-        targetChatId,
-        profileId,
-        profileId,
-      )
-      .first<ChatGateRow>();
-    if (!conv) {
-      sendAck({ type: 'error', code: 'forbidden', message: 'Chat not found' });
-      return;
-    }
-
-    const expectedRecipient =
-      conv.profile_a_id === profileId ? conv.profile_b_id : conv.profile_a_id;
-    if (recipientId !== expectedRecipient) {
-      sendAck({ type: 'error', code: 'invalid_recipient', message: 'Invalid recipientId' });
-      return;
-    }
-
-    if (conv.is_blocked === 1) {
-      sendAck({
-        type: 'error',
-        code: 'blocked',
-        message: 'Messaging is blocked for this chat',
-      });
-      return;
-    }
-
-    if (conv.message_exists === 1) {
-      if (conv.message_owned !== 1) {
-        sendAck({ type: 'error', code: 'conflict', message: 'Message id conflict' });
-        return;
-      }
-      sendAck({ type: 'ack', ok: true, messageId: msgId, status: 'already_committed' });
-      return;
-    }
-
     if (msg.encryptionVersion !== 2) {
       sendAck({ type: 'error', code: 'invalid_v2_payload', message: 'encryptionVersion 2 required' });
       return;
@@ -741,13 +811,89 @@ export class ChatRoom {
       return;
     }
 
-    if (effectId != null || mediaId != null || declaredType === 'gif') {
-      if (!(await isEmailVerified(this.db, userId))) {
+    if (this.recentMessageIds.has(msgId)) {
+      sendAck({ type: 'ack', ok: true, messageId: msgId, status: 'already_committed' });
+      return;
+    }
+
+    let meta = await this.getOrLoadRoomMeta(targetChatId, profileId);
+    if (!meta) {
+      sendAck({ type: 'error', code: 'forbidden', message: 'Chat not found' });
+      return;
+    }
+
+    if (
+      keyEpoch !== meta.keyEpoch ||
+      !meta.activeDeviceIds.includes(deviceId) ||
+      meta.keyProvisionedEpoch !== keyEpoch
+    ) {
+      meta = await this.getOrLoadRoomMeta(targetChatId, profileId, true);
+      if (!meta) {
+        sendAck({ type: 'error', code: 'forbidden', message: 'Chat not found' });
+        return;
+      }
+    }
+
+    const expectedRecipient =
+      meta.profileAId === profileId ? meta.profileBId : meta.profileAId;
+    if (recipientId !== expectedRecipient) {
+      sendAck({ type: 'error', code: 'invalid_recipient', message: 'Invalid recipientId' });
+      return;
+    }
+
+    if (meta.isBlocked) {
+      sendAck({
+        type: 'error',
+        code: 'blocked',
+        message: 'Messaging is blocked for this chat',
+      });
+      return;
+    }
+
+    if (meta.keyRotationRequired) {
+      sendAck({ type: 'error', code: 'key_rotation_required' });
+      return;
+    }
+    if (keyEpoch !== meta.keyEpoch || meta.keyEpoch < 1) {
+      sendAck({ type: 'error', code: 'key_epoch_conflict', currentEpoch: meta.keyEpoch });
+      return;
+    }
+    if (!meta.activeDeviceIds.includes(deviceId)) {
+      sendAck({ type: 'error', code: 'device_required' });
+      return;
+    }
+    if (meta.keyProvisionedEpoch !== keyEpoch) {
+      sendAck({ type: 'error', code: 'chat_keys_not_provisioned' });
+      return;
+    }
+
+    const needsEmailCheck = effectId != null || mediaId != null || declaredType === 'gif';
+    if (needsEmailCheck) {
+      let verified = this.verifiedUsers.get(userId);
+      if (verified === undefined) {
+        verified = await isEmailVerified(this.db, userId);
+        if (verified) this.verifiedUsers.set(userId, true);
+      }
+      if (!verified) {
         sendAck({
           type: 'error',
           code: 'EMAIL_VERIFICATION_REQUIRED',
           message: 'Verify your email to use media, GIFs, or message effects',
         });
+        return;
+      }
+    }
+
+    if (mediaId) {
+      const mediaRow = await this.db
+        .prepare(
+          `SELECT id FROM media
+           WHERE id = ? AND chat_id = ? AND sender_profile_id = ? AND attached = 0`,
+        )
+        .bind(mediaId, targetChatId, profileId)
+        .first<{ id: string }>();
+      if (!mediaRow) {
+        sendAck({ type: 'error', code: 'invalid_media' });
         return;
       }
     }
@@ -767,136 +913,13 @@ export class ChatRoom {
       });
       return;
     }
-    if (conv.key_rotation_required === 1) {
-      sendAck({ type: 'error', code: 'key_rotation_required' });
-      return;
-    }
-    if (keyEpoch !== conv.key_epoch || conv.key_epoch < 1) {
-      sendAck({ type: 'error', code: 'key_epoch_conflict', currentEpoch: conv.key_epoch });
-      return;
-    }
 
-    const owners = await profileUserMap(this.db, [profileId, expectedRecipient]);
-    const senderUserId = owners.get(profileId) ?? userId;
-    const recipientUserId = owners.get(expectedRecipient);
-    if (!recipientUserId) {
-      sendAck({ type: 'error', code: 'invalid_recipient', message: 'Recipient profile not found' });
-      return;
-    }
-
-    const [deviceResult, mediaResult, coverageResult] = await this.db.batch([
-      this.db.prepare(
-        `SELECT id FROM user_sessions
-         WHERE id = ? AND user_id = ? AND status = 'active' AND identity_public_key IS NOT NULL`,
-      ).bind(deviceId, userId),
-      mediaId
-        ? this.db.prepare(
-            `SELECT id FROM media
-             WHERE id = ? AND chat_id = ? AND sender_profile_id = ? AND attached = 0`,
-          ).bind(mediaId, targetChatId, profileId)
-        : this.db.prepare('SELECT NULL AS id WHERE 0'),
-      this.db.prepare(
-        `SELECT
-           (SELECT COUNT(*) FROM user_sessions
-            WHERE user_id IN (?, ?) AND status = 'active' AND identity_public_key IS NOT NULL) AS active_count,
-           (SELECT COUNT(*) FROM user_sessions
-            WHERE user_id = ? AND status = 'active' AND identity_public_key IS NOT NULL) AS sender_count,
-           (SELECT COUNT(*) FROM user_sessions
-            WHERE user_id = ? AND status = 'active' AND identity_public_key IS NOT NULL) AS recipient_count,
-           (SELECT COUNT(*) FROM device_key_envelopes e
-            JOIN user_sessions d ON d.id = e.recipient_device_id
-            WHERE e.chat_id = ? AND e.epoch = ?
-              AND d.user_id IN (?, ?) AND d.status = 'active'
-              AND d.identity_public_key IS NOT NULL) AS envelope_count`,
-      ).bind(
-        senderUserId,
-        recipientUserId,
-        senderUserId,
-        recipientUserId,
-        targetChatId,
-        keyEpoch,
-        senderUserId,
-        recipientUserId,
-      ),
-    ]);
-
-    if (!deviceResult.results?.length) {
-      sendAck({ type: 'error', code: 'device_required' });
-      return;
-    }
-    if (mediaId && !mediaResult.results?.length) {
-      sendAck({ type: 'error', code: 'invalid_media' });
-      return;
-    }
-    const coverage = coverageResult.results?.[0] as
-      | {
-          active_count: number;
-          sender_count: number;
-          recipient_count: number;
-          envelope_count: number;
-        }
-      | undefined;
-    if (
-      !coverage ||
-      coverage.sender_count < 1 ||
-      coverage.recipient_count < 1 ||
-      coverage.active_count !== coverage.envelope_count
-    ) {
-      sendAck({ type: 'error', code: 'chat_keys_not_provisioned' });
-      return;
-    }
-
+    const senderUserId = meta.profileAId === profileId ? meta.userAId : meta.userBId;
+    const recipientUserId = meta.profileAId === expectedRecipient ? meta.userAId : meta.userBId;
     const now = Math.floor(Date.now() / 1000);
     const expiresAt = null;
-    try {
-      await this.db.batch([
-        this.db.prepare(
-          `INSERT INTO messages
-             (id, chat_id, sender_profile_id, sender_device_id, type,
-              reply_to_id, effect_id, media_id, created_at, expires_at,
-              ciphertext, nonce, auth_tag, key_epoch)
-           VALUES (?, ?, ?, ?, 'signal', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        ).bind(
-          msgId,
-          targetChatId,
-          profileId,
-          deviceId,
-          replyToId,
-          effectId,
-          mediaId,
-          now,
-          expiresAt,
-          ciphertext,
-          nonce,
-          authTag,
-          keyEpoch,
-        ),
-        this.db.prepare(
-          'UPDATE chats SET last_message_at = ?, last_message_sender_profile_id = ? WHERE id = ?',
-        ).bind(now, profileId, targetChatId),
-        this.db.prepare(
-          `INSERT INTO chat_user_state (chat_id, profile_id, unread_count)
-           VALUES (?, ?, 1)
-           ON CONFLICT(chat_id, profile_id) DO UPDATE SET
-             unread_count = chat_user_state.unread_count + 1`,
-        ).bind(targetChatId, expectedRecipient),
-        this.db.prepare(
-          `INSERT OR IGNORE INTO chat_user_state (chat_id, profile_id, unread_count)
-           VALUES (?, ?, 0)`,
-        ).bind(targetChatId, profileId),
-        ...(mediaId
-          ? [
-              this.db.prepare(
-                'UPDATE media SET attached = 1 WHERE id = ? AND chat_id = ? AND sender_profile_id = ?',
-              ).bind(mediaId, targetChatId, profileId),
-            ]
-          : []),
-      ]);
-    } catch (error) {
-      console.error('Chat-key message persistence failed', error);
-      sendAck({ type: 'error', code: 'send_failed', message: 'Message could not be stored' });
-      return;
-    }
+
+    this.rememberMessageId(msgId);
 
     const event: DOEvent = {
       type: 'new_message',
@@ -917,31 +940,94 @@ export class ChatRoom {
       expiresAt,
     };
     this.broadcast(event);
-
-    let activeUsers = new Set<string>();
-    try {
-      const inboxUsers = [...new Set([senderUserId, recipientUserId])];
-      activeUsers = await notifyInboxes(this.env, inboxUsers, (targetUserId) => [
-        {
-          type: 'inbox_message',
-          chatId: targetChatId,
-          senderId: profileId,
-          preview: 'New message',
-          lastMessageAt: now,
-          isIncoming: targetUserId !== senderUserId,
-        },
-      ]);
-    } catch {
-      // List stays repairable through inbox resynchronization.
-    }
-
     sendAck({ type: 'ack', ok: true, messageId: msgId, status: 'sent' });
-    await sendMessagePush(this.env, {
-      senderProfileId: profileId,
-      recipientProfileId: expectedRecipient,
-      chatId: targetChatId,
-      recipientHasActiveSocket: activeUsers.has(recipientUserId),
-    });
+
+    const persistStatements = [
+      this.db.prepare(
+        `INSERT OR IGNORE INTO messages
+           (id, chat_id, sender_profile_id, sender_device_id, type,
+            reply_to_id, effect_id, media_id, created_at, expires_at,
+            ciphertext, nonce, auth_tag, key_epoch)
+         VALUES (?, ?, ?, ?, 'signal', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).bind(
+        msgId,
+        targetChatId,
+        profileId,
+        deviceId,
+        replyToId,
+        effectId,
+        mediaId,
+        now,
+        expiresAt,
+        ciphertext,
+        nonce,
+        authTag,
+        keyEpoch,
+      ),
+      this.db.prepare(
+        'UPDATE chats SET last_message_at = ?, last_message_sender_profile_id = ? WHERE id = ?',
+      ).bind(now, profileId, targetChatId),
+      this.db.prepare(
+        `INSERT INTO chat_user_state (chat_id, profile_id, unread_count)
+         VALUES (?, ?, 1)
+         ON CONFLICT(chat_id, profile_id) DO UPDATE SET
+           unread_count = chat_user_state.unread_count + 1`,
+      ).bind(targetChatId, expectedRecipient),
+      this.db.prepare(
+        `INSERT OR IGNORE INTO chat_user_state (chat_id, profile_id, unread_count)
+         VALUES (?, ?, 0)`,
+      ).bind(targetChatId, profileId),
+      ...(mediaId
+        ? [
+            this.db.prepare(
+              'UPDATE media SET attached = 1 WHERE id = ? AND chat_id = ? AND sender_profile_id = ?',
+            ).bind(mediaId, targetChatId, profileId),
+          ]
+        : []),
+    ];
+
+    this.state.waitUntil(
+      (async () => {
+        try {
+          await this.db.batch(persistStatements);
+        } catch (error) {
+          console.error(
+            JSON.stringify({
+              event: 'chat_message_persist_failed',
+              chatId: targetChatId,
+              messageId: msgId,
+              senderProfileId: profileId,
+              error: error instanceof Error ? error.message : String(error),
+            }),
+          );
+          return;
+        }
+
+        let activeUsers = new Set<string>();
+        try {
+          const inboxUsers = [...new Set([senderUserId, recipientUserId])];
+          activeUsers = await notifyInboxes(this.env, inboxUsers, (targetUserId) => [
+            {
+              type: 'inbox_message',
+              chatId: targetChatId,
+              senderId: profileId,
+              preview: 'New message',
+              lastMessageAt: now,
+              isIncoming: targetUserId !== senderUserId,
+            },
+          ]);
+        } catch {
+          // Inbox list stays repairable via resynchronization.
+        }
+
+        await sendMessagePush(this.env, {
+          senderProfileId: profileId,
+          recipientProfileId: expectedRecipient,
+          chatId: targetChatId,
+          recipientHasActiveSocket: activeUsers.has(recipientUserId),
+        });
+      })(),
+    );
   }
 
   private sendToProfile(profileId: string, event: Record<string, unknown>): void {

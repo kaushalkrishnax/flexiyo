@@ -80,10 +80,51 @@ interface RawProfileRow {
   updated_at: number;
 }
 
-function jsonResponse(body: unknown, status = 200): Response {
+const PROFILE_CACHE_TTL_MS = 30_000;
+const PROFILE_CACHE_MAX_ENTRIES = 500;
+
+interface CachedProfileEntry {
+  expiresAt: number;
+  row: RawProfileRow;
+  matesCount: number;
+}
+
+const profileCache = new Map<string, CachedProfileEntry>();
+
+function getCachedProfile(lookupKey: string): CachedProfileEntry | null {
+  const entry = profileCache.get(lookupKey);
+  if (!entry) return null;
+  if (Date.now() > entry.expiresAt) {
+    profileCache.delete(lookupKey);
+    return null;
+  }
+  return entry;
+}
+
+function setCachedProfile(lookupKey: string, row: RawProfileRow, matesCount: number): void {
+  if (profileCache.size >= PROFILE_CACHE_MAX_ENTRIES) {
+    const oldestKey = profileCache.keys().next().value;
+    if (oldestKey) profileCache.delete(oldestKey);
+  }
+  const entry: CachedProfileEntry = {
+    expiresAt: Date.now() + PROFILE_CACHE_TTL_MS,
+    row,
+    matesCount,
+  };
+  profileCache.set(lookupKey, entry);
+  profileCache.set(row.id, entry);
+  profileCache.set(row.username.toLowerCase(), entry);
+}
+
+function invalidateProfileCache(profileId: string, username?: string | null): void {
+  profileCache.delete(profileId);
+  if (username) profileCache.delete(username.toLowerCase());
+}
+
+function jsonResponse(body: unknown, status = 200, extraHeaders?: Record<string, string>): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...extraHeaders },
   });
 }
 
@@ -316,7 +357,7 @@ profilesRouter.get(
 
 profilesRouter.get(
   '/profiles/media/:kind/:profileId/:filename',
-  async (request: IRequest, env: Env): Promise<Response> => {
+  async (request: IRequest, env: Env, ctx: ExecutionContext): Promise<Response> => {
     const { kind, profileId, filename } = request.params as {
       kind: string;
       profileId: string;
@@ -331,18 +372,56 @@ profilesRouter.get(
       return jsonResponse({ error: 'Invalid media path' }, 400);
     }
 
-    const obj = await env.MEDIA.get(`${kind}/${profileId}/${filename}`);
+    const cache = (caches as unknown as { default: Cache }).default;
+    const cacheKey = new Request(request.url, { method: 'GET' });
+    const ifNoneMatch = request.headers.get('If-None-Match');
+    const cached = await cache.match(cacheKey);
+    if (cached) {
+      const cachedEtag = cached.headers.get('ETag');
+      if (ifNoneMatch && cachedEtag && ifNoneMatch === cachedEtag) {
+        return new Response(null, {
+          status: 304,
+          headers: {
+            ETag: cachedEtag,
+            'Cache-Control': 'public, max-age=31536000, immutable',
+          },
+        });
+      }
+      return cached;
+    }
+
+    const r2Key = `${kind}/${profileId}/${filename}`;
+    const obj = await env.MEDIA.get(
+      r2Key,
+      ifNoneMatch ? { onlyIf: { etagDoesNotMatch: ifNoneMatch } } : undefined,
+    );
     if (!obj) {
       return jsonResponse({ error: 'Media not found' }, 404);
     }
 
-    return new Response(obj.body, {
+    const etag = obj.httpEtag;
+    const cacheControl = 'public, max-age=31536000, immutable';
+    if (!('body' in obj) || !obj.body) {
+      return new Response(null, {
+        status: 304,
+        headers: {
+          ETag: etag,
+          'Cache-Control': cacheControl,
+        },
+      });
+    }
+
+    const response = new Response(obj.body, {
       status: 200,
       headers: {
-        'Content-Type': 'image/webp',
-        'Cache-Control': 'public, max-age=31536000, immutable',
+        'Content-Type': obj.httpMetadata?.contentType ?? 'image/webp',
+        'Content-Length': String(obj.size),
+        ETag: etag,
+        'Cache-Control': cacheControl,
       },
     });
+    ctx.waitUntil(cache.put(cacheKey, response.clone()));
+    return response;
   },
 );
 
@@ -456,29 +535,28 @@ profilesRouter.get(
   async (request: IRequest, env: Env): Promise<Response> => {
     const { profileId } = request.params as { profileId: string };
     const db = getSqlDb(env, request as unknown as Request);
+    const cacheKey = profileId.toLowerCase();
+    const cached = getCachedProfile(profileId) ?? getCachedProfile(cacheKey);
 
-    let row = await db
-      .prepare(`SELECT ${PUBLIC_PROFILE_COLUMNS} FROM user_profiles WHERE id = ? LIMIT 1`)
-      .bind(profileId)
-      .first<RawProfileRow>();
+    const callerUserIdPromise = getOptionalCallerUserId(request as unknown as Request, env);
 
-    if (!row) {
-      row = await db
-        .prepare(
-          `SELECT ${PUBLIC_PROFILE_COLUMNS} FROM user_profiles
-           WHERE username = ? COLLATE NOCASE LIMIT 1`,
-        )
-        .bind(profileId)
-        .first<RawProfileRow>();
-    }
+    let row: RawProfileRow | null = cached?.row ?? null;
+    let matesCount: number | null = cached ? cached.matesCount : null;
 
     if (!row) {
       row = await db
         .prepare(
-          `SELECT ${PUBLIC_PROFILE_COLUMNS} FROM user_profiles
-           WHERE user_id = ? AND profile_number = 1 LIMIT 1`,
+          `SELECT ${PUBLIC_PROFILE_COLUMNS}
+           FROM user_profiles
+           WHERE id = ? OR username = ? COLLATE NOCASE OR (user_id = ? AND profile_number = 1)
+           ORDER BY CASE
+             WHEN id = ? THEN 0
+             WHEN username = ? COLLATE NOCASE THEN 1
+             ELSE 2
+           END
+           LIMIT 1`,
         )
-        .bind(profileId)
+        .bind(profileId, profileId, profileId, profileId, profileId)
         .first<RawProfileRow>();
     }
 
@@ -487,10 +565,14 @@ profilesRouter.get(
     }
 
     const resolvedProfileId = row.id;
-    const callerUserId = await getOptionalCallerUserId(request as unknown as Request, env);
+    const callerUserId = await callerUserIdPromise;
     let isFollowing = false;
     let isFollowedBy = false;
     let isRequested = false;
+
+    const matesPromise =
+      matesCount !== null ? Promise.resolve(matesCount) : getMatesCount(db, resolvedProfileId);
+
     if (callerUserId) {
       const callerProfileId = await resolveCallerProfileId(
         db,
@@ -498,35 +580,43 @@ profilesRouter.get(
         request.headers.get('X-Profile-Id'),
       );
       if (callerProfileId && callerProfileId !== resolvedProfileId) {
-        const [followRow, followedByRow, requestRow] = await Promise.all([
-          db
-            .prepare(
-              'SELECT 1 AS ok FROM followers WHERE follower_profile_id = ? AND following_profile_id = ? LIMIT 1',
-            )
-            .bind(callerProfileId, resolvedProfileId)
-            .first<{ ok: number }>(),
-          db
-            .prepare(
-              'SELECT 1 AS ok FROM followers WHERE follower_profile_id = ? AND following_profile_id = ? LIMIT 1',
-            )
-            .bind(resolvedProfileId, callerProfileId)
-            .first<{ ok: number }>(),
-          db
-            .prepare(
-              `SELECT 1 AS ok FROM pending_requests
-               WHERE sender_id = ? AND receiver_id = ? AND type = 'follow' AND is_declined = 0
-               LIMIT 1`,
-            )
-            .bind(callerProfileId, resolvedProfileId)
-            .first<{ ok: number }>(),
+        const [relResults, resolvedMates] = await Promise.all([
+          db.batch([
+            db
+              .prepare(
+                'SELECT 1 AS ok FROM followers WHERE follower_profile_id = ? AND following_profile_id = ? LIMIT 1',
+              )
+              .bind(callerProfileId, resolvedProfileId),
+            db
+              .prepare(
+                'SELECT 1 AS ok FROM followers WHERE follower_profile_id = ? AND following_profile_id = ? LIMIT 1',
+              )
+              .bind(resolvedProfileId, callerProfileId),
+            db
+              .prepare(
+                `SELECT 1 AS ok FROM pending_requests
+                 WHERE sender_id = ? AND receiver_id = ? AND type = 'follow' AND is_declined = 0
+                 LIMIT 1`,
+              )
+              .bind(callerProfileId, resolvedProfileId),
+          ]),
+          matesPromise,
         ]);
-        isFollowing = Boolean(followRow);
-        isFollowedBy = Boolean(followedByRow);
-        isRequested = !isFollowing && Boolean(requestRow);
+        matesCount = resolvedMates;
+        isFollowing = Boolean(relResults[0]?.results?.length);
+        isFollowedBy = Boolean(relResults[1]?.results?.length);
+        isRequested = !isFollowing && Boolean(relResults[2]?.results?.length);
+      } else {
+        matesCount = await matesPromise;
       }
+    } else {
+      matesCount = await matesPromise;
     }
 
-    const matesCount = await getMatesCount(db, resolvedProfileId);
+    if (!cached) {
+      setCachedProfile(cacheKey, row, matesCount);
+    }
+
     return jsonResponse(
       mapPublicProfile(row, {
         is_following: isFollowing,
@@ -534,6 +624,10 @@ profilesRouter.get(
         is_requested: isRequested,
         mates_count: matesCount,
       }),
+      200,
+      callerUserId
+        ? undefined
+        : { 'Cache-Control': 'public, max-age=30, stale-while-revalidate=60' },
     );
   },
 );
@@ -640,6 +734,7 @@ profilesRouter.patch(
       return jsonResponse({ error: 'Profile not found' }, 404);
     }
 
+    invalidateProfileCache(profileId, updated.username);
     const matesCount = await getMatesCount(db, profileId);
     return jsonResponse(mapPublicProfile(updated, { is_following: false, mates_count: matesCount }));
   },
@@ -648,6 +743,7 @@ profilesRouter.patch(
 async function handleProfileImageUpload(
   request: IRequest,
   env: Env,
+  ctx: ExecutionContext,
   kind: 'avatars' | 'banners',
 ): Promise<Response> {
   const authReq = request as unknown as AuthenticatedRequest;
@@ -693,11 +789,11 @@ async function handleProfileImageUpload(
   const previousUrl = kind === 'avatars' ? existing.avatar_url : existing.banner_url;
   const oldKey = extractR2KeyFromUrl(previousUrl, `${kind}/${profileId}/`);
   if (oldKey && oldKey !== r2Key) {
-    try {
-      await env.MEDIA.delete(oldKey);
-    } catch (error) {
-      console.error('Failed to delete previous profile image from R2:', error);
-    }
+    ctx.waitUntil(
+      env.MEDIA.delete(oldKey).catch((error) => {
+        console.error('Failed to delete previous profile image from R2:', error);
+      }),
+    );
   }
 
   const origin = new URL(request.url).origin;
@@ -719,6 +815,7 @@ async function handleProfileImageUpload(
     return jsonResponse({ error: 'Profile not found' }, 404);
   }
 
+  invalidateProfileCache(profileId, updated.username);
   const matesCount = await getMatesCount(db, profileId);
   return jsonResponse({
     profile: mapPublicProfile(updated, { is_following: false, mates_count: matesCount }),
@@ -732,7 +829,7 @@ profilesRouter.post(
   // @ts-ignore — itty-router v5 handler arity
   (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
   // @ts-ignore — itty-router v5 handler arity
-  (req: IRequest, env: Env) => handleProfileImageUpload(req, env, 'avatars'),
+  (req: IRequest, env: Env, ctx: ExecutionContext) => handleProfileImageUpload(req, env, ctx, 'avatars'),
 );
 
 profilesRouter.post(
@@ -741,7 +838,7 @@ profilesRouter.post(
   // @ts-ignore — itty-router v5 handler arity
   (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
   // @ts-ignore — itty-router v5 handler arity
-  (req: IRequest, env: Env) => handleProfileImageUpload(req, env, 'banners'),
+  (req: IRequest, env: Env, ctx: ExecutionContext) => handleProfileImageUpload(req, env, ctx, 'banners'),
 );
 
 async function handleFollowChange(
@@ -838,12 +935,16 @@ async function handleFollowChange(
     ]);
   }
 
-  const updated = await db
-    .prepare('SELECT followers_count, following_count FROM user_profiles WHERE id = ? LIMIT 1')
-    .bind(targetProfileId)
-    .first<{ followers_count: number; following_count: number }>();
+  invalidateProfileCache(targetProfileId);
+  invalidateProfileCache(callerProfileId);
 
-  const matesCount = await getMatesCount(db, targetProfileId);
+  const [updated, matesCount] = await Promise.all([
+    db
+      .prepare('SELECT followers_count, following_count FROM user_profiles WHERE id = ? LIMIT 1')
+      .bind(targetProfileId)
+      .first<{ followers_count: number; following_count: number }>(),
+    getMatesCount(db, targetProfileId),
+  ]);
 
   return jsonResponse({
     is_following: isFollowing,

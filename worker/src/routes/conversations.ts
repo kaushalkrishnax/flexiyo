@@ -562,32 +562,27 @@ chatsRouter.patch(
 
     const { timer } = parsed.data;
 
-    await db.prepare(
-      'UPDATE chats SET disappearing_timer = ? WHERE id = ?',
-    )
-      .bind(timer, id)
-      .run();
+    const updateStmts = [
+      db.prepare('UPDATE chats SET disappearing_timer = ? WHERE id = ?').bind(timer, id),
+      ...(timer === 0
+        ? [db.prepare('UPDATE messages SET expires_at = NULL WHERE chat_id = ?').bind(id)]
+        : []),
+    ];
 
-    if (timer === 0) {
-      await db.prepare(
-        'UPDATE messages SET expires_at = NULL WHERE chat_id = ?',
-      )
-        .bind(id)
-        .run();
-    }
-
-    await postChatRoomJson(env, id, '/broadcast', {
-      events: [
-        {
-          type: 'disappearing_timer_changed',
-          chatId: id,
-          timer,
-          changedBy: myProfileId,
-        },
-      ],
-    });
-
-    const owners = await profileUserMap(db, [conv.profile_a_id, conv.profile_b_id]);
+    const [, , owners] = await Promise.all([
+      db.batch(updateStmts),
+      postChatRoomJson(env, id, '/broadcast', {
+        events: [
+          {
+            type: 'disappearing_timer_changed',
+            chatId: id,
+            timer,
+            changedBy: myProfileId,
+          },
+        ],
+      }),
+      profileUserMap(db, [conv.profile_a_id, conv.profile_b_id]),
+    ]);
     await notifyInboxes(env, [...new Set(owners.values())], () => [
       { type: 'chat_refresh', chatId: id },
     ]);

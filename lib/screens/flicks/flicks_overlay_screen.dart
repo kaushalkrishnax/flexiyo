@@ -4,9 +4,11 @@ import 'dart:math' as math;
 import 'package:camera/camera.dart';
 import 'package:flexiyo/core/screen_security.dart';
 import 'package:flexiyo/models/flick.dart';
+import 'package:flexiyo/providers/auth_provider.dart';
+import 'package:flexiyo/screens/flicks/your_flicks_screen.dart';
 import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/widgets/chat/avatar.dart';
-import 'package:flexiyo/widgets/context_menu.dart';
+import 'package:flexiyo/widgets/flicks/flick_aperture_clipper.dart';
 import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -17,7 +19,7 @@ import 'package:rive/rive.dart' hide Animation, PaintingStyle;
 import 'package:shared_preferences/shared_preferences.dart';
 
 const String _kLastCameraViewKey = 'flexiyo.flicks.camera_view';
-const int _kCaptionMaxChars = 20;
+const int _kCaptionMaxChars = 30;
 const int _kCaptionMaxWords = 15;
 
 Uint8List _mirrorFrontCapture(Uint8List jpegBytes) {
@@ -90,7 +92,7 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
   List<CameraDescription> _cameras = const [];
   CameraController? _cameraController;
   FlickCameraView _cameraView = FlickCameraView.front;
-  FlickViewPolicy _viewPolicy = FlickViewPolicy.once;
+  final FlickViewPolicy _viewPolicy = FlickViewPolicy.once;
   bool _cameraInitializing = false;
   bool _flashOn = false;
   String? _cameraError;
@@ -100,6 +102,8 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
   double _baseZoom = 1.0;
 
   Uint8List? _capturedBytes;
+  bool _capturedNeedsMirror = false;
+  Future<Uint8List>? _mirrorFuture;
   String _caption = '';
   bool _uploading = false;
   bool _shutterSoundArmed = false;
@@ -188,6 +192,8 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
     _isOpenInput?.value = open;
   }
 
+  static bool _demoFlicksSeenThisSession = false;
+
   Future<void> _loadInitialFlicks() async {
     if (!mounted) return;
     setState(() {
@@ -211,10 +217,15 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
       debugPrint('Flicks: failed to load from backend ($e)');
     }
     if (!mounted) return;
+    if (!_demoFlicksSeenThisSession) {
+      await _loadDemoFlicks();
+      return;
+    }
     await _enterCameraMode();
   }
 
   Future<void> _loadDemoFlicks() async {
+    _demoFlicksSeenThisSession = true;
     final firstBytes =
         await rootBundle.load('assets/images/tovo_clorath_400x400.jpg');
     final secondBytes = await rootBundle.load('assets/images/man_listen.jpg');
@@ -319,7 +330,10 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
   Future<void> _enterCameraMode({bool rerunAnimation = false}) async {
     setState(() {
       _mode = _FlicksMode.camera;
+      _uploading = false;
       _capturedBytes = null;
+      _capturedNeedsMirror = false;
+      _mirrorFuture = null;
       _caption = '';
       _statusMessage = null;
     });
@@ -357,7 +371,7 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
       await _cameraController?.dispose();
       final controller = CameraController(
         selected,
-        ResolutionPreset.max,
+        ResolutionPreset.high,
         enableAudio: false,
         imageFormatGroup: ImageFormatGroup.jpeg,
       );
@@ -469,8 +483,11 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
       setState(() => _hideCanvasForShut = true);
       unawaited(_shutterContractController.forward(from: 0));
       _shutterSoundArmed = true;
-      _setLocketOpen(false);
+      if (_isOpen) {
+        _setLocketOpen(false);
+      }
 
+      final isFront = _cameraView == FlickCameraView.front;
       final shutContactWait = Future<void>.delayed(
         const Duration(milliseconds: 250),
         () {
@@ -484,8 +501,8 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
         },
       );
       final snapReopenWait =
-          Future<void>.delayed(const Duration(milliseconds: 750));
-      final rawFuture = controller.takePicture().then((f) {
+          Future<void>.delayed(const Duration(milliseconds: 583));
+      final rawFuture = controller.takePicture().then((f) async {
         unawaited(controller.pausePreview().catchError((_) {}));
         return f.readAsBytes();
       });
@@ -495,20 +512,18 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
         snapReopenWait,
       ]);
       final rawBytes = results[0] as Uint8List;
-      final bytes = _cameraView == FlickCameraView.front
-          ? await compute(_mirrorFrontCapture, rawBytes)
-          : rawBytes;
       if (!mounted) return;
 
+      _mirrorFuture = isFront ? compute(_mirrorFrontCapture, rawBytes) : null;
       setState(() {
         _hideCanvasForShut = false;
-        _capturedBytes = bytes;
+        _capturedBytes = rawBytes;
+        _capturedNeedsMirror = isFront;
         _caption = '';
         _mode = _FlicksMode.preview;
         _statusMessage = null;
       });
       _syncFlashEffects();
-      unawaited(_pulseController.forward(from: 0));
     } catch (_) {
       unawaited(_shutterContractController.reverse());
       if (mounted) {
@@ -524,6 +539,9 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
 
   Future<void> _discardCapturedFlick() async {
     if (_uploading || _busyTransition || _mode != _FlicksMode.preview) return;
+    if (mounted) {
+      setState(() => _uploading = false);
+    }
     await _enterCameraMode(rerunAnimation: true);
   }
 
@@ -549,7 +567,7 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
 
   Future<void> _uploadCapturedFlick() async {
     if (_uploading || _mode != _FlicksMode.preview) return;
-    final bytes = _capturedBytes;
+    var bytes = _capturedBytes;
     if (bytes == null) return;
 
     final messenger = ScaffoldMessenger.maybeOf(context);
@@ -558,9 +576,14 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
       _statusMessage = null;
     });
 
+    if (_mirrorFuture != null) {
+      bytes = await _mirrorFuture!;
+    }
+
     var savedLocally = false;
+    FlickItem? uploaded;
     try {
-      await ref.read(apiServiceProvider).uploadFlick(
+      uploaded = await ref.read(apiServiceProvider).uploadFlick(
             bytes: bytes,
             cameraView: _cameraView,
             viewPolicy: _viewPolicy,
@@ -570,6 +593,24 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
       debugPrint('Flicks: upload failed, falling back locally ($e)');
       savedLocally = true;
     }
+
+    final auth = ref.read(authProvider);
+    final profile = auth.activeProfile;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    LocalFlickStore.add(
+      item: uploaded ??
+          FlickItem(
+            id: 'local_$now',
+            profileId: profile?.id ?? auth.user?.id ?? 'me',
+            username: profile?.username ?? 'you',
+            cameraView: _cameraView,
+            viewPolicy: _viewPolicy,
+            flickUrl: '',
+            createdAt: now,
+            caption: _caption.isNotEmpty ? _caption : null,
+          ),
+      bytes: bytes,
+    );
 
     if (!mounted) return;
     await _playGenieAndRecoil();
@@ -584,6 +625,9 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
           duration: Duration(seconds: 2),
         ),
       );
+    }
+    if (mounted) {
+      setState(() => _uploading = false);
     }
     await _enterCameraMode(rerunAnimation: true);
   }
@@ -706,50 +750,21 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
     setState(() => _caption = result);
   }
 
-  Future<void> _showOptionsMenu(BuildContext anchorContext) async {
-    final choice = await showFlexiyoContextMenu(
-      context: anchorContext,
-      anchor: FlexiyoContextMenuAnchor.fromContext(anchorContext),
-      align: FlexiyoContextMenuAlign.right,
-      items: [
-        FlexiyoContextMenuItem(
-          id: 'policy_once',
-          label: 'View once',
-          icon: HugeIcons.strokeRoundedView,
-          trailingIcon: _viewPolicy == FlickViewPolicy.once
-              ? HugeIcons.strokeRoundedCheckmarkCircle02
-              : null,
-        ),
-        FlexiyoContextMenuItem(
-          id: 'policy_twice',
-          label: 'View twice',
-          icon: HugeIcons.strokeRoundedView,
-          trailingIcon: _viewPolicy == FlickViewPolicy.twice
-              ? HugeIcons.strokeRoundedCheckmarkCircle02
-              : null,
-        ),
-        const FlexiyoContextMenuItem(
-          id: 'load_demo',
-          label: 'Load Demo Flicks',
-          icon: HugeIcons.strokeRoundedSparkles,
-        ),
-        const FlexiyoContextMenuItem(
-          id: 'refresh',
-          label: 'Refresh Flicks',
-          icon: HugeIcons.strokeRoundedRefresh,
-        ),
-      ],
+  Future<void> _openYourFlicks() async {
+    final ctrl = _cameraController;
+    final pauseCamera =
+        _mode == _FlicksMode.camera && ctrl != null && ctrl.value.isInitialized;
+    if (pauseCamera) {
+      unawaited(ctrl.pausePreview().catchError((_) {}));
+    }
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const YourFlicksScreen()),
     );
-
-    if (!mounted || choice == null) return;
-    if (choice == 'policy_once') {
-      setState(() => _viewPolicy = FlickViewPolicy.once);
-    } else if (choice == 'policy_twice') {
-      setState(() => _viewPolicy = FlickViewPolicy.twice);
-    } else if (choice == 'load_demo') {
-      await _loadDemoFlicks();
-    } else if (choice == 'refresh') {
-      await _loadInitialFlicks();
+    if (!mounted) return;
+    if (_mode == _FlicksMode.camera &&
+        _cameraController != null &&
+        _cameraController!.value.isInitialized) {
+      unawaited(_cameraController!.resumePreview().catchError((_) {}));
     }
   }
 
@@ -808,13 +823,11 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
                       letterSpacing: -0.2,
                     ),
                   ),
-                  Builder(
-                    builder: (menuCtx) => _TopChromeButton(
-                      icon: HugeIcons.strokeRoundedMoreVertical,
-                      tooltip: 'Flick options',
-                      onLightBackdrop: !isDark && !isScreenFlash,
-                      onTap: () => _showOptionsMenu(menuCtx),
-                    ),
+                  _TopChromeButton(
+                    icon: HugeIcons.strokeRoundedDashboardSquare01,
+                    tooltip: 'Your Flicks',
+                    onLightBackdrop: !isDark && !isScreenFlash,
+                    onTap: _openYourFlicks,
                   ),
                 ],
               ),
@@ -895,19 +908,33 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
       child: Stack(
         alignment: Alignment.topCenter,
         children: [
-          if (_mode != _FlicksMode.loading && !_hideCanvasForShut)
+          if (_mode != _FlicksMode.loading)
             Positioned.fill(
-              child: _buildApertureContent(currentFlick),
+              child: AnimatedOpacity(
+                opacity: _hideCanvasForShut ? 0.0 : 1.0,
+                duration: _hideCanvasForShut
+                    ? Duration.zero
+                    : const Duration(milliseconds: 220),
+                curve: Curves.easeOut,
+                child: _buildApertureContent(currentFlick),
+              ),
             ),
-          if (_mode != _FlicksMode.loading && !_hideCanvasForShut)
+          if (_mode != _FlicksMode.loading)
             Positioned.fill(
               child: IgnorePointer(
-                child: _buildGenieAnimated(
-                  child: CustomPaint(
-                    painter: _LocketApertureBorderPainter(
-                      color: Theme.of(context).brightness == Brightness.dark
-                          ? const Color(0xFF71717A)
-                          : const Color(0xFF9CA3AF),
+                child: AnimatedOpacity(
+                  opacity: _hideCanvasForShut ? 0.0 : 1.0,
+                  duration: _hideCanvasForShut
+                      ? Duration.zero
+                      : const Duration(milliseconds: 220),
+                  curve: Curves.easeOut,
+                  child: _buildGenieAnimated(
+                    child: CustomPaint(
+                      painter: FlickApertureBorderPainter(
+                        color: Theme.of(context).brightness == Brightness.dark
+                            ? const Color(0xFF71717A)
+                            : const Color(0xFF9CA3AF),
+                      ),
                     ),
                   ),
                 ),
@@ -915,6 +942,7 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
             ),
           if (_mode != _FlicksMode.loading)
             SizedBox(
+              key: ValueKey('rive_stage_$_riveGeneration'),
               width: stageWidth,
               height: stageWidth,
               child: IgnorePointer(
@@ -1070,16 +1098,12 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
         );
       }
     } else if (_mode == _FlicksMode.preview && _capturedBytes != null) {
-      inner = AnimatedBuilder(
-        animation: _pulseController,
-        builder: (context, child) {
-          final t = _pulseController.value;
-          final scale = 1.0 + math.sin(t * math.pi) * 0.06;
-          return Transform.scale(scale: scale, child: child);
-        },
+      inner = Transform.flip(
+        flipX: _capturedNeedsMirror,
         child: Image.memory(
           _capturedBytes!,
           fit: BoxFit.cover,
+          gaplessPlayback: true,
           width: double.infinity,
           height: double.infinity,
         ),
@@ -1090,7 +1114,7 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
 
     return _buildGenieAnimated(
       child: ClipPath(
-        clipper: const _LocketApertureClipper(),
+        clipper: const FlickApertureClipper(),
         child: inner,
       ),
     );
@@ -1098,164 +1122,20 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
 
 }
 
-Path _buildLocketAperturePath(Size size) {
-  final w = size.width;
-  double ry(double f) => f * w;
-
-  final path = Path();
-  path.moveTo(w * 0.4957, ry(0.2130));
-  path.cubicTo(
-    w * 0.4855,
-    ry(0.2216),
-    w * 0.4758,
-    ry(0.2305),
-    w * 0.4666,
-    ry(0.2401),
-  );
-  path.cubicTo(
-    w * 0.4302,
-    ry(0.2769),
-    w * 0.4293,
-    ry(0.3313),
-    w * 0.4677,
-    ry(0.3659),
-  );
-  path.cubicTo(
-    w * 0.5011,
-    ry(0.3960),
-    w * 0.5427,
-    ry(0.3990),
-    w * 0.5843,
-    ry(0.3689),
-  );
-  path.cubicTo(
-    w * 0.6551,
-    ry(0.3179),
-    w * 0.7547,
-    ry(0.3228),
-    w * 0.8237,
-    ry(0.3805),
-  );
-  path.cubicTo(
-    w * 0.8827,
-    ry(0.4296),
-    w * 0.9267,
-    ry(0.5009),
-    w * 0.9525,
-    ry(0.5753),
-  );
-  path.cubicTo(
-    w * 0.9660,
-    ry(0.6400),
-    w * 0.9640,
-    ry(0.7100),
-    w * 0.9640,
-    ry(0.7800),
-  );
-  path.cubicTo(
-    w * 0.9640,
-    ry(1.0300),
-    w * 0.8000,
-    ry(1.1400),
-    w * 0.5000,
-    ry(1.1400),
-  );
-  path.cubicTo(
-    w * 0.2000,
-    ry(1.1400),
-    w * 0.0360,
-    ry(1.0300),
-    w * 0.0360,
-    ry(0.7800),
-  );
-  path.lineTo(w * 0.0360, ry(0.6200));
-  path.cubicTo(
-    w * 0.0360,
-    ry(0.4800),
-    w * 0.0496,
-    ry(0.3848),
-    w * 0.0900,
-    ry(0.4046),
-  );
-  path.cubicTo(
-    w * 0.1146,
-    ry(0.4167),
-    w * 0.1430,
-    ry(0.4200),
-    w * 0.1720,
-    ry(0.4118),
-  );
-  path.cubicTo(
-    w * 0.2106,
-    ry(0.4012),
-    w * 0.2314,
-    ry(0.3716),
-    w * 0.2339,
-    ry(0.3274),
-  );
-  path.cubicTo(
-    w * 0.2373,
-    ry(0.2742),
-    w * 0.2678,
-    ry(0.2304),
-    w * 0.3291,
-    ry(0.2088),
-  );
-  path.cubicTo(
-    w * 0.3817,
-    ry(0.1913),
-    w * 0.4453,
-    ry(0.1945),
-    w * 0.4957,
-    ry(0.2130),
-  );
-  path.close();
-  return path;
-}
-
 Path _buildBottomCaptionArcPath(Size size) {
   final w = size.width;
   double ry(double f) => f * w;
 
   return Path()
-    ..moveTo(w * 0.184, ry(1.132))
+    ..moveTo(w * 0.075, ry(1.018))
     ..cubicTo(
-      w * 0.340,
-      ry(1.212),
-      w * 0.660,
-      ry(1.212),
-      w * 0.816,
-      ry(1.132),
+      w * 0.260,
+      ry(1.238),
+      w * 0.740,
+      ry(1.238),
+      w * 0.925,
+      ry(1.018),
     );
-}
-
-class _LocketApertureClipper extends CustomClipper<Path> {
-  const _LocketApertureClipper();
-
-  @override
-  Path getClip(Size size) => _buildLocketAperturePath(size);
-
-  @override
-  bool shouldReclip(covariant CustomClipper<Path> oldClipper) => false;
-}
-
-class _LocketApertureBorderPainter extends CustomPainter {
-  const _LocketApertureBorderPainter({required this.color});
-
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.8
-      ..color = color;
-    canvas.drawPath(_buildLocketAperturePath(size), paint);
-  }
-
-  @override
-  bool shouldRepaint(covariant _LocketApertureBorderPainter oldDelegate) =>
-      oldDelegate.color != color;
 }
 
 class _CurvedCaptionPainter extends CustomPainter {
@@ -1276,7 +1156,7 @@ class _CurvedCaptionPainter extends CustomPainter {
     if (text.isEmpty) return;
     final arc = _buildBottomCaptionArcPath(size);
     final metric = arc.computeMetrics().first;
-    final style = TextStyle(
+    var style = TextStyle(
       color: isHint ? textColor.withValues(alpha: 0.45) : textColor,
       fontSize: isHint ? 13.0 : 16.5,
       fontWeight: FontWeight.w700,
@@ -1286,15 +1166,28 @@ class _CurvedCaptionPainter extends CustomPainter {
           : null,
     );
 
-    final painters = <TextPainter>[];
-    var totalWidth = 0.0;
-    for (final ch in text.characters) {
-      final tp = TextPainter(
-        text: TextSpan(text: ch, style: style),
-        textDirection: TextDirection.ltr,
-      )..layout();
-      painters.add(tp);
-      totalWidth += tp.width;
+    List<TextPainter> layoutChars(TextStyle s) {
+      final list = <TextPainter>[];
+      for (final ch in text.characters) {
+        final tp = TextPainter(
+          text: TextSpan(text: ch, style: s),
+          textDirection: TextDirection.ltr,
+        )..layout();
+        list.add(tp);
+      }
+      return list;
+    }
+
+    var painters = layoutChars(style);
+    var totalWidth = painters.fold<double>(0.0, (sum, tp) => sum + tp.width);
+    if (totalWidth > metric.length && totalWidth > 0) {
+      final scale = (metric.length / totalWidth).clamp(0.72, 1.0);
+      style = style.copyWith(
+        fontSize: (style.fontSize ?? 16.5) * scale,
+        letterSpacing: (style.letterSpacing ?? 1.8) * scale,
+      );
+      painters = layoutChars(style);
+      totalWidth = painters.fold<double>(0.0, (sum, tp) => sum + tp.width);
     }
 
     var cursor = ((metric.length - totalWidth) / 2).clamp(0.0, metric.length);

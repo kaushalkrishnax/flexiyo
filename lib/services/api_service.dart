@@ -792,6 +792,12 @@ class ApiService {
     await _delete('/api/flicks/$flickId');
   }
 
+  Future<void> updateFlickCaption(String flickId, String caption) async {
+    await _patch('/api/flicks/$flickId', <String, dynamic>{
+      'caption': caption.trim(),
+    });
+  }
+
   Future<Uint8List> fetchFlickImageBytes(String flickUrl) async {
     try {
       final resp = await _dio.get<List<int>>(

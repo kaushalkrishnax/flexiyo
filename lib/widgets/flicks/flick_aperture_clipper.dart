@@ -34,6 +34,24 @@ class LocalFlickStore {
     entries.value =
         entries.value.where((e) => e.item.id != flickId).toList();
   }
+
+  static void updateCaption(String flickId, String? caption) {
+    final normalized =
+        caption != null && caption.trim().isNotEmpty ? caption.trim() : null;
+    entries.value = [
+      for (final entry in entries.value)
+        if (entry.item.id == flickId)
+          LocalSavedFlick(
+            item: entry.item.copyWith(
+              caption: normalized,
+              clearCaption: normalized == null,
+            ),
+            bytes: entry.bytes,
+          )
+        else
+          entry,
+    ];
+  }
 }
 
 const double _kFlickSquircleExponent = 4.6;
@@ -74,115 +92,104 @@ Path buildFlickAperturePath(Size size) {
   final b = bounds.height * 0.5;
 
   final path = Path();
-  // Top blade cutout aligned with the restored Rive locket blades.
-  path.moveTo(w * 0.4957, ry(0.2130));
+  // Top blade cutout derived from FlickBoard blade geometry at resting pose.
+  path.moveTo(w * 0.4854, ry(0.1743));
   path.cubicTo(
-    w * 0.4855,
-    ry(0.2216),
-    w * 0.4758,
-    ry(0.2305),
-    w * 0.4666,
-    ry(0.2401),
+    w * 0.4876,
+    ry(0.1799),
+    w * 0.4906,
+    ry(0.1854),
+    w * 0.4942,
+    ry(0.1908),
   );
   path.cubicTo(
-    w * 0.4302,
-    ry(0.2769),
-    w * 0.4293,
-    ry(0.3313),
-    w * 0.4677,
-    ry(0.3659),
+    w * 0.5193,
+    ry(0.2281),
+    w * 0.5589,
+    ry(0.2411),
+    w * 0.6065,
+    ry(0.2220),
   );
   path.cubicTo(
-    w * 0.5011,
-    ry(0.3960),
-    w * 0.5427,
-    ry(0.3990),
-    w * 0.5843,
-    ry(0.3689),
+    w * 0.6877,
+    ry(0.1897),
+    w * 0.7831,
+    ry(0.2186),
+    w * 0.8360,
+    ry(0.2914),
   );
   path.cubicTo(
-    w * 0.6551,
-    ry(0.3179),
-    w * 0.7547,
-    ry(0.3228),
-    w * 0.8237,
-    ry(0.3805),
+    w * 0.8813,
+    ry(0.3533),
+    w * 0.9066,
+    ry(0.4332),
+    w * 0.9137,
+    ry(0.5116),
   );
   path.cubicTo(
-    w * 0.8827,
-    ry(0.4296),
-    w * 0.9267,
-    ry(0.5009),
-    w * 0.9525,
-    ry(0.5753),
-  );
-  path.cubicTo(
-    w * 0.9660,
-    ry(0.6400),
-    w * 0.9640,
-    ry(0.7100),
-    w * 0.9640,
-    ry(0.7800),
+    w * 0.9460,
+    ry(0.5620),
+    bounds.right,
+    ry(0.6180),
+    bounds.right,
+    cy,
   );
 
-  // Smooth superellipse bottom half (theta from ~0.03 to pi - 0.03) matching
-  // the same width/bottom bounds and gentle corner curve.
+  // Smooth superellipse bottom half from right tangent to left tangent.
   const bottomSteps = 64;
-  const thetaStart = 0.03;
-  const thetaEnd = math.pi - 0.03;
+  const thetaStart = 0.0;
+  const thetaEnd = math.pi;
   for (var i = 0; i <= bottomSteps; i++) {
     final theta = thetaStart + (thetaEnd - thetaStart) * (i / bottomSteps);
     final p = _superellipsePoint(cx, cy, a, b, theta);
     path.lineTo(p.dx, p.dy);
   }
 
-  path.lineTo(w * 0.0360, ry(0.6200));
   path.cubicTo(
-    w * 0.0360,
-    ry(0.4800),
-    w * 0.0496,
-    ry(0.3848),
-    w * 0.0900,
-    ry(0.4046),
+    bounds.left,
+    ry(0.5400),
+    w * 0.0362,
+    ry(0.4300),
+    w * 0.0368,
+    ry(0.3657),
   );
   path.cubicTo(
-    w * 0.1146,
-    ry(0.4167),
-    w * 0.1430,
-    ry(0.4200),
-    w * 0.1720,
-    ry(0.4118),
+    w * 0.0712,
+    ry(0.4342),
+    w * 0.1446,
+    ry(0.4661),
+    w * 0.2084,
+    ry(0.4333),
   );
   path.cubicTo(
-    w * 0.2106,
-    ry(0.4012),
-    w * 0.2314,
-    ry(0.3716),
-    w * 0.2339,
-    ry(0.3274),
+    w * 0.2441,
+    ry(0.4153),
+    w * 0.2587,
+    ry(0.3822),
+    w * 0.2524,
+    ry(0.3383),
   );
   path.cubicTo(
-    w * 0.2373,
-    ry(0.2742),
-    w * 0.2678,
-    ry(0.2304),
-    w * 0.3291,
-    ry(0.2088),
+    w * 0.2453,
+    ry(0.2856),
+    w * 0.2665,
+    ry(0.2366),
+    w * 0.3224,
+    ry(0.2033),
   );
   path.cubicTo(
-    w * 0.3817,
-    ry(0.1913),
-    w * 0.4453,
-    ry(0.1945),
-    w * 0.4957,
-    ry(0.2130),
+    w * 0.3701,
+    ry(0.1760),
+    w * 0.4325,
+    ry(0.1665),
+    w * 0.4853,
+    ry(0.1744),
   );
   path.close();
   return path;
 }
 
-/// Builds the exact parallel outward-normal offset curve along the bottom arc
-/// of the superellipse canvas so curved captions match its curvature identically.
+/// Parallel outward normal offset curve along the bottom superellipse arc.
 Path buildFlickBottomCaptionPath(
   Size size, {
   double offsetFraction = 0.044,
@@ -199,7 +206,6 @@ Path buildFlickBottomCaptionPath(
 
   final path = Path();
   for (var i = 0; i <= steps; i++) {
-    // Sweep left-to-right around bottom center (pi / 2).
     final t = i / steps;
     final theta = (math.pi * 0.5 + angularSpan) - (2.0 * angularSpan * t);
     final pt = _superellipsePoint(cx, cy, a, b, theta);

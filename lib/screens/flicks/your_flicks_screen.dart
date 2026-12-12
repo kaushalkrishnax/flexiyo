@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:typed_data';
+import 'dart:math' as math;
 
 import 'package:flexiyo/models/flick.dart';
 import 'package:flexiyo/services/api_service.dart';
@@ -8,6 +8,7 @@ import 'package:flexiyo/widgets/confirm_popup.dart';
 import 'package:flexiyo/widgets/context_menu.dart';
 import 'package:flexiyo/widgets/flicks/flick_aperture_clipper.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:share_plus/share_plus.dart';
@@ -69,6 +70,21 @@ class _YourFlicksScreenState extends ConsumerState<YourFlicksScreen> {
         builder: (_) => _YourFlickDetailScreen(
           item: item,
           bytes: bytes,
+          onCaptionUpdated: (nextCaption) {
+            if (!mounted) return;
+            setState(() {
+              _remoteFlicks = [
+                for (final f in _remoteFlicks)
+                  if (f.id == item.id)
+                    f.copyWith(
+                      caption: nextCaption,
+                      clearCaption: nextCaption == null,
+                    )
+                  else
+                    f,
+              ];
+            });
+          },
         ),
       ),
     );
@@ -431,7 +447,7 @@ class _YourFlicksScreenState extends ConsumerState<YourFlicksScreen> {
                         ),
                         Expanded(
                           child: Text(
-                            _selectionMode ? 'SelectFlicks' : 'YourFlicks',
+                            _selectionMode ? 'Select Flicks' : 'Your Flicks',
                             textAlign: TextAlign.center,
                             style: TextStyle(
                               color: colorScheme.onSurface,
@@ -465,7 +481,6 @@ class _YourFlicksScreenState extends ConsumerState<YourFlicksScreen> {
                                     ? colorScheme.onPrimary
                                     : colorScheme.onSurface,
                                 size: 22,
-                                strokeWidth: _selectionMode ? 2.6 : null,
                               ),
                             ),
                           ),
@@ -940,10 +955,12 @@ class _YourFlickDetailScreen extends ConsumerStatefulWidget {
   const _YourFlickDetailScreen({
     required this.item,
     required this.bytes,
+    required this.onCaptionUpdated,
   });
 
   final FlickItem item;
   final Uint8List? bytes;
+  final ValueChanged<String?> onCaptionUpdated;
 
   @override
   ConsumerState<_YourFlickDetailScreen> createState() =>
@@ -969,11 +986,13 @@ class _YourFlickDetailScreenState
 
   Uint8List? _bytes;
   bool _deleting = false;
+  late String _caption;
 
   @override
   void initState() {
     super.initState();
     _bytes = widget.bytes;
+    _caption = widget.item.caption?.trim().toUpperCase() ?? '';
     if (_bytes == null && widget.item.flickUrl.isNotEmpty) {
       unawaited(_loadBytes());
     }
@@ -1025,6 +1044,127 @@ class _YourFlickDetailScreenState
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
         SnackBar(content: Text('Could not save photo: $e')),
       );
+    }
+  }
+
+  Future<void> _editCaption() async {
+    if (_deleting) return;
+    final controller = TextEditingController(text: _caption);
+    final colorScheme = Theme.of(context).colorScheme;
+    final result = await showGeneralDialog<String>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'Close caption editor',
+      barrierColor: Colors.black.withValues(alpha: 0.80),
+      transitionDuration: const Duration(milliseconds: 160),
+      pageBuilder: (dialogContext, _, __) {
+        return Scaffold(
+          backgroundColor: Colors.transparent,
+          body: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => Navigator.of(dialogContext).pop(
+              controller.text.trim().toUpperCase(),
+            ),
+            child: SafeArea(
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        TextButton(
+                          onPressed: () => Navigator.of(dialogContext).pop(),
+                          child: Text(
+                            'Cancel',
+                            style: TextStyle(
+                              color: colorScheme.onSurfaceVariant,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: () => Navigator.of(dialogContext).pop(
+                            controller.text.trim().toUpperCase(),
+                          ),
+                          child: Text(
+                            'Done',
+                            style: TextStyle(
+                              color: colorScheme.primary,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Expanded(
+                    child: Center(
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 28),
+                        child: TextField(
+                          controller: controller,
+                          autofocus: true,
+                          textAlign: TextAlign.center,
+                          textCapitalization: TextCapitalization.characters,
+                          textInputAction: TextInputAction.done,
+                          inputFormatters: const [
+                            _DetailCaptionLimitFormatter(
+                              maxChars: 30,
+                              maxWords: 15,
+                            ),
+                          ],
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 22,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 1.4,
+                          ),
+                          cursorColor: Colors.white,
+                          decoration: const InputDecoration(
+                            border: InputBorder.none,
+                            enabledBorder: InputBorder.none,
+                            focusedBorder: InputBorder.none,
+                            filled: false,
+                            hintText: 'ADD CAPTION',
+                            hintStyle: TextStyle(
+                              color: Colors.white38,
+                              fontSize: 22,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 1.4,
+                            ),
+                          ),
+                          onSubmitted: (val) => Navigator.of(dialogContext).pop(
+                            val.trim().toUpperCase(),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+    controller.dispose();
+    if (!mounted || result == null) return;
+    final normalized = result.isNotEmpty ? result : null;
+    setState(() => _caption = result);
+    LocalFlickStore.updateCaption(widget.item.id, normalized);
+    widget.onCaptionUpdated(normalized);
+    if (!widget.item.id.startsWith('local_') &&
+        !widget.item.id.startsWith('demo_')) {
+      try {
+        await ref
+            .read(apiServiceProvider)
+            .updateFlickCaption(widget.item.id, result);
+      } catch (e) {
+        debugPrint('YourFlicks: caption update failed ($e)');
+      }
     }
   }
 
@@ -1215,30 +1355,93 @@ class _YourFlickDetailScreenState
               child: Center(
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 24),
-                  child: AspectRatio(
-                    aspectRatio: 1 / 1.15,
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        ClipPath(
-                          clipper: const FlickApertureClipper(),
-                          child: _bytes != null
-                              ? Image.memory(
-                                  _bytes!,
-                                  fit: BoxFit.cover,
-                                  gaplessPlayback: true,
-                                )
-                              : Container(
-                                  color: colorScheme.surfaceContainerHighest,
-                                  child: const Center(
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2.2,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: AspectRatio(
+                          aspectRatio: 1 / 1.15,
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              ClipPath(
+                                clipper: const FlickApertureClipper(),
+                                child: _bytes != null
+                                    ? Image.memory(
+                                        _bytes!,
+                                        fit: BoxFit.cover,
+                                        gaplessPlayback: true,
+                                      )
+                                    : Container(
+                                        color: colorScheme.surfaceContainerHighest,
+                                        child: const Center(
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2.2,
+                                          ),
+                                        ),
+                                      ),
+                              ),
+                              IgnorePointer(
+                                child: CustomPaint(
+                                  painter: FlickApertureBorderPainter(
+                                    color: theme.brightness == Brightness.dark
+                                        ? const Color(0xFF71717A)
+                                        : const Color(0xFF9CA3AF),
+                                    strokeWidth: 2.2,
+                                  ),
+                                ),
+                              ),
+                              Positioned.fill(
+                                child: IgnorePointer(
+                                  child: CustomPaint(
+                                    painter: _DetailCurvedCaptionPainter(
+                                      text: _caption.isNotEmpty
+                                          ? _caption
+                                          : 'TAP TO ADD CAPTION',
+                                      isHint: _caption.isEmpty,
+                                      textColor: colorScheme.onSurface,
+                                      isDark: theme.brightness == Brightness.dark,
                                     ),
                                   ),
                                 ),
+                              ),
+                            ],
+                          ),
                         ),
-                      ],
-                    ),
+                      ),
+                      const SizedBox(height: 6),
+                      GestureDetector(
+                        onTap: _editCaption,
+                        behavior: HitTestBehavior.opaque,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 6,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              HugeIcon(
+                                icon: HugeIcons.strokeRoundedEdit03,
+                                color: colorScheme.onSurfaceVariant,
+                                size: 15,
+                              ),
+                              const SizedBox(width: 6),
+                              Text(
+                                _caption.isNotEmpty
+                                    ? 'Edit caption'
+                                    : 'Add caption',
+                                style: TextStyle(
+                                  color: colorScheme.onSurfaceVariant,
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -1347,6 +1550,115 @@ class _YourFlickDetailScreenState
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _DetailCurvedCaptionPainter extends CustomPainter {
+  const _DetailCurvedCaptionPainter({
+    required this.text,
+    required this.isHint,
+    required this.textColor,
+    required this.isDark,
+  });
+
+  final String text;
+  final bool isHint;
+  final Color textColor;
+  final bool isDark;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (text.isEmpty) return;
+    final arc = buildFlickBottomCaptionPath(size);
+    final metrics = arc.computeMetrics().toList();
+    if (metrics.isEmpty) return;
+    final metric = metrics.first;
+    var style = TextStyle(
+      color: isHint ? textColor.withValues(alpha: 0.45) : textColor,
+      fontSize: isHint ? 12.0 : 14.5,
+      fontWeight: FontWeight.w700,
+      letterSpacing: isHint ? 1.1 : 1.5,
+      shadows: isDark
+          ? const [Shadow(color: Colors.black54, blurRadius: 4)]
+          : null,
+    );
+
+    List<TextPainter> layoutChars(TextStyle s) {
+      final list = <TextPainter>[];
+      for (final ch in text.characters) {
+        final tp = TextPainter(
+          text: TextSpan(text: ch, style: s),
+          textDirection: TextDirection.ltr,
+        )..layout();
+        list.add(tp);
+      }
+      return list;
+    }
+
+    var painters = layoutChars(style);
+    var totalWidth = painters.fold<double>(0.0, (sum, tp) => sum + tp.width);
+    if (totalWidth > metric.length && totalWidth > 0) {
+      final scale = (metric.length / totalWidth).clamp(0.72, 1.0);
+      style = style.copyWith(
+        fontSize: (style.fontSize ?? 14.5) * scale,
+        letterSpacing: (style.letterSpacing ?? 1.5) * scale,
+      );
+      painters = layoutChars(style);
+      totalWidth = painters.fold<double>(0.0, (sum, tp) => sum + tp.width);
+    }
+
+    var cursor = ((metric.length - totalWidth) / 2).clamp(0.0, metric.length);
+    for (final tp in painters) {
+      final mid = (cursor + tp.width / 2).clamp(0.0, metric.length);
+      final tangent = metric.getTangentForOffset(mid);
+      if (tangent != null) {
+        final angle = math.atan2(tangent.vector.dy, tangent.vector.dx);
+        canvas.save();
+        canvas.translate(tangent.position.dx, tangent.position.dy);
+        canvas.rotate(angle);
+        tp.paint(canvas, Offset(-tp.width / 2, -tp.height / 2));
+        canvas.restore();
+      }
+      cursor += tp.width;
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _DetailCurvedCaptionPainter oldDelegate) =>
+      oldDelegate.text != text ||
+      oldDelegate.isHint != isHint ||
+      oldDelegate.textColor != textColor ||
+      oldDelegate.isDark != isDark;
+}
+
+class _DetailCaptionLimitFormatter extends TextInputFormatter {
+  const _DetailCaptionLimitFormatter({
+    required this.maxChars,
+    required this.maxWords,
+  });
+
+  final int maxChars;
+  final int maxWords;
+
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    var text = newValue.text.replaceAll('\n', ' ').toUpperCase();
+    final words = text.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty);
+    if (words.length > maxWords) {
+      return oldValue;
+    }
+    if (text.length > maxChars) {
+      text = text.substring(0, maxChars);
+    }
+    return TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(
+        offset: newValue.selection.baseOffset.clamp(0, text.length),
       ),
     );
   }

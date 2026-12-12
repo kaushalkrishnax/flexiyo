@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:camera/camera.dart';
 import 'package:flexiyo/core/screen_security.dart';
@@ -20,6 +21,7 @@ import 'package:go_router/go_router.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:image/image.dart' as img;
 import 'package:rive/rive.dart' hide Animation, PaintingStyle;
+import 'package:rive/rive.dart' as rive show Animation;
 import 'package:shared_preferences/shared_preferences.dart';
 
 const String _kLastCameraViewKey = 'flexiyo.flicks.camera_view';
@@ -57,6 +59,188 @@ enum _FlicksMode {
   preview,
 }
 
+final class _FlickBladesController extends RiveWidgetController {
+  _FlickBladesController(
+    super.file, {
+    required this.onShutterContact,
+  }) : super(
+          artboardSelector: const ArtboardNamed('FlickBoard'),
+          stateMachineSelector: const StateMachineNamed('FlickStateMachine'),
+        ) {
+    _bladeShake = artboard.animationAt(0);
+    _snapshot = artboard.animationAt(1);
+    _bladeShake.time = 0;
+    _bladeShake.advanceAndApply(0);
+  }
+
+  final VoidCallback onShutterContact;
+  late final rive.Animation _bladeShake;
+  late final rive.Animation _snapshot;
+  rive.Animation? _activeAnimation;
+  Completer<void>? _activeCompleter;
+  bool _shutterSoundPending = false;
+  double _snapshotElapsed = 0.0;
+
+  Future<void> playBladeShake() => _play(_bladeShake, isSnapshot: false);
+
+  Future<void> playSnapshot() => _play(_snapshot, isSnapshot: true);
+
+  Future<void> _play(rive.Animation anim, {required bool isSnapshot}) {
+    _activeCompleter?.complete();
+    final completer = Completer<void>();
+    _activeCompleter = completer;
+    _activeAnimation = anim;
+    _shutterSoundPending = isSnapshot;
+    _snapshotElapsed = 0.0;
+    anim.time = 0;
+    anim.advanceAndApply(0);
+    scheduleRepaint();
+    return completer.future;
+  }
+
+  @override
+  bool advance(double elapsedSeconds) {
+    final anim = _activeAnimation;
+    if (anim == null) return false;
+    if (_shutterSoundPending) {
+      _snapshotElapsed += elapsedSeconds;
+      if (_snapshotElapsed >= 0.25) {
+        _shutterSoundPending = false;
+        onShutterContact();
+      }
+    }
+    final more = anim.advanceAndApply(elapsedSeconds);
+    if (!more) {
+      _activeAnimation = null;
+      _shutterSoundPending = false;
+      _activeCompleter?.complete();
+      _activeCompleter = null;
+    }
+    return more;
+  }
+
+  @override
+  void dispose() {
+    _activeCompleter?.complete();
+    _activeCompleter = null;
+    _bladeShake.dispose();
+    _snapshot.dispose();
+    super.dispose();
+  }
+}
+
+enum _GenieDirection {
+  upCenter,
+  downCenter,
+  downLeft,
+}
+
+class _GenieWarpPainter extends CustomPainter {
+  _GenieWarpPainter({
+    required this.image,
+    required this.progress,
+    required this.direction,
+    required this.stageRect,
+    required this.targetPoint,
+  });
+
+  final ui.Image image;
+  final double progress;
+  final _GenieDirection direction;
+  final Rect stageRect;
+  final Offset targetPoint;
+
+  static const int _cols = 18;
+  static const int _rows = 24;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (progress <= 0 || progress >= 1) return;
+
+    final p = Curves.easeInOutCubic.transform(progress);
+    final opacity = (1.0 - Curves.easeInQuad.transform(p)).clamp(0.0, 1.0);
+    if (opacity <= 0.005) return;
+
+    final imgW = image.width.toDouble();
+    final imgH = image.height.toDouble();
+    final isUpward = direction == _GenieDirection.upCenter;
+
+    final positions = <Offset>[];
+    final texCoords = <Offset>[];
+    final indices = <int>[];
+
+    for (var r = 0; r <= _rows; r++) {
+      final v = r / _rows;
+      final lead = isUpward ? v : (1.0 - v);
+      final sRaw = ((p * 1.45) - lead * 0.45).clamp(0.0, 1.0);
+      final pullRaw = ((p * 1.35) - lead * 0.35).clamp(0.0, 1.0);
+      final s = Curves.easeInOutSine.transform(sRaw);
+      final pull = Curves.easeInCubic.transform(pullRaw);
+
+      final widthScale = 1.0 - 0.94 * s;
+      final rowCx = ui.lerpDouble(stageRect.center.dx, targetPoint.dx, s)!;
+      final baseY = stageRect.top + v * stageRect.height;
+      final rowY = ui.lerpDouble(baseY, targetPoint.dy, pull)!;
+
+      for (var c = 0; c <= _cols; c++) {
+        final u = c / _cols;
+        final x = rowCx + (u - 0.5) * stageRect.width * widthScale;
+        positions.add(Offset(x, rowY));
+        texCoords.add(Offset(u * imgW, v * imgH));
+      }
+    }
+
+    final stride = _cols + 1;
+    for (var r = 0; r < _rows; r++) {
+      for (var c = 0; c < _cols; c++) {
+        final i0 = r * stride + c;
+        final i1 = i0 + 1;
+        final i2 = (r + 1) * stride + c;
+        final i3 = i2 + 1;
+        indices
+          ..add(i0)
+          ..add(i1)
+          ..add(i2)
+          ..add(i1)
+          ..add(i3)
+          ..add(i2);
+      }
+    }
+
+    final vertices = ui.Vertices(
+      ui.VertexMode.triangles,
+      positions,
+      textureCoordinates: texCoords,
+      indices: indices,
+    );
+    final shader = ui.ImageShader(
+      image,
+      ui.TileMode.clamp,
+      ui.TileMode.clamp,
+      Matrix4.identity().storage,
+      filterQuality: ui.FilterQuality.high,
+    );
+    final paint = Paint()
+      ..shader = shader
+      ..isAntiAlias = true;
+
+    canvas.saveLayer(
+      null,
+      Paint()..color = Color.fromRGBO(255, 255, 255, opacity),
+    );
+    canvas.drawVertices(vertices, ui.BlendMode.srcOver, paint);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _GenieWarpPainter oldDelegate) =>
+      oldDelegate.progress != progress ||
+      oldDelegate.direction != direction ||
+      oldDelegate.stageRect != stageRect ||
+      oldDelegate.targetPoint != targetPoint ||
+      oldDelegate.image != image;
+}
+
 class FlicksOverlayScreen extends ConsumerStatefulWidget {
   const FlicksOverlayScreen({super.key});
 
@@ -83,19 +267,15 @@ class FlicksOverlayScreen extends ConsumerStatefulWidget {
   }
 
   @override
-  ConsumerState<FlicksOverlayScreen> createState() =>
-      _FlicksOverlayScreenState();
+  ConsumerState<FlicksOverlayScreen> createState() => _FlicksOverlayScreenState();
 }
 
 class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
     with TickerProviderStateMixin {
   late final FileLoader _fileLoader;
-  BooleanInput? _isOpenInput;
-  TriggerInput? _shakeTrigger;
-  RiveWidgetController? _riveController;
-  bool _isOpen = true;
-  bool _stateMachineExited = false;
-  int _riveGeneration = 0;
+  _FlickBladesController? _bladesController;
+  final Completer<void> _initialShakeCompleter = Completer<void>();
+  final int _riveGeneration = 0;
 
   _FlicksMode _mode = _FlicksMode.loading;
   List<FlickItem> _flicks = const [];
@@ -121,7 +301,6 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
   Uint8List? _capturedBytes;
   bool _capturedNeedsMirror = false;
   Future<Uint8List>? _mirrorFuture;
-  Uint8List? _outgoingImageBytes;
   String _caption = '';
   bool _uploading = false;
   bool _shutterSoundArmed = false;
@@ -131,14 +310,24 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
 
   final GlobalKey _backdropKey = GlobalKey();
   final GlobalKey _stageKey = GlobalKey();
+  final GlobalKey _deleteButtonKey = GlobalKey();
+  final GlobalKey _uploadButtonKey = GlobalKey();
   Offset? _squircleCenter;
   double? _squircleRadius;
+  ui.Image? _outgoingImage;
 
   late final AnimationController _slideOutController;
   late final AnimationController _openRevealController;
   late final AnimationController _longPressController;
   late final AnimationController _shutterContractController;
+  late final AnimationController _genieController;
   late final FlicksRippleController _rippleController;
+
+  _GenieDirection? _genieDirection;
+  bool _genieActive = false;
+  ui.Image? _genieSourceImage;
+  Rect? _genieStageRect;
+  Offset? _genieTargetPoint;
 
   @override
   void initState() {
@@ -151,7 +340,6 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
       vsync: this,
       duration: const Duration(milliseconds: 300),
     );
-    // Matches the 15-frame (~250ms at 60fps) openlocket animation on start/restart.
     _openRevealController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 250),
@@ -165,6 +353,10 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
       vsync: this,
       duration: const Duration(milliseconds: 220),
     );
+    _genieController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 420),
+    );
     _rippleController = FlicksRippleController();
     unawaited(_bootstrapFlicks());
   }
@@ -173,14 +365,17 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
   void dispose() {
     unawaited(ScreenSecurity.setMaxBrightness(false));
     unawaited(ScreenSecurity.setSecure(false));
-    _riveController?.stateMachine.removeEventListener(_onRiveEvent);
+    _bladesController = null;
     _fileLoader.dispose();
     _cameraController?.dispose();
     _slideOutController.dispose();
     _openRevealController.dispose();
     _longPressController.dispose();
     _shutterContractController.dispose();
+    _genieController.dispose();
     _rippleController.dispose();
+    _outgoingImage?.dispose();
+    _genieSourceImage?.dispose();
     super.dispose();
   }
 
@@ -235,40 +430,33 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
   }
 
   void _onRiveLoaded(RiveLoaded state) {
-    final controller = state.controller;
-    _riveController?.stateMachine.removeEventListener(_onRiveEvent);
-    _riveController = controller;
-    // ignore: deprecated_member_use
-    _isOpenInput = controller.stateMachine.boolean('isOpen');
-    _isOpenInput?.value = _isOpen;
-    // ignore: deprecated_member_use
-    _shakeTrigger = controller.stateMachine.trigger('shake');
-    controller.stateMachine.addEventListener(_onRiveEvent);
-    if (_isOpen) {
-      unawaited(_openRevealController.forward(from: 0));
-    }
+    final controller = state.controller as _FlickBladesController;
+    _bladesController = controller;
+    unawaited(
+      controller.playBladeShake().whenComplete(() {
+        if (!_initialShakeCompleter.isCompleted) {
+          _initialShakeCompleter.complete();
+        }
+      }),
+    );
   }
 
-  void _onRiveEvent(Event event) {
-    if (event.name == 'shutter_contact' && _shutterSoundArmed) {
+  void _onShutterContact() {
+    if (!mounted) return;
+    unawaited(_shutterContractController.reverse());
+    if (_shutterSoundArmed) {
       _shutterSoundArmed = false;
       unawaited(SystemSound.play(SystemSoundType.click));
       unawaited(HapticFeedback.mediumImpact());
     }
   }
 
-  void _setLocketOpen(bool open, {bool forceRerun = false}) {
-    if (open && (_stateMachineExited || forceRerun)) {
-      _openRevealController.value = 0.0;
-      setState(() {
-        _stateMachineExited = false;
-        _riveGeneration++;
-      });
-    } else if (!open && _isOpen) {
-      _stateMachineExited = true;
-    }
-    _isOpen = open;
-    _isOpenInput?.value = open;
+  Future<void> _runBladeShake() async {
+    await _bladesController?.playBladeShake();
+  }
+
+  Future<void> _runSnapshot() async {
+    await _bladesController?.playSnapshot();
   }
 
   void _syncScreenSecurity() {
@@ -364,30 +552,38 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
       _statusMessage = null;
     });
     _syncScreenSecurity();
+    List<FlickItem> flicks = const [];
     try {
-      final flicks = await ref.read(apiServiceProvider).getFlicks();
-      if (!mounted) return;
-      if (flicks.isNotEmpty) {
-        setState(() {
-          _flicks = flicks;
-          _currentIndex = 0;
-          _mode = _FlicksMode.browsing;
-        });
-        _syncScreenSecurity();
-        _setLocketOpen(true);
-        await _ensureFlickImageLoaded(flicks.first);
-        if (!mounted) return;
-        _recordViewOnce(flicks.first);
-        if (flicks.length > 1) {
-          unawaited(_ensureFlickImageLoaded(flicks[1], silent: true));
-        }
-        return;
-      }
+      final results = await Future.wait<dynamic>([
+        ref.read(apiServiceProvider).getFlicks(),
+        _initialShakeCompleter.future,
+      ]);
+      flicks = results[0] as List<FlickItem>;
     } catch (e) {
       debugPrint('Flicks: failed to load from backend ($e)');
+      await _initialShakeCompleter.future;
     }
     if (!mounted) return;
+    if (flicks.isNotEmpty) {
+      setState(() {
+        _flicks = flicks;
+        _currentIndex = 0;
+        _mode = _FlicksMode.browsing;
+      });
+      _syncScreenSecurity();
+      unawaited(_openRevealController.forward(from: 0));
+      await _ensureFlickImageLoaded(flicks.first);
+      if (!mounted) return;
+      _recordViewOnce(flicks.first);
+      if (flicks.length > 1) {
+        unawaited(_ensureFlickImageLoaded(flicks[1], silent: true));
+      }
+      return;
+    }
     await _enterCameraMode();
+    if (mounted) {
+      unawaited(_openRevealController.forward(from: 0));
+    }
   }
 
   Future<void> _ensureFlickImageLoaded(
@@ -431,19 +627,19 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
       final hasMoreFlicks = nextIndex < _flicks.length;
 
       if (hasMoreFlicks) {
-        _shakeTrigger?.fire();
-        _rippleController.triggerRipple();
-        setState(() {
-          _currentIndex = nextIndex;
-          _outgoingImageBytes = outgoingBytes;
-        });
+        if (outgoingBytes != null) {
+          await _prepareGenieExit(outgoingBytes, _GenieDirection.upCenter);
+        }
         await Future.wait([
-          _slideOutController.forward(from: 0),
+          if (_genieActive) _runGenieWarp(),
+          _runBladeShake(),
           _ensureFlickImageLoaded(_flicks[nextIndex]),
         ]);
         if (!mounted) return;
-        _slideOutController.reset();
-        setState(() => _outgoingImageBytes = null);
+        setState(() {
+          _currentIndex = nextIndex;
+          _clearGenieState();
+        });
         _recordViewOnce(_flicks[nextIndex]);
         if (nextIndex + 1 < _flicks.length) {
           unawaited(
@@ -451,22 +647,160 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
           );
         }
       } else {
-        setState(() => _outgoingImageBytes = outgoingBytes);
+        if (outgoingBytes != null) {
+          await _prepareGenieExit(outgoingBytes, _GenieDirection.upCenter);
+        }
         await Future.wait([
-          _slideOutController.forward(from: 0),
-          _enterCameraMode(clearOutgoing: false),
+          if (_genieActive) _runGenieWarp(),
+          _enterCameraMode(rerunBladeShake: true),
         ]);
         if (!mounted) return;
-        _slideOutController.reset();
-        setState(() => _outgoingImageBytes = null);
+        setState(_clearGenieState);
       }
     } finally {
       _busyTransition = false;
     }
   }
 
+  Offset? _centerInBackdrop(GlobalKey key) {
+    final backdropObj = _backdropKey.currentContext?.findRenderObject();
+    final targetObj = key.currentContext?.findRenderObject();
+    if (backdropObj is! RenderBox ||
+        targetObj is! RenderBox ||
+        !backdropObj.hasSize ||
+        !targetObj.hasSize) {
+      return null;
+    }
+    final global = targetObj.localToGlobal(targetObj.size.center(Offset.zero));
+    return backdropObj.globalToLocal(global);
+  }
+
+  Rect _stageRectInBackdrop(Size stageSize) {
+    final backdropObj = _backdropKey.currentContext?.findRenderObject();
+    final stageObj = _stageKey.currentContext?.findRenderObject();
+    if (backdropObj is RenderBox &&
+        stageObj is RenderBox &&
+        backdropObj.hasSize &&
+        stageObj.hasSize) {
+      final topLeft = backdropObj.globalToLocal(
+        stageObj.localToGlobal(Offset.zero),
+      );
+      return topLeft & stageObj.size;
+    }
+    final backdropSize = backdropObj is RenderBox && backdropObj.hasSize
+        ? backdropObj.size
+        : MediaQuery.sizeOf(context);
+    return Rect.fromCenter(
+      center: backdropSize.center(Offset.zero),
+      width: stageSize.width,
+      height: stageSize.height,
+    );
+  }
+
+  Future<ui.Image> _renderApertureImage(
+    Uint8List bytes,
+    Size stageSize, {
+    bool mirror = false,
+  }) async {
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final raw = await _bytesToImage(bytes);
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+    canvas.scale(dpr);
+    final aperture = buildFlickAperturePath(stageSize);
+    canvas.clipPath(aperture);
+    final srcSize = Size(raw.width.toDouble(), raw.height.toDouble());
+    final fitted = applyBoxFit(BoxFit.cover, srcSize, stageSize);
+    final srcRect = Alignment.center.inscribe(
+      fitted.source,
+      Offset.zero & srcSize,
+    );
+    final dstRect = Alignment.center.inscribe(
+      fitted.destination,
+      Offset.zero & stageSize,
+    );
+    if (mirror) {
+      canvas.save();
+      canvas.translate(stageSize.width, 0);
+      canvas.scale(-1, 1);
+      canvas.drawImageRect(
+        raw,
+        srcRect,
+        dstRect,
+        Paint()..filterQuality = FilterQuality.high,
+      );
+      canvas.restore();
+    } else {
+      canvas.drawImageRect(
+        raw,
+        srcRect,
+        dstRect,
+        Paint()..filterQuality = FilterQuality.high,
+      );
+    }
+    raw.dispose();
+    final picture = recorder.endRecording();
+    final out = await picture.toImage(
+      (stageSize.width * dpr).round().clamp(1, 2048),
+      (stageSize.height * dpr).round().clamp(1, 2048),
+    );
+    picture.dispose();
+    return out;
+  }
+
+  Future<void> _prepareGenieExit(
+    Uint8List bytes,
+    _GenieDirection direction, {
+    bool mirror = false,
+  }) async {
+    final stageSize = _stageSize();
+    final stageRect = _stageRectInBackdrop(stageSize);
+    final target = switch (direction) {
+      _GenieDirection.upCenter =>
+        Offset(stageRect.center.dx, stageRect.top + stageSize.width * 0.24),
+      _GenieDirection.downCenter =>
+        _centerInBackdrop(_uploadButtonKey) ??
+            Offset(stageRect.center.dx, stageRect.bottom + 90),
+      _GenieDirection.downLeft =>
+        _centerInBackdrop(_deleteButtonKey) ??
+            Offset(stageRect.left + stageSize.width * 0.22, stageRect.bottom + 90),
+    };
+    final img = await _renderApertureImage(bytes, stageSize, mirror: mirror);
+    if (!mounted) {
+      img.dispose();
+      return;
+    }
+    _genieSourceImage?.dispose();
+    setState(() {
+      _genieDirection = direction;
+      _genieStageRect = stageRect;
+      _genieTargetPoint = target;
+      _genieSourceImage = img;
+      _genieActive = true;
+    });
+  }
+
+  void _clearGenieState() {
+    _genieActive = false;
+    _genieStageRect = null;
+    _genieTargetPoint = null;
+    _genieSourceImage?.dispose();
+    _genieSourceImage = null;
+  }
+
+  Future<ui.Image> _bytesToImage(Uint8List bytes) async {
+    final codec = await ui.instantiateImageCodec(bytes);
+    final frame = await codec.getNextFrame();
+    return frame.image;
+  }
+
+  Future<void> _runGenieWarp() async {
+    await _genieController.forward(from: 0);
+    _genieController.reset();
+  }
+
   Future<void> _enterCameraMode({
-    bool rerunAnimation = false,
+    bool rerunBladeShake = false,
     bool clearOutgoing = true,
   }) async {
     if (_longPressInspecting) {
@@ -478,9 +812,6 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
       _capturedBytes = null;
       _capturedNeedsMirror = false;
       _mirrorFuture = null;
-      if (clearOutgoing) {
-        _outgoingImageBytes = null;
-      }
       _caption = '';
       _statusMessage = null;
     });
@@ -489,7 +820,9 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
     }
     _syncScreenSecurity();
 
-    _setLocketOpen(true, forceRerun: rerunAnimation);
+    if (rerunBladeShake) {
+      unawaited(_runBladeShake());
+    }
     await _initCamera(preferred: _cameraView);
   }
 
@@ -633,23 +966,9 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
       setState(() => _hideCanvasForShut = true);
       unawaited(_shutterContractController.forward(from: 0));
       _shutterSoundArmed = true;
-      if (_isOpen) {
-        _setLocketOpen(false);
-      }
 
       final isFront = _cameraView == FlickCameraView.front;
-      final shutContactWait = Future<void>.delayed(
-        const Duration(milliseconds: 250),
-        () {
-          if (!mounted) return;
-          unawaited(_shutterContractController.reverse());
-          if (_shutterSoundArmed) {
-            _shutterSoundArmed = false;
-            unawaited(SystemSound.play(SystemSoundType.click));
-            unawaited(HapticFeedback.mediumImpact());
-          }
-        },
-      );
+      final snapshotFuture = _runSnapshot();
       final snapReopenWait =
           Future<void>.delayed(const Duration(milliseconds: 583));
       final rawFuture = controller.takePicture().then((f) async {
@@ -658,7 +977,6 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
       });
       final results = await Future.wait<dynamic>([
         rawFuture,
-        shutContactWait,
         snapReopenWait,
       ]);
       final rawBytes = results[0] as Uint8List;
@@ -677,6 +995,7 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
         _statusMessage = null;
       });
       _syncFlashEffects();
+      await snapshotFuture;
     } catch (_) {
       unawaited(_shutterContractController.reverse());
       if (mounted) {
@@ -692,10 +1011,29 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
 
   Future<void> _discardCapturedFlick() async {
     if (_uploading || _busyTransition || _mode != _FlicksMode.preview) return;
-    if (mounted) {
-      setState(() => _uploading = false);
+    _busyTransition = true;
+    try {
+      final bytes = _capturedBytes;
+      final needsMirror = _capturedNeedsMirror;
+      if (mounted) {
+        setState(() => _uploading = false);
+      }
+      if (bytes != null) {
+        await _prepareGenieExit(
+          bytes,
+          _GenieDirection.downLeft,
+          mirror: needsMirror,
+        );
+      }
+      await Future.wait([
+        if (_genieActive) _runGenieWarp(),
+        _enterCameraMode(clearOutgoing: false),
+      ]);
+      if (!mounted) return;
+      setState(_clearGenieState);
+    } finally {
+      _busyTransition = false;
     }
-    await _enterCameraMode(rerunAnimation: true);
   }
 
   Future<void> _handleSystemBack() async {
@@ -713,14 +1051,17 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
           ? _imageCache[_flicks[_currentIndex].id]
           : null;
       try {
-        setState(() => _outgoingImageBytes = outgoingBytes);
-        await Future.wait([
-          if (outgoingBytes != null) _slideOutController.forward(from: 0),
-          _enterCameraMode(clearOutgoing: false),
-        ]);
-        if (!mounted) return;
-        _slideOutController.reset();
-        setState(() => _outgoingImageBytes = null);
+        if (outgoingBytes != null) {
+          await _prepareGenieExit(outgoingBytes, _GenieDirection.upCenter);
+          await Future.wait([
+            if (_genieActive) _runGenieWarp(),
+            _enterCameraMode(rerunBladeShake: true, clearOutgoing: false),
+          ]);
+          if (!mounted) return;
+          setState(_clearGenieState);
+        } else {
+          await _enterCameraMode(rerunBladeShake: true, clearOutgoing: false);
+        }
       } finally {
         _busyTransition = false;
       }
@@ -786,17 +1127,14 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
         ),
       );
     }
-    setState(() {
-      _uploading = false;
-      _outgoingImageBytes = bytes;
-    });
+    await _prepareGenieExit(bytes, _GenieDirection.downCenter);
     await Future.wait([
-      _slideOutController.forward(from: 0),
-      _enterCameraMode(rerunAnimation: true, clearOutgoing: false),
+      if (_genieActive) _runGenieWarp(),
+      _enterCameraMode(rerunBladeShake: true, clearOutgoing: false),
     ]);
     if (!mounted) return;
     _slideOutController.reset();
-    setState(() => _outgoingImageBytes = null);
+    setState(_clearGenieState);
   }
 
   Future<void> _openCaptionEditor() async {
@@ -1116,6 +1454,8 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
                                         isScreenFlash: isScreenFlash,
                                         shutterContract:
                                             _shutterContractController,
+                                        deleteButtonKey: _deleteButtonKey,
+                                        uploadButtonKey: _uploadButtonKey,
                                         onToggleFlash: _toggleFlash,
                                         onCapture: _capturePhoto,
                                         onSwitchCamera: _toggleCamera,
@@ -1134,6 +1474,26 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
                   ],
                 ),
               ),
+              if (_genieActive &&
+                  _genieSourceImage != null &&
+                  _genieStageRect != null &&
+                  _genieTargetPoint != null)
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: AnimatedBuilder(
+                      animation: _genieController,
+                      builder: (context, _) => CustomPaint(
+                        painter: _GenieWarpPainter(
+                          image: _genieSourceImage!,
+                          progress: _genieController.value,
+                          direction: _genieDirection!,
+                          stageRect: _genieStageRect!,
+                          targetPoint: _genieTargetPoint!,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
             ],
           ),
         ),
@@ -1141,15 +1501,22 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
     );
   }
 
-  Widget _buildLocketStage(
-    FlickItem? currentFlick, {
-    required bool hideOverlayChrome,
-  }) {
+  Size _stageSize() {
     final media = MediaQuery.sizeOf(context);
     final stageWidth = math
         .min(media.width * 0.94, (media.height * 0.60) / 1.24)
         .clamp(300.0, 440.0);
     final stageHeight = stageWidth * 1.24;
+    return Size(stageWidth, stageHeight);
+  }
+
+  Widget _buildLocketStage(
+    FlickItem? currentFlick, {
+    required bool hideOverlayChrome,
+  }) {
+    final stageSize = _stageSize();
+    final stageWidth = stageSize.width;
+    final stageHeight = stageSize.height;
     final activeCaption = _mode == _FlicksMode.preview
         ? (_caption.isNotEmpty ? _caption : 'TAP TO ADD CAPTION')
         : (currentFlick?.caption?.trim().toUpperCase() ?? '');
@@ -1181,7 +1548,6 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
                 ),
               ),
             ),
-          if (_mode != _FlicksMode.loading)
             SizedBox(
               key: ValueKey('rive_stage_$_riveGeneration'),
               width: stageWidth,
@@ -1194,12 +1560,16 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
                   child: RiveWidgetBuilder(
                     key: ValueKey(_riveGeneration),
                     fileLoader: _fileLoader,
-                    artboardSelector: const ArtboardNamed('FlickBoard'),
-                    stateMachineSelector:
-                        const StateMachineNamed('FlickStateMachine'),
+                    controller: (file) => _FlickBladesController(
+                      file,
+                      onShutterContact: _onShutterContact,
+                    ),
                     onLoaded: _onRiveLoaded,
                     onFailed: (error, _) {
                       debugPrint('Flicks: Rive failed to load ($error)');
+                      if (!_initialShakeCompleter.isCompleted) {
+                        _initialShakeCompleter.complete();
+                      }
                     },
                     builder: (context, state) => switch (state) {
                       RiveLoaded(:final controller) => RiveWidget(
@@ -1357,37 +1727,10 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
               child: inner,
             ),
           ),
-          if (_outgoingImageBytes != null)
-            IgnorePointer(
-              child: AnimatedBuilder(
-                animation: _slideOutController,
-                builder: (context, child) {
-                  final t = Curves.easeInOutCubic.transform(
-                    _slideOutController.value,
-                  );
-                  final fade = (1.0 - ((t - 0.35) / 0.65).clamp(0.0, 1.0));
-                  return FractionalTranslation(
-                    translation: Offset(0.0, -1.05 * t),
-                    child: Opacity(
-                      opacity: fade,
-                      child: child,
-                    ),
-                  );
-                },
-                child: Image.memory(
-                  _outgoingImageBytes!,
-                  fit: BoxFit.cover,
-                  gaplessPlayback: true,
-                  width: double.infinity,
-                  height: double.infinity,
-                ),
-              ),
-            ),
         ],
       ),
     );
   }
-
 }
 
 class _CurvedCaptionPainter extends CustomPainter {
@@ -1541,6 +1884,8 @@ class _FlicksActionRow extends StatelessWidget {
     required this.uploading,
     required this.isScreenFlash,
     required this.shutterContract,
+    required this.deleteButtonKey,
+    required this.uploadButtonKey,
     required this.onToggleFlash,
     required this.onCapture,
     required this.onSwitchCamera,
@@ -1553,6 +1898,8 @@ class _FlicksActionRow extends StatelessWidget {
   final bool uploading;
   final bool isScreenFlash;
   final Animation<double> shutterContract;
+  final GlobalKey deleteButtonKey;
+  final GlobalKey uploadButtonKey;
   final VoidCallback onToggleFlash;
   final VoidCallback onCapture;
   final VoidCallback onSwitchCamera;
@@ -1588,6 +1935,7 @@ class _FlicksActionRow extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
         _ActionRowSideButton(
+          key: isPreview ? deleteButtonKey : null,
           icon: isPreview
               ? HugeIcons.strokeRoundedDelete02
               : (flashOn
@@ -1601,6 +1949,7 @@ class _FlicksActionRow extends StatelessWidget {
         const SizedBox(width: 28),
         if (isPreview)
           SizedBox(
+            key: uploadButtonKey,
             width: 78,
             height: 78,
             child: Center(
@@ -1691,6 +2040,7 @@ class _FlicksActionRow extends StatelessWidget {
 
 class _ActionRowSideButton extends StatelessWidget {
   const _ActionRowSideButton({
+    super.key,
     required this.icon,
     required this.bgColor,
     required this.iconColor,

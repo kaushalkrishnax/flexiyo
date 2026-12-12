@@ -599,6 +599,38 @@ flicksRouter.post(
   },
 );
 
+flicksRouter.patch(
+  '/flicks/:id',
+  (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
+  async (request: IRequest, env: Env): Promise<Response> => {
+    const authReq = request as unknown as AuthenticatedRequest;
+    const profileId = authReq.profileId;
+    const { id: flickId } = request.params as { id: string };
+    const body = (await request.json().catch(() => ({}))) as { caption?: unknown };
+    const rawCaption = typeof body.caption === 'string' ? body.caption.trim() : '';
+    const caption = rawCaption.length > 0 ? rawCaption.slice(0, 60) : null;
+    const db = getSqlDb(env, request as unknown as Request);
+
+    const flick = await db
+      .prepare('SELECT id, profile_id FROM flicks WHERE id = ?')
+      .bind(flickId)
+      .first<Pick<FlickRow, 'id' | 'profile_id'>>();
+    if (!flick) {
+      return jsonResponse({ error: 'Flick not found' }, 404);
+    }
+    if (flick.profile_id !== profileId) {
+      return jsonResponse({ error: 'Forbidden' }, 403);
+    }
+
+    await db
+      .prepare('UPDATE flicks SET caption = ? WHERE id = ?')
+      .bind(caption, flickId)
+      .run();
+
+    return jsonResponse({ ok: true, caption });
+  },
+);
+
 flicksRouter.delete(
   '/flicks/:id',
   (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),

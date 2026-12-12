@@ -103,6 +103,27 @@ class FlickItem {
   String get displayName =>
       (name != null && name!.trim().isNotEmpty) ? name!.trim() : username;
 
+  FlickItem copyWith({
+    String? caption,
+    bool clearCaption = false,
+  }) {
+    return FlickItem(
+      id: id,
+      profileId: profileId,
+      username: username,
+      cameraView: cameraView,
+      viewPolicy: viewPolicy,
+      flickUrl: flickUrl,
+      createdAt: createdAt,
+      name: name,
+      avatarUrl: avatarUrl,
+      viewedTimes: viewedTimes,
+      caption: clearCaption ? null : (caption ?? this.caption),
+      topReaction: topReaction,
+      reactions: reactions,
+    );
+  }
+
   factory FlickItem.fromJson(Map<String, dynamic> json) {
     final topRaw = json['topReaction'];
     final reactionsRaw = json['reactions'];

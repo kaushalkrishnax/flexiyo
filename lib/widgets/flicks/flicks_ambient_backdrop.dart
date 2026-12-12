@@ -53,21 +53,21 @@ class FlicksBackdropPalette {
     if (brightness == Brightness.dark) {
       return const FlicksBackdropPalette(
         base: Color(0xFF000000),
-        pinkBand: Color(0xFF4B1236),
-        blueBand: Color(0xFF102A54),
-        pinkGlowOrb: Color(0xFF9E1F6B),
-        blueGlowOrb: Color(0xFF1D5BB8),
-        pinkRippleHighlight: Color(0xFFD63B97),
-        blueRippleHighlight: Color(0xFF3E89F0),
+        pinkBand: Color(0xFF320D24),
+        blueBand: Color(0xFF0C1E3B),
+        pinkGlowOrb: Color(0xFF6B1549),
+        blueGlowOrb: Color(0xFF143F80),
+        pinkRippleHighlight: Color(0xFFC23288),
+        blueRippleHighlight: Color(0xFF3378DB),
         troughColor: Color(0xFF020408),
       );
     }
     return const FlicksBackdropPalette(
       base: Color(0xFFFFFFFF),
-      pinkBand: Color(0xFFFAD7EA),
-      blueBand: Color(0xFFD5E6FD),
-      pinkGlowOrb: Color(0xFFF494C8),
-      blueGlowOrb: Color(0xFF88B8FA),
+      pinkBand: Color(0xFFFCE3F0),
+      blueBand: Color(0xFFE1EEFE),
+      pinkGlowOrb: Color(0xFFF6B2D6),
+      blueGlowOrb: Color(0xFFA5CAFA),
       pinkRippleHighlight: Color(0xFFEA6BB2),
       blueRippleHighlight: Color(0xFF60A3F8),
       troughColor: Color(0xFFFFFFFF),
@@ -353,8 +353,8 @@ class _FlicksAmbientBackdropPainter extends CustomPainter {
     // frosted-glass depth once smoothed by BackdropFilter.
     final visibility = 1.0 - press;
     final lobeSigma = rSq * 0.42;
-    final pinkLobeAlpha = (isDark ? 0.46 : 0.48) * visibility;
-    final blueLobeAlpha = (isDark ? 0.44 : 0.48) * visibility;
+    final pinkLobeAlpha = (isDark ? 0.24 : 0.26) * visibility;
+    final blueLobeAlpha = (isDark ? 0.22 : 0.26) * visibility;
 
     void drawGlowLobe(Offset offset, double radius, Color color, double alpha) {
       if (alpha <= 0.004) return;
@@ -393,7 +393,7 @@ class _FlicksAmbientBackdropPainter extends CustomPainter {
     );
 
     // Translucent frosted-glass halo framing the squircle perimeter.
-    final haloAlpha = (isDark ? 0.24 : 0.30) * visibility;
+    final haloAlpha = (isDark ? 0.12 : 0.15) * visibility;
     if (haloAlpha > 0.004) {
       canvas.drawCircle(
         center,

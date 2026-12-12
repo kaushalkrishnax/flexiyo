@@ -119,6 +119,7 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
   double? _squircleRadius;
 
   late final AnimationController _slideOutController;
+  late final AnimationController _openRevealController;
   late final AnimationController _longPressController;
   late final AnimationController _shutterContractController;
   late final FlicksRippleController _rippleController;
@@ -133,6 +134,11 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
     _slideOutController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 300),
+    );
+    // Matches the 15-frame (~250ms at 60fps) openlocket animation on start/restart.
+    _openRevealController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 250),
     );
     _longPressController = AnimationController(
       vsync: this,
@@ -154,6 +160,7 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
     _fileLoader.dispose();
     _cameraController?.dispose();
     _slideOutController.dispose();
+    _openRevealController.dispose();
     _longPressController.dispose();
     _shutterContractController.dispose();
     _rippleController.dispose();
@@ -220,6 +227,9 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
     // ignore: deprecated_member_use
     _shakeTrigger = controller.stateMachine.trigger('shake');
     controller.stateMachine.addEventListener(_onRiveEvent);
+    if (_isOpen) {
+      unawaited(_openRevealController.forward(from: 0));
+    }
   }
 
   void _onRiveEvent(Event event) {
@@ -232,6 +242,7 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
 
   void _setLocketOpen(bool open, {bool forceRerun = false}) {
     if (open && (_stateMachineExited || forceRerun)) {
+      _openRevealController.value = 0.0;
       setState(() {
         _stateMachineExited = false;
         _riveGeneration++;
@@ -1087,11 +1098,17 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
         children: [
           if (_mode != _FlicksMode.loading)
             Positioned.fill(
-              child: AnimatedOpacity(
-                opacity: _hideCanvasForShut ? 0.0 : 1.0,
-                duration: shutFadeDuration,
-                curve: Curves.easeOutCubic,
-                child: _buildApertureContent(currentFlick),
+              child: FadeTransition(
+                opacity: CurvedAnimation(
+                  parent: _openRevealController,
+                  curve: Curves.easeOutCubic,
+                ),
+                child: AnimatedOpacity(
+                  opacity: _hideCanvasForShut ? 0.0 : 1.0,
+                  duration: shutFadeDuration,
+                  curve: Curves.easeOutCubic,
+                  child: _buildApertureContent(currentFlick),
+                ),
               ),
             ),
           if (_mode != _FlicksMode.loading)

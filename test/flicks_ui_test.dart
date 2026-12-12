@@ -70,10 +70,10 @@ void main() {
       expect(dark.sampleBandColor(1.26), dark.pinkBand);
       expect(dark.sampleBandColor(1.88), dark.blueBand);
       expect(dark.sampleBandColor(1.26, longPressProgress: 1.0), const Color(0xFF000000));
-      expect(dark.pinkBand.computeLuminance(), greaterThan(0.02));
-      expect(dark.pinkBand.computeLuminance(), lessThan(0.15));
-      expect(dark.blueBand.computeLuminance(), greaterThan(0.015));
-      expect(dark.blueBand.computeLuminance(), lessThan(0.15));
+      expect(dark.pinkBand.computeLuminance(), greaterThan(0.008));
+      expect(dark.pinkBand.computeLuminance(), lessThan(0.08));
+      expect(dark.blueBand.computeLuminance(), greaterThan(0.008));
+      expect(dark.blueBand.computeLuminance(), lessThan(0.08));
 
       final light = FlicksBackdropPalette.forBrightness(Brightness.light);
       expect(light.sampleBandColor(0.5), const Color(0xFFFFFFFF));
@@ -81,8 +81,8 @@ void main() {
       expect(light.sampleBandColor(1.26), light.pinkBand);
       expect(light.sampleBandColor(1.88), light.blueBand);
       expect(light.sampleBandColor(1.26, longPressProgress: 1.0), const Color(0xFFFFFFFF));
-      expect(light.pinkBand.computeLuminance(), greaterThan(0.70));
-      expect(light.blueBand.computeLuminance(), greaterThan(0.70));
+      expect(light.pinkBand.computeLuminance(), greaterThan(0.75));
+      expect(light.blueBand.computeLuminance(), greaterThan(0.75));
     });
 
     testWidgets('renders glass BackdropFilter and animates water-ripple controller', (tester) async {

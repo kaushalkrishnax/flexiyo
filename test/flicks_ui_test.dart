@@ -16,13 +16,39 @@ void main() {
       expect(pathBounds.bottom, closeTo(bounds.bottom, 0.5));
       expect(pathBounds.width, closeTo(bounds.width, 1.0));
 
+      expect(
+        path.contains(Offset(size.width * 0.33, size.width * 0.21)),
+        isFalse,
+      );
+      expect(
+        path.contains(Offset(size.width * 0.33, size.width * 0.29)),
+        isTrue,
+      );
+      expect(
+        path.contains(Offset(size.width * 0.52, size.width * 0.20)),
+        isFalse,
+      );
+      expect(
+        path.contains(Offset(size.width * 0.52, size.width * 0.26)),
+        isTrue,
+      );
+
+      final metric = path.computeMetrics().single;
+      final startTangent = metric.getTangentForOffset(0)!;
+      final endTangent = metric.getTangentForOffset(metric.length - 0.01)!;
+      expect(startTangent.vector.dx, greaterThan(0.9));
+      expect(endTangent.vector.dx, greaterThan(0.9));
+      expect(startTangent.vector.dy.abs(), lessThan(0.1));
+      expect(endTangent.vector.dy.abs(), lessThan(0.1));
+
       final centerX = bounds.center.dx;
       final centerY = bounds.center.dy;
       final halfW = bounds.width * 0.5;
       final halfH = bounds.height * 0.5;
 
       // Top center has the Rive blade cutout, while bottom half stays symmetric.
-      expect(path.contains(Offset(centerX, size.width * 0.28)), isFalse);
+      expect(path.contains(Offset(centerX, size.width * 0.20)), isFalse);
+      expect(path.contains(Offset(centerX, size.width * 0.32)), isTrue);
       for (final fx in [0.15, 0.45, 0.72, 0.88]) {
         for (final fy in [0.15, 0.45, 0.72]) {
           final dx = halfW * fx;
@@ -50,6 +76,16 @@ void main() {
         bounds.center.dx - start.position.dx,
         closeTo(end.position.dx - bounds.center.dx, 0.5),
       );
+      expect(captionPath.getBounds().bottom, lessThan(size.height));
+    });
+
+    test('detail caption track stays inside its single-flick hit area', () {
+      const size = Size(400, 460);
+      final captionPath = buildFlickBottomCaptionPath(
+        size,
+        offsetFraction: -0.015,
+      );
+
       expect(captionPath.getBounds().bottom, lessThan(size.height));
     });
   });

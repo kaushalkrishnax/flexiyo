@@ -31,8 +31,7 @@ class LocalFlickStore {
   }
 
   static void remove(String flickId) {
-    entries.value =
-        entries.value.where((e) => e.item.id != flickId).toList();
+    entries.value = entries.value.where((e) => e.item.id != flickId).toList();
   }
 
   static void updateCaption(String flickId, String? caption) {
@@ -55,6 +54,7 @@ class LocalFlickStore {
 }
 
 const double _kFlickSquircleExponent = 4.6;
+const double _kFlickArtboardSize = 1200;
 
 Rect flickSquircleBounds(Size size) {
   final w = size.width;
@@ -84,7 +84,7 @@ Offset _superellipsePoint(
 
 Path buildFlickAperturePath(Size size) {
   final w = size.width;
-  double ry(double f) => f * w;
+  double rive(double coordinate) => coordinate / _kFlickArtboardSize * w;
   final bounds = flickSquircleBounds(size);
   final cx = bounds.center.dx;
   final cy = bounds.center.dy;
@@ -92,50 +92,40 @@ Path buildFlickAperturePath(Size size) {
   final b = bounds.height * 0.5;
 
   final path = Path();
-  // Top blade cutout derived from FlickBoard blade geometry at resting pose.
-  path.moveTo(w * 0.4854, ry(0.1743));
+  path.moveTo(rive(154.547), rive(448.132));
   path.cubicTo(
-    w * 0.4876,
-    ry(0.1799),
-    w * 0.4906,
-    ry(0.1854),
-    w * 0.4942,
-    ry(0.1908),
+    rive(202.544),
+    rive(447.018),
+    rive(235.323),
+    rive(418.547),
+    rive(251.104),
+    rive(367.803),
   );
   path.cubicTo(
-    w * 0.5193,
-    ry(0.2281),
-    w * 0.5589,
-    ry(0.2411),
-    w * 0.6065,
-    ry(0.2220),
+    rive(270.442),
+    rive(306.893),
+    rive(318.632),
+    rive(264.731),
+    rive(396.381),
+    rive(257.301),
   );
   path.cubicTo(
-    w * 0.6877,
-    ry(0.1897),
-    w * 0.7831,
-    ry(0.2186),
-    w * 0.8360,
-    ry(0.2914),
+    rive(460.000),
+    rive(251.221),
+    rive(590.000),
+    rive(266.447),
+    rive(650.000),
+    rive(276.478),
   );
   path.cubicTo(
-    w * 0.8813,
-    ry(0.3533),
-    w * 0.9066,
-    ry(0.4332),
-    w * 0.9137,
-    ry(0.5116),
-  );
-  path.cubicTo(
-    w * 0.9460,
-    ry(0.5620),
-    bounds.right,
-    ry(0.6180),
+    rive(890.698),
+    rive(316.716),
+    rive(1156.800),
+    rive(440.778),
     bounds.right,
     cy,
   );
 
-  // Smooth superellipse bottom half from right tangent to left tangent.
   const bottomSteps = 64;
   const thetaStart = 0.0;
   const thetaEnd = math.pi;
@@ -147,43 +137,11 @@ Path buildFlickAperturePath(Size size) {
 
   path.cubicTo(
     bounds.left,
-    ry(0.5400),
-    w * 0.0362,
-    ry(0.4300),
-    w * 0.0368,
-    ry(0.3657),
-  );
-  path.cubicTo(
-    w * 0.0712,
-    ry(0.4342),
-    w * 0.1446,
-    ry(0.4661),
-    w * 0.2084,
-    ry(0.4333),
-  );
-  path.cubicTo(
-    w * 0.2441,
-    ry(0.4153),
-    w * 0.2587,
-    ry(0.3822),
-    w * 0.2524,
-    ry(0.3383),
-  );
-  path.cubicTo(
-    w * 0.2453,
-    ry(0.2856),
-    w * 0.2665,
-    ry(0.2366),
-    w * 0.3224,
-    ry(0.2033),
-  );
-  path.cubicTo(
-    w * 0.3701,
-    ry(0.1760),
-    w * 0.4325,
-    ry(0.1665),
-    w * 0.4853,
-    ry(0.1744),
+    cy - w * 0.16,
+    rive(106.550),
+    rive(449.246),
+    rive(154.547),
+    rive(448.132),
   );
   path.close();
   return path;

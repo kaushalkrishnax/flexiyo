@@ -14,6 +14,7 @@ import 'package:hugeicons/hugeicons.dart';
 import 'package:share_plus/share_plus.dart';
 
 const double _kSelectionBadgeSize = 24;
+const double _kDetailCaptionOffsetFraction = -0.015;
 
 class YourFlicksScreen extends ConsumerStatefulWidget {
   const YourFlicksScreen({super.key});
@@ -1047,6 +1048,35 @@ class _YourFlickDetailScreenState
     }
   }
 
+  Future<void> _openDetailActionsMenu(BuildContext anchorContext) async {
+    final selected = await showFlexiyoContextMenu(
+      context: anchorContext,
+      anchor: FlexiyoContextMenuAnchor.fromContext(anchorContext),
+      align: FlexiyoContextMenuAlign.right,
+      items: const [
+        FlexiyoContextMenuItem(
+          id: 'save_photo',
+          label: 'Save Photo',
+          icon: HugeIcons.strokeRoundedDownload01,
+        ),
+        FlexiyoContextMenuItem(
+          id: 'delete',
+          label: 'Delete',
+          icon: HugeIcons.strokeRoundedDelete01,
+          destructive: true,
+        ),
+      ],
+    );
+    if (!mounted || selected == null) return;
+
+    switch (selected) {
+      case 'save_photo':
+        await _savePhoto();
+      case 'delete':
+        await _confirmDeleteFlick();
+    }
+  }
+
   Future<void> _editCaption() async {
     if (_deleting) return;
     final controller = TextEditingController(text: _caption);
@@ -1166,6 +1196,28 @@ class _YourFlickDetailScreenState
         debugPrint('YourFlicks: caption update failed ($e)');
       }
     }
+  }
+
+  bool _isCaptionTap(Size size, Offset position) {
+    final metrics = buildFlickBottomCaptionPath(
+      size,
+      offsetFraction: _kDetailCaptionOffsetFraction,
+    ).computeMetrics();
+    if (metrics.isEmpty) return false;
+    final metric = metrics.first;
+    final tolerance = size.width * 0.05;
+    const samples = 96;
+
+    for (var i = 0; i <= samples; i++) {
+      final tangent = metric.getTangentForOffset(
+        metric.length * i / samples,
+      );
+      if (tangent != null &&
+          (tangent.position - position).distance <= tolerance) {
+        return true;
+      }
+    }
+    return false;
   }
 
   Future<void> _confirmDeleteFlick() async {
@@ -1313,37 +1365,27 @@ class _YourFlickDetailScreenState
                     ),
                     Align(
                       alignment: Alignment.centerRight,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          IconButton(
-                            tooltip: 'Save Photo',
-                            onPressed: _deleting ? null : _savePhoto,
-                            icon: HugeIcon(
-                              icon: HugeIcons.strokeRoundedDownload01,
-                              color: colorScheme.onSurface,
-                              size: 24,
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: 'Delete',
-                            onPressed: _deleting ? null : _confirmDeleteFlick,
-                            icon: _deleting
-                                ? SizedBox(
-                                    width: 20,
-                                    height: 20,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2.2,
-                                      color: colorScheme.error,
-                                    ),
-                                  )
-                                : HugeIcon(
-                                    icon: HugeIcons.strokeRoundedDelete01,
+                      child: Builder(
+                        builder: (buttonContext) => IconButton(
+                          tooltip: 'More options',
+                          onPressed: _deleting
+                              ? null
+                              : () => _openDetailActionsMenu(buttonContext),
+                          icon: _deleting
+                              ? SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2.2,
                                     color: colorScheme.error,
-                                    size: 26,
                                   ),
-                          ),
-                        ],
+                                )
+                              : HugeIcon(
+                                  icon: HugeIcons.strokeRoundedMenuTwoLine,
+                                  color: colorScheme.onSurface,
+                                  size: 26,
+                                ),
+                        ),
                       ),
                     ),
                   ],
@@ -1392,49 +1434,34 @@ class _YourFlickDetailScreenState
                                 ),
                               ),
                               Positioned.fill(
-                                child: IgnorePointer(
-                                  child: CustomPaint(
-                                    painter: _DetailCurvedCaptionPainter(
-                                      text: _caption.isNotEmpty
-                                          ? _caption
-                                          : 'TAP TO ADD CAPTION',
-                                      isHint: _caption.isEmpty,
-                                      textColor: colorScheme.onSurface,
-                                      isDark: theme.brightness == Brightness.dark,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      GestureDetector(
-                        onTap: _editCaption,
-                        behavior: HitTestBehavior.opaque,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 6,
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              HugeIcon(
-                                icon: HugeIcons.strokeRoundedEdit03,
-                                color: colorScheme.onSurfaceVariant,
-                                size: 15,
-                              ),
-                              const SizedBox(width: 6),
-                              Text(
-                                _caption.isNotEmpty
-                                    ? 'Edit caption'
-                                    : 'Add caption',
-                                style: TextStyle(
-                                  color: colorScheme.onSurfaceVariant,
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w600,
+                                child: LayoutBuilder(
+                                  builder: (context, constraints) {
+                                    final captionSize = Size(
+                                      constraints.maxWidth,
+                                      constraints.maxHeight,
+                                    );
+                                    return GestureDetector(
+                                      onTapUp: (details) {
+                                        if (_isCaptionTap(
+                                          captionSize,
+                                          details.localPosition,
+                                        )) {
+                                          unawaited(_editCaption());
+                                        }
+                                      },
+                                      behavior: HitTestBehavior.translucent,
+                                      child: CustomPaint(
+                                        painter: _DetailCurvedCaptionPainter(
+                                          text: _caption.isNotEmpty
+                                              ? _caption
+                                              : 'TAP TO ADD CAPTION',
+                                          isHint: _caption.isEmpty,
+                                          textColor: colorScheme.onSurface,
+                                          isDark: theme.brightness == Brightness.dark,
+                                        ),
+                                      ),
+                                    );
+                                  },
                                 ),
                               ),
                             ],
@@ -1571,7 +1598,10 @@ class _DetailCurvedCaptionPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (text.isEmpty) return;
-    final arc = buildFlickBottomCaptionPath(size);
+    final arc = buildFlickBottomCaptionPath(
+      size,
+      offsetFraction: _kDetailCaptionOffsetFraction,
+    );
     final metrics = arc.computeMetrics().toList();
     if (metrics.isEmpty) return;
     final metric = metrics.first;

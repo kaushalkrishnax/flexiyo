@@ -760,7 +760,7 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
         Offset(stageRect.center.dx, stageRect.top + stageSize.width * 0.24),
       _GenieDirection.downCenter =>
         _centerInBackdrop(_uploadButtonKey) ??
-            Offset(stageRect.center.dx, stageRect.bottom + 90),
+          Offset(stageRect.center.dx, stageRect.bottom + 90),
       _GenieDirection.downLeft =>
         _centerInBackdrop(_deleteButtonKey) ??
             Offset(stageRect.left + stageSize.width * 0.22, stageRect.bottom + 90),
@@ -1279,7 +1279,6 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
 
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final isDark = theme.brightness == Brightness.dark;
     final currentFlick =
         _mode == _FlicksMode.browsing && _currentIndex < _flicks.length
             ? _flicks[_currentIndex]
@@ -1351,7 +1350,9 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
                               _TopChromeButton(
                                 icon: HugeIcons.strokeRoundedCancel01,
                                 tooltip: 'Close',
-                                onLightBackdrop: !isDark && !isScreenFlash,
+                                iconColor: isScreenFlash
+                                    ? Colors.black
+                                    : colorScheme.onSurface,
                                 onTap: () => Navigator.of(context).pop(),
                               ),
                               Text(
@@ -1368,7 +1369,9 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
                               _TopChromeButton(
                                 icon: HugeIcons.strokeRoundedDashboardSquare01,
                                 tooltip: 'Your Flicks',
-                                onLightBackdrop: !isDark && !isScreenFlash,
+                                iconColor: isScreenFlash
+                                    ? Colors.black
+                                    : colorScheme.onSurface,
                                 onTap: _openYourFlicks,
                               ),
                             ],
@@ -1548,40 +1551,40 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
                 ),
               ),
             ),
-            SizedBox(
-              key: ValueKey('rive_stage_$_riveGeneration'),
-              width: stageWidth,
-              height: stageWidth,
-              child: IgnorePointer(
-                child: AnimatedOpacity(
-                  opacity: hideOverlayChrome ? 0.0 : 1.0,
-                  duration: const Duration(milliseconds: 180),
-                  curve: Curves.easeOutCubic,
-                  child: RiveWidgetBuilder(
-                    key: ValueKey(_riveGeneration),
-                    fileLoader: _fileLoader,
-                    controller: (file) => _FlickBladesController(
-                      file,
-                      onShutterContact: _onShutterContact,
-                    ),
-                    onLoaded: _onRiveLoaded,
-                    onFailed: (error, _) {
-                      debugPrint('Flicks: Rive failed to load ($error)');
-                      if (!_initialShakeCompleter.isCompleted) {
-                        _initialShakeCompleter.complete();
-                      }
-                    },
-                    builder: (context, state) => switch (state) {
-                      RiveLoaded(:final controller) => RiveWidget(
-                          controller: controller,
-                          fit: Fit.contain,
-                        ),
-                      _ => const SizedBox.shrink(),
-                    },
+          SizedBox(
+            key: ValueKey('rive_stage_$_riveGeneration'),
+            width: stageWidth,
+            height: stageWidth,
+            child: IgnorePointer(
+              child: AnimatedOpacity(
+                opacity: hideOverlayChrome ? 0.0 : 1.0,
+                duration: const Duration(milliseconds: 180),
+                curve: Curves.easeOutCubic,
+                child: RiveWidgetBuilder(
+                  key: ValueKey(_riveGeneration),
+                  fileLoader: _fileLoader,
+                  controller: (file) => _FlickBladesController(
+                    file,
+                    onShutterContact: _onShutterContact,
                   ),
+                  onLoaded: _onRiveLoaded,
+                  onFailed: (error, _) {
+                    debugPrint('Flicks: Rive failed to load ($error)');
+                    if (!_initialShakeCompleter.isCompleted) {
+                      _initialShakeCompleter.complete();
+                    }
+                  },
+                  builder: (context, state) => switch (state) {
+                    RiveLoaded(:final controller) => RiveWidget(
+                        controller: controller,
+                        fit: Fit.contain,
+                      ),
+                    _ => const SizedBox.shrink(),
+                  },
                 ),
               ),
             ),
+          ),
           if (showCaption)
             Positioned.fill(
               child: IgnorePointer(
@@ -1845,22 +1848,19 @@ class _TopChromeButton extends StatelessWidget {
   const _TopChromeButton({
     required this.icon,
     required this.tooltip,
+    required this.iconColor,
     required this.onTap,
-    this.onLightBackdrop = false,
   });
 
   final List<List<dynamic>> icon;
   final String tooltip;
+  final Color iconColor;
   final VoidCallback onTap;
-  final bool onLightBackdrop;
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
     return Material(
-      color: onLightBackdrop
-          ? colorScheme.surfaceContainerHighest.withValues(alpha: 0.85)
-          : Colors.black.withValues(alpha: 0.36),
+      color: Colors.transparent,
       shape: const CircleBorder(),
       child: IconButton(
         tooltip: tooltip,
@@ -1869,7 +1869,7 @@ class _TopChromeButton extends StatelessWidget {
         constraints: const BoxConstraints.tightFor(width: 48, height: 48),
         icon: HugeIcon(
           icon: icon,
-          color: onLightBackdrop ? colorScheme.onSurface : Colors.white,
+          color: iconColor,
           size: 28,
         ),
       ),
@@ -1934,104 +1934,104 @@ class _FlicksActionRow extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-        _ActionRowSideButton(
-          key: isPreview ? deleteButtonKey : null,
-          icon: isPreview
-              ? HugeIcons.strokeRoundedDelete02
-              : (flashOn
-                  ? HugeIcons.strokeRoundedFlash
-                  : HugeIcons.strokeRoundedFlashOff),
-          bgColor: sideBg,
-          iconColor: isPreview ? const Color(0xFFEF4444) : sideFg,
+          _ActionRowSideButton(
+            key: isPreview ? deleteButtonKey : null,
+            icon: isPreview
+                ? HugeIcons.strokeRoundedDelete02
+                : (flashOn
+                    ? HugeIcons.strokeRoundedFlash
+                    : HugeIcons.strokeRoundedFlashOff),
+            bgColor: sideBg,
+            iconColor: isPreview ? const Color(0xFFEF4444) : sideFg,
           tooltip: isPreview ? 'Discard' : (flashOn ? 'Flash on' : 'Flash off'),
-          onTap: isPreview ? onDiscard : onToggleFlash,
-        ),
-        const SizedBox(width: 28),
-        if (isPreview)
-          SizedBox(
-            key: uploadButtonKey,
-            width: 78,
-            height: 78,
-            child: Center(
-              child: Material(
-                color: shutterColor,
-                shape: const CircleBorder(),
-                child: InkWell(
-                  onTap: uploading ? null : onUpload,
-                  customBorder: const CircleBorder(),
-                  child: SizedBox(
-                    width: 72,
-                    height: 72,
-                    child: Center(
-                      child: uploading
-                          ? SizedBox(
-                              width: 26,
-                              height: 26,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2.6,
+            onTap: isPreview ? onDiscard : onToggleFlash,
+          ),
+          const SizedBox(width: 28),
+          if (isPreview)
+            SizedBox(
+              key: uploadButtonKey,
+              width: 78,
+              height: 78,
+              child: Center(
+                child: Material(
+                  color: shutterColor,
+                  shape: const CircleBorder(),
+                  child: InkWell(
+                    onTap: uploading ? null : onUpload,
+                    customBorder: const CircleBorder(),
+                    child: SizedBox(
+                      width: 72,
+                      height: 72,
+                      child: Center(
+                        child: uploading
+                            ? SizedBox(
+                                width: 26,
+                                height: 26,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2.6,
+                                  color: uploadIconColor,
+                                ),
+                              )
+                            : HugeIcon(
+                                icon: HugeIcons.strokeRoundedUpload01,
                                 color: uploadIconColor,
+                                size: 30,
                               ),
-                            )
-                          : HugeIcon(
-                              icon: HugeIcons.strokeRoundedUpload01,
-                              color: uploadIconColor,
-                              size: 30,
-                            ),
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-          )
-        else
-          GestureDetector(
-            onTap: onCapture,
-            child: SizedBox(
-              width: 78,
-              height: 78,
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  Container(
-                    width: 78,
-                    height: 78,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: shutterColor,
-                        width: 2.5,
-                      ),
-                    ),
-                  ),
-                  AnimatedBuilder(
-                    animation: shutterContract,
-                    builder: (context, child) {
-                      final scale = 1.0 - (shutterContract.value * 0.22);
-                      return Transform.scale(scale: scale, child: child);
-                    },
-                    child: Container(
-                      width: 64,
-                      height: 64,
+            )
+          else
+            GestureDetector(
+              onTap: onCapture,
+              child: SizedBox(
+                width: 78,
+                height: 78,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    Container(
+                      width: 78,
+                      height: 78,
                       decoration: BoxDecoration(
-                        color: shutterColor,
                         shape: BoxShape.circle,
+                        border: Border.all(
+                          color: shutterColor,
+                          width: 2.5,
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                    AnimatedBuilder(
+                      animation: shutterContract,
+                      builder: (context, child) {
+                        final scale = 1.0 - (shutterContract.value * 0.22);
+                        return Transform.scale(scale: scale, child: child);
+                      },
+                      child: Container(
+                        width: 64,
+                        height: 64,
+                        decoration: BoxDecoration(
+                          color: shutterColor,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
+          const SizedBox(width: 28),
+          _ActionRowSideButton(
+            icon: isPreview
+                ? HugeIcons.strokeRoundedEdit03
+                : HugeIcons.strokeRoundedSwitchCamera,
+            bgColor: sideBg,
+            iconColor: isPreview ? sideDisabledFg : sideFg,
+            tooltip: isPreview ? 'Edit (coming soon)' : 'Switch camera',
+            onTap: isPreview ? null : onSwitchCamera,
           ),
-        const SizedBox(width: 28),
-        _ActionRowSideButton(
-          icon: isPreview
-              ? HugeIcons.strokeRoundedEdit03
-              : HugeIcons.strokeRoundedSwitchCamera,
-          bgColor: sideBg,
-          iconColor: isPreview ? sideDisabledFg : sideFg,
-          tooltip: isPreview ? 'Edit (coming soon)' : 'Switch camera',
-          onTap: isPreview ? null : onSwitchCamera,
-        ),
         ],
       ),
     );

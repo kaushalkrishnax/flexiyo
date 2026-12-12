@@ -4,12 +4,15 @@ import 'dart:typed_data';
 import 'package:flexiyo/models/flick.dart';
 import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/widgets/chat/avatar.dart';
+import 'package:flexiyo/widgets/confirm_popup.dart';
 import 'package:flexiyo/widgets/context_menu.dart';
 import 'package:flexiyo/widgets/flicks/flick_aperture_clipper.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:share_plus/share_plus.dart';
+
+const double _kSelectionBadgeSize = 24;
 
 class YourFlicksScreen extends ConsumerStatefulWidget {
   const YourFlicksScreen({super.key});
@@ -20,8 +23,14 @@ class YourFlicksScreen extends ConsumerStatefulWidget {
 
 class _YourFlicksScreenState extends ConsumerState<YourFlicksScreen> {
   final Map<String, Uint8List> _imageCache = {};
+  final List<String> _selectionOrder = [];
   List<FlickItem> _remoteFlicks = const [];
   bool _loading = true;
+  bool _selectionMode = false;
+  bool _savingSelection = false;
+  bool _deletingSelection = false;
+
+  bool get _selectionBusy => _savingSelection || _deletingSelection;
 
   @override
   void initState() {
@@ -72,12 +81,227 @@ class _YourFlicksScreenState extends ConsumerState<YourFlicksScreen> {
 
   Future<void> _fetchImage(FlickItem item) async {
     try {
-      final bytes =
-          await ref.read(apiServiceProvider).fetchFlickImageBytes(item.flickUrl);
+      final bytes = await ref
+          .read(apiServiceProvider)
+          .fetchFlickImageBytes(item.flickUrl);
       if (mounted && bytes.isNotEmpty) {
         setState(() => _imageCache[item.id] = bytes);
       }
     } catch (_) {}
+  }
+
+  void _toggleSelectionMode() {
+    if (_selectionBusy) return;
+    setState(() {
+      if (_selectionMode) {
+        _selectionMode = false;
+        _selectionOrder.clear();
+      } else {
+        _selectionMode = true;
+      }
+    });
+  }
+
+  void _exitSelectionMode() {
+    if (!_selectionMode) return;
+    setState(() {
+      _selectionMode = false;
+      _selectionOrder.clear();
+    });
+  }
+
+  void _enterSelectionModeWith(FlickItem item) {
+    if (_selectionBusy) return;
+    setState(() {
+      _selectionMode = true;
+      if (!_selectionOrder.contains(item.id)) {
+        _selectionOrder.add(item.id);
+      }
+    });
+  }
+
+  void _toggleSelected(FlickItem item) {
+    if (_selectionBusy) return;
+    setState(() {
+      if (!_selectionOrder.remove(item.id)) {
+        _selectionOrder.add(item.id);
+      }
+    });
+  }
+
+  void _toggleSectionSelection(List<String> ids) {
+    if (_selectionBusy || ids.isEmpty) return;
+    setState(() {
+      final allSelected = ids.every(_selectionOrder.contains);
+      if (allSelected) {
+        _selectionOrder.removeWhere(ids.contains);
+      } else {
+        for (final id in ids) {
+          if (!_selectionOrder.contains(id)) {
+            _selectionOrder.add(id);
+          }
+        }
+      }
+    });
+  }
+
+  List<({FlickItem item, Uint8List? bytes})> _collectEntries(
+    List<LocalSavedFlick> localEntries,
+  ) {
+    final seenIds = <String>{};
+    final combined = <({FlickItem item, Uint8List? bytes})>[];
+
+    for (final entry in localEntries) {
+      if (seenIds.add(entry.item.id)) {
+        combined.add((item: entry.item, bytes: entry.bytes));
+      }
+    }
+    for (final item in _remoteFlicks) {
+      if (seenIds.add(item.id)) {
+        combined.add((item: item, bytes: _imageCache[item.id]));
+      }
+    }
+
+    combined.sort((a, b) => b.item.createdAt.compareTo(a.item.createdAt));
+    return combined;
+  }
+
+  List<({FlickItem item, Uint8List? bytes})> _selectedEntries() {
+    final byId = {
+      for (final entry in _collectEntries(LocalFlickStore.entries.value))
+        entry.item.id: entry,
+    };
+    return [
+      for (final id in _selectionOrder)
+        if (byId[id] != null) byId[id]!,
+    ];
+  }
+
+  Future<void> _confirmDeleteSelected() async {
+    if (_selectionOrder.isEmpty || _selectionBusy) return;
+    final confirmed = await ConfirmPopup.show(
+      context,
+      title: 'Delete Flicks?',
+      message:
+          "Do you really want to delete the selected flicks? This action cannot be undone and you won't be able to restore them.",
+      confirmLabel: 'Delete',
+      cancelLabel: 'Cancel',
+    );
+    if (!confirmed || !mounted) return;
+    await _deleteSelected();
+  }
+
+  Future<void> _deleteSelected() async {
+    final entries = _selectedEntries();
+    if (entries.isEmpty) {
+      _exitSelectionMode();
+      return;
+    }
+
+    setState(() => _deletingSelection = true);
+    final deletedIds = <String>[];
+    var failed = 0;
+
+    for (final entry in entries) {
+      try {
+        if (!entry.item.id.startsWith('local_')) {
+          await ref.read(apiServiceProvider).deleteFlick(entry.item.id);
+        }
+        LocalFlickStore.remove(entry.item.id);
+        _imageCache.remove(entry.item.id);
+        deletedIds.add(entry.item.id);
+      } catch (_) {
+        failed++;
+      }
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _deletingSelection = false;
+      _remoteFlicks =
+          _remoteFlicks.where((f) => !deletedIds.contains(f.id)).toList();
+      _selectionMode = false;
+      _selectionOrder.clear();
+    });
+
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (failed == 0) {
+      final label = deletedIds.length == 1 ? 'flick' : 'flicks';
+      messenger?.showSnackBar(
+        SnackBar(content: Text('Deleted ${deletedIds.length} $label')),
+      );
+    } else {
+      messenger?.showSnackBar(
+        SnackBar(content: Text('Could not delete $failed selected flicks')),
+      );
+    }
+  }
+
+  Future<void> _saveSelected() async {
+    if (_selectionOrder.isEmpty ||
+        _selectionOrder.length > 10 ||
+        _selectionBusy) {
+      return;
+    }
+
+    setState(() => _savingSelection = true);
+    final entries = _selectedEntries();
+    final files = <XFile>[];
+    var failed = 0;
+
+    for (final entry in entries) {
+      Uint8List? bytes = entry.bytes;
+      if ((bytes == null || bytes.isEmpty) && entry.item.flickUrl.isNotEmpty) {
+        try {
+          bytes = await ref
+              .read(apiServiceProvider)
+              .fetchFlickImageBytes(entry.item.flickUrl);
+        } catch (_) {
+          bytes = null;
+        }
+      }
+      if (bytes == null || bytes.isEmpty) {
+        failed++;
+        continue;
+      }
+      files.add(
+        XFile.fromData(
+          bytes,
+          mimeType: 'image/jpeg',
+          name: 'flexiyo_flick_${entry.item.id}.jpg',
+        ),
+      );
+    }
+
+    if (!mounted) return;
+    if (files.isEmpty) {
+      setState(() => _savingSelection = false);
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(content: Text('Could not save the selected flicks')),
+      );
+      return;
+    }
+
+    try {
+      await SharePlus.instance.share(ShareParams(files: files));
+      if (!mounted) return;
+      setState(() {
+        _savingSelection = false;
+        _selectionMode = false;
+        _selectionOrder.clear();
+      });
+      final label = files.length == 1 ? 'flick' : 'flicks';
+      final suffix = failed == 0 ? '' : ', $failed skipped';
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(content: Text('Saved ${files.length} $label$suffix')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _savingSelection = false);
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(content: Text('Could not save flicks: $e')),
+      );
+    }
   }
 
   static final List<String> _sectionOrder = [
@@ -143,22 +367,7 @@ class _YourFlicksScreenState extends ConsumerState<YourFlicksScreen> {
 
   List<_FlickSection> _buildSections(List<LocalSavedFlick> localEntries) {
     final now = DateTime.now();
-    final seenIds = <String>{};
-    final combined = <({FlickItem item, Uint8List? bytes})>[];
-
-    for (final entry in localEntries) {
-      if (seenIds.add(entry.item.id)) {
-        combined.add((item: entry.item, bytes: entry.bytes));
-      }
-    }
-    for (final item in _remoteFlicks) {
-      if (seenIds.add(item.id)) {
-        combined.add((item: item, bytes: _imageCache[item.id]));
-      }
-    }
-
-    combined.sort((a, b) => b.item.createdAt.compareTo(a.item.createdAt));
-
+    final combined = _collectEntries(localEntries);
     final grouped = <String, List<({FlickItem item, Uint8List? bytes})>>{};
     for (final entry in combined) {
       final bucket = _bucketFor(entry.item.createdAt, now);
@@ -191,153 +400,279 @@ class _YourFlicksScreenState extends ConsumerState<YourFlicksScreen> {
     final borderColor =
         isDark ? const Color(0xFF71717A) : const Color(0xFF9CA3AF);
 
-    return Scaffold(
-      backgroundColor: theme.scaffoldBackgroundColor,
-      body: SafeArea(
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
-              child: Row(
+    return PopScope(
+      canPop: !_selectionMode,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _selectionMode) {
+          _exitSelectionMode();
+        }
+      },
+      child: Scaffold(
+        backgroundColor: theme.scaffoldBackgroundColor,
+        body: SafeArea(
+          child: Stack(
+            children: [
+              Column(
                 children: [
-                  IconButton(
-                    tooltip: 'Back',
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: HugeIcon(
-                      icon: HugeIcons.strokeRoundedArrowLeft01,
-                      color: colorScheme.onSurface,
-                      size: 26,
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
+                    child: Row(
+                      children: [
+                        IconButton(
+                          tooltip: 'Back',
+                          onPressed: _selectionMode
+                              ? _exitSelectionMode
+                              : () => Navigator.of(context).pop(),
+                          icon: HugeIcon(
+                            icon: HugeIcons.strokeRoundedArrowLeft01,
+                            color: colorScheme.onSurface,
+                            size: 26,
+                          ),
+                        ),
+                        Expanded(
+                          child: Text(
+                            _selectionMode ? 'SelectFlicks' : 'YourFlicks',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: colorScheme.onSurface,
+                              fontSize: 19,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: -0.2,
+                            ),
+                          ),
+                        ),
+                        Tooltip(
+                          message: _selectionMode
+                              ? 'Cancel selection'
+                              : 'Select flicks',
+                          child: IconButton(
+                            onPressed:
+                                _selectionBusy ? null : _toggleSelectionMode,
+                            icon: AnimatedContainer(
+                              duration: const Duration(milliseconds: 160),
+                              width: 36,
+                              height: 36,
+                              decoration: BoxDecoration(
+                                color: _selectionMode
+                                    ? colorScheme.primary
+                                    : Colors.transparent,
+                                shape: BoxShape.circle,
+                              ),
+                              alignment: Alignment.center,
+                              child: HugeIcon(
+                                icon: HugeIcons.strokeRoundedTickets,
+                                color: _selectionMode
+                                    ? colorScheme.onPrimary
+                                    : colorScheme.onSurface,
+                                size: 22,
+                                strokeWidth: _selectionMode ? 2.6 : null,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                   Expanded(
-                    child: Text(
-                      'Your Flicks',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: colorScheme.onSurface,
-                        fontSize: 19,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -0.2,
-                      ),
-                    ),
-                  ),
-                  Tooltip(
-                    message: 'Select Flicks',
-                    child: IconButton(
-                      onPressed: null,
-                      icon: HugeIcon(
-                        icon: HugeIcons.strokeRoundedTickets,
-                        color: colorScheme.onSurface.withValues(alpha: 0.35),
-                        size: 24,
-                      ),
+                    child: ValueListenableBuilder<List<LocalSavedFlick>>(
+                      valueListenable: LocalFlickStore.entries,
+                      builder: (context, localEntries, _) {
+                        final sections = _buildSections(localEntries);
+                        if (_loading && sections.isEmpty) {
+                          return const Center(
+                            child: CircularProgressIndicator(),
+                          );
+                        }
+                        if (sections.isEmpty) {
+                          return Center(
+                            child: Padding(
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 32),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    'No Flicks yet',
+                                    style: TextStyle(
+                                      color: colorScheme.onSurface,
+                                      fontSize: 17,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    'Flicks you share will appear here.',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      color: colorScheme.onSurfaceVariant,
+                                      fontSize: 13.5,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        }
+
+                        return ListView.builder(
+                          padding: EdgeInsets.fromLTRB(
+                            14,
+                            4,
+                            14,
+                            _selectionMode ? 110 : 24,
+                          ),
+                          itemCount: sections.length,
+                          itemBuilder: (context, sectionIndex) {
+                            final section = sections[sectionIndex];
+                            final sectionIds = [
+                              for (final entry in section.items) entry.item.id,
+                            ];
+                            final allSectionSelected =
+                                sectionIds.every(_selectionOrder.contains);
+                            return Padding(
+                              padding: EdgeInsets.only(
+                                top: sectionIndex == 0 ? 4 : 20,
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          section.title,
+                                          style: TextStyle(
+                                            color: colorScheme.onSurface,
+                                            fontSize: 13.5,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ),
+                                      if (_selectionMode)
+                                        _SectionSelectionBadge(
+                                          isDark: isDark,
+                                          allSelected: allSectionSelected,
+                                          onTap: () => _toggleSectionSelection(
+                                            sectionIds,
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                  if (section.subtitle != null) ...[
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      section.subtitle!,
+                                      style: TextStyle(
+                                        color: colorScheme.onSurfaceVariant,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w400,
+                                      ),
+                                    ),
+                                  ],
+                                  const SizedBox(height: 10),
+                                  GridView.builder(
+                                    shrinkWrap: true,
+                                    physics:
+                                        const NeverScrollableScrollPhysics(),
+                                    itemCount: section.items.length,
+                                    gridDelegate:
+                                        const SliverGridDelegateWithFixedCrossAxisCount(
+                                      crossAxisCount: 3,
+                                      crossAxisSpacing: 10,
+                                      mainAxisSpacing: 12,
+                                      childAspectRatio: 1 / 1.15,
+                                    ),
+                                    itemBuilder: (context, itemIndex) {
+                                      final entry = section.items[itemIndex];
+                                      final number = _selectionOrder
+                                          .indexOf(entry.item.id);
+                                      return _FlickGridTile(
+                                        item: entry.item,
+                                        bytes: entry.bytes,
+                                        borderColor: borderColor,
+                                        placeholderColor:
+                                            colorScheme.surfaceContainerHighest,
+                                        isDark: isDark,
+                                        selectionMode: _selectionMode,
+                                        selectionNumber:
+                                            number >= 0 ? number + 1 : null,
+                                        onTap: () {
+                                          if (_selectionMode) {
+                                            _toggleSelected(entry.item);
+                                          } else {
+                                            _openFlickDetail(
+                                              entry.item,
+                                              entry.bytes,
+                                            );
+                                          }
+                                        },
+                                        onLongPress: () =>
+                                            _enterSelectionModeWith(entry.item),
+                                      );
+                                    },
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
+                        );
+                      },
                     ),
                   ),
                 ],
               ),
-            ),
-            Expanded(
-              child: ValueListenableBuilder<List<LocalSavedFlick>>(
-                valueListenable: LocalFlickStore.entries,
-                builder: (context, localEntries, _) {
-                  final sections = _buildSections(localEntries);
-                  if (_loading && sections.isEmpty) {
-                    return const Center(child: CircularProgressIndicator());
-                  }
-                  if (sections.isEmpty) {
-                    return Center(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 32),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              'No Flicks yet',
-                              style: TextStyle(
-                                color: colorScheme.onSurface,
-                                fontSize: 17,
-                                fontWeight: FontWeight.w600,
-                              ),
+              if (_selectionMode && _selectionOrder.isNotEmpty)
+                Positioned(
+                  left: 20,
+                  right: 20,
+                  bottom: 20,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      IgnorePointer(
+                        ignoring: _selectionOrder.length > 10,
+                        child: AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 180),
+                          switchInCurve: Curves.easeOut,
+                          switchOutCurve: Curves.easeOut,
+                          transitionBuilder: (child, animation) =>
+                              FadeTransition(
+                            opacity: animation,
+                            child: ScaleTransition(
+                              scale: animation,
+                              child: child,
                             ),
-                            const SizedBox(height: 6),
-                            Text(
-                              'Flicks you share will appear here.',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                color: colorScheme.onSurfaceVariant,
-                                fontSize: 13.5,
-                              ),
-                            ),
-                          ],
+                          ),
+                          child: _selectionOrder.length <= 10
+                              ? _FlickSelectionActionButton(
+                                  key: const ValueKey('selection-save'),
+                                  tooltip: 'Save selected flicks',
+                                  backgroundColor:
+                                      isDark ? Colors.white : Colors.black,
+                                  iconColor:
+                                      isDark ? Colors.black : Colors.white,
+                                  icon: HugeIcons.strokeRoundedDownload01,
+                                  busy: _savingSelection,
+                                  onTap: _selectionBusy ? null : _saveSelected,
+                                )
+                              : const SizedBox.shrink(
+                                  key: ValueKey('selection-save-hidden'),
+                                ),
                         ),
                       ),
-                    );
-                  }
-
-                  return ListView.builder(
-                    padding: const EdgeInsets.fromLTRB(14, 4, 14, 24),
-                    itemCount: sections.length,
-                    itemBuilder: (context, sectionIndex) {
-                      final section = sections[sectionIndex];
-                      return Padding(
-                        padding: EdgeInsets.only(
-                          top: sectionIndex == 0 ? 4 : 20,
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              section.title,
-                              style: TextStyle(
-                                color: colorScheme.onSurface,
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                            if (section.subtitle != null) ...[
-                              const SizedBox(height: 2),
-                              Text(
-                                section.subtitle!,
-                                style: TextStyle(
-                                  color: colorScheme.onSurfaceVariant,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w400,
-                                ),
-                              ),
-                            ],
-                            const SizedBox(height: 10),
-                            GridView.builder(
-                              shrinkWrap: true,
-                              physics: const NeverScrollableScrollPhysics(),
-                              itemCount: section.items.length,
-                              gridDelegate:
-                                  const SliverGridDelegateWithFixedCrossAxisCount(
-                                crossAxisCount: 3,
-                                crossAxisSpacing: 10,
-                                mainAxisSpacing: 12,
-                                childAspectRatio: 1 / 1.15,
-                              ),
-                              itemBuilder: (context, itemIndex) {
-                                final entry = section.items[itemIndex];
-                                return _FlickGridTile(
-                                  item: entry.item,
-                                  bytes: entry.bytes,
-                                  borderColor: borderColor,
-                                  placeholderColor:
-                                      colorScheme.surfaceContainerHighest,
-                                  onTap: () =>
-                                      _openFlickDetail(entry.item, entry.bytes),
-                                );
-                              },
-                            ),
-                          ],
-                        ),
-                      );
-                    },
-                  );
-                },
-              ),
-            ),
-          ],
+                      _FlickSelectionActionButton(
+                        tooltip: 'Delete selected flicks',
+                        backgroundColor: isDark ? Colors.white : Colors.black,
+                        iconColor: colorScheme.error,
+                        icon: HugeIcons.strokeRoundedDelete01,
+                        busy: _deletingSelection,
+                        onTap: _selectionBusy ? null : _confirmDeleteSelected,
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -362,20 +697,29 @@ class _FlickGridTile extends StatelessWidget {
     required this.bytes,
     required this.borderColor,
     required this.placeholderColor,
+    required this.isDark,
+    required this.selectionMode,
     required this.onTap,
+    this.selectionNumber,
+    this.onLongPress,
   });
 
   final FlickItem item;
   final Uint8List? bytes;
   final Color borderColor;
   final Color placeholderColor;
+  final bool isDark;
+  final bool selectionMode;
+  final int? selectionNumber;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
     final top = item.topReaction;
     return GestureDetector(
       onTap: onTap,
+      onLongPress: onLongPress,
       child: Stack(
         fit: StackFit.expand,
         children: [
@@ -397,13 +741,21 @@ class _FlickGridTile extends StatelessWidget {
               ),
             ),
           ),
+          if (selectionMode)
+            Positioned(
+              top: 2,
+              right: 2,
+              child: _FlickSelectionBadge(
+                isDark: isDark,
+                number: selectionNumber,
+              ),
+            ),
           if (top != null && top.count >= 1)
             Positioned(
               top: 26,
               right: 10,
               child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 decoration: BoxDecoration(
                   color: Colors.black.withValues(alpha: 0.45),
                   borderRadius: BorderRadius.circular(12),
@@ -426,6 +778,159 @@ class _FlickGridTile extends StatelessWidget {
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+class _FlickSelectionBadge extends StatelessWidget {
+  const _FlickSelectionBadge({
+    required this.isDark,
+    this.number,
+    this.showCheck = false,
+  });
+
+  final bool isDark;
+  final int? number;
+  final bool showCheck;
+
+  @override
+  Widget build(BuildContext context) {
+    final selected = number != null || showCheck;
+    final foreground = isDark ? Colors.black : Colors.white;
+    final ringColor = isDark ? Colors.white : Colors.black;
+
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 160),
+      width: _kSelectionBadgeSize,
+      height: _kSelectionBadgeSize,
+      decoration: BoxDecoration(
+        color: selected
+            ? (isDark ? Colors.white : Colors.black)
+            : (isDark
+                ? Colors.black.withValues(alpha: 0.38)
+                : Colors.white.withValues(alpha: 0.62)),
+        shape: BoxShape.circle,
+        border: selected
+            ? null
+            : Border.all(
+                color: ringColor.withValues(alpha: 0.92),
+                width: 1.8,
+              ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: isDark ? 0.28 : 0.16),
+            blurRadius: 6,
+            offset: const Offset(0, 1),
+          ),
+        ],
+      ),
+      alignment: Alignment.center,
+      child: selected
+          ? (showCheck
+              ? HugeIcon(
+                  icon: HugeIcons.strokeRoundedTick02,
+                  color: foreground,
+                  size: _kSelectionBadgeSize * 0.62,
+                  strokeWidth: 2.6,
+                )
+              : Text(
+                  '$number',
+                  style: TextStyle(
+                    color: foreground,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                    height: 1,
+                  ),
+                ))
+          : null,
+    );
+  }
+}
+
+class _SectionSelectionBadge extends StatelessWidget {
+  const _SectionSelectionBadge({
+    required this.isDark,
+    required this.allSelected,
+    required this.onTap,
+  });
+
+  final bool isDark;
+  final bool allSelected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 32,
+      height: 40,
+      child: InkResponse(
+        onTap: onTap,
+        radius: 20,
+        customBorder: const CircleBorder(),
+        child: Align(
+          alignment: Alignment.centerRight,
+          child: _FlickSelectionBadge(
+            isDark: isDark,
+            showCheck: allSelected,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _FlickSelectionActionButton extends StatelessWidget {
+  const _FlickSelectionActionButton({
+    super.key,
+    required this.tooltip,
+    required this.backgroundColor,
+    required this.iconColor,
+    required this.icon,
+    required this.onTap,
+    this.busy = false,
+  });
+
+  final String tooltip;
+  final Color backgroundColor;
+  final Color iconColor;
+  final List<List<dynamic>> icon;
+  final VoidCallback? onTap;
+  final bool busy;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: backgroundColor,
+        shape: const CircleBorder(),
+        elevation: 4,
+        shadowColor: Colors.black.withValues(alpha: 0.3),
+        child: InkWell(
+          onTap: onTap,
+          customBorder: const CircleBorder(),
+          child: SizedBox(
+            width: 58,
+            height: 58,
+            child: Center(
+              child: busy
+                  ? SizedBox(
+                      width: 22,
+                      height: 22,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.4,
+                        color: iconColor,
+                      ),
+                    )
+                  : HugeIcon(
+                      icon: icon,
+                      color: iconColor,
+                      size: 26,
+                    ),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -500,64 +1005,58 @@ class _YourFlickDetailScreenState
     return '$hour12:$min $period';
   }
 
-  Future<void> _openTopMenu(BuildContext anchorContext) async {
-    final selected = await showFlexiyoContextMenu(
-      context: anchorContext,
-      anchor: FlexiyoContextMenuAnchor.fromContext(anchorContext),
-      align: FlexiyoContextMenuAlign.right,
-      items: const [
-        FlexiyoContextMenuItem(
-          id: 'save',
-          label: 'Save Photo',
-          icon: HugeIcons.strokeRoundedDownload01,
+  Future<void> _savePhoto() async {
+    final bytes = _bytes;
+    if (bytes == null) return;
+    try {
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [
+            XFile.fromData(
+              bytes,
+              mimeType: 'image/jpeg',
+              name: 'flexiyo_flick_${widget.item.id}.jpg',
+            ),
+          ],
         ),
-        FlexiyoContextMenuItem(
-          id: 'delete',
-          label: 'Delete',
-          icon: HugeIcons.strokeRoundedDelete01,
-        ),
-      ],
-    );
-    if (!mounted || selected == null) return;
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(content: Text('Could not save photo: $e')),
+      );
+    }
+  }
 
-    if (selected == 'save') {
-      final bytes = _bytes;
-      if (bytes == null) return;
-      try {
-        await SharePlus.instance.share(
-          ShareParams(
-            files: [
-              XFile.fromData(
-                bytes,
-                mimeType: 'image/jpeg',
-                name: 'flexiyo_flick_${widget.item.id}.jpg',
-              ),
-            ],
-          ),
-        );
-      } catch (e) {
-        if (!mounted) return;
-        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          SnackBar(content: Text('Could not save photo: $e')),
-        );
+  Future<void> _confirmDeleteFlick() async {
+    if (_deleting) return;
+    final confirmed = await ConfirmPopup.show(
+      context,
+      title: 'Delete Flick?',
+      message:
+          'Do you really want to delete this flick? Once deleted, it cannot be restored.',
+      confirmLabel: 'Delete',
+      cancelLabel: 'Cancel',
+    );
+    if (!confirmed || !mounted) return;
+    await _deleteFlick();
+  }
+
+  Future<void> _deleteFlick() async {
+    setState(() => _deleting = true);
+    try {
+      if (!widget.item.id.startsWith('local_')) {
+        await ref.read(apiServiceProvider).deleteFlick(widget.item.id);
       }
-    } else if (selected == 'delete') {
-      if (_deleting) return;
-      setState(() => _deleting = true);
-      try {
-        if (!widget.item.id.startsWith('local_')) {
-          await ref.read(apiServiceProvider).deleteFlick(widget.item.id);
-        }
-        LocalFlickStore.remove(widget.item.id);
-        if (!mounted) return;
-        Navigator.of(context).pop(true);
-      } catch (e) {
-        if (!mounted) return;
-        setState(() => _deleting = false);
-        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          SnackBar(content: Text('Delete failed: $e')),
-        );
-      }
+      LocalFlickStore.remove(widget.item.id);
+      if (!mounted) return;
+      Navigator.of(context).pop(true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _deleting = false);
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(content: Text('Delete failed: $e')),
+      );
     }
   }
 
@@ -618,8 +1117,7 @@ class _YourFlickDetailScreenState
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final created =
-        DateTime.fromMillisecondsSinceEpoch(widget.item.createdAt);
+    final created = DateTime.fromMillisecondsSinceEpoch(widget.item.createdAt);
     final now = DateTime.now();
     final dateText = _formatDateLabel(created, now);
     final timeText = _formatTimeLabel(created);
@@ -632,53 +1130,84 @@ class _YourFlickDetailScreenState
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  IconButton(
-                    tooltip: 'Close',
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: HugeIcon(
-                      icon: HugeIcons.strokeRoundedCancel01,
-                      color: colorScheme.onSurface,
-                      size: 26,
-                    ),
-                  ),
-                  Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        dateText,
-                        style: TextStyle(
+              child: SizedBox(
+                height: 54,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: IconButton(
+                        tooltip: 'Close',
+                        onPressed: () => Navigator.of(context).pop(),
+                        icon: HugeIcon(
+                          icon: HugeIcons.strokeRoundedCancel01,
                           color: colorScheme.onSurface,
-                          fontSize: 15.5,
-                          fontWeight: FontWeight.w700,
+                          size: 26,
                         ),
-                      ),
-                      const SizedBox(height: 1),
-                      Text(
-                        timeText,
-                        style: TextStyle(
-                          color: colorScheme.onSurfaceVariant,
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ],
-                  ),
-                  Builder(
-                    builder: (btnCtx) => IconButton(
-                      tooltip: 'Options',
-                      onPressed:
-                          _deleting ? null : () => _openTopMenu(btnCtx),
-                      icon: HugeIcon(
-                        icon: HugeIcons.strokeRoundedMenuTwoLine,
-                        color: colorScheme.onSurface,
-                        size: 26,
                       ),
                     ),
-                  ),
-                ],
+                    Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            dateText,
+                            style: TextStyle(
+                              color: colorScheme.onSurface,
+                              fontSize: 15.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 1),
+                          Text(
+                            timeText,
+                            style: TextStyle(
+                              color: colorScheme.onSurfaceVariant,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            tooltip: 'Save Photo',
+                            onPressed: _deleting ? null : _savePhoto,
+                            icon: HugeIcon(
+                              icon: HugeIcons.strokeRoundedDownload01,
+                              color: colorScheme.onSurface,
+                              size: 24,
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Delete',
+                            onPressed: _deleting ? null : _confirmDeleteFlick,
+                            icon: _deleting
+                                ? SizedBox(
+                                    width: 20,
+                                    height: 20,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2.2,
+                                      color: colorScheme.error,
+                                    ),
+                                  )
+                                : HugeIcon(
+                                    icon: HugeIcons.strokeRoundedDelete01,
+                                    color: colorScheme.error,
+                                    size: 26,
+                                  ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
             Expanded(

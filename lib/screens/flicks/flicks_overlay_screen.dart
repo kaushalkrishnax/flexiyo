@@ -26,16 +26,27 @@ const String _kLastCameraViewKey = 'flexiyo.flicks.camera_view';
 const int _kCaptionMaxChars = 30;
 const int _kCaptionMaxWords = 15;
 
-Uint8List _mirrorFrontCapture(Uint8List jpegBytes) {
+Uint8List _processSquareCapture(({Uint8List bytes, bool mirror}) input) {
   try {
-    final decoded = img.decodeImage(jpegBytes);
-    if (decoded == null) return jpegBytes;
-    final upright = img.bakeOrientation(decoded);
-    return Uint8List.fromList(
-      img.encodeJpg(img.flipHorizontal(upright), quality: 90),
-    );
+    final decoded = img.decodeImage(input.bytes);
+    if (decoded == null) return input.bytes;
+    var processed = img.bakeOrientation(decoded);
+    if (input.mirror) {
+      processed = img.flipHorizontal(processed);
+    }
+    final side = math.min(processed.width, processed.height);
+    if (processed.width != side || processed.height != side) {
+      processed = img.copyCrop(
+        processed,
+        x: (processed.width - side) ~/ 2,
+        y: (processed.height - side) ~/ 2,
+        width: side,
+        height: side,
+      );
+    }
+    return Uint8List.fromList(img.encodeJpg(processed, quality: 94));
   } catch (_) {
-    return jpegBytes;
+    return input.bytes;
   }
 }
 
@@ -510,7 +521,7 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
       await _cameraController?.dispose();
       final controller = CameraController(
         selected,
-        ResolutionPreset.high,
+        ResolutionPreset.max,
         enableAudio: false,
         imageFormatGroup: ImageFormatGroup.jpeg,
       );
@@ -653,7 +664,10 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
       final rawBytes = results[0] as Uint8List;
       if (!mounted) return;
 
-      _mirrorFuture = isFront ? compute(_mirrorFrontCapture, rawBytes) : null;
+      _mirrorFuture = compute(
+        _processSquareCapture,
+        (bytes: rawBytes, mirror: isFront),
+      );
       setState(() {
         _hideCanvasForShut = false;
         _capturedBytes = rawBytes;

@@ -44,6 +44,7 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
   bool _searchingUsers = false;
   Timer? _userSearchDebounce;
   int _userSearchSeq = 0;
+  bool _hasUnviewedFlicks = false;
 
   @override
   void initState() {
@@ -51,7 +52,17 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.read(chatsProvider.notifier).load();
+      unawaited(_refreshUnviewedFlicks());
     });
+  }
+
+  Future<void> _refreshUnviewedFlicks() async {
+    try {
+      final flicks = await ref.read(apiServiceProvider).getFlicks();
+      if (mounted && _hasUnviewedFlicks != flicks.isNotEmpty) {
+        setState(() => _hasUnviewedFlicks = flicks.isNotEmpty);
+      }
+    } catch (_) {}
   }
 
   @override
@@ -448,7 +459,11 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
             right: 0,
             child: Center(
               child: FlicksOrbButton(
-                onTap: () => FlicksOverlayScreen.show(context),
+                hasUnviewedFlicks: _hasUnviewedFlicks,
+                onTap: () async {
+                  await FlicksOverlayScreen.show(context);
+                  unawaited(_refreshUnviewedFlicks());
+                },
               ),
             ),
           ),

@@ -1,3 +1,4 @@
+import 'package:flexiyo/core/theme/flexiyo_tokens.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
@@ -6,11 +7,13 @@ class FlicksOrbButton extends StatelessWidget {
     super.key,
     required this.onTap,
     this.size = 72,
+    this.hasUnviewedFlicks = false,
     this.semanticLabel = 'Open Flexiyo Flicks',
   });
 
   final VoidCallback onTap;
   final double size;
+  final bool hasUnviewedFlicks;
   final String semanticLabel;
 
   @override
@@ -25,45 +28,68 @@ class FlicksOrbButton extends StatelessWidget {
     return Semantics(
       button: true,
       label: semanticLabel,
-      child: Material(
-        color: Colors.transparent,
-        shape: const CircleBorder(),
-        child: InkWell(
-          onTap: onTap,
-          customBorder: const CircleBorder(),
-          child: Container(
-            width: size,
-            height: size,
-            decoration: BoxDecoration(
-              color: surfaceColor,
-              shape: BoxShape.circle,
-              border: Border.all(color: borderColor, width: 1.2),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: isDark ? 0.5 : 0.18),
-                  blurRadius: 18,
-                  spreadRadius: 1,
-                  offset: const Offset(0, 6),
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Material(
+            color: Colors.transparent,
+            shape: const CircleBorder(),
+            child: InkWell(
+              onTap: onTap,
+              customBorder: const CircleBorder(),
+              child: Container(
+                width: size,
+                height: size,
+                decoration: BoxDecoration(
+                  color: surfaceColor,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: borderColor, width: 1.2),
+                  boxShadow: [
+                    BoxShadow(
+                      color:
+                          Colors.black.withValues(alpha: isDark ? 0.5 : 0.18),
+                      blurRadius: 18,
+                      spreadRadius: 1,
+                      offset: const Offset(0, 6),
+                    ),
+                    BoxShadow(
+                      color: const Color(0xFF0095F6).withValues(alpha: 0.18),
+                      blurRadius: 14,
+                      spreadRadius: 0,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
                 ),
-                BoxShadow(
-                  color: const Color(0xFF0095F6).withValues(alpha: 0.18),
-                  blurRadius: 14,
-                  spreadRadius: 0,
-                  offset: const Offset(0, 2),
+                padding: EdgeInsets.all(size * 0.16),
+                child: Center(
+                  child: SvgPicture.asset(
+                    'assets/icons/flexiyo_icon.svg',
+                    width: size * 0.64,
+                    height: size * 0.64,
+                    fit: BoxFit.contain,
+                  ),
                 ),
-              ],
-            ),
-            padding: EdgeInsets.all(size * 0.16),
-            child: Center(
-              child: SvgPicture.asset(
-                'assets/icons/flexiyo_icon.svg',
-                width: size * 0.64,
-                height: size * 0.64,
-                fit: BoxFit.contain,
               ),
             ),
           ),
-        ),
+          if (hasUnviewedFlicks)
+            Positioned(
+              top: 2,
+              right: 2,
+              child: Container(
+                width: 14,
+                height: 14,
+                decoration: BoxDecoration(
+                  color: FlexiyoColors.primary,
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: Theme.of(context).scaffoldBackgroundColor,
+                    width: 2,
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

@@ -29,6 +29,11 @@ class LocalFlickStore {
       ...entries.value,
     ];
   }
+
+  static void remove(String flickId) {
+    entries.value =
+        entries.value.where((e) => e.item.id != flickId).toList();
+  }
 }
 
 const double _kFlickSquircleExponent = 4.6;

@@ -9,6 +9,7 @@ export const flicksRouter = Router({ base: '/api' });
 
 const MAX_FLICK_BYTES = 10 * 1024 * 1024;
 const MAX_CAPTION_LENGTH = 100;
+const MAX_REACTION_LENGTH = 32;
 
 type CameraView = 'front' | 'rear';
 
@@ -20,8 +21,8 @@ interface FlickQueryRow {
   flick_url: string;
   created_at: number;
   username: string;
+  name: string | null;
   avatar_url: string | null;
-  viewed_times: string | null;
 }
 
 interface FlickRow {
@@ -31,6 +32,28 @@ interface FlickRow {
   caption: string | null;
   flick_url: string;
   created_at: number;
+}
+
+interface MyFlickRow {
+  id: string;
+  profile_id: string;
+  camera_view: CameraView;
+  caption: string | null;
+  flick_url: string;
+  created_at: number;
+  username: string;
+  name: string | null;
+  avatar_url: string | null;
+}
+
+interface MyFlickReactionRow {
+  flick_id: string;
+  viewer_id: string;
+  viewer_reaction: string | null;
+  viewed_at: number;
+  username: string;
+  name: string | null;
+  avatar_url: string | null;
 }
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -51,6 +74,15 @@ function parseCaption(raw: unknown): { ok: true; value: string | null } | { ok: 
   const trimmed = raw.trim();
   if (trimmed.length === 0) return { ok: true, value: null };
   if (trimmed.length > MAX_CAPTION_LENGTH) return { ok: false };
+  return { ok: true, value: trimmed };
+}
+
+function parseReaction(raw: unknown): { ok: true; value: string | null } | { ok: false } {
+  if (raw == null) return { ok: true, value: null };
+  if (typeof raw !== 'string') return { ok: false };
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) return { ok: true, value: null };
+  if (trimmed.length > MAX_REACTION_LENGTH) return { ok: false };
   return { ok: true, value: trimmed };
 }
 
@@ -133,8 +165,8 @@ flicksRouter.get(
            fl.flick_url,
            fl.created_at,
            up.username,
-           up.avatar_url,
-           fv.view_times AS viewed_times
+           up.name,
+           up.avatar_url
          FROM flicks fl
          INNER JOIN user_profiles up
            ON up.id = fl.profile_id
@@ -158,13 +190,131 @@ flicksRouter.get(
         id: row.id,
         profileId: row.profile_id,
         username: row.username,
+        name: row.name,
         avatarUrl: row.avatar_url,
         cameraView: row.camera_view,
         caption: row.caption,
         flickUrl: row.flick_url,
-        viewedTimes: row.viewed_times,
         createdAt: row.created_at,
       })),
+    });
+  },
+);
+
+flicksRouter.get(
+  '/flicks/mine',
+  (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
+  async (request: IRequest, env: Env): Promise<Response> => {
+    const authReq = request as unknown as AuthenticatedRequest;
+    const profileId = authReq.profileId;
+    const db = getSqlDb(env, request as unknown as Request);
+
+    const { results: myFlicks } = await db
+      .prepare(
+        `SELECT
+           fl.id,
+           fl.profile_id,
+           fl.camera_view,
+           fl.caption,
+           fl.flick_url,
+           fl.created_at,
+           up.username,
+           up.name,
+           up.avatar_url
+         FROM flicks fl
+         INNER JOIN user_profiles up
+           ON up.id = fl.profile_id
+         WHERE fl.profile_id = ?
+         ORDER BY fl.created_at DESC`,
+      )
+      .bind(profileId)
+      .all<MyFlickRow>();
+
+    const { results: reactionRows } = await db
+      .prepare(
+        `SELECT
+           fv.flick_id,
+           fv.viewer_id,
+           fv.viewer_reaction,
+           fv.viewed_at,
+           up.username,
+           up.name,
+           up.avatar_url
+         FROM flick_views fv
+         INNER JOIN flicks fl
+           ON fl.id = fv.flick_id
+         INNER JOIN user_profiles up
+           ON up.id = fv.viewer_id
+         WHERE fl.profile_id = ?
+           AND fv.viewer_id != ?
+           AND fv.viewer_reaction IS NOT NULL
+         ORDER BY fv.viewed_at DESC`,
+      )
+      .bind(profileId, profileId)
+      .all<MyFlickReactionRow>();
+
+    const byFlick = new Map<string, MyFlickReactionRow[]>();
+    for (const r of reactionRows) {
+      const list = byFlick.get(r.flick_id);
+      if (list) {
+        list.push(r);
+      } else {
+        byFlick.set(r.flick_id, [r]);
+      }
+    }
+
+    return jsonResponse({
+      flicks: myFlicks.map((row) => {
+        const list = byFlick.get(row.id) ?? [];
+        const counts = new Map<string, number>();
+        for (const item of list) {
+          const emoji = item.viewer_reaction;
+          if (!emoji) continue;
+          counts.set(emoji, (counts.get(emoji) ?? 0) + 1);
+        }
+
+        let topEmoji: string | null = null;
+        let topCount = 0;
+        for (const [emoji, count] of counts) {
+          if (count > topCount) {
+            topEmoji = emoji;
+            topCount = count;
+          }
+        }
+
+        const sortedReactions = [...list]
+          .sort((a, b) => {
+            const ca = counts.get(a.viewer_reaction ?? '') ?? 0;
+            const cb = counts.get(b.viewer_reaction ?? '') ?? 0;
+            if (cb !== ca) return cb - ca;
+            return b.viewed_at - a.viewed_at;
+          })
+          .map((item) => ({
+            profileId: item.viewer_id,
+            username: item.username,
+            name: item.name,
+            avatarUrl: item.avatar_url,
+            emoji: item.viewer_reaction!,
+            reactedAt: item.viewed_at,
+          }));
+
+        return {
+          id: row.id,
+          profileId: row.profile_id,
+          username: row.username,
+          name: row.name,
+          avatarUrl: row.avatar_url,
+          cameraView: row.camera_view,
+          caption: row.caption,
+          flickUrl: row.flick_url,
+          createdAt: row.created_at,
+          topReaction:
+            topEmoji != null && topCount > 0
+              ? { emoji: topEmoji, count: topCount }
+              : null,
+          reactions: sortedReactions,
+        };
+      }),
     });
   },
 );
@@ -304,9 +454,9 @@ flicksRouter.get(
         return jsonResponse({ error: 'Mutual follow required' }, 403);
       }
       const viewRow = await db
-        .prepare('SELECT view_times FROM flick_views WHERE flick_id = ? AND viewer_id = ?')
+        .prepare('SELECT id FROM flick_views WHERE flick_id = ? AND viewer_id = ?')
         .bind(flickId, viewerProfileId)
-        .first<{ view_times: string }>();
+        .first<{ id: string }>();
       if (viewRow != null) {
         return jsonResponse({ error: 'Flick view limit reached' }, 410);
       }
@@ -333,6 +483,7 @@ flicksRouter.post(
     const viewerProfileId = authReq.profileId;
     const { id: flickId } = request.params as { id: string };
     const db = getSqlDb(env, request as unknown as Request);
+    const reqObj = request as unknown as Request;
 
     const flick = await db
       .prepare('SELECT id, profile_id FROM flicks WHERE id = ?')
@@ -347,6 +498,18 @@ flicksRouter.post(
       return jsonResponse({ error: 'Mutual follow required' }, 403);
     }
 
+    let reaction: string | null = null;
+    const contentType = (reqObj.headers.get('content-type') ?? '').toLowerCase();
+    if (contentType.includes('application/json')) {
+      const parsed = await readJsonBody(reqObj);
+      if (parsed.ok) {
+        const body = parsed.body as Record<string, unknown>;
+        const r = parseReaction(body['reaction'] ?? body['emoji']);
+        if (!r.ok) return jsonResponse({ error: 'Invalid reaction' }, 400);
+        reaction = r.value;
+      }
+    }
+
     const existing = await db
       .prepare('SELECT id FROM flick_views WHERE flick_id = ? AND viewer_id = ?')
       .bind(flickId, viewerProfileId)
@@ -359,16 +522,106 @@ flicksRouter.post(
     const now = Math.floor(Date.now() / 1000);
     await db
       .prepare(
-        `INSERT INTO flick_views (id, flick_id, viewer_id, view_times, viewed_at)
-         VALUES (?, ?, ?, 'once', ?)`,
+        `INSERT INTO flick_views (id, flick_id, viewer_id, viewer_reaction, viewed_at)
+         VALUES (?, ?, ?, ?, ?)`,
       )
-      .bind(generateId(), flickId, viewerProfileId, now)
+      .bind(generateId(), flickId, viewerProfileId, reaction, now)
       .run();
 
     return jsonResponse({
       ok: true,
-      viewTimes: 'once',
+      reaction,
       exhausted: true,
     });
+  },
+);
+
+flicksRouter.post(
+  '/flicks/:id/react',
+  (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
+  async (request: IRequest, env: Env): Promise<Response> => {
+    const authReq = request as unknown as AuthenticatedRequest;
+    const viewerProfileId = authReq.profileId;
+    const { id: flickId } = request.params as { id: string };
+    const db = getSqlDb(env, request as unknown as Request);
+    const reqObj = request as unknown as Request;
+
+    const flick = await db
+      .prepare('SELECT id, profile_id FROM flicks WHERE id = ?')
+      .bind(flickId)
+      .first<Pick<FlickRow, 'id' | 'profile_id'>>();
+    if (!flick) {
+      return jsonResponse({ error: 'Flick not found' }, 404);
+    }
+
+    const mutual = await hasMutualFollow(db, viewerProfileId, flick.profile_id);
+    if (!mutual) {
+      return jsonResponse({ error: 'Mutual follow required' }, 403);
+    }
+
+    const parsed = await readJsonBody(reqObj);
+    if (!parsed.ok) return parsed.response;
+    const body = parsed.body as Record<string, unknown>;
+    const r = parseReaction(body['reaction'] ?? body['emoji']);
+    if (!r.ok || !r.value) {
+      return jsonResponse({ error: 'Reaction emoji is required' }, 400);
+    }
+
+    const now = Math.floor(Date.now() / 1000);
+    const existing = await db
+      .prepare('SELECT id FROM flick_views WHERE flick_id = ? AND viewer_id = ?')
+      .bind(flickId, viewerProfileId)
+      .first<{ id: string }>();
+
+    if (existing) {
+      await db
+        .prepare(
+          `UPDATE flick_views
+           SET viewer_reaction = ?, viewed_at = ?
+           WHERE id = ?`,
+        )
+        .bind(r.value, now, existing.id)
+        .run();
+    } else {
+      await db
+        .prepare(
+          `INSERT INTO flick_views (id, flick_id, viewer_id, viewer_reaction, viewed_at)
+           VALUES (?, ?, ?, ?, ?)`,
+        )
+        .bind(generateId(), flickId, viewerProfileId, r.value, now)
+        .run();
+    }
+
+    return jsonResponse({
+      ok: true,
+      reaction: r.value,
+    });
+  },
+);
+
+flicksRouter.delete(
+  '/flicks/:id',
+  (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
+  async (request: IRequest, env: Env): Promise<Response> => {
+    const authReq = request as unknown as AuthenticatedRequest;
+    const profileId = authReq.profileId;
+    const { id: flickId } = request.params as { id: string };
+    const db = getSqlDb(env, request as unknown as Request);
+
+    const flick = await db
+      .prepare('SELECT id, profile_id FROM flicks WHERE id = ?')
+      .bind(flickId)
+      .first<Pick<FlickRow, 'id' | 'profile_id'>>();
+    if (!flick) {
+      return jsonResponse({ error: 'Flick not found' }, 404);
+    }
+    if (flick.profile_id !== profileId) {
+      return jsonResponse({ error: 'Forbidden' }, 403);
+    }
+
+    await db.prepare('DELETE FROM flicks WHERE id = ?').bind(flickId).run();
+    await env.MEDIA.delete(`flicks/${profileId}/${flickId}`).catch(() => {});
+
+    return jsonResponse({ ok: true });
   },
 );

@@ -8,12 +8,15 @@ import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/screens/flicks/your_flicks_screen.dart';
 import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/widgets/chat/avatar.dart';
+import 'package:flexiyo/widgets/context_menu.dart';
+import 'package:flexiyo/widgets/emoji_reactions_drawer.dart';
 import 'package:flexiyo/widgets/flicks/flick_aperture_clipper.dart';
 import 'package:flexiyo/widgets/flicks/flicks_ambient_backdrop.dart';
 import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:image/image.dart' as img;
 import 'package:rive/rive.dart' hide Animation, PaintingStyle;
@@ -87,6 +90,8 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
   List<FlickItem> _flicks = const [];
   int _currentIndex = 0;
   final Map<String, Uint8List> _imageCache = {};
+  final Set<String> _recordedViewIds = {};
+  final Map<String, String> _myReactions = {};
   bool _loadingCurrentImage = false;
   bool _busyTransition = false;
 
@@ -156,6 +161,7 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
   @override
   void dispose() {
     unawaited(ScreenSecurity.setMaxBrightness(false));
+    unawaited(ScreenSecurity.setSecure(false));
     _riveController?.stateMachine.removeEventListener(_onRiveEvent);
     _fileLoader.dispose();
     _cameraController?.dispose();
@@ -254,7 +260,91 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
     _isOpenInput?.value = open;
   }
 
-  static bool _demoFlicksSeenThisSession = false;
+  void _syncScreenSecurity() {
+    unawaited(ScreenSecurity.setSecure(_mode == _FlicksMode.browsing));
+  }
+
+  void _recordViewOnce(FlickItem flick) {
+    if (_recordedViewIds.add(flick.id)) {
+      unawaited(
+        ref
+            .read(apiServiceProvider)
+            .recordFlickView(flick.id)
+            .catchError((_) {}),
+      );
+    }
+  }
+
+  Future<void> _reactToFlick(FlickItem flick, String emoji) async {
+    unawaited(HapticFeedback.lightImpact());
+    setState(() => _myReactions[flick.id] = emoji);
+    unawaited(EmojiReactionsDrawer.recordRecent(emoji));
+    try {
+      await ref.read(apiServiceProvider).reactToFlick(flick.id, emoji);
+    } catch (_) {}
+  }
+
+  Future<void> _openFullEmojiPicker(FlickItem flick) async {
+    final chosen = await EmojiReactionsDrawer.show(
+      context,
+      selectedEmoji: _myReactions[flick.id],
+    );
+    if (!mounted || chosen == null || chosen.isEmpty) return;
+    await _reactToFlick(flick, chosen);
+  }
+
+  Future<void> _openBrowsingAuthorMenu(
+    BuildContext anchorContext,
+    FlickItem flick,
+  ) async {
+    final selected = await showFlexiyoContextMenu(
+      context: anchorContext,
+      anchor: FlexiyoContextMenuAnchor.fromContext(anchorContext),
+      align: FlexiyoContextMenuAlign.right,
+      items: const [
+        FlexiyoContextMenuItem(
+          id: 'view_profile',
+          label: 'View Profile',
+          icon: HugeIcons.strokeRoundedUserCircle,
+        ),
+        FlexiyoContextMenuItem(
+          id: 'unfollow',
+          label: 'Unfollow',
+          icon: HugeIcons.strokeRoundedUserRemove01,
+        ),
+        FlexiyoContextMenuItem(
+          id: 'report',
+          label: 'Report',
+          icon: HugeIcons.strokeRoundedMessageSquareWarning,
+          destructive: true,
+        ),
+      ],
+    );
+    if (!mounted || selected == null) return;
+
+    switch (selected) {
+      case 'view_profile':
+        unawaited(context.push('/${flick.username}'));
+      case 'unfollow':
+        try {
+          await ref.read(apiServiceProvider).unfollowProfile(flick.profileId);
+          if (!mounted) return;
+          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+            SnackBar(content: Text('Unfollowed @${flick.username}')),
+          );
+          await _advanceCurrentFlick();
+        } catch (e) {
+          if (!mounted) return;
+          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+            SnackBar(content: Text('Failed to unfollow: $e')),
+          );
+        }
+      case 'report':
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(content: Text('Reported @${flick.username}')),
+        );
+    }
+  }
 
   Future<void> _loadInitialFlicks() async {
     if (!mounted) return;
@@ -262,6 +352,7 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
       _mode = _FlicksMode.loading;
       _statusMessage = null;
     });
+    _syncScreenSecurity();
     try {
       final flicks = await ref.read(apiServiceProvider).getFlicks();
       if (!mounted) return;
@@ -271,8 +362,11 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
           _currentIndex = 0;
           _mode = _FlicksMode.browsing;
         });
+        _syncScreenSecurity();
         _setLocketOpen(true);
         await _ensureFlickImageLoaded(flicks.first);
+        if (!mounted) return;
+        _recordViewOnce(flicks.first);
         if (flicks.length > 1) {
           unawaited(_ensureFlickImageLoaded(flicks[1], silent: true));
         }
@@ -282,58 +376,7 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
       debugPrint('Flicks: failed to load from backend ($e)');
     }
     if (!mounted) return;
-    if (!_demoFlicksSeenThisSession) {
-      await _loadDemoFlicks();
-      return;
-    }
     await _enterCameraMode();
-  }
-
-  Future<void> _loadDemoFlicks() async {
-    _demoFlicksSeenThisSession = true;
-    final firstBytes =
-        await rootBundle.load('assets/images/tovo_clorath_400x400.jpg');
-    final secondBytes = await rootBundle.load('assets/images/man_listen.jpg');
-    if (!mounted) return;
-
-    final now = DateTime.now().millisecondsSinceEpoch;
-    final demoFlicks = [
-      FlickItem(
-        id: 'demo_1',
-        profileId: 'demo_user_1',
-        username: 'tovo_clorath',
-        cameraView: FlickCameraView.front,
-        viewPolicy: FlickViewPolicy.once,
-        flickUrl: 'asset:assets/images/tovo_clorath_400x400.jpg',
-        createdAt: now,
-        caption: 'HELLO FROM FLEXIYO',
-      ),
-      FlickItem(
-        id: 'demo_2',
-        profileId: 'demo_user_2',
-        username: 'kaushal_demo',
-        cameraView: FlickCameraView.rear,
-        viewPolicy: FlickViewPolicy.twice,
-        flickUrl: 'asset:assets/images/man_listen.jpg',
-        createdAt: now - 60000,
-        caption: 'GOLDEN HOUR FLICK',
-      ),
-    ];
-
-    _imageCache['demo_1'] = firstBytes.buffer.asUint8List();
-    _imageCache['demo_2'] = secondBytes.buffer.asUint8List();
-    _slideOutController.reset();
-
-    setState(() {
-      _flicks = demoFlicks;
-      _currentIndex = 0;
-      _capturedBytes = null;
-      _outgoingImageBytes = null;
-      _caption = '';
-      _statusMessage = null;
-      _mode = _FlicksMode.browsing;
-    });
-    _setLocketOpen(true);
   }
 
   Future<void> _ensureFlickImageLoaded(
@@ -371,14 +414,7 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
     final outgoingBytes = _imageCache[current.id];
 
     try {
-      if (!current.id.startsWith('demo_')) {
-        unawaited(
-          ref
-              .read(apiServiceProvider)
-              .recordFlickView(current.id)
-              .catchError((_) {}),
-        );
-      }
+      _recordViewOnce(current);
 
       final nextIndex = _currentIndex + 1;
       final hasMoreFlicks = nextIndex < _flicks.length;
@@ -397,6 +433,7 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
         if (!mounted) return;
         _slideOutController.reset();
         setState(() => _outgoingImageBytes = null);
+        _recordViewOnce(_flicks[nextIndex]);
         if (nextIndex + 1 < _flicks.length) {
           unawaited(
             _ensureFlickImageLoaded(_flicks[nextIndex + 1], silent: true),
@@ -439,6 +476,7 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
     if (clearOutgoing) {
       _slideOutController.reset();
     }
+    _syncScreenSecurity();
 
     _setLocketOpen(true, forceRerun: rerunAnimation);
     await _initCamera(preferred: _cameraView);
@@ -1021,44 +1059,62 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
                         opacity: hideChrome ? 0.0 : 1.0,
                         duration: const Duration(milliseconds: 180),
                         curve: Curves.easeOutCubic,
-                        child: Stack(
-                          alignment: Alignment.center,
-                          children: [
-                            IgnorePointer(
-                              ignoring: _mode != _FlicksMode.camera &&
-                                  _mode != _FlicksMode.preview,
-                              child: Opacity(
-                                opacity: (_mode == _FlicksMode.camera ||
-                                        _mode == _FlicksMode.preview)
-                                    ? 1.0
-                                    : 0.0,
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    _FlicksActionRow(
-                                      mode: _mode,
-                                      flashOn: _flashOn,
-                                      uploading: _uploading,
-                                      isScreenFlash: isScreenFlash,
-                                      shutterContract: _shutterContractController,
-                                      onToggleFlash: _toggleFlash,
-                                      onCapture: _capturePhoto,
-                                      onSwitchCamera: _toggleCamera,
-                                      onDiscard: _discardCapturedFlick,
-                                      onUpload: _uploadCapturedFlick,
+                        child: (_mode == _FlicksMode.browsing &&
+                                currentFlick != null)
+                            ? Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  _BrowsingAuthorBar(
+                                    flick: currentFlick,
+                                    onOpenMenu: (btnCtx) =>
+                                        _openBrowsingAuthorMenu(
+                                      btnCtx,
+                                      currentFlick,
                                     ),
-                                    const SizedBox(height: 36),
-                                    const _FriendsAudiencePill(),
-                                    const SizedBox(height: 18),
-                                  ],
+                                  ),
+                                  const SizedBox(height: 14),
+                                  _BrowsingReactionCluster(
+                                    selectedEmoji:
+                                        _myReactions[currentFlick.id],
+                                    onSelectEmoji: (emoji) =>
+                                        _reactToFlick(currentFlick, emoji),
+                                    onOpenPicker: () =>
+                                        _openFullEmojiPicker(currentFlick),
+                                  ),
+                                  const SizedBox(height: 16),
+                                ],
+                              )
+                            : IgnorePointer(
+                                ignoring: _mode != _FlicksMode.camera &&
+                                    _mode != _FlicksMode.preview,
+                                child: Opacity(
+                                  opacity: (_mode == _FlicksMode.camera ||
+                                          _mode == _FlicksMode.preview)
+                                      ? 1.0
+                                      : 0.0,
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      _FlicksActionRow(
+                                        mode: _mode,
+                                        flashOn: _flashOn,
+                                        uploading: _uploading,
+                                        isScreenFlash: isScreenFlash,
+                                        shutterContract:
+                                            _shutterContractController,
+                                        onToggleFlash: _toggleFlash,
+                                        onCapture: _capturePhoto,
+                                        onSwitchCamera: _toggleCamera,
+                                        onDiscard: _discardCapturedFlick,
+                                        onUpload: _uploadCapturedFlick,
+                                      ),
+                                      const SizedBox(height: 36),
+                                      const _FriendsAudiencePill(),
+                                      const SizedBox(height: 18),
+                                    ],
+                                  ),
                                 ),
                               ),
-                            ),
-                            if (_mode == _FlicksMode.browsing &&
-                                currentFlick != null)
-                              _AuthorPill(flick: currentFlick),
-                          ],
-                        ),
                       ),
                     ),
                   ],
@@ -1668,8 +1724,8 @@ class _FriendsAudiencePill extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
       decoration: BoxDecoration(
         color: isDark
-            ? const Color(0xFF18181D)
-            : theme.colorScheme.surfaceContainerHighest,
+            ? const Color(0xFF141418)
+            : theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.72),
         borderRadius: BorderRadius.circular(24),
       ),
       child: Row(
@@ -1678,14 +1734,18 @@ class _FriendsAudiencePill extends StatelessWidget {
           Container(
             width: 24,
             height: 24,
-            decoration: const BoxDecoration(
-              color: Color(0xFF3B5BDB),
+            decoration: BoxDecoration(
+              color: isDark
+                  ? const Color(0xFF2B2B33)
+                  : theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.22),
               shape: BoxShape.circle,
             ),
-            child: const Center(
+            child: Center(
               child: HugeIcon(
                 icon: HugeIcons.strokeRoundedUserGroup,
-                color: Colors.white,
+                color: isDark
+                    ? Colors.white54
+                    : theme.colorScheme.onSurfaceVariant,
                 size: 14,
               ),
             ),
@@ -1694,17 +1754,12 @@ class _FriendsAudiencePill extends StatelessWidget {
           Text(
             'Friends',
             style: TextStyle(
-              color: isDark ? Colors.white : theme.colorScheme.onSurface,
+              color: isDark
+                  ? Colors.white54
+                  : theme.colorScheme.onSurfaceVariant,
               fontSize: 14,
               fontWeight: FontWeight.w600,
             ),
-          ),
-          const SizedBox(width: 4),
-          HugeIcon(
-            icon: HugeIcons.strokeRoundedArrowDown01,
-            color:
-                isDark ? Colors.white70 : theme.colorScheme.onSurfaceVariant,
-            size: 16,
           ),
         ],
       ),
@@ -1712,42 +1767,179 @@ class _FriendsAudiencePill extends StatelessWidget {
   }
 }
 
-class _AuthorPill extends StatelessWidget {
-  const _AuthorPill({required this.flick});
+class _BrowsingAuthorBar extends StatelessWidget {
+  const _BrowsingAuthorBar({
+    required this.flick,
+    required this.onOpenMenu,
+  });
 
   final FlickItem flick;
+  final void Function(BuildContext anchorContext) onOpenMenu;
+
+  String _relativeTime(int createdAtMs) {
+    if (createdAtMs <= 0) return 'now';
+    final diff = DateTime.now()
+        .difference(DateTime.fromMillisecondsSinceEpoch(createdAtMs));
+    if (diff.inSeconds < 60) return '${math.max(1, diff.inSeconds)}s';
+    if (diff.inMinutes < 60) return '${diff.inMinutes}m';
+    if (diff.inHours < 24) return '${diff.inHours}h';
+    return '${diff.inDays}d';
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: isDark
-            ? Colors.black.withValues(alpha: 0.44)
-            : theme.colorScheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(20),
-      ),
+    final fg = isDark ? Colors.white : theme.colorScheme.onSurface;
+    final muted = isDark ? Colors.white60 : theme.colorScheme.onSurfaceVariant;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20),
       child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
         mainAxisSize: MainAxisSize.min,
         children: [
           UserAvatar(
             username: flick.username,
             avatarUrl: flick.avatarUrl,
-            radius: 11,
+            radius: 14,
           ),
-          const SizedBox(width: 7),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              flick.displayName,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: fg,
+                fontSize: 14.5,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          const SizedBox(width: 6),
           Text(
-            '@${flick.username}',
+            '• ${_relativeTime(flick.createdAt)}',
             style: TextStyle(
-              color: isDark ? Colors.white : theme.colorScheme.onSurface,
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
+              color: muted,
+              fontSize: 13.5,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          const SizedBox(width: 6),
+          Builder(
+            builder: (btnCtx) => IconButton(
+              onPressed: () => onOpenMenu(btnCtx),
+              tooltip: 'Options',
+              padding: const EdgeInsets.all(6),
+              constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+              icon: HugeIcon(
+                icon: HugeIcons.strokeRoundedMoreHorizontal,
+                color: fg,
+                size: 20,
+              ),
             ),
           ),
         ],
       ),
+    );
+  }
+}
+
+class _BrowsingReactionCluster extends StatelessWidget {
+  const _BrowsingReactionCluster({
+    required this.selectedEmoji,
+    required this.onSelectEmoji,
+    required this.onOpenPicker,
+  });
+
+  final String? selectedEmoji;
+  final ValueChanged<String> onSelectEmoji;
+  final VoidCallback onOpenPicker;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final circleBg = isDark
+        ? const Color(0xFF1F2229)
+        : theme.colorScheme.surfaceContainerHighest;
+    final plusColor = isDark ? Colors.white : theme.colorScheme.onSurface;
+
+    Widget emojiBtn(String emoji, {double size = 56, double offsetY = 0}) {
+      final isSelected = selectedEmoji == emoji;
+      return Transform.translate(
+        offset: Offset(0, offsetY),
+        child: Material(
+          color: isSelected
+              ? (isDark
+                  ? const Color(0xFF332132)
+                  : theme.colorScheme.primaryContainer)
+              : circleBg,
+          shape: CircleBorder(
+            side: isSelected
+                ? BorderSide(color: theme.colorScheme.primary, width: 1.5)
+                : BorderSide.none,
+          ),
+          child: InkWell(
+            onTap: () => onSelectEmoji(emoji),
+            customBorder: const CircleBorder(),
+            child: SizedBox(
+              width: size,
+              height: size,
+              child: Center(
+                child: Text(emoji, style: const TextStyle(fontSize: 24)),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            emojiBtn('😂', offsetY: 12),
+            const SizedBox(width: 18),
+            emojiBtn('❤️', offsetY: 0),
+            const SizedBox(width: 18),
+            Transform.translate(
+              offset: const Offset(0, 12),
+              child: Material(
+                color: circleBg,
+                shape: const CircleBorder(),
+                child: InkWell(
+                  onTap: onOpenPicker,
+                  customBorder: const CircleBorder(),
+                  child: SizedBox(
+                    width: 56,
+                    height: 56,
+                    child: Center(
+                      child: HugeIcon(
+                        icon: HugeIcons.strokeRoundedAdd01,
+                        color: plusColor,
+                        size: 24,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            emojiBtn('😍'),
+            const SizedBox(width: 18),
+            emojiBtn('💅'),
+          ],
+        ),
+      ],
     );
   }
 }

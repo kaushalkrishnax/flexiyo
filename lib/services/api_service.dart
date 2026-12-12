@@ -738,10 +738,21 @@ class ApiService {
         .toList();
   }
 
+  Future<List<FlickItem>> getMyFlicks() async {
+    final data = await _get('/api/flicks/mine');
+    final map = data is Map<String, dynamic> ? data : const <String, dynamic>{};
+    final raw = map['flicks'];
+    if (raw is! List) return const [];
+    return raw
+        .whereType<Map<String, dynamic>>()
+        .map(FlickItem.fromJson)
+        .toList();
+  }
+
   Future<FlickItem> uploadFlick({
     required Uint8List bytes,
     required FlickCameraView cameraView,
-    required FlickViewPolicy viewPolicy,
+    FlickViewPolicy viewPolicy = FlickViewPolicy.once,
     String? caption,
     String mimeType = 'image/jpeg',
   }) async {
@@ -750,7 +761,6 @@ class ApiService {
         '/api/flicks',
         queryParameters: {
           'cameraView': cameraView.apiValue,
-          'viewPolicy': viewPolicy.apiValue,
           if (caption != null && caption.trim().isNotEmpty)
             'caption': caption.trim(),
         },
@@ -763,8 +773,23 @@ class ApiService {
     }
   }
 
-  Future<void> recordFlickView(String flickId) async {
-    await _post('/api/flicks/$flickId/view', const {});
+  Future<void> recordFlickView(String flickId, {String? reaction}) async {
+    await _post(
+      '/api/flicks/$flickId/view',
+      reaction != null && reaction.isNotEmpty
+          ? <String, dynamic>{'reaction': reaction}
+          : const <String, dynamic>{},
+    );
+  }
+
+  Future<void> reactToFlick(String flickId, String reaction) async {
+    await _post('/api/flicks/$flickId/react', <String, dynamic>{
+      'reaction': reaction,
+    });
+  }
+
+  Future<void> deleteFlick(String flickId) async {
+    await _delete('/api/flicks/$flickId');
   }
 
   Future<Uint8List> fetchFlickImageBytes(String flickUrl) async {

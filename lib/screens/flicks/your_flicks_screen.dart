@@ -2,12 +2,14 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flexiyo/models/flick.dart';
-import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/services/api_service.dart';
+import 'package:flexiyo/widgets/chat/avatar.dart';
+import 'package:flexiyo/widgets/context_menu.dart';
 import 'package:flexiyo/widgets/flicks/flick_aperture_clipper.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons/hugeicons.dart';
+import 'package:share_plus/share_plus.dart';
 
 class YourFlicksScreen extends ConsumerStatefulWidget {
   const YourFlicksScreen({super.key});
@@ -30,12 +32,7 @@ class _YourFlicksScreenState extends ConsumerState<YourFlicksScreen> {
   Future<void> _loadRemoteFlicks() async {
     try {
       final api = ref.read(apiServiceProvider);
-      final auth = ref.read(authProvider);
-      final myId = auth.activeProfile?.id ?? auth.user?.id;
-      final fetched = await api.getFlicks();
-      final own = myId == null
-          ? fetched
-          : fetched.where((f) => f.profileId == myId).toList();
+      final own = await api.getMyFlicks();
       if (!mounted) return;
       setState(() {
         _remoteFlicks = own;
@@ -51,6 +48,25 @@ class _YourFlicksScreenState extends ConsumerState<YourFlicksScreen> {
       if (mounted) {
         setState(() => _loading = false);
       }
+    }
+  }
+
+  Future<void> _openFlickDetail(
+    FlickItem item,
+    Uint8List? bytes,
+  ) async {
+    final deleted = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => _YourFlickDetailScreen(
+          item: item,
+          bytes: bytes,
+        ),
+      ),
+    );
+    if (deleted == true && mounted) {
+      setState(() {
+        _remoteFlicks = _remoteFlicks.where((f) => f.id != item.id).toList();
+      });
     }
   }
 
@@ -303,10 +319,13 @@ class _YourFlicksScreenState extends ConsumerState<YourFlicksScreen> {
                               itemBuilder: (context, itemIndex) {
                                 final entry = section.items[itemIndex];
                                 return _FlickGridTile(
+                                  item: entry.item,
                                   bytes: entry.bytes,
                                   borderColor: borderColor,
                                   placeholderColor:
                                       colorScheme.surfaceContainerHighest,
+                                  onTap: () =>
+                                      _openFlickDetail(entry.item, entry.bytes),
                                 );
                               },
                             ),
@@ -339,39 +358,467 @@ class _FlickSection {
 
 class _FlickGridTile extends StatelessWidget {
   const _FlickGridTile({
+    required this.item,
     required this.bytes,
     required this.borderColor,
     required this.placeholderColor,
+    required this.onTap,
   });
 
+  final FlickItem item;
   final Uint8List? bytes;
   final Color borderColor;
   final Color placeholderColor;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        ClipPath(
-          clipper: const FlickApertureClipper(),
-          child: bytes != null
-              ? Image.memory(
-                  bytes!,
-                  fit: BoxFit.cover,
-                  gaplessPlayback: true,
-                )
-              : Container(color: placeholderColor),
-        ),
-        IgnorePointer(
-          child: CustomPaint(
-            painter: FlickApertureBorderPainter(
-              color: borderColor,
-              strokeWidth: 1.8,
+    final top = item.topReaction;
+    return GestureDetector(
+      onTap: onTap,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          ClipPath(
+            clipper: const FlickApertureClipper(),
+            child: bytes != null
+                ? Image.memory(
+                    bytes!,
+                    fit: BoxFit.cover,
+                    gaplessPlayback: true,
+                  )
+                : Container(color: placeholderColor),
+          ),
+          IgnorePointer(
+            child: CustomPaint(
+              painter: FlickApertureBorderPainter(
+                color: borderColor,
+                strokeWidth: 1.8,
+              ),
             ),
           ),
+          if (top != null && top.count >= 1)
+            Positioned(
+              top: 26,
+              right: 10,
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.45),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(top.emoji, style: const TextStyle(fontSize: 12)),
+                    const SizedBox(width: 3),
+                    Text(
+                      '${top.count}',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _YourFlickDetailScreen extends ConsumerStatefulWidget {
+  const _YourFlickDetailScreen({
+    required this.item,
+    required this.bytes,
+  });
+
+  final FlickItem item;
+  final Uint8List? bytes;
+
+  @override
+  ConsumerState<_YourFlickDetailScreen> createState() =>
+      _YourFlickDetailScreenState();
+}
+
+class _YourFlickDetailScreenState
+    extends ConsumerState<_YourFlickDetailScreen> {
+  static const List<String> _months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+
+  Uint8List? _bytes;
+  bool _deleting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _bytes = widget.bytes;
+    if (_bytes == null && widget.item.flickUrl.isNotEmpty) {
+      unawaited(_loadBytes());
+    }
+  }
+
+  Future<void> _loadBytes() async {
+    try {
+      final fetched = await ref
+          .read(apiServiceProvider)
+          .fetchFlickImageBytes(widget.item.flickUrl);
+      if (mounted && fetched.isNotEmpty) {
+        setState(() => _bytes = fetched);
+      }
+    } catch (_) {}
+  }
+
+  String _formatDateLabel(DateTime created, DateTime now) {
+    final base = '${created.day} ${_months[created.month - 1]}';
+    if (created.year != now.year) {
+      return '$base, ${created.year}';
+    }
+    return base;
+  }
+
+  String _formatTimeLabel(DateTime created) {
+    final hour12 = created.hour % 12 == 0 ? 12 : created.hour % 12;
+    final min = created.minute.toString().padLeft(2, '0');
+    final period = created.hour >= 12 ? 'pm' : 'am';
+    return '$hour12:$min $period';
+  }
+
+  Future<void> _openTopMenu(BuildContext anchorContext) async {
+    final selected = await showFlexiyoContextMenu(
+      context: anchorContext,
+      anchor: FlexiyoContextMenuAnchor.fromContext(anchorContext),
+      align: FlexiyoContextMenuAlign.right,
+      items: const [
+        FlexiyoContextMenuItem(
+          id: 'save',
+          label: 'Save Photo',
+          icon: HugeIcons.strokeRoundedDownload01,
+        ),
+        FlexiyoContextMenuItem(
+          id: 'delete',
+          label: 'Delete',
+          icon: HugeIcons.strokeRoundedDelete01,
         ),
       ],
+    );
+    if (!mounted || selected == null) return;
+
+    if (selected == 'save') {
+      final bytes = _bytes;
+      if (bytes == null) return;
+      try {
+        await SharePlus.instance.share(
+          ShareParams(
+            files: [
+              XFile.fromData(
+                bytes,
+                mimeType: 'image/jpeg',
+                name: 'flexiyo_flick_${widget.item.id}.jpg',
+              ),
+            ],
+          ),
+        );
+      } catch (e) {
+        if (!mounted) return;
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(content: Text('Could not save photo: $e')),
+        );
+      }
+    } else if (selected == 'delete') {
+      if (_deleting) return;
+      setState(() => _deleting = true);
+      try {
+        if (!widget.item.id.startsWith('local_')) {
+          await ref.read(apiServiceProvider).deleteFlick(widget.item.id);
+        }
+        LocalFlickStore.remove(widget.item.id);
+        if (!mounted) return;
+        Navigator.of(context).pop(true);
+      } catch (e) {
+        if (!mounted) return;
+        setState(() => _deleting = false);
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(content: Text('Delete failed: $e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _openReactorMenu(
+    BuildContext anchorContext,
+    FlickReactionItem reactor,
+  ) async {
+    final selected = await showFlexiyoContextMenu(
+      context: anchorContext,
+      anchor: FlexiyoContextMenuAnchor.fromContext(anchorContext),
+      align: FlexiyoContextMenuAlign.right,
+      items: const [
+        FlexiyoContextMenuItem(
+          id: 'restrict',
+          label: 'Restrict',
+          icon: HugeIcons.strokeRoundedUserBlock01,
+        ),
+        FlexiyoContextMenuItem(
+          id: 'block',
+          label: 'Block',
+          icon: HugeIcons.strokeRoundedCircleSlash2,
+        ),
+        FlexiyoContextMenuItem(
+          id: 'unfollow',
+          label: 'Unfollow',
+          icon: HugeIcons.strokeRoundedUserRemove01,
+        ),
+      ],
+    );
+    if (!mounted || selected == null) return;
+
+    switch (selected) {
+      case 'restrict':
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(content: Text('Restricted @${reactor.username}')),
+        );
+      case 'block':
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(content: Text('Blocked @${reactor.username}')),
+        );
+      case 'unfollow':
+        try {
+          await ref.read(apiServiceProvider).unfollowProfile(reactor.profileId);
+          if (!mounted) return;
+          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+            SnackBar(content: Text('Unfollowed @${reactor.username}')),
+          );
+        } catch (e) {
+          if (!mounted) return;
+          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+            SnackBar(content: Text('Unfollow failed: $e')),
+          );
+        }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final created =
+        DateTime.fromMillisecondsSinceEpoch(widget.item.createdAt);
+    final now = DateTime.now();
+    final dateText = _formatDateLabel(created, now);
+    final timeText = _formatTimeLabel(created);
+    final reactions = widget.item.reactions;
+
+    return Scaffold(
+      backgroundColor: theme.scaffoldBackgroundColor,
+      body: SafeArea(
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  IconButton(
+                    tooltip: 'Close',
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: HugeIcon(
+                      icon: HugeIcons.strokeRoundedCancel01,
+                      color: colorScheme.onSurface,
+                      size: 26,
+                    ),
+                  ),
+                  Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        dateText,
+                        style: TextStyle(
+                          color: colorScheme.onSurface,
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 1),
+                      Text(
+                        timeText,
+                        style: TextStyle(
+                          color: colorScheme.onSurfaceVariant,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                  Builder(
+                    builder: (btnCtx) => IconButton(
+                      tooltip: 'Options',
+                      onPressed:
+                          _deleting ? null : () => _openTopMenu(btnCtx),
+                      icon: HugeIcon(
+                        icon: HugeIcons.strokeRoundedMenuTwoLine,
+                        color: colorScheme.onSurface,
+                        size: 26,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              flex: 5,
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  child: AspectRatio(
+                    aspectRatio: 1 / 1.15,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        ClipPath(
+                          clipper: const FlickApertureClipper(),
+                          child: _bytes != null
+                              ? Image.memory(
+                                  _bytes!,
+                                  fit: BoxFit.cover,
+                                  gaplessPlayback: true,
+                                )
+                              : Container(
+                                  color: colorScheme.surfaceContainerHighest,
+                                  child: const Center(
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2.2,
+                                    ),
+                                  ),
+                                ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Expanded(
+              flex: 4,
+              child: reactions.isEmpty
+                  ? Center(
+                      child: Text(
+                        'No reactions yet',
+                        style: TextStyle(
+                          color: colorScheme.onSurfaceVariant,
+                          fontSize: 13.5,
+                        ),
+                      ),
+                    )
+                  : ListView.separated(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+                      itemCount: reactions.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 12),
+                      itemBuilder: (context, index) {
+                        final reactor = reactions[index];
+                        return Row(
+                          children: [
+                            Stack(
+                              clipBehavior: Clip.none,
+                              children: [
+                                UserAvatar(
+                                  username: reactor.username,
+                                  avatarUrl: reactor.avatarUrl,
+                                  radius: 22,
+                                ),
+                                Positioned(
+                                  right: -3,
+                                  bottom: -3,
+                                  child: Container(
+                                    width: 22,
+                                    height: 22,
+                                    decoration: BoxDecoration(
+                                      color: theme.scaffoldBackgroundColor,
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                        color: colorScheme.outlineVariant
+                                            .withValues(alpha: 0.4),
+                                        width: 1,
+                                      ),
+                                    ),
+                                    child: Center(
+                                      child: Text(
+                                        reactor.emoji,
+                                        style: const TextStyle(fontSize: 12),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    reactor.username,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: colorScheme.onSurface,
+                                      fontSize: 14.5,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  if (reactor.name != null &&
+                                      reactor.name!.trim().isNotEmpty) ...[
+                                    const SizedBox(height: 1),
+                                    Text(
+                                      reactor.name!.trim(),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: colorScheme.onSurfaceVariant,
+                                        fontSize: 13,
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                            Builder(
+                              builder: (btnCtx) => IconButton(
+                                onPressed: () =>
+                                    _openReactorMenu(btnCtx, reactor),
+                                tooltip: 'Options',
+                                icon: HugeIcon(
+                                  icon: HugeIcons.strokeRoundedMoreHorizontal,
+                                  color: colorScheme.onSurface,
+                                  size: 20,
+                                ),
+                              ),
+                            ),
+                          ],
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

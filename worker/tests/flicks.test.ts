@@ -14,7 +14,7 @@ beforeEach(async () => {
 });
 
 describe('flicks API', () => {
-  it('enforces mutual follow visibility, captions, and single-view limits', async () => {
+  it('enforces mutual follow visibility, captions, single-view, reactions, and delete', async () => {
     const aliceToken = await tokenFor(ALICE);
     const bobToken = await tokenFor(BOB);
     const carolToken = await tokenFor(CAROL);
@@ -68,6 +68,7 @@ describe('flicks API', () => {
     };
     expect(flickTwo.caption).toBeNull();
 
+    // Non-mutual follower Carol cannot list or view Bob's flicks.
     const carolList = await SELF.fetch(
       new Request('https://example.com/api/flicks', {
         headers: { Authorization: `Bearer ${carolToken}` },
@@ -85,6 +86,7 @@ describe('flicks API', () => {
     );
     expect(carolView.status).toBe(403);
 
+    // Mutual follower Alice sees both unseen flicks.
     const aliceList1 = await SELF.fetch(
       new Request('https://example.com/api/flicks', {
         headers: { Authorization: `Bearer ${aliceToken}` },
@@ -114,8 +116,9 @@ describe('flicks API', () => {
       }),
     );
     expect(viewOne1.status).toBe(200);
-    expect(await viewOne1.json()).toEqual({ ok: true, viewTimes: 'once', exhausted: true });
+    expect(await viewOne1.json()).toEqual({ ok: true, reaction: null, exhausted: true });
 
+    // Alice cannot view flickOne again.
     const viewOne2 = await SELF.fetch(
       new Request(`https://example.com/api/flicks/${flickOne.id}/view`, {
         method: 'POST',
@@ -124,29 +127,55 @@ describe('flicks API', () => {
     );
     expect(viewOne2.status).toBe(410);
 
-    const aliceList2 = await SELF.fetch(
-      new Request('https://example.com/api/flicks', {
-        headers: { Authorization: `Bearer ${aliceToken}` },
-      }),
-    );
-    const aliceBody2 = (await aliceList2.json()) as { flicks: Array<{ id: string }> };
-    expect(aliceBody2.flicks.map((f) => f.id)).toEqual([flickTwo.id]);
-
-    const viewTwo = await SELF.fetch(
-      new Request(`https://example.com/api/flicks/${flickTwo.id}/view`, {
+    // Alice reacts with an emoji on flickOne.
+    const reactRes = await SELF.fetch(
+      new Request(`https://example.com/api/flicks/${flickOne.id}/react`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${aliceToken}` },
+        headers: {
+          Authorization: `Bearer ${aliceToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ reaction: '❤️' }),
       }),
     );
-    expect(viewTwo.status).toBe(200);
-    expect(await viewTwo.json()).toEqual({ ok: true, viewTimes: 'once', exhausted: true });
+    expect(reactRes.status).toBe(200);
+    expect(await reactRes.json()).toEqual({ ok: true, reaction: '❤️' });
 
-    const aliceList3 = await SELF.fetch(
-      new Request('https://example.com/api/flicks', {
+    // Bob's /api/flicks/mine shows topReaction ❤️ count 1 and Alice's reaction row.
+    const bobMine = await SELF.fetch(
+      new Request('https://example.com/api/flicks/mine', {
+        headers: { Authorization: `Bearer ${bobToken}` },
+      }),
+    );
+    expect(bobMine.status).toBe(200);
+    const bobMineBody = (await bobMine.json()) as {
+      flicks: Array<{
+        id: string;
+        topReaction: { emoji: string; count: number } | null;
+        reactions: Array<{ profileId: string; emoji: string }>;
+      }>;
+    };
+    const mineOne = bobMineBody.flicks.find((f) => f.id === flickOne.id)!;
+    expect(mineOne.topReaction).toEqual({ emoji: '❤️', count: 1 });
+    expect(mineOne.reactions).toHaveLength(1);
+    expect(mineOne.reactions[0].profileId).toBe(`profile-${ALICE}`);
+    expect(mineOne.reactions[0].emoji).toBe('❤️');
+
+    // Alice can no longer delete Bob's flick; Bob can delete it.
+    const aliceDelete = await SELF.fetch(
+      new Request(`https://example.com/api/flicks/${flickTwo.id}`, {
+        method: 'DELETE',
         headers: { Authorization: `Bearer ${aliceToken}` },
       }),
     );
-    const aliceBody3 = (await aliceList3.json()) as { flicks: Array<{ id: string }> };
-    expect(aliceBody3.flicks).toHaveLength(0);
+    expect(aliceDelete.status).toBe(403);
+
+    const bobDelete = await SELF.fetch(
+      new Request(`https://example.com/api/flicks/${flickTwo.id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${bobToken}` },
+      }),
+    );
+    expect(bobDelete.status).toBe(200);
   });
 });

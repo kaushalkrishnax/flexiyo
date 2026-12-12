@@ -14,7 +14,7 @@ CREATE TABLE flick_views (
   id TEXT PRIMARY KEY,
   flick_id TEXT NOT NULL REFERENCES flicks(id) ON DELETE CASCADE,
   viewer_id TEXT NOT NULL REFERENCES user_profiles(id) ON DELETE CASCADE,
-  view_times TEXT NOT NULL CHECK (view_times IN ('once', 'twice')),
+  viewer_reaction TEXT,
   viewed_at INTEGER NOT NULL
 );
 

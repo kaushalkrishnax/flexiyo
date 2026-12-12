@@ -14,8 +14,9 @@ const trackedRooms = new Set<string>();
 // isolation are incompatible), so each test starts from a known empty schema.
 export async function resetDatabase(): Promise<void> {
   const tables = [
+    'flick_views',
+    'flicks',
     'media_views',
-    'message_effects',
     'message_reactions',
     'device_key_envelopes',
     'pairing_tokens',
@@ -37,7 +38,14 @@ export async function resetDatabase(): Promise<void> {
     'users',
     'worker_meta',
   ];
-  await db.batch(tables.map((table) => db.prepare(`DELETE FROM ${table}`)));
+  const existingRows = await db
+    .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+    .all<{ name: string }>();
+  const existing = new Set(existingRows.results.map((r) => r.name));
+  const toClear = tables.filter((table) => existing.has(table));
+  if (toClear.length > 0) {
+    await db.batch(toClear.map((table) => db.prepare(`DELETE FROM ${table}`)));
+  }
 }
 
 export async function seedUser(id: string): Promise<void> {

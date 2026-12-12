@@ -8,6 +8,7 @@ import 'package:flexiyo/models/user_profile.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/providers/chat/chat_provider.dart';
 import 'package:flexiyo/providers/chat_crypto_provider.dart';
+import 'package:flexiyo/screens/flicks/flicks_overlay_screen.dart';
 import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/services/media/network_media_cache.dart';
 import 'package:flexiyo/storage/local_db.dart';
@@ -16,6 +17,7 @@ import 'package:flexiyo/widgets/confirm_popup.dart';
 import 'package:flexiyo/widgets/context_menu.dart';
 import 'package:flexiyo/widgets/chat/avatar.dart';
 import 'package:flexiyo/widgets/chat/skeleton.dart';
+import 'package:flexiyo/widgets/flicks/flicks_orb_button.dart';
 import 'package:flexiyo/widgets/media/compact_search_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -42,6 +44,7 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
   bool _searchingUsers = false;
   Timer? _userSearchDebounce;
   int _userSearchSeq = 0;
+  bool _hasUnviewedFlicks = false;
 
   @override
   void initState() {
@@ -49,7 +52,17 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.read(chatsProvider.notifier).load();
+      unawaited(_refreshUnviewedFlicks());
     });
+  }
+
+  Future<void> _refreshUnviewedFlicks() async {
+    try {
+      final flicks = await ref.read(apiServiceProvider).getFlicks();
+      if (mounted && _hasUnviewedFlicks != flicks.isNotEmpty) {
+        setState(() => _hasUnviewedFlicks = flicks.isNotEmpty);
+      }
+    } catch (_) {}
   }
 
   @override
@@ -176,13 +189,15 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
     return Scaffold(
       backgroundColor: colorScheme.surface,
       body: SafeArea(
-        child: RefreshIndicator(
-          onRefresh: () {
-            NetworkMediaCache.instance.triggerManualReload();
-            return ref.read(chatsProvider.notifier).load(forceRefresh: true);
-          },
-          child: CustomScrollView(
-            slivers: [
+        child: Stack(
+          children: [
+            RefreshIndicator(
+              onRefresh: () {
+                NetworkMediaCache.instance.triggerManualReload();
+                return ref.read(chatsProvider.notifier).load(forceRefresh: true);
+              },
+              child: CustomScrollView(
+                slivers: [
               SliverToBoxAdapter(
                 child: Padding(
                   padding:
@@ -421,20 +436,39 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
                   ),
                 )
               else
-                SliverList(
-                  delegate: SliverChildBuilderDelegate(
-                    (context, index) => _chatTile(
-                      context,
-                      chats[index],
-                      userId: userId,
-                      isDark: isDark,
+                  SliverList(
+                    delegate: SliverChildBuilderDelegate(
+                      (context, index) => _chatTile(
+                        context,
+                        chats[index],
+                        userId: userId,
+                        isDark: isDark,
+                      ),
+                      childCount: chats.length,
                     ),
-                    childCount: chats.length,
                   ),
+                const SliverToBoxAdapter(
+                  child: SizedBox(height: 104),
                 ),
-            ],
+              ],
+            ),
           ),
-        ),
+          Positioned(
+            bottom: 16,
+            left: 0,
+            right: 0,
+            child: Center(
+              child: FlicksOrbButton(
+                hasUnviewedFlicks: _hasUnviewedFlicks,
+                onTap: () async {
+                  await FlicksOverlayScreen.show(context);
+                  unawaited(_refreshUnviewedFlicks());
+                },
+              ),
+            ),
+          ),
+        ],
+      ),
       ),
     );
   }

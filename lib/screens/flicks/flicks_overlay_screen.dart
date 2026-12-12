@@ -9,6 +9,7 @@ import 'package:flexiyo/screens/flicks/your_flicks_screen.dart';
 import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/widgets/chat/avatar.dart';
 import 'package:flexiyo/widgets/flicks/flick_aperture_clipper.dart';
+import 'package:flexiyo/widgets/flicks/flicks_ambient_backdrop.dart';
 import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -104,15 +105,23 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
   Uint8List? _capturedBytes;
   bool _capturedNeedsMirror = false;
   Future<Uint8List>? _mirrorFuture;
+  Uint8List? _outgoingImageBytes;
   String _caption = '';
   bool _uploading = false;
   bool _shutterSoundArmed = false;
   bool _hideCanvasForShut = false;
+  bool _longPressInspecting = false;
   String? _statusMessage;
 
-  late final AnimationController _genieController;
-  late final AnimationController _pulseController;
+  final GlobalKey _backdropKey = GlobalKey();
+  final GlobalKey _stageKey = GlobalKey();
+  Offset? _squircleCenter;
+  double? _squircleRadius;
+
+  late final AnimationController _slideOutController;
+  late final AnimationController _longPressController;
   late final AnimationController _shutterContractController;
+  late final FlicksRippleController _rippleController;
 
   @override
   void initState() {
@@ -121,18 +130,20 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
       'assets/rive_anims/flexiyo_flicks.riv',
       riveFactory: Factory.rive,
     );
-    _genieController = AnimationController(
+    _slideOutController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 360),
+      duration: const Duration(milliseconds: 300),
     );
-    _pulseController = AnimationController(
+    _longPressController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 280),
+      duration: const Duration(milliseconds: 220),
+      reverseDuration: const Duration(milliseconds: 240),
     );
     _shutterContractController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 220),
     );
+    _rippleController = FlicksRippleController();
     unawaited(_bootstrapFlicks());
   }
 
@@ -142,10 +153,50 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
     _riveController?.stateMachine.removeEventListener(_onRiveEvent);
     _fileLoader.dispose();
     _cameraController?.dispose();
-    _genieController.dispose();
-    _pulseController.dispose();
+    _slideOutController.dispose();
+    _longPressController.dispose();
     _shutterContractController.dispose();
+    _rippleController.dispose();
     super.dispose();
+  }
+
+  void _syncSquircleGeometry() {
+    if (!mounted) return;
+    final backdropObj = _backdropKey.currentContext?.findRenderObject();
+    final stageObj = _stageKey.currentContext?.findRenderObject();
+    if (backdropObj is! RenderBox ||
+        stageObj is! RenderBox ||
+        !backdropObj.hasSize ||
+        !stageObj.hasSize) {
+      return;
+    }
+    final bounds = flickSquircleBounds(stageObj.size);
+    final globalCenter = stageObj.localToGlobal(bounds.center);
+    final localCenter = backdropObj.globalToLocal(globalCenter);
+    final radius = bounds.width * 0.5;
+    final prevCenter = _squircleCenter;
+    final prevRadius = _squircleRadius;
+    if (prevCenter == null ||
+        prevRadius == null ||
+        (localCenter - prevCenter).distance > 0.5 ||
+        (radius - prevRadius).abs() > 0.5) {
+      setState(() {
+        _squircleCenter = localCenter;
+        _squircleRadius = radius;
+      });
+    }
+  }
+
+  void _setLongPressInspecting(bool active) {
+    if (_longPressInspecting == active) return;
+    if (active && _mode != _FlicksMode.browsing) return;
+    setState(() => _longPressInspecting = active);
+    if (active) {
+      unawaited(HapticFeedback.selectionClick());
+      unawaited(_longPressController.forward());
+    } else {
+      unawaited(_longPressController.reverse());
+    }
   }
 
   Future<void> _bootstrapFlicks() async {
@@ -211,6 +262,9 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
         });
         _setLocketOpen(true);
         await _ensureFlickImageLoaded(flicks.first);
+        if (flicks.length > 1) {
+          unawaited(_ensureFlickImageLoaded(flicks[1], silent: true));
+        }
         return;
       }
     } catch (e) {
@@ -257,12 +311,13 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
 
     _imageCache['demo_1'] = firstBytes.buffer.asUint8List();
     _imageCache['demo_2'] = secondBytes.buffer.asUint8List();
-    _genieController.reset();
+    _slideOutController.reset();
 
     setState(() {
       _flicks = demoFlicks;
       _currentIndex = 0;
       _capturedBytes = null;
+      _outgoingImageBytes = null;
       _caption = '';
       _statusMessage = null;
       _mode = _FlicksMode.browsing;
@@ -270,7 +325,10 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
     _setLocketOpen(true);
   }
 
-  Future<void> _ensureFlickImageLoaded(FlickItem flick) async {
+  Future<void> _ensureFlickImageLoaded(
+    FlickItem flick, {
+    bool silent = false,
+  }) async {
     if (_imageCache.containsKey(flick.id)) return;
     if (flick.flickUrl.startsWith('asset:')) {
       final assetPath = flick.flickUrl.substring('asset:'.length);
@@ -279,7 +337,7 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
       _imageCache[flick.id] = data.buffer.asUint8List();
       return;
     }
-    if (mounted) setState(() => _loadingCurrentImage = true);
+    if (!silent && mounted) setState(() => _loadingCurrentImage = true);
     try {
       final bytes =
           await ref.read(apiServiceProvider).fetchFlickImageBytes(flick.flickUrl);
@@ -287,20 +345,19 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
       _imageCache[flick.id] = bytes;
     } catch (_) {
     } finally {
-      if (mounted) setState(() => _loadingCurrentImage = false);
+      if (!silent && mounted) setState(() => _loadingCurrentImage = false);
     }
-  }
-
-  Future<void> _playGenieAndRecoil() async {
-    _shakeTrigger?.fire();
-    await _genieController.forward(from: 0);
   }
 
   Future<void> _advanceCurrentFlick() async {
     if (_busyTransition || _mode != _FlicksMode.browsing) return;
     if (_currentIndex >= _flicks.length) return;
     _busyTransition = true;
+    if (_longPressInspecting) {
+      _setLongPressInspecting(false);
+    }
     final current = _flicks[_currentIndex];
+    final outgoingBytes = _imageCache[current.id];
 
     try {
       if (!current.id.startsWith('demo_')) {
@@ -311,33 +368,66 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
               .catchError((_) {}),
         );
       }
-      await _playGenieAndRecoil();
-      if (!mounted) return;
 
       final nextIndex = _currentIndex + 1;
-      if (nextIndex < _flicks.length) {
-        _genieController.reset();
-        setState(() => _currentIndex = nextIndex);
-        await _ensureFlickImageLoaded(_flicks[nextIndex]);
+      final hasMoreFlicks = nextIndex < _flicks.length;
+
+      if (hasMoreFlicks) {
+        _shakeTrigger?.fire();
+        _rippleController.triggerRipple();
+        setState(() {
+          _currentIndex = nextIndex;
+          _outgoingImageBytes = outgoingBytes;
+        });
+        await Future.wait([
+          _slideOutController.forward(from: 0),
+          _ensureFlickImageLoaded(_flicks[nextIndex]),
+        ]);
+        if (!mounted) return;
+        _slideOutController.reset();
+        setState(() => _outgoingImageBytes = null);
+        if (nextIndex + 1 < _flicks.length) {
+          unawaited(
+            _ensureFlickImageLoaded(_flicks[nextIndex + 1], silent: true),
+          );
+        }
       } else {
-        await _enterCameraMode();
+        setState(() => _outgoingImageBytes = outgoingBytes);
+        await Future.wait([
+          _slideOutController.forward(from: 0),
+          _enterCameraMode(clearOutgoing: false),
+        ]);
+        if (!mounted) return;
+        _slideOutController.reset();
+        setState(() => _outgoingImageBytes = null);
       }
     } finally {
       _busyTransition = false;
     }
   }
 
-  Future<void> _enterCameraMode({bool rerunAnimation = false}) async {
+  Future<void> _enterCameraMode({
+    bool rerunAnimation = false,
+    bool clearOutgoing = true,
+  }) async {
+    if (_longPressInspecting) {
+      _setLongPressInspecting(false);
+    }
     setState(() {
       _mode = _FlicksMode.camera;
       _uploading = false;
       _capturedBytes = null;
       _capturedNeedsMirror = false;
       _mirrorFuture = null;
+      if (clearOutgoing) {
+        _outgoingImageBytes = null;
+      }
       _caption = '';
       _statusMessage = null;
     });
-    _genieController.reset();
+    if (clearOutgoing) {
+      _slideOutController.reset();
+    }
 
     _setLocketOpen(true, forceRerun: rerunAnimation);
     await _initCamera(preferred: _cameraView);
@@ -553,10 +643,21 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
     if (_mode == _FlicksMode.browsing) {
       if (_busyTransition) return;
       _busyTransition = true;
+      if (_longPressInspecting) {
+        _setLongPressInspecting(false);
+      }
+      final outgoingBytes = _currentIndex < _flicks.length
+          ? _imageCache[_flicks[_currentIndex].id]
+          : null;
       try {
-        await _playGenieAndRecoil();
+        setState(() => _outgoingImageBytes = outgoingBytes);
+        await Future.wait([
+          if (outgoingBytes != null) _slideOutController.forward(from: 0),
+          _enterCameraMode(clearOutgoing: false),
+        ]);
         if (!mounted) return;
-        await _enterCameraMode();
+        _slideOutController.reset();
+        setState(() => _outgoingImageBytes = null);
       } finally {
         _busyTransition = false;
       }
@@ -613,10 +714,6 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
     );
 
     if (!mounted) return;
-    await _playGenieAndRecoil();
-    if (!mounted) return;
-
-    _genieController.reset();
     if (savedLocally) {
       messenger?.showSnackBar(
         const SnackBar(
@@ -626,10 +723,17 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
         ),
       );
     }
-    if (mounted) {
-      setState(() => _uploading = false);
-    }
-    await _enterCameraMode(rerunAnimation: true);
+    setState(() {
+      _uploading = false;
+      _outgoingImageBytes = bytes;
+    });
+    await Future.wait([
+      _slideOutController.forward(from: 0),
+      _enterCameraMode(rerunAnimation: true, clearOutgoing: false),
+    ]);
+    if (!mounted) return;
+    _slideOutController.reset();
+    setState(() => _outgoingImageBytes = null);
   }
 
   Future<void> _openCaptionEditor() async {
@@ -770,6 +874,8 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
 
   @override
   Widget build(BuildContext context) {
+    WidgetsBinding.instance.addPostFrameCallback((_) => _syncSquircleGeometry());
+
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
@@ -780,6 +886,9 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
     final isScreenFlash = _mode == _FlicksMode.camera &&
         _cameraView == FlickCameraView.front &&
         _flashOn;
+    final canInspectLongPress =
+        _mode == _FlicksMode.browsing && currentFlick != null;
+    final hideChrome = _longPressInspecting && canInspectLongPress;
     final title = switch (_mode) {
       _FlicksMode.camera => 'New Flick',
       _FlicksMode.preview => 'Share Flick',
@@ -797,112 +906,180 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
         }
       },
       child: Scaffold(
-        backgroundColor:
-            isScreenFlash ? Colors.white : theme.scaffoldBackgroundColor,
-        body: SafeArea(
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  _TopChromeButton(
-                    icon: HugeIcons.strokeRoundedCancel01,
-                    tooltip: 'Close',
-                    onLightBackdrop: !isDark && !isScreenFlash,
-                    onTap: () => Navigator.of(context).pop(),
-                  ),
-                  Text(
-                    title,
-                    style: TextStyle(
-                      color:
-                          isScreenFlash ? Colors.black : colorScheme.onSurface,
-                      fontSize: 20,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: -0.2,
-                    ),
-                  ),
-                  _TopChromeButton(
-                    icon: HugeIcons.strokeRoundedDashboardSquare01,
-                    tooltip: 'Your Flicks',
-                    onLightBackdrop: !isDark && !isScreenFlash,
-                    onTap: _openYourFlicks,
-                  ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: Stack(
-                children: [
-                  Center(child: _buildLocketStage(currentFlick)),
-                  if (_statusMessage != null)
-                    Positioned(
-                      top: 8,
-                      left: 0,
-                      right: 0,
-                      child: Center(child: _StatusPill(text: _statusMessage!)),
-                    ),
-                ],
-              ),
-            ),
-            Stack(
-              alignment: Alignment.center,
-              children: [
-                IgnorePointer(
-                  ignoring: _mode != _FlicksMode.camera &&
-                      _mode != _FlicksMode.preview,
-                  child: Opacity(
-                    opacity: (_mode == _FlicksMode.camera ||
-                            _mode == _FlicksMode.preview)
-                        ? 1.0
-                        : 0.0,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        _FlicksActionRow(
-                          mode: _mode,
-                          flashOn: _flashOn,
-                          uploading: _uploading,
-                          isScreenFlash: isScreenFlash,
-                          shutterContract: _shutterContractController,
-                          onToggleFlash: _toggleFlash,
-                          onCapture: _capturePhoto,
-                          onSwitchCamera: _toggleCamera,
-                          onDiscard: _discardCapturedFlick,
-                          onUpload: _uploadCapturedFlick,
-                        ),
-                        const SizedBox(height: 36),
-                        const _FriendsAudiencePill(),
-                        const SizedBox(height: 18),
-                      ],
-                    ),
-                  ),
+        backgroundColor: Colors.transparent,
+        body: GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onLongPressStart: canInspectLongPress
+              ? (_) => _setLongPressInspecting(true)
+              : null,
+          onLongPressEnd: (_) => _setLongPressInspecting(false),
+          onLongPressCancel: () => _setLongPressInspecting(false),
+          child: Stack(
+            key: _backdropKey,
+            children: [
+              Positioned.fill(
+                child: AnimatedBuilder(
+                  animation: _longPressController,
+                  builder: (context, _) {
+                    return FlicksAmbientBackdrop(
+                      rippleController: _rippleController,
+                      squircleCenter: _squircleCenter,
+                      squircleRadius: _squircleRadius,
+                      longPressProgress: Curves.easeOutCubic.transform(
+                        _longPressController.value,
+                      ),
+                      isScreenFlash: isScreenFlash,
+                    );
+                  },
                 ),
-                if (_mode == _FlicksMode.browsing && currentFlick != null)
-                  _AuthorPill(flick: currentFlick),
-              ],
-            ),
-          ],
+              ),
+              SafeArea(
+                child: Column(
+                  children: [
+                    IgnorePointer(
+                      ignoring: hideChrome,
+                      child: AnimatedOpacity(
+                        opacity: hideChrome ? 0.0 : 1.0,
+                        duration: const Duration(milliseconds: 180),
+                        curve: Curves.easeOutCubic,
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              _TopChromeButton(
+                                icon: HugeIcons.strokeRoundedCancel01,
+                                tooltip: 'Close',
+                                onLightBackdrop: !isDark && !isScreenFlash,
+                                onTap: () => Navigator.of(context).pop(),
+                              ),
+                              Text(
+                                title,
+                                style: TextStyle(
+                                  color: isScreenFlash
+                                      ? Colors.black
+                                      : colorScheme.onSurface,
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: -0.2,
+                                ),
+                              ),
+                              _TopChromeButton(
+                                icon: HugeIcons.strokeRoundedDashboardSquare01,
+                                tooltip: 'Your Flicks',
+                                onLightBackdrop: !isDark && !isScreenFlash,
+                                onTap: _openYourFlicks,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    Expanded(
+                      child: Stack(
+                        children: [
+                          Center(
+                            child: _buildLocketStage(
+                              currentFlick,
+                              hideOverlayChrome: hideChrome,
+                            ),
+                          ),
+                          if (_statusMessage != null)
+                            Positioned(
+                              top: 8,
+                              left: 0,
+                              right: 0,
+                              child: IgnorePointer(
+                                ignoring: hideChrome,
+                                child: AnimatedOpacity(
+                                  opacity: hideChrome ? 0.0 : 1.0,
+                                  duration: const Duration(milliseconds: 180),
+                                  curve: Curves.easeOutCubic,
+                                  child: Center(
+                                    child: _StatusPill(text: _statusMessage!),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    IgnorePointer(
+                      ignoring: hideChrome,
+                      child: AnimatedOpacity(
+                        opacity: hideChrome ? 0.0 : 1.0,
+                        duration: const Duration(milliseconds: 180),
+                        curve: Curves.easeOutCubic,
+                        child: Stack(
+                          alignment: Alignment.center,
+                          children: [
+                            IgnorePointer(
+                              ignoring: _mode != _FlicksMode.camera &&
+                                  _mode != _FlicksMode.preview,
+                              child: Opacity(
+                                opacity: (_mode == _FlicksMode.camera ||
+                                        _mode == _FlicksMode.preview)
+                                    ? 1.0
+                                    : 0.0,
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    _FlicksActionRow(
+                                      mode: _mode,
+                                      flashOn: _flashOn,
+                                      uploading: _uploading,
+                                      isScreenFlash: isScreenFlash,
+                                      shutterContract: _shutterContractController,
+                                      onToggleFlash: _toggleFlash,
+                                      onCapture: _capturePhoto,
+                                      onSwitchCamera: _toggleCamera,
+                                      onDiscard: _discardCapturedFlick,
+                                      onUpload: _uploadCapturedFlick,
+                                    ),
+                                    const SizedBox(height: 36),
+                                    const _FriendsAudiencePill(),
+                                    const SizedBox(height: 18),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            if (_mode == _FlicksMode.browsing &&
+                                currentFlick != null)
+                              _AuthorPill(flick: currentFlick),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
-      ),
       ),
     );
   }
 
-  Widget _buildLocketStage(FlickItem? currentFlick) {
+  Widget _buildLocketStage(
+    FlickItem? currentFlick, {
+    required bool hideOverlayChrome,
+  }) {
     final media = MediaQuery.sizeOf(context);
     final stageWidth = math
-        .min(media.width * 0.94, (media.height * 0.60) / 1.24)
-        .clamp(300.0, 440.0);
+        .min(media.width * 0.96, (media.height * 0.64) / 1.24)
+        .clamp(300.0, 450.0);
     final stageHeight = stageWidth * 1.24;
     final activeCaption = _mode == _FlicksMode.preview
         ? (_caption.isNotEmpty ? _caption : 'TAP TO ADD CAPTION')
         : (currentFlick?.caption?.trim().toUpperCase() ?? '');
     final showCaption = _mode == _FlicksMode.preview ||
         (_mode == _FlicksMode.browsing && activeCaption.isNotEmpty);
+    final shutFadeDuration = _hideCanvasForShut
+        ? const Duration(milliseconds: 110)
+        : const Duration(milliseconds: 280);
 
     return SizedBox(
+      key: _stageKey,
       width: stageWidth,
       height: stageHeight,
       child: Stack(
@@ -912,32 +1089,9 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
             Positioned.fill(
               child: AnimatedOpacity(
                 opacity: _hideCanvasForShut ? 0.0 : 1.0,
-                duration: _hideCanvasForShut
-                    ? Duration.zero
-                    : const Duration(milliseconds: 220),
-                curve: Curves.easeOut,
+                duration: shutFadeDuration,
+                curve: Curves.easeOutCubic,
                 child: _buildApertureContent(currentFlick),
-              ),
-            ),
-          if (_mode != _FlicksMode.loading)
-            Positioned.fill(
-              child: IgnorePointer(
-                child: AnimatedOpacity(
-                  opacity: _hideCanvasForShut ? 0.0 : 1.0,
-                  duration: _hideCanvasForShut
-                      ? Duration.zero
-                      : const Duration(milliseconds: 220),
-                  curve: Curves.easeOut,
-                  child: _buildGenieAnimated(
-                    child: CustomPaint(
-                      painter: FlickApertureBorderPainter(
-                        color: Theme.of(context).brightness == Brightness.dark
-                            ? const Color(0xFF71717A)
-                            : const Color(0xFF9CA3AF),
-                      ),
-                    ),
-                  ),
-                ),
               ),
             ),
           if (_mode != _FlicksMode.loading)
@@ -946,30 +1100,38 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
               width: stageWidth,
               height: stageWidth,
               child: IgnorePointer(
-                child: RiveWidgetBuilder(
-                  key: ValueKey(_riveGeneration),
-                  fileLoader: _fileLoader,
-                  artboardSelector: const ArtboardNamed('FlickBoard'),
-                  stateMachineSelector:
-                      const StateMachineNamed('FlickStateMachine'),
-                  onLoaded: _onRiveLoaded,
-                  onFailed: (error, _) {
-                    debugPrint('Flicks: Rive failed to load ($error)');
-                  },
-                  builder: (context, state) => switch (state) {
-                    RiveLoaded(:final controller) => RiveWidget(
-                        controller: controller,
-                        fit: Fit.contain,
-                      ),
-                    _ => const SizedBox.shrink(),
-                  },
+                child: AnimatedOpacity(
+                  opacity: hideOverlayChrome ? 0.0 : 1.0,
+                  duration: const Duration(milliseconds: 180),
+                  curve: Curves.easeOutCubic,
+                  child: RiveWidgetBuilder(
+                    key: ValueKey(_riveGeneration),
+                    fileLoader: _fileLoader,
+                    artboardSelector: const ArtboardNamed('FlickBoard'),
+                    stateMachineSelector:
+                        const StateMachineNamed('FlickStateMachine'),
+                    onLoaded: _onRiveLoaded,
+                    onFailed: (error, _) {
+                      debugPrint('Flicks: Rive failed to load ($error)');
+                    },
+                    builder: (context, state) => switch (state) {
+                      RiveLoaded(:final controller) => RiveWidget(
+                          controller: controller,
+                          fit: Fit.contain,
+                        ),
+                      _ => const SizedBox.shrink(),
+                    },
+                  ),
                 ),
               ),
             ),
           if (showCaption)
             Positioned.fill(
               child: IgnorePointer(
-                child: _buildGenieAnimated(
+                child: AnimatedOpacity(
+                  opacity: hideOverlayChrome ? 0.0 : 1.0,
+                  duration: const Duration(milliseconds: 180),
+                  curve: Curves.easeOutCubic,
                   child: CustomPaint(
                     painter: _CurvedCaptionPainter(
                       text: activeCaption,
@@ -983,10 +1145,10 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
             ),
           if (_mode == _FlicksMode.preview)
             Positioned(
-              top: stageWidth * 1.04,
+              top: stageWidth * 1.12,
               bottom: 0,
-              left: stageWidth * 0.18,
-              right: stageWidth * 0.18,
+              left: stageWidth * 0.14,
+              right: stageWidth * 0.14,
               child: GestureDetector(
                 behavior: HitTestBehavior.translucent,
                 onTap: _openCaptionEditor,
@@ -994,32 +1156,6 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
             ),
         ],
       ),
-    );
-  }
-
-  Widget _buildGenieAnimated({required Widget child}) {
-    return AnimatedBuilder(
-      animation: _genieController,
-      builder: (context, innerChild) {
-        final t = Curves.easeInBack.transform(_genieController.value);
-        if (t == 0) return innerChild!;
-        final scaleX = (1.0 - t * 0.88).clamp(0.08, 1.0);
-        final scaleY = (1.0 - t * 0.72).clamp(0.14, 1.0);
-        final translateY = -148.0 * t;
-        final opacity = (1.0 - t * 0.92).clamp(0.0, 1.0);
-        final matrix = Matrix4.identity()
-          ..translateByDouble(0.0, translateY, 0.0, 1.0)
-          ..scaleByDouble(scaleX, scaleY, 1.0, 1.0);
-        return Opacity(
-          opacity: opacity,
-          child: Transform(
-            alignment: Alignment.topCenter,
-            transform: matrix,
-            child: innerChild,
-          ),
-        );
-      },
-      child: child,
     );
   }
 
@@ -1031,22 +1167,30 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
         onTap: _advanceCurrentFlick,
         child: Container(
           color: const Color(0xFF141820),
-          child: bytes != null
-              ? Image.memory(
-                  bytes,
-                  fit: BoxFit.cover,
-                  width: double.infinity,
-                  height: double.infinity,
-                )
-              : Center(
-                  child: _loadingCurrentImage
-                      ? const CircularProgressIndicator(strokeWidth: 2.2)
-                      : const Icon(
-                          Icons.broken_image_outlined,
-                          color: Colors.white54,
-                          size: 32,
-                        ),
-                ),
+          child: AnimatedSwitcher(
+            duration: const Duration(milliseconds: 240),
+            switchInCurve: Curves.easeOutCubic,
+            switchOutCurve: Curves.easeInCubic,
+            child: bytes != null
+                ? Image.memory(
+                    bytes,
+                    key: ValueKey('flick_img_${currentFlick.id}'),
+                    fit: BoxFit.cover,
+                    gaplessPlayback: true,
+                    width: double.infinity,
+                    height: double.infinity,
+                  )
+                : Center(
+                    key: ValueKey('flick_loading_${currentFlick.id}'),
+                    child: _loadingCurrentImage
+                        ? const CircularProgressIndicator(strokeWidth: 2.2)
+                        : const Icon(
+                            Icons.broken_image_outlined,
+                            color: Colors.white54,
+                            size: 32,
+                          ),
+                  ),
+          ),
         ),
       );
     } else if (_mode == _FlicksMode.camera) {
@@ -1112,30 +1256,51 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
       inner = const SizedBox.shrink();
     }
 
-    return _buildGenieAnimated(
-      child: ClipPath(
-        clipper: const FlickApertureClipper(),
-        child: inner,
+    return ClipPath(
+      clipper: const FlickApertureClipper(),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          AnimatedSwitcher(
+            duration: const Duration(milliseconds: 240),
+            switchInCurve: Curves.easeOutCubic,
+            switchOutCurve: Curves.easeInCubic,
+            child: KeyedSubtree(
+              key: ValueKey('aperture_mode_${_mode.name}'),
+              child: inner,
+            ),
+          ),
+          if (_outgoingImageBytes != null)
+            IgnorePointer(
+              child: AnimatedBuilder(
+                animation: _slideOutController,
+                builder: (context, child) {
+                  final t = Curves.easeInOutCubic.transform(
+                    _slideOutController.value,
+                  );
+                  final fade = (1.0 - ((t - 0.35) / 0.65).clamp(0.0, 1.0));
+                  return FractionalTranslation(
+                    translation: Offset(0.0, -1.05 * t),
+                    child: Opacity(
+                      opacity: fade,
+                      child: child,
+                    ),
+                  );
+                },
+                child: Image.memory(
+                  _outgoingImageBytes!,
+                  fit: BoxFit.cover,
+                  gaplessPlayback: true,
+                  width: double.infinity,
+                  height: double.infinity,
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }
 
-}
-
-Path _buildBottomCaptionArcPath(Size size) {
-  final w = size.width;
-  double ry(double f) => f * w;
-
-  return Path()
-    ..moveTo(w * 0.075, ry(1.018))
-    ..cubicTo(
-      w * 0.260,
-      ry(1.238),
-      w * 0.740,
-      ry(1.238),
-      w * 0.925,
-      ry(1.018),
-    );
 }
 
 class _CurvedCaptionPainter extends CustomPainter {
@@ -1154,7 +1319,7 @@ class _CurvedCaptionPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (text.isEmpty) return;
-    final arc = _buildBottomCaptionArcPath(size);
+    final arc = buildFlickBottomCaptionPath(size);
     final metric = arc.computeMetrics().first;
     var style = TextStyle(
       color: isHint ? textColor.withValues(alpha: 0.45) : textColor,

@@ -2,7 +2,7 @@ CREATE TABLE flicks (
   id TEXT PRIMARY KEY,
   profile_id TEXT NOT NULL REFERENCES user_profiles(id) ON DELETE CASCADE,
   camera_view TEXT NOT NULL CHECK (camera_view IN ('rear', 'front')),
-  view_policy TEXT NOT NULL CHECK (view_policy IN ('once', 'twice')),
+  caption TEXT CHECK (caption IS NULL OR length(caption) <= 100),
   flick_url TEXT NOT NULL,
   created_at INTEGER NOT NULL
 );

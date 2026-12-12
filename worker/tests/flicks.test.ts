@@ -14,7 +14,7 @@ beforeEach(async () => {
 });
 
 describe('flicks API', () => {
-  it('enforces mutual follow visibility and view policy limits', async () => {
+  it('enforces mutual follow visibility, captions, and single-view limits', async () => {
     const aliceToken = await tokenFor(ALICE);
     const bobToken = await tokenFor(BOB);
     const carolToken = await tokenFor(CAROL);
@@ -32,8 +32,8 @@ describe('flicks API', () => {
       .bind(`profile-${CAROL}`, `profile-${BOB}`)
       .run();
 
-    const uploadOnce = await SELF.fetch(
-      new Request('https://example.com/api/flicks?cameraView=front&viewPolicy=once', {
+    const uploadWithCaption = await SELF.fetch(
+      new Request('https://example.com/api/flicks?cameraView=front&caption=GOLDEN+HOUR', {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${bobToken}`,
@@ -42,12 +42,17 @@ describe('flicks API', () => {
         body: new Uint8Array([1, 2, 3, 4]),
       }),
     );
-    expect(uploadOnce.status).toBe(201);
-    const flickOnce = (await uploadOnce.json()) as { id: string; flickUrl: string };
-    expect(flickOnce.flickUrl).toBe(`/api/flicks/${flickOnce.id}/media`);
+    expect(uploadWithCaption.status).toBe(201);
+    const flickOne = (await uploadWithCaption.json()) as {
+      id: string;
+      flickUrl: string;
+      caption: string | null;
+    };
+    expect(flickOne.flickUrl).toBe(`/api/flicks/${flickOne.id}/media`);
+    expect(flickOne.caption).toBe('GOLDEN HOUR');
 
-    const uploadTwice = await SELF.fetch(
-      new Request('https://example.com/api/flicks?cameraView=rear&viewPolicy=twice', {
+    const uploadPlain = await SELF.fetch(
+      new Request('https://example.com/api/flicks?cameraView=rear', {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${bobToken}`,
@@ -56,8 +61,12 @@ describe('flicks API', () => {
         body: new Uint8Array([5, 6, 7, 8]),
       }),
     );
-    expect(uploadTwice.status).toBe(201);
-    const flickTwice = (await uploadTwice.json()) as { id: string };
+    expect(uploadPlain.status).toBe(201);
+    const flickTwo = (await uploadPlain.json()) as {
+      id: string;
+      caption: string | null;
+    };
+    expect(flickTwo.caption).toBeNull();
 
     const carolList = await SELF.fetch(
       new Request('https://example.com/api/flicks', {
@@ -69,7 +78,7 @@ describe('flicks API', () => {
     expect(carolBody.flicks).toHaveLength(0);
 
     const carolView = await SELF.fetch(
-      new Request(`https://example.com/api/flicks/${flickOnce.id}/view`, {
+      new Request(`https://example.com/api/flicks/${flickOne.id}/view`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${carolToken}` },
       }),
@@ -82,42 +91,38 @@ describe('flicks API', () => {
       }),
     );
     expect(aliceList1.status).toBe(200);
-    const aliceBody1 = (await aliceList1.json()) as { flicks: Array<{ id: string }> };
-    expect(aliceBody1.flicks.map((f) => f.id)).toEqual([flickOnce.id, flickTwice.id]);
+    const aliceBody1 = (await aliceList1.json()) as {
+      flicks: Array<{ id: string; caption: string | null }>;
+    };
+    expect(aliceBody1.flicks.map((f) => ({ id: f.id, caption: f.caption }))).toEqual([
+      { id: flickOne.id, caption: 'GOLDEN HOUR' },
+      { id: flickTwo.id, caption: null },
+    ]);
 
     const mediaRes = await SELF.fetch(
-      new Request(`https://example.com${flickOnce.flickUrl}`, {
+      new Request(`https://example.com${flickOne.flickUrl}`, {
         headers: { Authorization: `Bearer ${aliceToken}` },
       }),
     );
     expect(mediaRes.status).toBe(200);
     expect(new Uint8Array(await mediaRes.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3, 4]));
 
-    const viewOnce1 = await SELF.fetch(
-      new Request(`https://example.com/api/flicks/${flickOnce.id}/view`, {
+    const viewOne1 = await SELF.fetch(
+      new Request(`https://example.com/api/flicks/${flickOne.id}/view`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${aliceToken}` },
       }),
     );
-    expect(viewOnce1.status).toBe(200);
-    expect(await viewOnce1.json()).toEqual({ ok: true, viewTimes: 'once', exhausted: true });
+    expect(viewOne1.status).toBe(200);
+    expect(await viewOne1.json()).toEqual({ ok: true, viewTimes: 'once', exhausted: true });
 
-    const viewOnce2 = await SELF.fetch(
-      new Request(`https://example.com/api/flicks/${flickOnce.id}/view`, {
+    const viewOne2 = await SELF.fetch(
+      new Request(`https://example.com/api/flicks/${flickOne.id}/view`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${aliceToken}` },
       }),
     );
-    expect(viewOnce2.status).toBe(410);
-
-    const viewTwice1 = await SELF.fetch(
-      new Request(`https://example.com/api/flicks/${flickTwice.id}/view`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${aliceToken}` },
-      }),
-    );
-    expect(viewTwice1.status).toBe(200);
-    expect(await viewTwice1.json()).toEqual({ ok: true, viewTimes: 'once', exhausted: false });
+    expect(viewOne2.status).toBe(410);
 
     const aliceList2 = await SELF.fetch(
       new Request('https://example.com/api/flicks', {
@@ -125,16 +130,16 @@ describe('flicks API', () => {
       }),
     );
     const aliceBody2 = (await aliceList2.json()) as { flicks: Array<{ id: string }> };
-    expect(aliceBody2.flicks.map((f) => f.id)).toEqual([flickTwice.id]);
+    expect(aliceBody2.flicks.map((f) => f.id)).toEqual([flickTwo.id]);
 
-    const viewTwice2 = await SELF.fetch(
-      new Request(`https://example.com/api/flicks/${flickTwice.id}/view`, {
+    const viewTwo = await SELF.fetch(
+      new Request(`https://example.com/api/flicks/${flickTwo.id}/view`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${aliceToken}` },
       }),
     );
-    expect(viewTwice2.status).toBe(200);
-    expect(await viewTwice2.json()).toEqual({ ok: true, viewTimes: 'twice', exhausted: true });
+    expect(viewTwo.status).toBe(200);
+    expect(await viewTwo.json()).toEqual({ ok: true, viewTimes: 'once', exhausted: true });
 
     const aliceList3 = await SELF.fetch(
       new Request('https://example.com/api/flicks', {

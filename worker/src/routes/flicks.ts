@@ -8,15 +8,15 @@ import { readJsonBody } from '../utils/http.js';
 export const flicksRouter = Router({ base: '/api' });
 
 const MAX_FLICK_BYTES = 10 * 1024 * 1024;
+const MAX_CAPTION_LENGTH = 100;
 
 type CameraView = 'front' | 'rear';
-type FlickViewPolicy = 'once' | 'twice';
 
 interface FlickQueryRow {
   id: string;
   profile_id: string;
   camera_view: CameraView;
-  view_policy: FlickViewPolicy;
+  caption: string | null;
   flick_url: string;
   created_at: number;
   username: string;
@@ -28,7 +28,7 @@ interface FlickRow {
   id: string;
   profile_id: string;
   camera_view: CameraView;
-  view_policy: FlickViewPolicy;
+  caption: string | null;
   flick_url: string;
   created_at: number;
 }
@@ -45,9 +45,13 @@ function parseCameraView(raw: unknown): CameraView | null {
   return null;
 }
 
-function parseViewPolicy(raw: unknown): FlickViewPolicy | null {
-  if (raw === 'once' || raw === 'twice') return raw;
-  return null;
+function parseCaption(raw: unknown): { ok: true; value: string | null } | { ok: false } {
+  if (raw == null) return { ok: true, value: null };
+  if (typeof raw !== 'string') return { ok: false };
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) return { ok: true, value: null };
+  if (trimmed.length > MAX_CAPTION_LENGTH) return { ok: false };
+  return { ok: true, value: trimmed };
 }
 
 async function hasMutualFollow(
@@ -125,7 +129,7 @@ flicksRouter.get(
            fl.id,
            fl.profile_id,
            fl.camera_view,
-           fl.view_policy,
+           fl.caption,
            fl.flick_url,
            fl.created_at,
            up.username,
@@ -144,7 +148,6 @@ flicksRouter.get(
            ON fv.flick_id = fl.id
           AND fv.viewer_id = ?
          WHERE fv.id IS NULL
-            OR (fl.view_policy = 'twice' AND fv.view_times = 'once')
          ORDER BY fl.created_at ASC`,
       )
       .bind(viewerProfileId, viewerProfileId, viewerProfileId)
@@ -157,7 +160,7 @@ flicksRouter.get(
         username: row.username,
         avatarUrl: row.avatar_url,
         cameraView: row.camera_view,
-        viewPolicy: row.view_policy,
+        caption: row.caption,
         flickUrl: row.flick_url,
         viewedTimes: row.viewed_times,
         createdAt: row.created_at,
@@ -180,7 +183,7 @@ flicksRouter.post(
     const id = generateId();
     const createdAt = Math.floor(Date.now() / 1000);
     let cameraView: CameraView = 'front';
-    let viewPolicy: FlickViewPolicy = 'once';
+    let caption: string | null = null;
     let flickUrl = `/api/flicks/${id}/media`;
 
     if (contentType.includes('application/json')) {
@@ -188,12 +191,15 @@ flicksRouter.post(
       if (!parsed.ok) return parsed.response;
       const body = parsed.body as Record<string, unknown>;
       const parsedCamera = parseCameraView(body['cameraView'] ?? body['camera_view'] ?? 'front');
-      const parsedPolicy = parseViewPolicy(body['viewPolicy'] ?? body['view_policy'] ?? 'once');
-      if (!parsedCamera || !parsedPolicy) {
-        return jsonResponse({ error: 'Invalid cameraView or viewPolicy' }, 400);
+      const parsedCaption = parseCaption(body['caption']);
+      if (!parsedCamera) {
+        return jsonResponse({ error: 'Invalid cameraView' }, 400);
+      }
+      if (!parsedCaption.ok) {
+        return jsonResponse({ error: 'Invalid caption' }, 400);
       }
       cameraView = parsedCamera;
-      viewPolicy = parsedPolicy;
+      caption = parsedCaption.value;
 
       const providedUrl = body['flickUrl'] ?? body['flick_url'] ?? body['r2Key'] ?? body['r2_key'];
       if (typeof providedUrl !== 'string' || providedUrl.trim().length === 0) {
@@ -202,12 +208,15 @@ flicksRouter.post(
       flickUrl = providedUrl.trim();
     } else {
       const parsedCamera = parseCameraView(url.searchParams.get('cameraView') ?? 'front');
-      const parsedPolicy = parseViewPolicy(url.searchParams.get('viewPolicy') ?? 'once');
-      if (!parsedCamera || !parsedPolicy) {
-        return jsonResponse({ error: 'Invalid cameraView or viewPolicy' }, 400);
+      const parsedCaption = parseCaption(url.searchParams.get('caption'));
+      if (!parsedCamera) {
+        return jsonResponse({ error: 'Invalid cameraView' }, 400);
+      }
+      if (!parsedCaption.ok) {
+        return jsonResponse({ error: 'Invalid caption' }, 400);
       }
       cameraView = parsedCamera;
-      viewPolicy = parsedPolicy;
+      caption = parsedCaption.value;
 
       let bytes: ArrayBuffer | null = null;
       let mimeType = contentType || 'image/jpeg';
@@ -222,16 +231,16 @@ flicksRouter.post(
           bytes = await file.arrayBuffer();
           mimeType = file.type || 'image/jpeg';
           const formCamera = form.get('cameraView');
-          const formPolicy = form.get('viewPolicy');
+          const formCaption = form.get('caption');
           if (typeof formCamera === 'string') {
             const c = parseCameraView(formCamera);
             if (!c) return jsonResponse({ error: 'Invalid cameraView' }, 400);
             cameraView = c;
           }
-          if (typeof formPolicy === 'string') {
-            const p = parseViewPolicy(formPolicy);
-            if (!p) return jsonResponse({ error: 'Invalid viewPolicy' }, 400);
-            viewPolicy = p;
+          if (typeof formCaption === 'string') {
+            const c = parseCaption(formCaption);
+            if (!c.ok) return jsonResponse({ error: 'Invalid caption' }, 400);
+            caption = c.value;
           }
         } catch {
           return jsonResponse({ error: 'Invalid multipart form data' }, 400);
@@ -251,10 +260,10 @@ flicksRouter.post(
 
     await db
       .prepare(
-        `INSERT INTO flicks (id, profile_id, camera_view, view_policy, flick_url, created_at)
+        `INSERT INTO flicks (id, profile_id, camera_view, caption, flick_url, created_at)
          VALUES (?, ?, ?, ?, ?, ?)`,
       )
-      .bind(id, profileId, cameraView, viewPolicy, flickUrl, createdAt)
+      .bind(id, profileId, cameraView, caption, flickUrl, createdAt)
       .run();
 
     return jsonResponse(
@@ -262,7 +271,7 @@ flicksRouter.post(
         id,
         profileId,
         cameraView,
-        viewPolicy,
+        caption,
         flickUrl,
         createdAt,
       },
@@ -281,7 +290,7 @@ flicksRouter.get(
     const db = getSqlDb(env, request as unknown as Request);
 
     const flick = await db
-      .prepare('SELECT id, profile_id, camera_view, view_policy, flick_url, created_at FROM flicks WHERE id = ?')
+      .prepare('SELECT id, profile_id, camera_view, caption, flick_url, created_at FROM flicks WHERE id = ?')
       .bind(flickId)
       .first<FlickRow>();
     if (!flick) {
@@ -298,10 +307,7 @@ flicksRouter.get(
         .prepare('SELECT view_times FROM flick_views WHERE flick_id = ? AND viewer_id = ?')
         .bind(flickId, viewerProfileId)
         .first<{ view_times: string }>();
-      const exhausted =
-        viewRow != null &&
-        (viewRow.view_times === 'twice' || flick.view_policy === 'once');
-      if (exhausted) {
+      if (viewRow != null) {
         return jsonResponse({ error: 'Flick view limit reached' }, 410);
       }
     }
@@ -329,9 +335,9 @@ flicksRouter.post(
     const db = getSqlDb(env, request as unknown as Request);
 
     const flick = await db
-      .prepare('SELECT id, profile_id, view_policy FROM flicks WHERE id = ?')
+      .prepare('SELECT id, profile_id FROM flicks WHERE id = ?')
       .bind(flickId)
-      .first<Pick<FlickRow, 'id' | 'profile_id' | 'view_policy'>>();
+      .first<Pick<FlickRow, 'id' | 'profile_id'>>();
     if (!flick) {
       return jsonResponse({ error: 'Flick not found' }, 404);
     }
@@ -342,45 +348,27 @@ flicksRouter.post(
     }
 
     const existing = await db
-      .prepare('SELECT id, view_times FROM flick_views WHERE flick_id = ? AND viewer_id = ?')
+      .prepare('SELECT id FROM flick_views WHERE flick_id = ? AND viewer_id = ?')
       .bind(flickId, viewerProfileId)
-      .first<{ id: string; view_times: 'once' | 'twice' }>();
+      .first<{ id: string }>();
+
+    if (existing) {
+      return jsonResponse({ error: 'Flick view limit reached' }, 410);
+    }
 
     const now = Math.floor(Date.now() / 1000);
+    await db
+      .prepare(
+        `INSERT INTO flick_views (id, flick_id, viewer_id, view_times, viewed_at)
+         VALUES (?, ?, ?, 'once', ?)`,
+      )
+      .bind(generateId(), flickId, viewerProfileId, now)
+      .run();
 
-    if (!existing) {
-      await db
-        .prepare(
-          `INSERT INTO flick_views (id, flick_id, viewer_id, view_times, viewed_at)
-           VALUES (?, ?, ?, 'once', ?)`,
-        )
-        .bind(generateId(), flickId, viewerProfileId, now)
-        .run();
-
-      return jsonResponse({
-        ok: true,
-        viewTimes: 'once',
-        exhausted: flick.view_policy === 'once',
-      });
-    }
-
-    if (existing.view_times === 'once' && flick.view_policy === 'twice') {
-      await db
-        .prepare(
-          `UPDATE flick_views
-           SET view_times = 'twice', viewed_at = ?
-           WHERE id = ?`,
-        )
-        .bind(now, existing.id)
-        .run();
-
-      return jsonResponse({
-        ok: true,
-        viewTimes: 'twice',
-        exhausted: true,
-      });
-    }
-
-    return jsonResponse({ error: 'Flick view limit reached' }, 410);
+    return jsonResponse({
+      ok: true,
+      viewTimes: 'once',
+      exhausted: true,
+    });
   },
 );

@@ -30,12 +30,15 @@ export default defineWorkersConfig(async () => ({
         isolatedStorage: false,
         singleWorker: true,
         miniflare: {
+          d1Databases: ['DB'],
           bindings: {
             TEST_MIGRATIONS: await readD1Migrations('./migrations'),
             // Fixed secrets so tests never depend on a local .dev.vars file.
             JWT_SECRET: 'test-secret-at-least-32-characters-long',
             CORS_ORIGIN: 'http://localhost',
             FCM_SERVICE_ACCOUNT: testServiceAccount(),
+            TURSO_DB_URL: '',
+            TURSO_DB_TOKEN: '',
           },
         },
       },

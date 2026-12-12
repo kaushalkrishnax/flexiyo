@@ -5,39 +5,31 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   group('buildFlickAperturePath', () {
-    test('produces a 1:1 square, horizontally and vertically symmetric superellipse', () {
+    test('preserves 0.928w bottom superellipse bounds with top blade cutout', () {
       const size = Size(400, 496);
       final bounds = flickSquircleBounds(size);
       final path = buildFlickAperturePath(size);
       final pathBounds = path.getBounds();
 
       expect(pathBounds.left, closeTo(bounds.left, 0.5));
-      expect(pathBounds.right, closeTo(bounds.right, 0.5));
-      expect(pathBounds.top, closeTo(bounds.top, 0.5));
+      expect(pathBounds.right, closeTo(bounds.right, 1.0));
       expect(pathBounds.bottom, closeTo(bounds.bottom, 0.5));
-      expect(pathBounds.width, closeTo(pathBounds.height, 0.5));
+      expect(pathBounds.width, closeTo(bounds.width, 1.0));
 
       final centerX = bounds.center.dx;
       final centerY = bounds.center.dy;
       final halfW = bounds.width * 0.5;
       final halfH = bounds.height * 0.5;
 
-      // Top-center area has no notch; fuller corners extend cleanly (~84% at 45deg).
-      expect(path.contains(Offset(centerX, bounds.top + 8)), isTrue);
-      expect(path.contains(Offset(centerX + halfW * 0.82, centerY - halfH * 0.82)), isTrue);
-
-      // Verify four-way symmetry across sample offsets in the superellipse quadrant.
+      // Top center has the Rive blade cutout, while bottom half stays symmetric.
+      expect(path.contains(Offset(centerX, size.width * 0.28)), isFalse);
       for (final fx in [0.15, 0.45, 0.72, 0.88]) {
-        for (final fy in [0.15, 0.45, 0.72, 0.88]) {
+        for (final fy in [0.15, 0.45, 0.72]) {
           final dx = halfW * fx;
           final dy = halfH * fy;
           final br = path.contains(Offset(centerX + dx, centerY + dy));
-          final tr = path.contains(Offset(centerX + dx, centerY - dy));
           final bl = path.contains(Offset(centerX - dx, centerY + dy));
-          final tl = path.contains(Offset(centerX - dx, centerY - dy));
-          expect(tr, br, reason: 'Vertical symmetry mismatch at ($fx, $fy)');
-          expect(bl, br, reason: 'Horizontal symmetry mismatch at ($fx, $fy)');
-          expect(tl, br, reason: 'Diagonal symmetry mismatch at ($fx, $fy)');
+          expect(bl, br, reason: 'Bottom symmetry mismatch at ($fx, $fy)');
         }
       }
     });

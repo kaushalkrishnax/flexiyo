@@ -35,10 +35,11 @@ const double _kFlickSquircleExponent = 4.6;
 
 Rect flickSquircleBounds(Size size) {
   final w = size.width;
-  final left = w * 0.0250;
-  final right = w * 0.9750;
-  final top = w * 0.0950;
-  final bottom = w * 1.1450;
+  final left = w * 0.0360;
+  final right = w * 0.9640;
+  final span = right - left;
+  final bottom = w * 1.1400;
+  final top = bottom - span;
   return Rect.fromLTRB(left, top, right, bottom);
 }
 

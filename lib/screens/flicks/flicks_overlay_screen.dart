@@ -1066,8 +1066,8 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
   }) {
     final media = MediaQuery.sizeOf(context);
     final stageWidth = math
-        .min(media.width * 0.96, (media.height * 0.64) / 1.24)
-        .clamp(300.0, 450.0);
+        .min(media.width * 0.94, (media.height * 0.60) / 1.24)
+        .clamp(300.0, 440.0);
     final stageHeight = stageWidth * 1.24;
     final activeCaption = _mode == _FlicksMode.preview
         ? (_caption.isNotEmpty ? _caption : 'TAP TO ADD CAPTION')
@@ -1145,10 +1145,10 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
             ),
           if (_mode == _FlicksMode.preview)
             Positioned(
-              top: stageWidth * 1.12,
+              top: stageWidth * 1.04,
               bottom: 0,
-              left: stageWidth * 0.14,
-              right: stageWidth * 0.14,
+              left: stageWidth * 0.16,
+              right: stageWidth * 0.16,
               child: GestureDetector(
                 behavior: HitTestBehavior.translucent,
                 onTap: _openCaptionEditor,

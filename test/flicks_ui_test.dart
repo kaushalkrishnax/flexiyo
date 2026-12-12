@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   group('buildFlickAperturePath', () {
-    test('produces a taller, horizontally and vertically symmetric superellipse', () {
+    test('produces a 1:1 square, horizontally and vertically symmetric superellipse', () {
       const size = Size(400, 496);
       final bounds = flickSquircleBounds(size);
       final path = buildFlickAperturePath(size);
@@ -15,7 +15,7 @@ void main() {
       expect(pathBounds.right, closeTo(bounds.right, 0.5));
       expect(pathBounds.top, closeTo(bounds.top, 0.5));
       expect(pathBounds.bottom, closeTo(bounds.bottom, 0.5));
-      expect(pathBounds.height, greaterThan(pathBounds.width));
+      expect(pathBounds.width, closeTo(pathBounds.height, 0.5));
 
       final centerX = bounds.center.dx;
       final centerY = bounds.center.dy;

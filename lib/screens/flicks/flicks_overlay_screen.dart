@@ -710,14 +710,21 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
     final aperture = buildFlickAperturePath(stageSize);
     canvas.clipPath(aperture);
     final srcSize = Size(raw.width.toDouble(), raw.height.toDouble());
-    final fitted = applyBoxFit(BoxFit.cover, srcSize, stageSize);
+    final squareBounds = flickSquircleBounds(stageSize);
+    final fillBounds = Rect.fromLTRB(
+      squareBounds.left,
+      stageSize.width * 0.145,
+      squareBounds.right,
+      squareBounds.bottom,
+    );
+    final fitted = applyBoxFit(BoxFit.cover, srcSize, fillBounds.size);
     final srcRect = Alignment.center.inscribe(
       fitted.source,
       Offset.zero & srcSize,
     );
     final dstRect = Alignment.center.inscribe(
       fitted.destination,
-      Offset.zero & stageSize,
+      fillBounds,
     );
     if (mirror) {
       canvas.save();
@@ -1560,27 +1567,30 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
                 opacity: hideOverlayChrome ? 0.0 : 1.0,
                 duration: const Duration(milliseconds: 180),
                 curve: Curves.easeOutCubic,
-                child: RiveWidgetBuilder(
-                  key: ValueKey(_riveGeneration),
-                  fileLoader: _fileLoader,
-                  controller: (file) => _FlickBladesController(
-                    file,
-                    onShutterContact: _onShutterContact,
+                child: Transform.translate(
+                  offset: Offset(0, stageWidth * 0.0118),
+                  child: RiveWidgetBuilder(
+                    key: ValueKey(_riveGeneration),
+                    fileLoader: _fileLoader,
+                    controller: (file) => _FlickBladesController(
+                      file,
+                      onShutterContact: _onShutterContact,
+                    ),
+                    onLoaded: _onRiveLoaded,
+                    onFailed: (error, _) {
+                      debugPrint('Flicks: Rive failed to load ($error)');
+                      if (!_initialShakeCompleter.isCompleted) {
+                        _initialShakeCompleter.complete();
+                      }
+                    },
+                    builder: (context, state) => switch (state) {
+                      RiveLoaded(:final controller) => RiveWidget(
+                          controller: controller,
+                          fit: Fit.contain,
+                        ),
+                      _ => const SizedBox.shrink(),
+                    },
                   ),
-                  onLoaded: _onRiveLoaded,
-                  onFailed: (error, _) {
-                    debugPrint('Flicks: Rive failed to load ($error)');
-                    if (!_initialShakeCompleter.isCompleted) {
-                      _initialShakeCompleter.complete();
-                    }
-                  },
-                  builder: (context, state) => switch (state) {
-                    RiveLoaded(:final controller) => RiveWidget(
-                        controller: controller,
-                        fit: Fit.contain,
-                      ),
-                    _ => const SizedBox.shrink(),
-                  },
                 ),
               ),
             ),
@@ -1716,18 +1726,28 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
       inner = const SizedBox.shrink();
     }
 
+    final stageSize = _stageSize();
+    final squareBounds = flickSquircleBounds(stageSize);
+    final fillRect = Rect.fromLTRB(
+      squareBounds.left,
+      stageSize.width * 0.145,
+      squareBounds.right,
+      squareBounds.bottom,
+    );
     return ClipPath(
       clipper: const FlickApertureClipper(),
       child: Stack(
-        fit: StackFit.expand,
         children: [
-          AnimatedSwitcher(
-            duration: const Duration(milliseconds: 240),
-            switchInCurve: Curves.easeOutCubic,
-            switchOutCurve: Curves.easeInCubic,
-            child: KeyedSubtree(
-              key: ValueKey('aperture_mode_${_mode.name}'),
-              child: inner,
+          Positioned.fromRect(
+            rect: fillRect,
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 240),
+              switchInCurve: Curves.easeOutCubic,
+              switchOutCurve: Curves.easeInCubic,
+              child: KeyedSubtree(
+                key: ValueKey('aperture_mode_${_mode.name}'),
+                child: inner,
+              ),
             ),
           ),
         ],

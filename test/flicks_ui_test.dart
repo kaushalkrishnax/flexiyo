@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   group('buildFlickAperturePath', () {
-    test('preserves 0.928w bottom superellipse bounds with top blade cutout', () {
+    test('follows top and right blade insets around the lower squircle', () {
       const size = Size(400, 496);
       final bounds = flickSquircleBounds(size);
       final path = buildFlickAperturePath(size);
@@ -32,21 +32,69 @@ void main() {
         path.contains(Offset(size.width * 0.52, size.width * 0.26)),
         isTrue,
       );
+      expect(
+        path.contains(Offset(size.width * 0.25, size.width * 0.20)),
+        isFalse,
+      );
+      expect(
+        path.contains(Offset(size.width * 0.25, size.width * 0.24)),
+        isTrue,
+      );
+      expect(
+        path.contains(Offset(size.width * 700 / 1200, size.width * 0.215)),
+        isFalse,
+      );
+      expect(
+        path.contains(Offset(size.width * 700 / 1200, size.width * 0.225)),
+        isTrue,
+      );
+      expect(
+        path.contains(Offset(size.width * 0.85, size.width * 0.29)),
+        isFalse,
+      );
+      expect(
+        path.contains(Offset(size.width * 0.85, size.width * 0.33)),
+        isTrue,
+      );
+      expect(
+        path.contains(Offset(size.width * 0.90, size.width * 0.40)),
+        isFalse,
+      );
+      expect(
+        path.contains(Offset(size.width * 0.90, size.width * 0.45)),
+        isTrue,
+      );
+      expect(
+        path.contains(Offset(size.width * 0.93, size.width * 0.56)),
+        isFalse,
+      );
+      expect(
+        path.contains(Offset(size.width * 0.93, size.width * 0.61)),
+        isTrue,
+      );
+      expect(
+        path.contains(Offset(size.width * 1120 / 1200, size.width * 0.59)),
+        isFalse,
+      );
+      expect(
+        path.contains(Offset(size.width * 1120 / 1200, size.width * 0.63)),
+        isTrue,
+      );
 
       final metric = path.computeMetrics().single;
       final startTangent = metric.getTangentForOffset(0)!;
       final endTangent = metric.getTangentForOffset(metric.length - 0.01)!;
-      expect(startTangent.vector.dx, greaterThan(0.9));
-      expect(endTangent.vector.dx, greaterThan(0.9));
-      expect(startTangent.vector.dy.abs(), lessThan(0.1));
-      expect(endTangent.vector.dy.abs(), lessThan(0.1));
+      expect(startTangent.vector.dx.abs(), lessThan(0.1));
+      expect(endTangent.vector.dx.abs(), lessThan(0.1));
+      expect(startTangent.vector.dy.abs(), greaterThan(0.9));
+      expect(endTangent.vector.dy.abs(), greaterThan(0.9));
 
       final centerX = bounds.center.dx;
       final centerY = bounds.center.dy;
       final halfW = bounds.width * 0.5;
       final halfH = bounds.height * 0.5;
 
-      // Top center has the Rive blade cutout, while bottom half stays symmetric.
+      // The blade cuts into the upper edge; the lower half remains symmetric.
       expect(path.contains(Offset(centerX, size.width * 0.20)), isFalse);
       expect(path.contains(Offset(centerX, size.width * 0.32)), isTrue);
       for (final fx in [0.15, 0.45, 0.72, 0.88]) {

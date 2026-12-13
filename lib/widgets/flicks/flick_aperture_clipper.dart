@@ -54,7 +54,6 @@ class LocalFlickStore {
 }
 
 const double _kFlickSquircleExponent = 4.6;
-const double _kFlickArtboardSize = 1200;
 
 Rect flickSquircleBounds(Size size) {
   final w = size.width;
@@ -84,64 +83,72 @@ Offset _superellipsePoint(
 
 Path buildFlickAperturePath(Size size) {
   final w = size.width;
-  double rive(double coordinate) => coordinate / _kFlickArtboardSize * w;
+  double ry(double f) => f * w;
   final bounds = flickSquircleBounds(size);
   final cx = bounds.center.dx;
   final cy = bounds.center.dy;
   final a = bounds.width * 0.5;
   final b = bounds.height * 0.5;
-
   final path = Path();
-  path.moveTo(rive(154.547), rive(448.132));
+
+  path.moveTo(w * 0.2967, bounds.top);
   path.cubicTo(
-    rive(202.544),
-    rive(447.018),
-    rive(235.323),
-    rive(418.547),
-    rive(251.104),
-    rive(367.803),
+    w * 0.3600,
+    bounds.top,
+    w * 0.4350,
+    ry(0.1500),
+    w * 0.5000,
+    ry(0.1500),
   );
   path.cubicTo(
-    rive(270.442),
-    rive(306.893),
-    rive(318.632),
-    rive(264.731),
-    rive(396.381),
-    rive(257.301),
+    w * 0.5650,
+    ry(0.1500),
+    w * 0.6400,
+    bounds.top,
+    w * 0.7033,
+    bounds.top,
   );
   path.cubicTo(
-    rive(460.000),
-    rive(251.221),
-    rive(590.000),
-    rive(266.447),
-    rive(650.000),
-    rive(276.478),
+    w * 0.7392,
+    bounds.top,
+    w * 0.7755,
+    ry(0.2217),
+    w * 0.8078,
+    ry(0.2414),
   );
   path.cubicTo(
-    rive(890.698),
-    rive(316.716),
-    rive(1156.800),
-    rive(440.778),
+    w * 0.8734,
+    ry(0.2812),
+    w * 0.9274,
+    ry(0.3453),
     bounds.right,
-    cy,
+    ry(0.4150),
   );
+  path.lineTo(bounds.right, cy);
 
   const bottomSteps = 64;
-  const thetaStart = 0.0;
-  const thetaEnd = math.pi;
   for (var i = 0; i <= bottomSteps; i++) {
-    final theta = thetaStart + (thetaEnd - thetaStart) * (i / bottomSteps);
+    final theta = math.pi * (i / bottomSteps);
     final p = _superellipsePoint(cx, cy, a, b, theta);
     path.lineTo(p.dx, p.dy);
   }
 
+  path.lineTo(bounds.left, ry(0.4150));
   path.cubicTo(
-    bounds.left,
-    cy - w * 0.16,
-    rive(106.550),
-    rive(449.246),
-    rive(154.547),
-    rive(448.132),
+    w * 0.0726,
+    ry(0.3453),
+    w * 0.1266,
+    ry(0.2812),
+    w * 0.1922,
+    ry(0.2414),
+  );
+  path.cubicTo(
+    w * 0.2245,
+    ry(0.2217),
+    w * 0.2608,
+    bounds.top,
+    w * 0.2967,
+    bounds.top,
   );
   path.close();
   return path;

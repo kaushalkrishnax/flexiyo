@@ -2,7 +2,7 @@ import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/services/media/network_media_cache.dart';
 import 'package:flexiyo/storage/local_db.dart';
 import 'package:flexiyo/storage/secure_keys.dart';
-import 'package:flexiyo/widgets/media/cached_network_image.dart';
+import 'package:flexiyo/widgets/profile/cached_profile_media.dart';
 import 'package:flutter/material.dart';
 
 /// Resolves and caches avatar URLs by username via LocalDb and ApiService.
@@ -205,22 +205,12 @@ class _UserAvatarState extends State<UserAvatar> {
     if (url == null || url.isEmpty) {
       return _buildInitialsFallback();
     }
-    final fallback = _buildInitialsFallback();
-    return ClipOval(
-      child: SizedBox(
-        width: widget.radius * 2,
-        height: widget.radius * 2,
-        child: CachedNetworkImageView(
-          url: url,
-          width: widget.radius * 2,
-          height: widget.radius * 2,
-          fit: BoxFit.cover,
-          ttl: NetworkMediaCache.profileTtl,
-          refreshOnManualReload: true,
-          placeholder: fallback,
-          errorWidget: fallback,
-        ),
-      ),
+    return CachedAvatar(
+      url: url,
+      size: widget.radius * 2,
+      fallbackText: widget.username,
+      backgroundColor: _colorFor(widget.username),
+      foregroundColor: Colors.white,
     );
   }
 }

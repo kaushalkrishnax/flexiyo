@@ -624,6 +624,128 @@ class ApiService {
     );
   }
 
+  Future<Map<String, dynamic>> getAccountSummary() async {
+    final data = await _get('/api/account');
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> updateAccountDetails({
+    String? accountName,
+    String? dob,
+    String? email,
+  }) async {
+    return _patch('/api/account/details', {
+      if (accountName != null) 'account_name': accountName,
+      if (dob != null) 'dob': dob,
+      if (email != null) 'email': email,
+    });
+  }
+
+  Future<Map<String, dynamic>> updateRecoveryEmail(String? recoveryEmail) async {
+    return _patch('/api/account/recovery-email', {
+      'recovery_email': recoveryEmail,
+    });
+  }
+
+  Future<Map<String, dynamic>> requestAccountEmailVerification({
+    required String target,
+    String? email,
+  }) async {
+    return _post('/api/account/verify-email/request', {
+      'target': target,
+      if (email != null) 'email': email,
+    });
+  }
+
+  Future<Map<String, dynamic>> confirmAccountEmailVerification({
+    required String target,
+    required String code,
+  }) async {
+    return _post('/api/account/verify-email/confirm', {
+      'target': target,
+      'code': code,
+    });
+  }
+
+  Future<Map<String, dynamic>> requestPasswordChangeOtp({String? target}) async {
+    return _post('/api/account/password/request-otp', {
+      if (target != null) 'target': target,
+    });
+  }
+
+  Future<Map<String, dynamic>> changePasswordWithOtp({
+    required String otp,
+    required String newPassword,
+  }) async {
+    return _post('/api/account/password/change', {
+      'otp': otp,
+      'new_password': newPassword,
+    });
+  }
+
+  Future<Map<String, dynamic>> exportAccountData() async {
+    final data = await _get('/api/account/export');
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> scheduleAccountReset() async {
+    return _post('/api/account/schedule-reset', {});
+  }
+
+  Future<Map<String, dynamic>> cancelAccountReset() async {
+    return _post('/api/account/cancel-reset', {});
+  }
+
+  Future<Map<String, dynamic>> scheduleAccountDeletion() async {
+    return _post('/api/account/schedule-deletion', {});
+  }
+
+  Future<Map<String, dynamic>> cancelAccountDeletion() async {
+    return _post('/api/account/cancel-deletion', {});
+  }
+
+  Future<void> revokeAccountSession(int sessionId) async {
+    await _delete('/api/account/sessions/$sessionId');
+  }
+
+  Future<void> mountProfileOnDevice(String profileId, {int? sessionId}) async {
+    await _post('/api/profiles/$profileId/mount', {
+      if (sessionId != null) 'session_id': sessionId,
+    });
+  }
+
+  Future<void> unmountProfileFromDevice(String profileId, {int? sessionId}) async {
+    final query = sessionId != null ? '?session_id=$sessionId' : '';
+    await _delete('/api/profiles/$profileId/mount$query');
+  }
+
+  Future<void> deactivateProfile(String profileId) async {
+    await _post('/api/profiles/$profileId/deactivate', {});
+  }
+
+  Future<void> reactivateProfile(String profileId) async {
+    await _post('/api/profiles/$profileId/reactivate', {});
+  }
+
+  Future<void> scheduleProfileDeletion(String profileId) async {
+    await _post('/api/profiles/$profileId/schedule-deletion', {});
+  }
+
+  Future<void> cancelProfileDeletion(String profileId) async {
+    await _post('/api/profiles/$profileId/cancel-deletion', {});
+  }
+
+  Future<void> transferProfileOwnership(
+    String profileId, {
+    required String targetEmail,
+    required String password,
+  }) async {
+    await _post('/api/profiles/$profileId/transfer', {
+      'target_email': targetEmail,
+      'password': password,
+    });
+  }
+
   /// Builds the WebSocket URL for a given chat, appending the JWT token.
   Future<String> buildWsUrl(String chatId, {String? profileId}) async {
     final token = await _secureKeys.getJwt();

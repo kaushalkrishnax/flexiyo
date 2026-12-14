@@ -8,6 +8,10 @@ export async function resolveRequestDevice(
   env: Env,
   userId: string,
 ): Promise<DeviceRow | null> {
+  const reqRecord = request as unknown as Record<string, unknown>;
+  if ('_resolvedDevice' in reqRecord) {
+    return (reqRecord['_resolvedDevice'] as DeviceRow | null) ?? null;
+  }
   const installationId = request.headers.get(INSTALLATION_HEADER);
   if (!installationId) return null;
   const db = getSqlDb(env, request);
@@ -16,6 +20,7 @@ export async function resolveRequestDevice(
   )
     .bind(userId, installationId)
     .first<DeviceRow>();
+  reqRecord['_resolvedDevice'] = device ?? null;
   return device ?? null;
 }
 

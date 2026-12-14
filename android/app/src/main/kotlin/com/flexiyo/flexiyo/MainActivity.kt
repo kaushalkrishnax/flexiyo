@@ -1,5 +1,7 @@
 package com.flexiyo.flexiyo
 
+import android.app.NotificationManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -53,6 +55,33 @@ class MainActivity : FlutterActivity() {
                         }
                     }
 
+                    else -> result.notImplemented()
+                }
+            }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.flexiyo.flexiyo/notifications")
+            .setMethodCallHandler { call, result ->
+                val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                when (call.method) {
+                    "dismiss" -> {
+                        val tag = call.argument<String>("tag")
+                        if (manager != null) {
+                            if (tag.isNullOrEmpty()) {
+                                manager.cancelAll()
+                            } else {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                                    for (sbn in manager.activeNotifications) {
+                                        if (sbn.tag == tag) {
+                                            manager.cancel(sbn.tag, sbn.id)
+                                        }
+                                    }
+                                } else {
+                                    manager.cancel(tag, 0)
+                                }
+                            }
+                        }
+                        result.success(null)
+                    }
                     else -> result.notImplemented()
                 }
             }

@@ -11,7 +11,7 @@ import {
 import { notifyInboxes } from '../services/inbox.js';
 import { deleteMessages } from '../services/message_deletion.js';
 import { sendMessagePush } from '../services/push.js';
-import { getChatAccess, getChatForMember } from './conversations.js';
+import { getChatAccess, getChatForMember } from './chats.js';
 import { readJsonBody } from '../utils/http.js';
 import { postChatRoomJson } from '../utils/durableObject.js';
 import { validateChatEnvelope } from '../services/conversationKeys.js';

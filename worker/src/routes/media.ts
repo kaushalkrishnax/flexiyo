@@ -3,7 +3,7 @@ import type { Env, AuthenticatedRequest, MediaDto, MediaRow, ViewPolicy } from '
 import { authMiddleware } from '../middleware/auth.js';
 import { decideView, viewLimit } from '../services/mediaViews.js';
 import { generateId } from '../utils/crypto.js';
-import { getChatForMember } from './conversations.js';
+import { getChatForMember } from './chats.js';
 import { getSqlDb, type SqlDatabase } from '../database/turso.js';
 import { releaseLimit, reserveLimit } from '../services/limits.js';
 import {

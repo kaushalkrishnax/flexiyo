@@ -370,8 +370,7 @@ export async function sendMessagePush(
     recipientHasActiveSocket: boolean;
   },
 ): Promise<void> {
-  // Always dispatch FCM push so minimized/backgrounded clients still receive it
-  // even while the OS holds the WebSocket briefly open.
+  // Always dispatch FCM push so backgrounded clients still receive it.
   try {
     const db = getSqlDb(env);
     const recipientUserId = await profileUserId(db, params.recipientProfileId);
@@ -379,15 +378,17 @@ export async function sendMessagePush(
 
     const recipient = await db
       .prepare(
-        'SELECT push_recieve FROM push_tokens WHERE user_id = ? ORDER BY updated_at DESC LIMIT 1',
+        'SELECT push_recieve, push_show_content FROM push_tokens WHERE user_id = ? ORDER BY updated_at DESC LIMIT 1',
       )
       .bind(recipientUserId)
-      .first<{ push_recieve: string | null }>();
+      .first<{ push_recieve: string | null; push_show_content: string | null }>();
     const receiveMode = recipient?.push_recieve ?? 'everyone';
     if (receiveMode === 'disabled') return;
 
-    if (receiveMode === 'followers') {
-      const isFollower = await db
+    const showContentMode = recipient?.push_show_content ?? 'everyone';
+    let isFollower: boolean | null = null;
+    if (receiveMode === 'followers' || showContentMode === 'followers') {
+      const followerRow = await db
         .prepare(
           `SELECT 1 AS ok
            FROM followers f
@@ -396,14 +397,20 @@ export async function sendMessagePush(
         )
         .bind(params.senderProfileId, params.recipientProfileId)
         .first<{ ok: number }>();
-      if (!isFollower) return;
+      isFollower = Boolean(followerRow);
     }
+
+    if (receiveMode === 'followers' && !isFollower) return;
+
+    const allowContent =
+      showContentMode === 'everyone' ||
+      (showContentMode === 'followers' && isFollower === true);
 
     const [sender, unreadRow] = await Promise.all([
       db
-        .prepare('SELECT username FROM user_profiles WHERE id = ? LIMIT 1')
+        .prepare('SELECT username, name FROM user_profiles WHERE id = ? LIMIT 1')
         .bind(params.senderProfileId)
-        .first<{ username: string }>(),
+        .first<{ username: string; name: string | null }>(),
       db
         .prepare(
           `SELECT COUNT(*) AS cnt
@@ -419,16 +426,24 @@ export async function sendMessagePush(
     ]);
 
     const unreadCount = Number(unreadRow?.cnt ?? 1);
-    const body = formatMessagePushBody(unreadCount);
+    const senderLabel =
+      sender?.name && sender.name.trim().length > 0
+        ? sender.name.trim()
+        : (sender?.username ?? 'New message');
+    const title = allowContent ? senderLabel : 'Flexiyo';
+    const body = allowContent
+      ? formatMessagePushBody(unreadCount)
+      : 'You have a new message';
 
     await sendPushToUser(env, recipientUserId, {
-      title: sender?.username ?? 'New message',
+      title,
       body,
       tag: params.chatId,
       data: {
         type: 'message',
         chatId: params.chatId,
         unreadCount: String(unreadCount),
+        showContent: allowContent ? '1' : '0',
       },
     });
   } catch (error) {

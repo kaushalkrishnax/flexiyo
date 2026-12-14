@@ -1,6 +1,7 @@
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 
 /// Firebase Cloud Messaging setup for notification delivery while the app is
 /// backgrounded or closed. Realtime chat still flows over WebSockets — FCM
@@ -57,9 +58,7 @@ class PushService {
       // Android 13+ asks the user once; below that this resolves granted.
       await messaging.requestPermission();
 
-      // The backend delivers via the FCM HTTP v1 API using classic
-      // registration tokens; FID direct-send would need a matching
-      // server-side rollout first.
+      // Backend uses FCM HTTP v1 with registration tokens.
       // ignore: deprecated_member_use
       final token = await messaging.getToken();
       if (token != null && token.isNotEmpty) {
@@ -110,6 +109,23 @@ class PushService {
     } catch (_) {
       // Notification setup must never block the app.
     }
+  }
+
+  static const MethodChannel _notifChannel =
+      MethodChannel('com.flexiyo.flexiyo/notifications');
+
+  static Future<void> dismissChatNotifications(String chatId) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      await _notifChannel.invokeMethod<void>('dismiss', {'tag': chatId});
+    } catch (_) {}
+  }
+
+  static Future<void> dismissAllNotifications() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      await _notifChannel.invokeMethod<void>('dismiss');
+    } catch (_) {}
   }
 
   /// Best-effort removal so a signed-out device stops receiving this

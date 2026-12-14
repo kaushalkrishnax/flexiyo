@@ -12,7 +12,7 @@ import {
   listChats,
   mapChatRow,
   parseScope,
-} from '../services/conversationList.js';
+} from '../services/chatList.js';
 import { notifyInboxes } from '../services/inbox.js';
 import { sendPushToUser } from '../services/push.js';
 import type { InboxEvent } from '../services/inbox.js';
@@ -431,14 +431,29 @@ chatsRouter.get(
     const authReq = request as unknown as AuthenticatedRequest;
     const profileId = authReq.profileId;
     const userId = authReq.user.sub;
-    const scope = parseScope(new URL(request.url));
+    const url = new URL(request.url);
+    const scope = parseScope(url);
 
     if (scope === 'all') {
-      const { chats, requests } = await listAllChats(env, profileId, userId);
+      const rawLimit = Number(url.searchParams.get('limit') ?? '0');
+      const rawOffset = Number(url.searchParams.get('offset') ?? '0');
+      const includeMessages = url.searchParams.get('includeMessages') === '1';
+      const { chats, requests, hasMore, initialMessages } = await listAllChats(
+        env,
+        profileId,
+        userId,
+        {
+          limit: Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : undefined,
+          offset: Number.isFinite(rawOffset) && rawOffset >= 0 ? rawOffset : 0,
+          includeMessages,
+        },
+      );
       return new Response(
         JSON.stringify({
           chats: chats.map((row) => mapChatRow(row)),
           requests: requests.map((row) => mapChatRow(row)),
+          hasMore,
+          initialMessages,
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } },
       );

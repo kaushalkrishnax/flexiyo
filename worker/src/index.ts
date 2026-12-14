@@ -1,6 +1,6 @@
 import { Router } from 'itty-router';
 import { authRouter } from './routes/auth.js';
-import { chatsRouter } from './routes/conversations.js';
+import { chatsRouter } from './routes/chats.js';
 import { devicesRouter } from './routes/devices.js';
 import { messagesRouter } from './routes/messages.js';
 import { keysRouter } from './routes/keys.js';

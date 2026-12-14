@@ -20,6 +20,50 @@ enum FlickViewPolicy {
   }
 }
 
+enum FlickAudienceScope {
+  friends,
+  closeFriends;
+
+  String get apiValue => this == closeFriends ? 'close_friends' : 'friends';
+
+  String get label => this == closeFriends ? 'Close Friends' : 'Friends';
+
+  static FlickAudienceScope fromApi(String? raw) {
+    return raw == 'close_friends'
+        ? FlickAudienceScope.closeFriends
+        : FlickAudienceScope.friends;
+  }
+}
+
+class CloseFriendCandidate {
+  const CloseFriendCandidate({
+    required this.profileId,
+    required this.username,
+    required this.isCloseFriend,
+    this.name,
+    this.avatarUrl,
+  });
+
+  final String profileId;
+  final String username;
+  final String? name;
+  final String? avatarUrl;
+  final bool isCloseFriend;
+
+  String get displayName =>
+      (name != null && name!.trim().isNotEmpty) ? name!.trim() : username;
+
+  factory CloseFriendCandidate.fromJson(Map<String, dynamic> json) {
+    return CloseFriendCandidate(
+      profileId: json['profileId']?.toString() ?? '',
+      username: json['username']?.toString() ?? '',
+      name: json['name']?.toString(),
+      avatarUrl: json['avatarUrl']?.toString(),
+      isCloseFriend: json['isCloseFriend'] == true,
+    );
+  }
+}
+
 class FlickTopReaction {
   const FlickTopReaction({
     required this.emoji,
@@ -69,6 +113,35 @@ class FlickReactionItem {
   }
 }
 
+class FlickKeyEnvelope {
+  const FlickKeyEnvelope({
+    required this.epoch,
+    required this.senderDeviceId,
+    required this.ephemeralPublicKey,
+    required this.nonce,
+    required this.ciphertext,
+    required this.mac,
+  });
+
+  final int epoch;
+  final int senderDeviceId;
+  final String ephemeralPublicKey;
+  final String nonce;
+  final String ciphertext;
+  final String mac;
+
+  factory FlickKeyEnvelope.fromJson(Map<String, dynamic> json) {
+    return FlickKeyEnvelope(
+      epoch: (json['epoch'] as num?)?.toInt() ?? 0,
+      senderDeviceId: (json['senderDeviceId'] as num?)?.toInt() ?? 0,
+      ephemeralPublicKey: json['ephemeralPublicKey']?.toString() ?? '',
+      nonce: json['nonce']?.toString() ?? '',
+      ciphertext: json['ciphertext']?.toString() ?? '',
+      mac: json['mac']?.toString() ?? '',
+    );
+  }
+}
+
 class FlickItem {
   const FlickItem({
     required this.id,
@@ -77,11 +150,20 @@ class FlickItem {
     required this.cameraView,
     required this.flickUrl,
     required this.createdAt,
+    this.scope = FlickAudienceScope.friends,
     this.viewPolicy = FlickViewPolicy.once,
     this.name,
     this.avatarUrl,
     this.viewedTimes,
     this.caption,
+    this.encryptionVersion = 1,
+    this.keyEpoch = 0,
+    this.mediaNonce,
+    this.mediaAuthTag,
+    this.captionCiphertext,
+    this.captionNonce,
+    this.captionAuthTag,
+    this.keyEnvelope,
     this.topReaction,
     this.reactions = const [],
   });
@@ -92,13 +174,24 @@ class FlickItem {
   final String? name;
   final String? avatarUrl;
   final FlickCameraView cameraView;
+  final FlickAudienceScope scope;
   final FlickViewPolicy viewPolicy;
   final String flickUrl;
   final String? viewedTimes;
   final int createdAt;
   final String? caption;
+  final int encryptionVersion;
+  final int keyEpoch;
+  final String? mediaNonce;
+  final String? mediaAuthTag;
+  final String? captionCiphertext;
+  final String? captionNonce;
+  final String? captionAuthTag;
+  final FlickKeyEnvelope? keyEnvelope;
   final FlickTopReaction? topReaction;
   final List<FlickReactionItem> reactions;
+
+  bool get isEncrypted => encryptionVersion == 2;
 
   String get displayName =>
       (name != null && name!.trim().isNotEmpty) ? name!.trim() : username;
@@ -111,6 +204,7 @@ class FlickItem {
       id: id,
       profileId: profileId,
       username: username,
+      scope: scope,
       cameraView: cameraView,
       viewPolicy: viewPolicy,
       flickUrl: flickUrl,
@@ -119,6 +213,14 @@ class FlickItem {
       avatarUrl: avatarUrl,
       viewedTimes: viewedTimes,
       caption: clearCaption ? null : (caption ?? this.caption),
+      encryptionVersion: encryptionVersion,
+      keyEpoch: keyEpoch,
+      mediaNonce: mediaNonce,
+      mediaAuthTag: mediaAuthTag,
+      captionCiphertext: captionCiphertext,
+      captionNonce: captionNonce,
+      captionAuthTag: captionAuthTag,
+      keyEnvelope: keyEnvelope,
       topReaction: topReaction,
       reactions: reactions,
     );
@@ -127,12 +229,14 @@ class FlickItem {
   factory FlickItem.fromJson(Map<String, dynamic> json) {
     final topRaw = json['topReaction'];
     final reactionsRaw = json['reactions'];
+    final envRaw = json['keyEnvelope'];
     return FlickItem(
       id: json['id']?.toString() ?? '',
       profileId: json['profileId']?.toString() ?? '',
       username: json['username']?.toString() ?? '',
       name: json['name']?.toString(),
       avatarUrl: json['avatarUrl']?.toString(),
+      scope: FlickAudienceScope.fromApi(json['scope']?.toString()),
       cameraView: FlickCameraView.fromApi(json['cameraView']?.toString()),
       viewPolicy: FlickViewPolicy.fromApi(json['viewPolicy']?.toString()),
       flickUrl: json['flickUrl']?.toString() ?? '',
@@ -142,6 +246,16 @@ class FlickItem {
         return raw > 0 && raw < 100000000000 ? raw * 1000 : raw;
       }(),
       caption: json['caption']?.toString(),
+      encryptionVersion: (json['encryptionVersion'] as num?)?.toInt() ?? 1,
+      keyEpoch: (json['keyEpoch'] as num?)?.toInt() ?? 0,
+      mediaNonce: json['mediaNonce']?.toString(),
+      mediaAuthTag: json['mediaAuthTag']?.toString(),
+      captionCiphertext: json['captionCiphertext']?.toString(),
+      captionNonce: json['captionNonce']?.toString(),
+      captionAuthTag: json['captionAuthTag']?.toString(),
+      keyEnvelope: envRaw is Map<String, dynamic>
+          ? FlickKeyEnvelope.fromJson(envRaw)
+          : null,
       topReaction: topRaw is Map<String, dynamic>
           ? FlickTopReaction.fromJson(topRaw)
           : null,

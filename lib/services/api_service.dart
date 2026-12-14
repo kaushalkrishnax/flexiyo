@@ -727,39 +727,156 @@ class ApiService {
     return _post('/api/chats/$chatId/read', const {});
   }
 
-  Future<List<FlickItem>> getFlicks() async {
-    final data = await _get('/api/flicks');
-    final map = data is Map<String, dynamic> ? data : const <String, dynamic>{};
-    final raw = map['flicks'];
-    if (raw is! List) return const [];
-    return raw
-        .whereType<Map<String, dynamic>>()
-        .map(FlickItem.fromJson)
-        .toList();
+  Future<List<FlickItem>> getFlicks({int? deviceId}) async {
+    try {
+      final resp = await _dio.get<dynamic>(
+        '/api/flicks',
+        options: deviceId != null
+            ? Options(headers: {'X-Device-Id': deviceId.toString()})
+            : null,
+      );
+      final data = _unwrap(resp);
+      final raw = data['flicks'];
+      if (raw is! List) return const [];
+      return raw
+          .whereType<Map<String, dynamic>>()
+          .map(FlickItem.fromJson)
+          .toList();
+    } on DioException catch (e) {
+      throw _mapDioError(e);
+    }
   }
 
-  Future<List<FlickItem>> getMyFlicks() async {
-    final data = await _get('/api/flicks/mine');
-    final map = data is Map<String, dynamic> ? data : const <String, dynamic>{};
-    final raw = map['flicks'];
-    if (raw is! List) return const [];
-    return raw
-        .whereType<Map<String, dynamic>>()
-        .map(FlickItem.fromJson)
-        .toList();
+  Future<List<FlickItem>> getMyFlicks({int? deviceId}) async {
+    try {
+      final resp = await _dio.get<dynamic>(
+        '/api/flicks/mine',
+        options: deviceId != null
+            ? Options(headers: {'X-Device-Id': deviceId.toString()})
+            : null,
+      );
+      final data = _unwrap(resp);
+      final raw = data['flicks'];
+      if (raw is! List) return const [];
+      return raw
+          .whereType<Map<String, dynamic>>()
+          .map(FlickItem.fromJson)
+          .toList();
+    } on DioException catch (e) {
+      throw _mapDioError(e);
+    }
+  }
+
+  Future<List<CloseFriendCandidate>> getCloseFriends() async {
+    try {
+      final resp = await _dio.get<dynamic>('/api/close-friends');
+      final data = _unwrap(resp);
+      final raw = data['friends'];
+      if (raw is! List) return const [];
+      return raw
+          .whereType<Map<String, dynamic>>()
+          .map(CloseFriendCandidate.fromJson)
+          .toList();
+    } on DioException catch (e) {
+      throw _mapDioError(e);
+    }
+  }
+
+  Future<void> setCloseFriends(List<String> profileIds) async {
+    try {
+      await _dio.put<dynamic>(
+        '/api/close-friends',
+        data: <String, dynamic>{'profileIds': profileIds},
+      );
+    } on DioException catch (e) {
+      throw _mapDioError(e);
+    }
+  }
+
+  Future<Map<String, dynamic>> getFeedKeyTargets({
+    String scope = 'friends',
+    int? deviceId,
+  }) async {
+    try {
+      final resp = await _dio.get<dynamic>(
+        '/api/feed-key/targets',
+        queryParameters: {'scope': scope},
+        options: deviceId != null
+            ? Options(headers: {'X-Device-Id': deviceId.toString()})
+            : null,
+      );
+      return _unwrap(resp);
+    } on DioException catch (e) {
+      throw _mapDioError(e);
+    }
+  }
+
+  Future<void> publishFeedKey({
+    String scope = 'friends',
+    required int epoch,
+    required List<Map<String, dynamic>> envelopes,
+    int? deviceId,
+  }) async {
+    try {
+      await _dio.post<dynamic>(
+        '/api/feed-key/publish',
+        data: <String, dynamic>{
+          'scope': scope,
+          'epoch': epoch,
+          'envelopes': envelopes,
+        },
+        options: deviceId != null
+            ? Options(headers: {'X-Device-Id': deviceId.toString()})
+            : null,
+      );
+    } on DioException catch (e) {
+      throw _mapDioError(e);
+    }
   }
 
   Future<FlickItem> uploadFlick({
     required Uint8List bytes,
     required FlickCameraView cameraView,
+    FlickAudienceScope scope = FlickAudienceScope.friends,
     FlickViewPolicy viewPolicy = FlickViewPolicy.once,
     String? caption,
     String mimeType = 'image/jpeg',
+    String? id,
+    int encryptionVersion = 1,
+    int keyEpoch = 0,
+    String? mediaNonce,
+    String? mediaAuthTag,
+    String? captionCiphertext,
+    String? captionNonce,
+    String? captionAuthTag,
   }) async {
     try {
+      if (encryptionVersion == 2) {
+        final form = FormData.fromMap(<String, dynamic>{
+          'file': MultipartFile.fromBytes(
+            bytes,
+            filename: 'flick.enc',
+            contentType: DioMediaType.parse('application/octet-stream'),
+          ),
+          if (id != null) 'id': id,
+          'scope': scope.apiValue,
+          'cameraView': cameraView.apiValue,
+          'encryptionVersion': '2',
+          'keyEpoch': keyEpoch.toString(),
+          if (mediaNonce != null) 'mediaNonce': mediaNonce,
+          if (mediaAuthTag != null) 'mediaAuthTag': mediaAuthTag,
+          if (captionCiphertext != null)
+            'captionCiphertext': captionCiphertext,
+          if (captionNonce != null) 'captionNonce': captionNonce,
+          if (captionAuthTag != null) 'captionAuthTag': captionAuthTag,
+        });
+        final resp = await _dio.post<dynamic>('/api/flicks', data: form);
+        return FlickItem.fromJson(_unwrap(resp));
+      }
       final resp = await _dio.post<dynamic>(
         '/api/flicks',
         queryParameters: {
+          'scope': scope.apiValue,
           'cameraView': cameraView.apiValue,
           if (caption != null && caption.trim().isNotEmpty)
             'caption': caption.trim(),
@@ -792,7 +909,23 @@ class ApiService {
     await _delete('/api/flicks/$flickId');
   }
 
-  Future<void> updateFlickCaption(String flickId, String caption) async {
+  Future<void> updateFlickCaption(
+    String flickId,
+    String caption, {
+    String? captionCiphertext,
+    String? captionNonce,
+    String? captionAuthTag,
+    int? keyEpoch,
+  }) async {
+    if (captionCiphertext != null || captionNonce != null) {
+      await _patch('/api/flicks/$flickId', <String, dynamic>{
+        'captionCiphertext': captionCiphertext,
+        'captionNonce': captionNonce,
+        'captionAuthTag': captionAuthTag,
+        if (keyEpoch != null) 'keyEpoch': keyEpoch,
+      });
+      return;
+    }
     await _patch('/api/flicks/$flickId', <String, dynamic>{
       'caption': caption.trim(),
     });

@@ -2,10 +2,10 @@ import type { SqlDatabase } from '../database/turso.js';
 
 export async function isEmailVerified(db: SqlDatabase, userId: string): Promise<boolean> {
   const row = await db
-    .prepare('SELECT email_verified FROM users WHERE id = ? LIMIT 1')
+    .prepare('SELECT primary_email_verified FROM users WHERE id = ? LIMIT 1')
     .bind(userId)
-    .first<{ email_verified: number | null }>();
-  return row?.email_verified === 1;
+    .first<{ primary_email_verified: number | null }>();
+  return row?.primary_email_verified === 1;
 }
 
 export function emailVerificationRequiredResponse(feature: string): Response {

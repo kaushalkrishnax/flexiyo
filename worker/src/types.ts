@@ -67,7 +67,13 @@ export interface UserRow {
   password_hash: string;
   email?: string | null;
   google_id?: string | null;
-  email_verified?: number;
+  recovery_email?: string | null;
+  account_name?: string | null;
+  dob?: string | null;
+  primary_email_verified?: number;
+  recovery_email_verified?: number;
+  data_reset_scheduled_at?: number | null;
+  deletion_scheduled_at?: number | null;
   created_at: number;
 }
 

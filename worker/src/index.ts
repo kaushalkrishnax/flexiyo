@@ -8,6 +8,7 @@ import { pairingRouter } from './routes/pairing.js';
 import { mediaRouter } from './routes/media.js';
 import { stickersRouter } from './routes/stickers.js';
 import { usersRouter } from './routes/users.js';
+import { accountsRouter } from './routes/accounts.js';
 import { profilesRouter } from './routes/profiles.js';
 import { requestsRouter } from './routes/requests.js';
 import { updateRouter } from './routes/update.js';
@@ -34,7 +35,7 @@ router.get('/api/health', () => new Response(JSON.stringify({ ok: true }), {
   headers: { 'Content-Type': 'application/json' },
 }));
 
-const routers = [authRouter, usersRouter, profilesRouter, requestsRouter, chatsRouter, messagesRouter, keysRouter, pairingRouter, mediaRouter, stickersRouter, devicesRouter, updateRouter, pushRouter];
+const routers = [authRouter, usersRouter, accountsRouter, profilesRouter, requestsRouter, chatsRouter, messagesRouter, keysRouter, pairingRouter, mediaRouter, stickersRouter, devicesRouter, updateRouter, pushRouter];
 
 export default {
   async fetch(request: Request, env: Env, _ctx: ExecutionContext): Promise<Response> {

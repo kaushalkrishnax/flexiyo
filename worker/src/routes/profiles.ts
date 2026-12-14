@@ -6,7 +6,7 @@ import { rateLimitMiddleware } from '../middleware/rateLimit.js';
 import { checkImageSafetyWithBudget } from '../services/imageSafety.js';
 import { sendRequestPush } from '../services/push.js';
 import type { AuthenticatedRequest, BioLink, Env, PublicProfileDto, SelfProfileDto } from '../types.js';
-import { generateId } from '../utils/crypto.js';
+import { generateId, verifyPassword } from '../utils/crypto.js';
 import { readJsonBody } from '../utils/http.js';
 import { verifyJWT } from '../utils/jwt.js';
 
@@ -310,7 +310,8 @@ function extractR2KeyFromUrl(urlStr: string | null, expectedPrefix: string): str
   const marker = `/api/profiles/media/${expectedPrefix}`;
   const idx = urlStr.indexOf(marker);
   if (idx === -1) return null;
-  const key = `${expectedPrefix}${urlStr.slice(idx + marker.length)}`;
+  const raw = urlStr.slice(idx + marker.length).split('?')[0];
+  const key = `${expectedPrefix}${raw}`;
   if (key.includes('..')) return null;
   return key;
 }
@@ -477,6 +478,36 @@ profilesRouter.post(
 
     const db = getSqlDb(env, request as unknown as Request);
     const data = parsed.data;
+
+    const quotaRow = await db
+      .prepare(
+        `SELECT
+           u.primary_email_verified AS primary_email_verified,
+           (SELECT COUNT(*) FROM user_profiles up WHERE up.user_id = u.id) AS profile_count
+         FROM users u
+         WHERE u.id = ?
+         LIMIT 1`,
+      )
+      .bind(authReq.user.sub)
+      .first<{ primary_email_verified: number; profile_count: number }>();
+
+    if (!quotaRow) {
+      return jsonResponse({ error: 'Account not found' }, 404);
+    }
+    const maxProfiles = quotaRow.primary_email_verified === 1 ? 3 : 1;
+    if (quotaRow.profile_count >= maxProfiles) {
+      return jsonResponse(
+        {
+          error: quotaRow.primary_email_verified === 1
+            ? 'Maximum of 3 profiles per verified account reached'
+            : 'Verify your primary email to create up to 3 profiles',
+          code: 'PROFILE_QUOTA_EXCEEDED',
+          maxProfiles,
+        },
+        403,
+      );
+    }
+
     const existing = await db
       .prepare('SELECT id FROM user_profiles WHERE username = ? COLLATE NOCASE LIMIT 1')
       .bind(data.username)
@@ -797,7 +828,7 @@ async function handleProfileImageUpload(
   }
 
   const origin = new URL(request.url).origin;
-  const assetUrl = `${origin}/api/profiles/media/${r2Key}`;
+  const assetUrl = `${origin}/api/profiles/media/${r2Key}?v=${ts}`;
   const column = kind === 'avatars' ? 'avatar_url' : 'banner_url';
   const now = Math.floor(Date.now() / 1000);
 
@@ -1127,4 +1158,336 @@ profilesRouter.get(
 profilesRouter.get(
   '/profiles/:profileId/mates',
   (req: IRequest, env: Env) => listFollowRelation(req, env, 'mates'),
+);
+
+async function resolveSessionIdForMount(
+  db: SqlDatabase,
+  userId: string,
+  request: Request,
+  explicitSessionId?: number,
+): Promise<number | null> {
+  if (explicitSessionId && Number.isInteger(explicitSessionId) && explicitSessionId > 0) {
+    const row = await db
+      .prepare(
+        `SELECT id FROM user_sessions
+         WHERE id = ? AND user_id = ? AND status = 'active' AND revoked_at IS NULL
+         LIMIT 1`,
+      )
+      .bind(explicitSessionId, userId)
+      .first<{ id: number }>();
+    return row?.id ?? null;
+  }
+
+  const installationId = request.headers.get('X-Installation-Id')?.trim();
+  if (installationId) {
+    const row = await db
+      .prepare(
+        `SELECT id FROM user_sessions
+         WHERE user_id = ? AND installation_id = ? AND status = 'active' AND revoked_at IS NULL
+         LIMIT 1`,
+      )
+      .bind(userId, installationId)
+      .first<{ id: number }>();
+    if (row) return row.id;
+  }
+
+  const latest = await db
+    .prepare(
+      `SELECT id FROM user_sessions
+       WHERE user_id = ? AND status = 'active' AND revoked_at IS NULL
+       ORDER BY created_at DESC LIMIT 1`,
+    )
+    .bind(userId)
+    .first<{ id: number }>();
+  return latest?.id ?? null;
+}
+
+profilesRouter.post(
+  '/profiles/:profileId/mount',
+  rateLimitMiddleware({ limit: 30, windowMs: 60_000 }),
+  // @ts-ignore
+  (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
+  // @ts-ignore
+  async (request: IRequest, env: Env): Promise<Response> => {
+    const authReq = request as unknown as AuthenticatedRequest;
+    const { profileId } = request.params as { profileId: string };
+    const db = getSqlDb(env, request as unknown as Request);
+
+    const profile = await db
+      .prepare('SELECT id, user_id, deactivated_at FROM user_profiles WHERE id = ? LIMIT 1')
+      .bind(profileId)
+      .first<{ id: string; user_id: string; deactivated_at: number | null }>();
+    if (!profile) return jsonResponse({ error: 'Profile not found' }, 404);
+    if (profile.user_id !== authReq.user.sub) return jsonResponse({ error: 'Forbidden' }, 403);
+
+    const bodyResult = await readJsonBody(request as unknown as Request);
+    const body = bodyResult.ok ? (bodyResult.body as { session_id?: number }) : {};
+    const sessionId = await resolveSessionIdForMount(
+      db,
+      authReq.user.sub,
+      request as unknown as Request,
+      body.session_id,
+    );
+    if (!sessionId) return jsonResponse({ error: 'Active session not found' }, 404);
+
+    const now = Math.floor(Date.now() / 1000);
+    await db
+      .prepare(
+        `INSERT INTO device_profile_mounts (session_id, profile_id, mounted_at)
+         VALUES (?, ?, ?)
+         ON CONFLICT(session_id, profile_id) DO UPDATE SET mounted_at = excluded.mounted_at`,
+      )
+      .bind(sessionId, profileId, now)
+      .run();
+
+    return jsonResponse({ mounted: true, profile_id: profileId, session_id: sessionId });
+  },
+);
+
+profilesRouter.delete(
+  '/profiles/:profileId/mount',
+  rateLimitMiddleware({ limit: 30, windowMs: 60_000 }),
+  // @ts-ignore
+  (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
+  // @ts-ignore
+  async (request: IRequest, env: Env): Promise<Response> => {
+    const authReq = request as unknown as AuthenticatedRequest;
+    const { profileId } = request.params as { profileId: string };
+    const db = getSqlDb(env, request as unknown as Request);
+
+    const profile = await db
+      .prepare('SELECT id, user_id FROM user_profiles WHERE id = ? LIMIT 1')
+      .bind(profileId)
+      .first<{ id: string; user_id: string }>();
+    if (!profile) return jsonResponse({ error: 'Profile not found' }, 404);
+    if (profile.user_id !== authReq.user.sub) return jsonResponse({ error: 'Forbidden' }, 403);
+
+    const url = new URL(request.url);
+    const paramSessionId = url.searchParams.get('session_id');
+    const parsedSessionId = paramSessionId ? Number(paramSessionId) : undefined;
+    const sessionId = await resolveSessionIdForMount(
+      db,
+      authReq.user.sub,
+      request as unknown as Request,
+      parsedSessionId,
+    );
+    if (!sessionId) return jsonResponse({ error: 'Active session not found' }, 404);
+
+    await db
+      .prepare('DELETE FROM device_profile_mounts WHERE session_id = ? AND profile_id = ?')
+      .bind(sessionId, profileId)
+      .run();
+
+    return jsonResponse({ mounted: false, profile_id: profileId, session_id: sessionId });
+  },
+);
+
+profilesRouter.post(
+  '/profiles/:profileId/deactivate',
+  rateLimitMiddleware({ limit: 15, windowMs: 60_000 }),
+  // @ts-ignore
+  (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
+  // @ts-ignore
+  async (request: IRequest, env: Env): Promise<Response> => {
+    const authReq = request as unknown as AuthenticatedRequest;
+    const { profileId } = request.params as { profileId: string };
+    const db = getSqlDb(env, request as unknown as Request);
+
+    const profile = await db
+      .prepare('SELECT id, user_id, username FROM user_profiles WHERE id = ? LIMIT 1')
+      .bind(profileId)
+      .first<{ id: string; user_id: string; username: string }>();
+    if (!profile) return jsonResponse({ error: 'Profile not found' }, 404);
+    if (profile.user_id !== authReq.user.sub) return jsonResponse({ error: 'Forbidden' }, 403);
+
+    const now = Math.floor(Date.now() / 1000);
+    await db
+      .prepare('UPDATE user_profiles SET deactivated_at = ?, updated_at = ? WHERE id = ?')
+      .bind(now, now, profileId)
+      .run();
+    invalidateProfileCache(profileId, profile.username);
+
+    return jsonResponse({ profile_id: profileId, deactivated_at: now });
+  },
+);
+
+profilesRouter.post(
+  '/profiles/:profileId/reactivate',
+  rateLimitMiddleware({ limit: 15, windowMs: 60_000 }),
+  // @ts-ignore
+  (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
+  // @ts-ignore
+  async (request: IRequest, env: Env): Promise<Response> => {
+    const authReq = request as unknown as AuthenticatedRequest;
+    const { profileId } = request.params as { profileId: string };
+    const db = getSqlDb(env, request as unknown as Request);
+
+    const profile = await db
+      .prepare('SELECT id, user_id, username FROM user_profiles WHERE id = ? LIMIT 1')
+      .bind(profileId)
+      .first<{ id: string; user_id: string; username: string }>();
+    if (!profile) return jsonResponse({ error: 'Profile not found' }, 404);
+    if (profile.user_id !== authReq.user.sub) return jsonResponse({ error: 'Forbidden' }, 403);
+
+    const now = Math.floor(Date.now() / 1000);
+    await db
+      .prepare('UPDATE user_profiles SET deactivated_at = NULL, updated_at = ? WHERE id = ?')
+      .bind(now, profileId)
+      .run();
+    invalidateProfileCache(profileId, profile.username);
+
+    return jsonResponse({ profile_id: profileId, deactivated_at: null });
+  },
+);
+
+profilesRouter.post(
+  '/profiles/:profileId/schedule-deletion',
+  rateLimitMiddleware({ limit: 10, windowMs: 60_000 }),
+  // @ts-ignore
+  (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
+  // @ts-ignore
+  async (request: IRequest, env: Env): Promise<Response> => {
+    const authReq = request as unknown as AuthenticatedRequest;
+    const { profileId } = request.params as { profileId: string };
+    const db = getSqlDb(env, request as unknown as Request);
+
+    const profile = await db
+      .prepare('SELECT id, user_id, username FROM user_profiles WHERE id = ? LIMIT 1')
+      .bind(profileId)
+      .first<{ id: string; user_id: string; username: string }>();
+    if (!profile) return jsonResponse({ error: 'Profile not found' }, 404);
+    if (profile.user_id !== authReq.user.sub) return jsonResponse({ error: 'Forbidden' }, 403);
+
+    const now = Math.floor(Date.now() / 1000);
+    const scheduledAt = now + 30 * 86_400;
+    await db
+      .prepare('UPDATE user_profiles SET deletion_scheduled_at = ?, updated_at = ? WHERE id = ?')
+      .bind(scheduledAt, now, profileId)
+      .run();
+    invalidateProfileCache(profileId, profile.username);
+
+    return jsonResponse({ profile_id: profileId, deletion_scheduled_at: scheduledAt });
+  },
+);
+
+profilesRouter.post(
+  '/profiles/:profileId/cancel-deletion',
+  rateLimitMiddleware({ limit: 10, windowMs: 60_000 }),
+  // @ts-ignore
+  (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
+  // @ts-ignore
+  async (request: IRequest, env: Env): Promise<Response> => {
+    const authReq = request as unknown as AuthenticatedRequest;
+    const { profileId } = request.params as { profileId: string };
+    const db = getSqlDb(env, request as unknown as Request);
+
+    const profile = await db
+      .prepare('SELECT id, user_id, username FROM user_profiles WHERE id = ? LIMIT 1')
+      .bind(profileId)
+      .first<{ id: string; user_id: string; username: string }>();
+    if (!profile) return jsonResponse({ error: 'Profile not found' }, 404);
+    if (profile.user_id !== authReq.user.sub) return jsonResponse({ error: 'Forbidden' }, 403);
+
+    const now = Math.floor(Date.now() / 1000);
+    await db
+      .prepare('UPDATE user_profiles SET deletion_scheduled_at = NULL, updated_at = ? WHERE id = ?')
+      .bind(now, profileId)
+      .run();
+    invalidateProfileCache(profileId, profile.username);
+
+    return jsonResponse({ profile_id: profileId, deletion_scheduled_at: null });
+  },
+);
+
+profilesRouter.post(
+  '/profiles/:profileId/transfer',
+  rateLimitMiddleware({ limit: 5, windowMs: 10 * 60_000 }),
+  // @ts-ignore
+  (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
+  // @ts-ignore
+  async (request: IRequest, env: Env): Promise<Response> => {
+    const authReq = request as unknown as AuthenticatedRequest;
+    const { profileId } = request.params as { profileId: string };
+    const bodyResult = await readJsonBody(request as unknown as Request);
+    if (!bodyResult.ok) return bodyResult.response;
+
+    const body = bodyResult.body as {
+      target_email?: string;
+      password?: string;
+    };
+    const targetEmail = (body.target_email ?? '').trim().toLowerCase();
+    const password = body.password ?? '';
+    if (!targetEmail || !password) {
+      return jsonResponse({ error: 'Target account email and your password are required' }, 400);
+    }
+
+    const db = getSqlDb(env, request as unknown as Request);
+    const sourceAccount = await db
+      .prepare('SELECT id, password_hash FROM users WHERE id = ? LIMIT 1')
+      .bind(authReq.user.sub)
+      .first<{ id: string; password_hash: string }>();
+    if (!sourceAccount) return jsonResponse({ error: 'Account not found' }, 404);
+
+    if (!sourceAccount.password_hash) {
+      return jsonResponse({ error: 'Set an account password before transferring profiles' }, 400);
+    }
+    const passwordOk = await verifyPassword(password, sourceAccount.password_hash);
+    if (!passwordOk) return jsonResponse({ error: 'Invalid password' }, 401);
+
+    const profile = await db
+      .prepare('SELECT id, user_id, username FROM user_profiles WHERE id = ? LIMIT 1')
+      .bind(profileId)
+      .first<{ id: string; user_id: string; username: string }>();
+    if (!profile) return jsonResponse({ error: 'Profile not found' }, 404);
+    if (profile.user_id !== authReq.user.sub) return jsonResponse({ error: 'Forbidden' }, 403);
+
+    const targetAccount = await db
+      .prepare(
+        `SELECT
+           u.id AS id,
+           u.primary_email_verified AS primary_email_verified,
+           (SELECT COUNT(*) FROM user_profiles up WHERE up.user_id = u.id) AS profile_count,
+           COALESCE((SELECT MAX(profile_number) FROM user_profiles up WHERE up.user_id = u.id), 0) AS max_number
+         FROM users u
+         WHERE lower(u.email) = ?
+         LIMIT 1`,
+      )
+      .bind(targetEmail)
+      .first<{
+        id: string;
+        primary_email_verified: number;
+        profile_count: number;
+        max_number: number;
+      }>();
+
+    if (!targetAccount) return jsonResponse({ error: 'Target account not found' }, 404);
+    if (targetAccount.id === authReq.user.sub) {
+      return jsonResponse({ error: 'Profile already belongs to this account' }, 400);
+    }
+    if (targetAccount.primary_email_verified !== 1) {
+      return jsonResponse({ error: 'Target account primary email must be verified' }, 403);
+    }
+    if (targetAccount.profile_count >= 3) {
+      return jsonResponse({ error: 'Target account has reached the maximum of 3 profiles' }, 409);
+    }
+
+    const now = Math.floor(Date.now() / 1000);
+    await db.batch([
+      db.prepare('DELETE FROM device_profile_mounts WHERE profile_id = ?').bind(profileId),
+      db
+        .prepare(
+          `UPDATE user_profiles
+           SET user_id = ?, profile_number = ?, updated_at = ?
+           WHERE id = ?`,
+        )
+        .bind(targetAccount.id, targetAccount.max_number + 1, now, profileId),
+    ]);
+
+    invalidateProfileCache(profileId, profile.username);
+    return jsonResponse({
+      transferred: true,
+      profile_id: profileId,
+      target_user_id: targetAccount.id,
+    });
+  },
 );

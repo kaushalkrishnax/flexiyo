@@ -42,6 +42,26 @@ class SettingsScreen extends ConsumerWidget {
         child: ListView(
           children: [
             if (isAuthenticated && user != null) ...[
+              Material(
+                color: Theme.of(context).scaffoldBackgroundColor,
+                child: ListTile(
+                  leading: const HugeIcon(icon: HugeIcons.strokeRoundedUserAccount),
+                  title: const Text(
+                    'Flexiyo Accounts',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: const Text('Account details, security, and profiles'),
+                  trailing: Icon(
+                    Icons.chevron_right_rounded,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                  onTap: () => context.push('/settings/accounts'),
+                ),
+              ),
+              Divider(
+                height: 1,
+                color: Theme.of(context).colorScheme.outlineVariant.withValues(alpha: 0.4),
+              ),
               ListTile(
                 leading: const HugeIcon(icon: HugeIcons.strokeRoundedUserCircle),
                 title: const Text('Account'),

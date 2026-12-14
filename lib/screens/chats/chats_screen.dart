@@ -9,11 +9,10 @@ import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/providers/chat/chat_provider.dart';
 import 'package:flexiyo/providers/chat_crypto_provider.dart';
 import 'package:flexiyo/services/api_service.dart';
-import 'package:flexiyo/services/media/network_media_cache.dart';
+import 'package:flexiyo/services/profile_media_cache.dart';
 import 'package:flexiyo/storage/local_db.dart';
 import 'package:flexiyo/widgets/chat/app_popup_menu.dart';
 import 'package:flexiyo/widgets/confirm_popup.dart';
-import 'package:flexiyo/widgets/context_menu.dart';
 import 'package:flexiyo/widgets/chat/avatar.dart';
 import 'package:flexiyo/widgets/chat/skeleton.dart';
 import 'package:flexiyo/widgets/media/compact_search_bar.dart';
@@ -177,9 +176,10 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
       backgroundColor: colorScheme.surface,
       body: SafeArea(
         child: RefreshIndicator(
-          onRefresh: () {
-            NetworkMediaCache.instance.triggerManualReload();
-            return ref.read(chatsProvider.notifier).load(forceRefresh: true);
+          onRefresh: () async {
+            final urls = chats.map((c) => c.otherAvatarUrl).toList();
+            await ProfileMediaCacheManager.evictUrls(urls);
+            await ref.read(chatsProvider.notifier).load(forceRefresh: true);
           },
           child: CustomScrollView(
             slivers: [
@@ -254,50 +254,12 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
                             ],
                           ),
                         ),
-                        Builder(
-                          builder: (avatarCtx) => IconButton(
-                            onPressed: () async {
-                              final action = await showFlexiyoContextMenu(
-                                context: avatarCtx,
-                                anchor:
-                                    FlexiyoContextMenuAnchor.fromContext(avatarCtx),
-                                align: FlexiyoContextMenuAlign.right,
-                                items: const [
-                                  FlexiyoContextMenuItem(
-                                    id: 'profile',
-                                    label: 'My profile',
-                                    icon: HugeIcons.strokeRoundedUser,
-                                  ),
-                                  FlexiyoContextMenuItem(
-                                    id: 'follow_requests',
-                                    label: 'Follow requests',
-                                    icon: HugeIcons.strokeRoundedUserLove01,
-                                  ),
-                                  FlexiyoContextMenuItem(
-                                    id: 'settings',
-                                    label: 'Settings',
-                                    icon: HugeIcons.strokeRoundedSettings01,
-                                  ),
-                                ],
-                              );
-                              if (!context.mounted || action == null) return;
-                              if (action == 'profile') {
-                                context.push(
-                                  '/${authState.activeProfile?.username ?? 'me'}',
-                                );
-                              } else if (action == 'follow_requests') {
-                                context.push('/follow-requests');
-                              } else if (action == 'settings') {
-                                context.go('/settings');
-                              }
-                            },
-                            tooltip: 'Account',
-                            icon: UserAvatar(
-                              username:
-                                  authState.activeProfile?.username ?? 'U',
-                              avatarUrl: authState.activeProfile?.avatarUrl,
-                              radius: 15,
-                            ),
+                        IconButton(
+                          onPressed: () => context.push('/notifications'),
+                          tooltip: 'Notifications',
+                          icon: const HugeIcon(
+                            icon: HugeIcons.strokeRoundedNotification03,
+                            size: 22,
                           ),
                         ),
                       ],

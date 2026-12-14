@@ -7,13 +7,13 @@ import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/providers/chat/chat_provider.dart';
 import 'package:flexiyo/screens/profile/edit_profile_screen.dart';
 import 'package:flexiyo/services/api_service.dart';
-import 'package:flexiyo/services/media/network_media_cache.dart';
+import 'package:flexiyo/services/profile_media_cache.dart';
 import 'package:flexiyo/storage/local_db.dart';
 import 'package:flexiyo/widgets/app_popup.dart';
 import 'package:flexiyo/widgets/context_menu.dart';
 import 'package:flexiyo/widgets/chat/skeleton.dart';
 import 'package:flexiyo/widgets/external_link_dialog.dart';
-import 'package:flexiyo/widgets/media/cached_network_image.dart';
+import 'package:flexiyo/widgets/profile/cached_profile_media.dart';
 import 'package:flexiyo/widgets/profile/banner_network_painter.dart';
 import 'package:flexiyo/widgets/profile/follow_list_sheet.dart';
 import 'package:flexiyo/widgets/profile/profile_switcher_sheet.dart';
@@ -395,9 +395,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                               ),
                             )
                           : RefreshIndicator(
-                              onRefresh: () {
-                                NetworkMediaCache.instance.triggerManualReload();
-                                return _fetchById(profile.id);
+                              onRefresh: () async {
+                                await ProfileMediaCacheManager.evictUrls([
+                                  profile.avatarUrl,
+                                  profile.bannerUrl,
+                                ]);
+                                await _fetchById(profile.id);
                               },
                               child: SingleChildScrollView(
                                 physics:
@@ -485,7 +488,17 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               ),
             ),
           const Spacer(),
-          if (profile != null)
+          if (isOwn)
+            IconButton(
+              onPressed: () => context.push('/settings'),
+              tooltip: 'Settings',
+              icon: HugeIcon(
+                icon: HugeIcons.strokeRoundedMenu01,
+                color: fgColor,
+                size: 22,
+              ),
+            )
+          else if (profile != null)
             IconButton(
               key: _menuButtonKey,
               onPressed: () => _openProfileMenu(profile),
@@ -528,18 +541,13 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             SizedBox(
               height: bannerHeight,
               width: double.infinity,
-              child: profile.bannerUrl != null && profile.bannerUrl!.isNotEmpty
-                  ? CachedNetworkImageView(
-                      url: profile.bannerUrl!,
-                      width: double.infinity,
-                      height: bannerHeight,
-                      fit: BoxFit.cover,
-                      ttl: NetworkMediaCache.profileTtl,
-                      refreshOnManualReload: true,
-                      placeholder: const BannerNetworkFallback(),
-                      errorWidget: const BannerNetworkFallback(),
-                    )
-                  : const BannerNetworkFallback(),
+              child: CachedBanner(
+                url: profile.bannerUrl,
+                width: double.infinity,
+                height: bannerHeight,
+                fit: BoxFit.cover,
+                placeholder: const BannerNetworkFallback(),
+              ),
             ),
             Padding(
               padding: EdgeInsets.fromLTRB(

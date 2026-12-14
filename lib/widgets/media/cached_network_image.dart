@@ -1,7 +1,8 @@
 import 'dart:typed_data';
 
+import 'package:flexiyo/core/constants.dart';
 import 'package:flexiyo/services/media/network_media_cache.dart';
-import 'package:flexiyo/widgets/chat/skeleton.dart';
+import 'package:flexiyo/widgets/common/flexiyo_spinner.dart';
 import 'package:flutter/material.dart';
 
 class CachedNetworkImageView extends StatefulWidget {
@@ -90,12 +91,30 @@ class _CachedNetworkImageViewState extends State<CachedNetworkImageView> {
     }
   }
 
+  String get _resolvedUrl {
+    final raw = widget.url.trim();
+    if (raw.startsWith('/')) {
+      return '${AppConstants.apiBaseUrl}$raw';
+    }
+    return raw;
+  }
+
   Future<void> _load({bool forceRefresh = false}) async {
-    final bytes = await NetworkMediaCache.instance.getOrFetch(
-      widget.url,
+    final targetUrl = _resolvedUrl;
+    var bytes = await NetworkMediaCache.instance.getOrFetch(
+      targetUrl,
       ttl: widget.ttl,
       forceRefresh: forceRefresh,
     );
+    if ((bytes == null || bytes.isEmpty) && mounted) {
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      if (!mounted) return;
+      bytes = await NetworkMediaCache.instance.getOrFetch(
+        targetUrl,
+        ttl: widget.ttl,
+        forceRefresh: true,
+      );
+    }
     if (!mounted) return;
     setState(() {
       if (bytes != null && bytes.isNotEmpty) {
@@ -121,10 +140,10 @@ class _CachedNetworkImageViewState extends State<CachedNetworkImageView> {
     if (bytes == null) {
       if (widget.placeholder != null) return widget.placeholder!;
       if (widget.width != null && widget.height != null) {
-        return SkeletonBox(
-          width: widget.width!,
-          height: widget.height!,
-          borderRadius: widget.borderRadius ?? BorderRadius.zero,
+        return SizedBox(
+          width: widget.width,
+          height: widget.height,
+          child: const Center(child: FlexiyoSpinner(size: 22)),
         );
       }
       return const SizedBox.shrink();

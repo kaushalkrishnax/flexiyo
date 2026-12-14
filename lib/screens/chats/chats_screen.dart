@@ -15,6 +15,7 @@ import 'package:flexiyo/widgets/chat/app_popup_menu.dart';
 import 'package:flexiyo/widgets/confirm_popup.dart';
 import 'package:flexiyo/widgets/chat/avatar.dart';
 import 'package:flexiyo/widgets/chat/skeleton.dart';
+import 'package:flexiyo/widgets/common/flexiyo_spinner.dart';
 import 'package:flexiyo/widgets/media/compact_search_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -175,41 +176,50 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
     return Scaffold(
       backgroundColor: colorScheme.surface,
       body: SafeArea(
-        child: RefreshIndicator(
-          onRefresh: () async {
-            final urls = chats.map((c) => c.otherAvatarUrl).toList();
-            await ProfileMediaCacheManager.evictUrls(urls);
-            await ref.read(chatsProvider.notifier).load(forceRefresh: true);
+        child: NotificationListener<ScrollNotification>(
+          onNotification: (notification) {
+            if (notification.metrics.pixels >=
+                notification.metrics.maxScrollExtent - 180) {
+              unawaited(ref.read(chatsProvider.notifier).loadMoreChats());
+            }
+            return false;
           },
-          child: CustomScrollView(
+          child: RefreshIndicator(
+            onRefresh: () async {
+              final urls = chats.map((c) => c.otherAvatarUrl).toList();
+              await ProfileMediaCacheManager.evictUrls(urls);
+              await ref.read(chatsProvider.notifier).load(forceRefresh: true);
+            },
+            child: CustomScrollView(
             slivers: [
               SliverToBoxAdapter(
                 child: Padding(
                   padding:
                       const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                   child: SizedBox(
-                    height: 44,
+                    height: 58,
                     child: Row(
                       children: [
                         if (context.canPop()) ...[
                           IconButton(
                             onPressed: () => context.pop(),
                             icon: const HugeIcon(
-                                icon: HugeIcons.strokeRoundedArrowLeft01),
+                                icon: HugeIcons.strokeRoundedArrowLeft01,
+                                size: 24),
                             visualDensity: VisualDensity.compact,
                           ),
                           const SizedBox(width: 4),
                         ],
                         ClipRRect(
-                          borderRadius: BorderRadius.circular(9),
+                          borderRadius: BorderRadius.circular(10),
                           child: Image.asset(
                             'assets/images/app_icon.png',
-                            width: 32,
-                            height: 32,
+                            width: 34,
+                            height: 34,
                             fit: BoxFit.cover,
                           ),
                         ),
-                        const SizedBox(width: 9),
+                        const SizedBox(width: 10),
                         Expanded(
                           child: Row(
                             crossAxisAlignment: CrossAxisAlignment.center,
@@ -221,7 +231,7 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
                                     .titleLarge
                                     ?.copyWith(
                                       fontWeight: FontWeight.w800,
-                                      fontSize: 20,
+                                      fontSize: 22,
                                       letterSpacing: -0.45,
                                     ),
                               ),
@@ -257,9 +267,10 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
                         IconButton(
                           onPressed: () => context.push('/notifications'),
                           tooltip: 'Notifications',
-                          icon: const HugeIcon(
-                            icon: HugeIcons.strokeRoundedNotification03,
-                            size: 22,
+                          icon: HugeIcon(
+                            icon: HugeIcons.strokeRoundedNotification01,
+                            size: 26,
+                            color: isDark ? Colors.white : Colors.black,
                           ),
                         ),
                       ],
@@ -282,7 +293,7 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
               if (_searchQuery.isEmpty)
                 SliverToBoxAdapter(
                   child: Padding(
-                    padding: const EdgeInsets.only(top: 6, bottom: 10),
+                    padding: const EdgeInsets.symmetric(vertical: 8),
                     child: _NotesRail(
                       myUsername: authState.activeProfile?.username ?? 'You',
                       chats: chatsState.chats,
@@ -394,8 +405,16 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
                     childCount: chats.length,
                   ),
                 ),
+              if (chatsState.isLoadingMore)
+                const SliverToBoxAdapter(
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(vertical: 16),
+                    child: Center(child: FlexiyoSpinner(size: 24)),
+                  ),
+                ),
             ],
           ),
+        ),
         ),
       ),
     );

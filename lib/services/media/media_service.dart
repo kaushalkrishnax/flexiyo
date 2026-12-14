@@ -260,8 +260,7 @@ class MediaService {
       if (serverId is! String || serverId.isEmpty) {
         throw Exception('Media upload failed');
       }
-      // The Worker allocates the id that fetches and unsends look media up
-      // by; carrying a client-side id in the envelope would 404 on receipt.
+      // Worker allocates the media id used for subsequent fetches and unsends.
       mediaId = serverId;
     } on DioException catch (e) {
       final status = e.response?.statusCode;
@@ -287,8 +286,7 @@ class MediaService {
       mimeType: mimeType ?? sniffMime(bytes),
     );
 
-    // Pre-seed the sender cache so their own bubble renders without a fetch.
-    // View-limited media is never persisted locally.
+    // Seed sender cache for instant render; skip disk persistence for view limited media.
     if (policy == ViewPolicy.unlimited) {
       try {
         final cache = await getCacheFile(
@@ -360,7 +358,6 @@ class MediaService {
       if (status == 429) throw Exception('Daily download limit reached');
       rethrow;
     } catch (e) {
-      // Surface the real cause in the console for web debugging.
       // ignore: avoid_print
       print('media fetch failed: $e');
       rethrow;
@@ -375,6 +372,7 @@ class MediaService {
 
     try {
       if (persist && storeCache) {
+        _rememberBytes(ref.id, plaintext);
         await cache.writeAsBytes(plaintext, flush: true);
         final prefs = await SharedPreferences.getInstance();
         await prefs.setInt(ttlKey, DateTime.now().millisecondsSinceEpoch);
@@ -398,19 +396,39 @@ class MediaService {
     } catch (_) {}
   }
 
+  static const int _maxMemoryCache = 80;
+  final Map<String, Uint8List> _memCache = {};
+
+  Uint8List? getMemoryCachedBytes(MediaRef ref) {
+    if (ref.policy != ViewPolicy.unlimited) return null;
+    return _memCache[ref.id];
+  }
+
+  void _rememberBytes(String mediaId, Uint8List bytes) {
+    if (_memCache.length >= _maxMemoryCache && !_memCache.containsKey(mediaId)) {
+      _memCache.remove(_memCache.keys.first);
+    }
+    _memCache[mediaId] = bytes;
+  }
+
   /// Cached plaintext bytes, if any; never touches the network. Always null for
   /// view-limited media, which must not be replayed from disk.
   Future<Uint8List?> cachedBytes(MediaRef ref) async {
     if (ref.policy != ViewPolicy.unlimited) return null;
+    final mem = _memCache[ref.id];
+    if (mem != null && mem.isNotEmpty) return mem;
     final suffix = ref.kind == MediaKind.voice ? 'm4a' : 'img';
     final cache = await getCacheFile(ref.id, suffix);
     if (!await cache.exists()) return null;
     final bytes = await cache.readAsBytes();
-    return bytes.isEmpty ? null : bytes;
+    if (bytes.isEmpty) return null;
+    _rememberBytes(ref.id, bytes);
+    return bytes;
   }
 
   /// Drops any local plaintext for [mediaId]; used when a message is unsent.
   Future<void> purgeLocal(String mediaId) async {
+    _memCache.remove(mediaId);
     for (final suffix in const ['img', 'm4a']) {
       try {
         final cache = await getCacheFile(mediaId, suffix);

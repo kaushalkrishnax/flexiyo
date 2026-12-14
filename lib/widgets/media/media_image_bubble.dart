@@ -5,7 +5,7 @@ import 'dart:typed_data';
 import 'package:flexiyo/models/message.dart';
 import 'package:flexiyo/screens/media/media_viewer_screen.dart';
 import 'package:flexiyo/services/media/media_service.dart';
-import 'package:flexiyo/widgets/chat/skeleton.dart';
+import 'package:flexiyo/widgets/common/flexiyo_spinner.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -37,11 +37,16 @@ class _MediaImageBubbleState extends ConsumerState<MediaImageBubble> {
   bool get _locked => !widget.isMine && _ref.policy != ViewPolicy.unlimited;
 
   @override
+  void initState() {
+    super.initState();
+    _bytes = ref.read(mediaServiceProvider).getMemoryCachedBytes(_ref);
+  }
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final nextPosition = Scrollable.maybeOf(context)?.position;
-    // A null position means there is no enclosing scrollable; still schedule a
-    // visibility check so the bubble loads instead of waiting forever.
+    // Schedule visibility check even without an enclosing scrollable.
     if (nextPosition != null && identical(nextPosition, _scrollPosition)) {
       return;
     }
@@ -57,13 +62,15 @@ class _MediaImageBubbleState extends ConsumerState<MediaImageBubble> {
   void didUpdateWidget(covariant MediaImageBubble oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.message.id == widget.message.id) return;
-    _bytes = null;
+    _bytes = ref.read(mediaServiceProvider).getMemoryCachedBytes(_ref);
     _loading = false;
     _expired = false;
-    _loadStarted = false;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _maybeLoadWhenVisible();
-    });
+    _loadStarted = _bytes != null;
+    if (_bytes == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _maybeLoadWhenVisible();
+      });
+    }
   }
 
   @override
@@ -195,10 +202,8 @@ class _MediaImageBubbleState extends ConsumerState<MediaImageBubble> {
     }
 
     if (_loading) {
-      return SkeletonBox(
-        width: 210,
-        height: 240,
-        borderRadius: BorderRadius.circular(18),
+      return _tile(
+        child: const Center(child: FlexiyoSpinner(size: 24)),
       );
     }
 

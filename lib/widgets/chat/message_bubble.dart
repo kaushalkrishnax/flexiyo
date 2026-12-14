@@ -9,7 +9,6 @@ import 'package:flexiyo/services/link_preview_service.dart';
 import 'package:flexiyo/widgets/chat/avatar.dart';
 import 'package:flexiyo/widgets/chat/link_preview_card.dart';
 import 'package:flexiyo/widgets/chat/message_effects.dart';
-import 'package:flexiyo/widgets/chat/skeleton.dart';
 import 'package:flexiyo/widgets/media/cached_network_image.dart';
 import 'package:flexiyo/widgets/media/media_image_bubble.dart';
 import 'package:flexiyo/widgets/media/media_voice_bubble.dart';
@@ -93,8 +92,7 @@ class MessageBubble extends StatelessWidget {
     const r = Radius.circular(24);
     const tail = Radius.circular(8);
 
-    // Fiyonv chat styling: a lone message is a full pill; inside a run of
-    // consecutive sends only the shared edges get the small tail radius.
+    // Lone message uses full pill radius; grouped messages use smaller inner tail radius.
     if (isFirst && isLast) {
       return BorderRadius.circular(24);
     }
@@ -118,8 +116,7 @@ class MessageBubble extends StatelessWidget {
 
   /// Caption above the quoted bubble, e.g. "You replied to aadha".
   String _replyLabel(Message replied) {
-    // Was the replied-to message sent by the current user? If the quoted
-    // message shares this bubble's sender it comes from the same party.
+    // Quoted message shares sender identity when sent by the same party.
     final quotedIsMine =
         replied.senderId == message.senderId ? isMine : !isMine;
 
@@ -335,22 +332,15 @@ class MessageBubble extends StatelessWidget {
                           height: klipySize.height,
                           child: Stack(
                             children: [
-                              Image.network(
-                                gifRef.url,
+                              CachedNetworkImageView(
+                                url: gifRef.url,
                                 width: klipySize.width,
                                 height: klipySize.height,
                                 fit: gifRef.isSticker
                                     ? BoxFit.contain
                                     : BoxFit.cover,
-                                loadingBuilder: (ctx, child, progress) =>
-                                    progress == null
-                                        ? child
-                                        : SkeletonBox(
-                                            width: klipySize.width,
-                                            height: klipySize.height,
-                                            borderRadius: _bubbleRadius(),
-                                          ),
-                                errorBuilder: (_, __, ___) => Container(
+                                borderRadius: _bubbleRadius(),
+                                errorWidget: Container(
                                   width: klipySize.width,
                                   height: klipySize.height,
                                   color: cs.surfaceContainerHighest,
@@ -382,6 +372,7 @@ class MessageBubble extends StatelessWidget {
                     text: bodyText,
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                           color: textColor,
+                          fontSize: 15.8,
                         ),
                   ),
                 if (message.isEdited || showFailed) ...[
@@ -508,8 +499,7 @@ class MessageBubble extends StatelessWidget {
           )
         : bubbleCore;
 
-    // A reply is drawn as a grey caption naming the reply, the faded parent
-    // bubble with a pipe on the reply's side, then the answer itself.
+    // Reply header renders caption, faded parent quote, and reply body.
     final bubble = replyToMessage == null
         ? bubbleWithPreview
         : Column(
@@ -662,8 +652,7 @@ class _BubbleRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
 
-    // Only the bubble slides during a reply swipe: incoming avatars stay
-    // anchored while the bubble travels away from them.
+    // Only the bubble slides during reply swipe so incoming avatars stay anchored.
     Widget bubble = child;
     final swipe = swipeAnimation;
     if (swipe != null) {

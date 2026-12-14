@@ -472,9 +472,23 @@ class ApiService {
 
   /// One-seed REST payload: accepted chats + request queue in a single call.
   /// Used once after login; after that the inbox WebSocket keeps state fresh.
-  Future<({List<Chat> chats, List<Chat> requests})>
-      getChatSeed() async {
-    final data = await _get('/api/chats', params: {'scope': 'all'});
+  Future<
+      ({
+        List<Chat> chats,
+        List<Chat> requests,
+        bool hasMore,
+        Map<String, List<Message>> initialMessages,
+      })> getChatSeed({
+    int limit = 10,
+    int offset = 0,
+    bool includeMessages = true,
+  }) async {
+    final data = await _get('/api/chats', params: {
+      'scope': 'all',
+      'limit': limit,
+      'offset': offset,
+      if (includeMessages) 'includeMessages': '1',
+    });
     final map = data as Map<String, dynamic>;
     final chats = ((map['chats'] as List<dynamic>?) ?? const [])
         .map((c) => Chat.fromJson(c as Map<String, dynamic>))
@@ -482,7 +496,22 @@ class ApiService {
     final requests = ((map['requests'] as List<dynamic>?) ?? const [])
         .map((r) => Chat.fromJson(r as Map<String, dynamic>))
         .toList();
-    return (chats: chats, requests: requests);
+    final hasMore = map['hasMore'] == true;
+    final rawInitial = map['initialMessages'] as Map<String, dynamic>? ?? const {};
+    final initialMessages = <String, List<Message>>{};
+    rawInitial.forEach((chatId, rawList) {
+      if (rawList is List) {
+        initialMessages[chatId] = rawList
+            .map((m) => Message.fromJson(m as Map<String, dynamic>))
+            .toList();
+      }
+    });
+    return (
+      chats: chats,
+      requests: requests,
+      hasMore: hasMore,
+      initialMessages: initialMessages,
+    );
   }
 
   /// Inboxes list and message requests are the same projection — one merged
@@ -560,8 +589,7 @@ class ApiService {
     if (after != null) params['after'] = after;
     if (before != null) params['before'] = before;
     if (beforeCreatedAt != null) {
-      // Lets the Worker paginate when the cursor row has since expired or been
-      // deleted server-side.
+      // Enables pagination even if the cursor row was deleted remotely.
       params['beforeCreatedAt'] = beforeCreatedAt.millisecondsSinceEpoch ~/ 1000;
     }
     final data = await _get(

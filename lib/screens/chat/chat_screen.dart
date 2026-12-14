@@ -25,6 +25,7 @@ import 'package:flexiyo/widgets/chat/message_effects.dart';
 import 'package:flexiyo/widgets/chat/new_messages_indicator.dart';
 import 'package:flexiyo/widgets/chat/skeleton.dart';
 import 'package:flexiyo/widgets/chat/typing_indicator.dart';
+import 'package:flexiyo/widgets/common/flexiyo_spinner.dart';
 import 'package:flexiyo/widgets/media/voice_recorder_bar.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/gestures.dart';
@@ -72,6 +73,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   bool _cancelAutoScroll = false;
   String? _targetReplyMessageId;
   final Map<String, GlobalKey> _messageKeys = {};
+  final GlobalKey _centerKey = GlobalKey();
+  String? _anchorMessageId;
   late final ChatsNotifier _chatsNotifier;
 
   /// Distance (logical px) a bubble slides at full swipe travel.
@@ -111,6 +114,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     _chatsNotifier = ref.read(chatsProvider.notifier);
     _scrollController.addListener(_onScroll);
     _composerFocus.addListener(_onComposerFocusChanged);
+    ref.listenManual<AuthState>(authProvider, (prev, next) {
+      if ((!(prev?.isInitialized ?? false) && next.isInitialized) ||
+          prev?.activeProfile?.id != next.activeProfile?.id) {
+        unawaited(_initChat());
+      }
+    });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _initChat();
     });
@@ -224,13 +233,21 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   }
 
   Future<void> _initChat() async {
-    final notifier =
-        ref.read(chatProvider(widget.chatId).notifier);
-    await notifier.initialize();
-    if (mounted && !_initialScrollDone && !_userScrolled) {
-      _initialScrollDone = true;
-      _scrollToBottom(animate: false);
-    }
+    unawaited(ref.read(chatProvider(widget.chatId).notifier).initialize());
+  }
+
+  void _revealAtBottomIfNeeded(List<Message> messages) {
+    if (_initialScrollDone || messages.isEmpty) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _initialScrollDone) return;
+      if (!_userScrolled && _scrollController.hasClients) {
+        final pos = _scrollController.position;
+        if (pos.hasContentDimensions) {
+          pos.jumpTo(pos.maxScrollExtent);
+        }
+      }
+      setState(() => _initialScrollDone = true);
+    });
   }
 
   void _cancelReplyAutoScroll() {
@@ -318,7 +335,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     // Only load older messages when the user actively scrolls upward (or auto-scrolling to a parent reply).
     final scrollingUp = pos.userScrollDirection == ScrollDirection.forward ||
         _targetReplyMessageId != null;
-    if (pos.maxScrollExtent > 0 &&
+    if ((pos.maxScrollExtent - pos.minScrollExtent) > 0 &&
         scrollingUp &&
         shouldLoadOlder(
           pixels: pos.pixels,
@@ -365,26 +382,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     }
 
     _loadingOlderFromTop = true;
-    final position = _scrollController.position;
-    final previousPixels = position.pixels;
-    final previousExtent = position.maxScrollExtent;
-
     try {
       await ref
           .read(chatProvider(widget.chatId).notifier)
           .loadOlderMessages();
-      await WidgetsBinding.instance.endOfFrame;
-      if (!_scrollController.hasClients) return;
-
-      final updatedPosition = _scrollController.position;
-      final addedExtent = updatedPosition.maxScrollExtent - previousExtent;
-      final target = preservedOffsetAfterInsert(
-        previousPixels: previousPixels,
-        addedExtent: addedExtent,
-        minScrollExtent: updatedPosition.minScrollExtent,
-        maxScrollExtent: updatedPosition.maxScrollExtent,
-      );
-      updatedPosition.jumpTo(target);
     } finally {
       _loadingOlderFromTop = false;
     }
@@ -588,8 +589,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     if (!_requireVerifiedEmail('media')) return;
     final conv =
         ref.read(chatProvider(widget.chatId)).chat;
-    // The in-app camera prompts repeatedly on web (once per device plus init
-    // setup), so capture through a file input and review in the same screen.
+    // Web uses file input capture to avoid repeated camera permission prompts.
     if (kIsWeb) {
       final bytes = await pickImageBytes(fromCamera: true);
       if (bytes == null || !mounted) return;
@@ -619,8 +619,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     final result = await showMediaGallerySheet(context);
     if (result == null || !mounted) return;
 
-    // Send keeps the picker flow; Edit opens the image in the preview screen
-    // so it can be cropped/drawn on before sending.
+    // Send keeps the picker flow; Edit opens preview for cropping or drawing.
     if (!result.edit) {
       await _sendMediaEnvelope(result.bytes, MediaKind.image);
       return;
@@ -824,6 +823,19 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     final messages = chatState.messages
         .where((m) => !m.isLocallyDeleted && !m.isExpired && !m.isUnsent)
         .toList();
+    _revealAtBottomIfNeeded(messages);
+
+    if (messages.isNotEmpty &&
+        (_anchorMessageId == null ||
+            !messages.any((m) => m.id == _anchorMessageId))) {
+      _anchorMessageId = messages.first.id;
+    }
+    final anchorIdx = _anchorMessageId == null
+        ? 0
+        : messages.indexWhere((m) => m.id == _anchorMessageId);
+    final safeAnchor = anchorIdx < 0 ? 0 : anchorIdx;
+    final olderCount = safeAnchor;
+    final newerCount = messages.length - safeAnchor;
 
     final showFirstMessagePrompt =
         messages.isEmpty &&
@@ -835,8 +847,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
         !chatState.isSelectionMode &&
         !_recordingVoice;
 
-    // Banner title for the message being replied to: matches the reference
-    // wording, e.g. "Replying to yourself" / "Replying to <username>".
+    
     final replyTo = chatState.replyTo;
     final replyToTitle = replyTo == null
         ? null
@@ -867,7 +878,32 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
               key: _messagesAreaKey,
               child: Stack(
                 children: [
-                  if (showFirstMessagePrompt)
+                  if (chatState.isLoading && messages.isEmpty)
+                    const Center(
+                      child: FlexiyoSpinner(size: 28),
+                    )
+                  else if (chatState.error != null && messages.isEmpty)
+                    Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              chatState.error!,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: colorScheme.onSurfaceVariant),
+                            ),
+                            const SizedBox(height: 12),
+                            FilledButton.tonal(
+                              onPressed: _initChat,
+                              child: const Text('Retry'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
+                  else if (showFirstMessagePrompt)
                     Positioned(
                       top: 20,
                       left: 0,
@@ -887,8 +923,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                             .exitSelectionMode();
                       }
                     },
-                    // A right-to-left drag moves message rows together and
-                    // reveals their timestamps in a fixed right-side lane.
+                    // Horizontal drag reveals message timestamps in the right lane.
                     onHorizontalDragStart: _onTimesDragStart,
                     onHorizontalDragUpdate: _onTimesDragUpdate,
                     onHorizontalDragEnd: (_) => _springBackTimes(),
@@ -905,31 +940,21 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                         },
                         child: NotificationListener<ScrollMetricsNotification>(
                           onNotification: _onScrollMetricsChanged,
-                          child: ListView.builder(
-                      controller: _scrollController,
-                      dragStartBehavior: DragStartBehavior.down,
-                      scrollCacheExtent: ScrollCacheExtent.pixels(600),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
-                      ),
-                      itemCount: messages.length +
-                          (chatState.isTyping ? 1 : 0),
-                      itemBuilder: (context, index) {
-                        if (chatState.isTyping &&
-                            index == messages.length) {
-                          return const Padding(
-                            padding: EdgeInsets.only(bottom: 8),
-                            child: TypingIndicator(),
-                          );
-                        }
+                          child: Opacity(
+                            opacity: (_initialScrollDone || messages.isEmpty)
+                                ? 1.0
+                                : 0.0,
+                            child: Builder(
+                              builder: (context) {
+                                Widget buildMessageAt(int msgIndex) {
 
-                        final message = messages[index];
+                        final message = messages[msgIndex];
                         final isMine = message.senderId == myProfileId;
 
-                        final prev = index > 0 ? messages[index - 1] : null;
-                        final next = index < messages.length - 1
-                            ? messages[index + 1]
+                        final prev =
+                            msgIndex > 0 ? messages[msgIndex - 1] : null;
+                        final next = msgIndex < messages.length - 1
+                            ? messages[msgIndex + 1]
                             : null;
 
                         final sameAsPrev = prev?.senderId == message.senderId &&
@@ -975,14 +1000,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                           children: [
                             if (showSeparator)
                               DateSeparator(date: message.createdAt),
-                            // Slide the bubble toward the inside of
-                            // the screen (own messages right-to-left,
-                            // incoming left-to-right) to fade in the
-                            // reply icon and arm a reply; releasing
-                            // past the threshold replies, otherwise
-                            // everything springs back. Holding a
-                            // message and sliding right-to-left peeks
-                            // to reveal the chat-wide timestamp lane instead.
+                            // Swipe inward to arm reply; hold and drag left to peek timestamps.
                             GestureDetector(
                               behavior: chatState.isSelectionMode
                                   ? HitTestBehavior.opaque
@@ -1094,11 +1112,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                                   return Stack(
                                     clipBehavior: Clip.none,
                                     children: [
-                                      // Reply affordance: fades in on
-                                      // the edge the bubble slides
-                                      // away from. Incoming icons
-                                      // surface in the gap between
-                                      // the avatar and the bubble.
+                                      // Reply affordance fades in behind the swiped bubble.
                                       Positioned.fill(
                                         child: IgnorePointer(
                                           child: Align(
@@ -1121,12 +1135,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                                           ),
                                         ),
                                       ),
-                                      // The bubble itself slides
-                                      // inside MessageBubble so
-                                      // incoming avatars stay
-                                      // anchored; the held timestamp
-                                      // peek slides rows toward the shared
-                                      // timestamp lane.
+                                      // Bubble slides inside MessageBubble so incoming avatars stay anchored.
                                       child!,
                                     ],
                                   );
@@ -1136,46 +1145,65 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                           ],
                         ),
                         );
-                      },
+                                }
+                                return CustomScrollView(
+                                  controller: _scrollController,
+                                  center: _centerKey,
+                                  dragStartBehavior: DragStartBehavior.down,
+                                  scrollCacheExtent:
+                                      ScrollCacheExtent.pixels(600),
+                                  slivers: [
+                                    if (chatState.isLoadingOlderMessages)
+                                      const SliverToBoxAdapter(
+                                        child: Padding(
+                                          padding: EdgeInsets.symmetric(
+                                              vertical: 20),
+                                          child: Center(
+                                            child: FlexiyoSpinner(size: 26),
+                                          ),
+                                        ),
+                                      ),
+                                    if (olderCount > 0)
+                                      SliverPadding(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 12),
+                                        sliver: SliverList.builder(
+                                          itemCount: olderCount,
+                                          itemBuilder: (context, index) =>
+                                              buildMessageAt(
+                                                  olderCount - 1 - index),
+                                        ),
+                                      ),
+                                    SliverPadding(
+                                      key: _centerKey,
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 12, vertical: 8),
+                                      sliver: SliverList.builder(
+                                        itemCount: newerCount +
+                                            (chatState.isTyping ? 1 : 0),
+                                        itemBuilder: (context, index) {
+                                          if (chatState.isTyping &&
+                                              index == newerCount) {
+                                            return const Padding(
+                                              padding:
+                                                  EdgeInsets.only(bottom: 8),
+                                              child: TypingIndicator(),
+                                            );
+                                          }
+                                          return buildMessageAt(
+                                              safeAnchor + index);
+                                        },
+                                      ),
+                                    ),
+                                  ],
+                                );
+                              },
+                            ),
                     ),
                     ),
                     ),
                     ),
                   ),
-                  if (chatState.isLoadingOlderMessages)
-                    Positioned(
-                      top: 10,
-                      left: 0,
-                      right: 0,
-                      child: IgnorePointer(
-                        child: Center(
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: colorScheme.surfaceContainerHighest,
-                              shape: BoxShape.circle,
-                              boxShadow: [
-                                BoxShadow(
-                                  color: Colors.black.withValues(alpha: 0.12),
-                                  blurRadius: 8,
-                                  offset: const Offset(0, 2),
-                                ),
-                              ],
-                            ),
-                            child: Padding(
-                              padding: const EdgeInsets.all(7),
-                              child: SizedBox(
-                                width: 17,
-                                height: 17,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: colorScheme.primary,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
                   if (_unseenMessageIds.isNotEmpty && conv != null)
                     Positioned(
                       bottom: 8,
@@ -1681,12 +1709,7 @@ class _ComposerBar extends ConsumerWidget {
                                 ),
                               ),
 
-                              // Right affordances inside the capsule:
-                              // voice note first, then gallery at the
-                              // capsule's right end. The moment typing
-                              // starts they swap to the send button
-                              // (matched in place by Flutter, so the field
-                              // above keeps focus).
+                              // Swap trailing media actions to send button while typing without losing focus.
                               if (!hasText && editDraft == null) ...[
                                 _ComposerIconButton(
                                   icon: HugeIcons.strokeRoundedMic01,
@@ -1833,8 +1856,7 @@ class _ReplyBanner extends StatelessWidget {
       icon = null;
     }
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    // Neutral surface: the themed container colors carry a pink tint from
-    // the app seed color, which reads badly behind "Replying to …".
+    // Use neutral surface to avoid pink seed tint behind reply banner.
     final bannerBg = isDark ? const Color(0xFF212124) : const Color(0xFFF2F2F4);
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),

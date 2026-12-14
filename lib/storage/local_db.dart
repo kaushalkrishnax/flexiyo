@@ -183,9 +183,7 @@ class LocalDb {
       } catch (_) {}
     }
     if (oldVersion < 5) {
-      // chat_settings takes over per-user flags; carry any existing ones over,
-      // then drop the flag columns from chats (schema rebuild —
-      // SQLite DROP COLUMN is not available across all bundled engines).
+      // Migrate flags to chat_settings and rebuild chats table for older SQLite engines.
       await database.execute('''
         CREATE TABLE IF NOT EXISTS chat_settings (
           id TEXT PRIMARY KEY,
@@ -527,6 +525,31 @@ class LocalDb {
     );
   }
 
+  Future<void> deleteStaleChats(Set<String> keepChatIds) async {
+    final database = await db;
+    if (keepChatIds.isEmpty) {
+      await database.transaction((txn) async {
+        await txn.delete('messages');
+        await txn.delete('chats');
+      });
+      return;
+    }
+    final placeholders = List.filled(keepChatIds.length, '?').join(', ');
+    final args = keepChatIds.toList();
+    await database.transaction((txn) async {
+      await txn.delete(
+        'messages',
+        where: 'chat_id NOT IN ($placeholders)',
+        whereArgs: args,
+      );
+      await txn.delete(
+        'chats',
+        where: 'id NOT IN ($placeholders)',
+        whereArgs: args,
+      );
+    });
+  }
+
   /// Removes every trace of a chat from the device and returns the
   /// affected message ids so callers can also purge plaintext caches. The
   /// re-seeds never resurrect the chat.
@@ -612,6 +635,17 @@ class LocalDb {
   }
 
   /// rows are filtered out.
+  Future<Map<String, dynamic>?> getChat(String chatId) async {
+    final database = await db;
+    final rows = await database.query(
+      'chats',
+      where: 'id = ?',
+      whereArgs: [chatId],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : rows.first;
+  }
+
   Future<List<Map<String, dynamic>>> getAllChats() async {
     final database = await db;
     return database.rawQuery('''

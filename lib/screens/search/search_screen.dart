@@ -1,14 +1,17 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flexiyo/models/user_profile.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/services/api_service.dart';
-import 'package:flexiyo/widgets/profile/cached_profile_media.dart';
+import 'package:flexiyo/widgets/chat/skeleton.dart';
 import 'package:flexiyo/widgets/media/compact_search_bar.dart';
+import 'package:flexiyo/widgets/profile/cached_profile_media.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons/hugeicons.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class SearchScreen extends ConsumerStatefulWidget {
   const SearchScreen({super.key});
@@ -18,6 +21,8 @@ class SearchScreen extends ConsumerStatefulWidget {
 }
 
 class _SearchScreenState extends ConsumerState<SearchScreen> {
+  static const String _historyPrefsKey = 'flexiyo.search_history.v1';
+
   final TextEditingController _controller = TextEditingController();
   final FocusNode _focusNode = FocusNode();
   Timer? _debounce;
@@ -25,6 +30,13 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   String _query = '';
   bool _loading = false;
   List<UserProfile> _results = [];
+  List<Map<String, String?>> _history = [];
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadHistory());
+  }
 
   @override
   void dispose() {
@@ -32,6 +44,57 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     _controller.dispose();
     _focusNode.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadHistory() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_historyPrefsKey);
+      if (raw == null || raw.isEmpty) return;
+      final decoded = jsonDecode(raw) as List<dynamic>;
+      if (!mounted) return;
+      setState(() {
+        _history = decoded
+            .map((e) => Map<String, String?>.from(e as Map))
+            .toList();
+      });
+    } catch (_) {}
+  }
+
+  Future<void> _saveHistory() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_historyPrefsKey, jsonEncode(_history));
+    } catch (_) {}
+  }
+
+  Future<void> _recordVisitedProfile(UserProfile profile) async {
+    final entry = <String, String?>{
+      'id': profile.id,
+      'username': profile.username,
+      'name': profile.name,
+      'avatar_url': profile.avatarUrl,
+    };
+    setState(() {
+      _history.removeWhere(
+        (item) =>
+            item['id'] == profile.id ||
+            (item['username']?.toLowerCase() ==
+                profile.username.toLowerCase()),
+      );
+      _history.insert(0, entry);
+      if (_history.length > 20) {
+        _history = _history.sublist(0, 20);
+      }
+    });
+    await _saveHistory();
+  }
+
+  Future<void> _removeHistoryItem(String id) async {
+    setState(() {
+      _history.removeWhere((item) => item['id'] == id);
+    });
+    await _saveHistory();
   }
 
   void _onQueryChanged(String value) {
@@ -80,18 +143,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-              child: Text(
-                'Search',
-                style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w800,
-                      fontSize: 22,
-                      letterSpacing: -0.4,
-                    ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
               child: CompactSearchBar(
                 controller: _controller,
                 focusNode: _focusNode,
@@ -105,27 +157,66 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
             ),
             Expanded(
               child: trimmed.isEmpty
-                  ? Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          HugeIcon(
-                            icon: HugeIcons.strokeRoundedSearch01,
-                            size: 40,
-                            color: cs.onSurfaceVariant.withValues(alpha: 0.6),
+                  ? (_history.isEmpty
+                      ? Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              HugeIcon(
+                                icon: HugeIcons.strokeRoundedSearch01,
+                                size: 40,
+                                color: cs.onSurfaceVariant.withValues(alpha: 0.6),
+                              ),
+                              const SizedBox(height: 12),
+                              Text(
+                                'Find people on Flexiyo',
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .bodyMedium
+                                    ?.copyWith(color: cs.onSurfaceVariant),
+                              ),
+                            ],
                           ),
-                          const SizedBox(height: 12),
-                          Text(
-                            'Find people on Flexiyo',
-                            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        )
+                      : ListView.builder(
+                          itemCount: _history.length,
+                          itemBuilder: (context, index) {
+                            final item = _history[index];
+                            final id = item['id'] ?? '';
+                            final username = item['username'] ?? 'user';
+                            final name = item['name'];
+                            final avatarUrl = item['avatar_url'];
+                            final displayName =
+                                (name != null && name.trim().isNotEmpty)
+                                    ? name.trim()
+                                    : username;
+                            return ListTile(
+                              leading: CachedAvatar(
+                                url: avatarUrl,
+                                size: 44,
+                                fallbackText: username,
+                              ),
+                              title: Text(
+                                displayName,
+                                style: const TextStyle(fontWeight: FontWeight.w600),
+                              ),
+                              subtitle: Text('@$username'),
+                              trailing: IconButton(
+                                icon: Icon(
+                                  Icons.close_rounded,
+                                  size: 20,
                                   color: cs.onSurfaceVariant,
                                 ),
-                          ),
-                        ],
-                      ),
-                    )
+                                onPressed: () => _removeHistoryItem(id),
+                              ),
+                              onTap: () => context.push('/$username'),
+                            );
+                          },
+                        ))
                   : _loading
-                      ? const Center(child: CircularProgressIndicator())
+                      ? const SingleChildScrollView(
+                          child: ChatsSkeletonList(itemCount: 6),
+                        )
                       : _results.isEmpty
                           ? Center(
                               child: Text(
@@ -140,9 +231,10 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                               itemCount: _results.length,
                               itemBuilder: (context, index) {
                                 final profile = _results[index];
-                                final displayName = (profile.name?.trim().isNotEmpty ?? false)
-                                    ? profile.name!.trim()
-                                    : profile.username;
+                                final displayName =
+                                    (profile.name?.trim().isNotEmpty ?? false)
+                                        ? profile.name!.trim()
+                                        : profile.username;
                                 return ListTile(
                                   leading: CachedAvatar(
                                     url: profile.avatarUrl,
@@ -151,11 +243,15 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                                   ),
                                   title: Text(
                                     displayName,
-                                    style: const TextStyle(fontWeight: FontWeight.w600),
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w600),
                                   ),
                                   subtitle: Text('@${profile.username}'),
-                                  trailing: const Icon(Icons.chevron_right_rounded),
-                                  onTap: () => context.push('/${profile.username}'),
+                                  onTap: () async {
+                                    await _recordVisitedProfile(profile);
+                                    if (!context.mounted) return;
+                                    context.push('/${profile.username}');
+                                  },
                                 );
                               },
                             ),

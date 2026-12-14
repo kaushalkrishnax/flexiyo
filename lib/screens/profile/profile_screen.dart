@@ -436,81 +436,102 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     final isOwn = _isOwnProfile;
     final fgColor = isDark ? Colors.white : const Color(0xFF0F172A);
 
+    final usernameTitle = displayUsername != null
+        ? InkWell(
+            borderRadius: BorderRadius.circular(20),
+            onTap: isOwn
+                ? () => ProfileSwitcherSheet.show(
+                      context,
+                      onProfileSelected: (selected) {
+                        if (widget.profileId == null) {
+                          _fetchById(selected.id);
+                        } else {
+                          context.go('/${selected.username}');
+                        }
+                      },
+                    )
+                : null,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    displayUsername,
+                    style: TextStyle(
+                      color: fgColor,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  if (isOwn) ...[
+                    const SizedBox(width: 4),
+                    Icon(
+                      Icons.keyboard_arrow_down_rounded,
+                      color: fgColor.withValues(alpha: 0.75),
+                      size: 20,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          )
+        : const SizedBox.shrink();
+
     return Container(
-      height: 54,
+      height: 60,
       color: bgColor,
       padding: const EdgeInsets.symmetric(horizontal: 12),
-      child: Row(
-        children: [
-          if (context.canPop())
-            IconButton(
-              icon: Icon(Icons.arrow_back, color: fgColor, size: 22),
-              onPressed: () => context.pop(),
-            ),
-          if (displayUsername != null)
-            InkWell(
-              borderRadius: BorderRadius.circular(20),
-              onTap: isOwn
-                  ? () => ProfileSwitcherSheet.show(
-                        context,
-                        onProfileSelected: (selected) {
-                          if (widget.profileId == null) {
-                            _fetchById(selected.id);
-                          } else {
-                            context.go('/${selected.username}');
-                          }
-                        },
-                      )
-                  : null,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      displayUsername,
-                      style: TextStyle(
-                        color: fgColor,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    if (isOwn) ...[
-                      const SizedBox(width: 4),
-                      Icon(
-                        Icons.keyboard_arrow_down_rounded,
-                        color: fgColor.withValues(alpha: 0.7),
-                        size: 18,
-                      ),
-                    ],
-                  ],
+      child: isOwn
+          ? Row(
+              children: [
+                IconButton(
+                  onPressed: null,
+                  tooltip: 'Create',
+                  icon: HugeIcon(
+                    icon: HugeIcons.strokeRoundedPlus,
+                    color: fgColor.withValues(alpha: 0.38),
+                    size: 25,
+                  ),
                 ),
-              ),
-            ),
-          const Spacer(),
-          if (isOwn)
-            IconButton(
-              onPressed: () => context.push('/settings'),
-              tooltip: 'Settings',
-              icon: HugeIcon(
-                icon: HugeIcons.strokeRoundedMenu01,
-                color: fgColor,
-                size: 22,
-              ),
+                Expanded(child: Center(child: usernameTitle)),
+                IconButton(
+                  onPressed: () => context.push('/settings'),
+                  tooltip: 'Settings',
+                  icon: HugeIcon(
+                    icon: HugeIcons.strokeRoundedMenu01,
+                    color: fgColor,
+                    size: 25,
+                  ),
+                ),
+              ],
             )
-          else if (profile != null)
-            IconButton(
-              key: _menuButtonKey,
-              onPressed: () => _openProfileMenu(profile),
-              tooltip: 'Profile options',
-              icon: HugeIcon(
-                icon: HugeIcons.strokeRoundedMoreVertical,
-                color: fgColor,
-                size: 22,
-              ),
+          : Row(
+              children: [
+                if (context.canPop())
+                  IconButton(
+                    icon: HugeIcon(
+                      icon: HugeIcons.strokeRoundedArrowLeft01,
+                      color: fgColor,
+                      size: 24,
+                    ),
+                    onPressed: () => context.pop(),
+                  ),
+                usernameTitle,
+                const Spacer(),
+                if (profile != null)
+                  IconButton(
+                    key: _menuButtonKey,
+                    onPressed: () => _openProfileMenu(profile),
+                    tooltip: 'Profile options',
+                    icon: HugeIcon(
+                      icon: HugeIcons.strokeRoundedMoreVertical,
+                      color: fgColor,
+                      size: 24,
+                    ),
+                  ),
+              ],
             ),
-        ],
-      ),
     );
   }
 

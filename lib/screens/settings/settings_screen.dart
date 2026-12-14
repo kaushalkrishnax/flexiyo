@@ -23,7 +23,14 @@ class SettingsScreen extends ConsumerWidget {
     final isAuthenticated = authState.isAuthenticated;
     final user = authState.user;
 
-    return Scaffold(
+    return PopScope(
+      canPop: context.canPop(),
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) {
+          context.go(isAuthenticated ? '/chats' : '/login');
+        }
+      },
+      child: Scaffold(
       appBar: AppBar(
         title: const Text('Settings'),
         leading: IconButton(
@@ -61,43 +68,6 @@ class SettingsScreen extends ConsumerWidget {
               Divider(
                 height: 1,
                 color: Theme.of(context).colorScheme.outlineVariant.withValues(alpha: 0.4),
-              ),
-              ListTile(
-                leading: const HugeIcon(icon: HugeIcons.strokeRoundedUserCircle),
-                title: const Text('Account'),
-                subtitle: Text(
-                  () {
-                    final handle =
-                        ref.watch(authProvider).activeProfile?.username ?? 'User';
-                    return user.emailVerified
-                        ? (user.email != null ? '$handle • ${user.email}' : handle)
-                        : '$handle • Tap to verify email';
-                  }(),
-                ),
-                onTap: () => context.push('/settings/verify-email'),
-                trailing: user.emailVerified
-                    ? null
-                    : Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: Theme.of(context)
-                              .colorScheme
-                              .surfaceContainerHigh,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: Theme.of(context).colorScheme.outlineVariant,
-                          ),
-                        ),
-                        child: Text(
-                          'User not verified',
-                          style:
-                              Theme.of(context).textTheme.labelSmall?.copyWith(
-                                    color: Theme.of(context).colorScheme.error,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                        ),
-                      ),
               ),
               const ListTile(
                 leading: HugeIcon(icon: HugeIcons.strokeRoundedLock),
@@ -342,6 +312,7 @@ class SettingsScreen extends ConsumerWidget {
             ],
           ],
         ),
+      ),
       ),
     );
   }

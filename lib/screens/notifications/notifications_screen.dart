@@ -38,7 +38,14 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     final cs = Theme.of(context).colorScheme;
     final bgColor = cs.surface;
 
-    return Scaffold(
+    return PopScope(
+      canPop: context.canPop(),
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) {
+          context.go('/chats');
+        }
+      },
+      child: Scaffold(
       backgroundColor: bgColor,
       appBar: AppBar(
         backgroundColor: bgColor,
@@ -118,6 +125,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
             ),
           ),
         ],
+      ),
       ),
     );
   }

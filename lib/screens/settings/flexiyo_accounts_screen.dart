@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/storage/local_db.dart';
+import 'package:flexiyo/widgets/chat/skeleton.dart';
 import 'package:flexiyo/widgets/confirm_popup.dart';
 import 'package:flexiyo/widgets/profile/cached_profile_media.dart';
 import 'package:flutter/material.dart';
@@ -543,7 +544,7 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
         ),
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? const _AccountsSkeleton()
           : _error != null && _account.isEmpty
               ? Center(
                   child: Column(
@@ -563,7 +564,11 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
                   child: ListView(
                     padding: const EdgeInsets.only(bottom: 36),
                     children: [
-                      if (_busy) const LinearProgressIndicator(minHeight: 2),
+                      if (_busy)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                          child: SkeletonBox(height: 4),
+                        ),
                       _buildSectionHeader(context, 'Account'),
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -1022,6 +1027,48 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
                     ],
                   ),
                 ),
+    );
+  }
+}
+
+class _AccountsSkeleton extends StatelessWidget {
+  const _AccountsSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        const SkeletonBox(width: 90, height: 12),
+        const SizedBox(height: 12),
+        SkeletonBox(height: 52, borderRadius: BorderRadius.circular(10)),
+        const SizedBox(height: 12),
+        SkeletonBox(height: 52, borderRadius: BorderRadius.circular(10)),
+        const SizedBox(height: 12),
+        SkeletonBox(height: 52, borderRadius: BorderRadius.circular(10)),
+        const SizedBox(height: 24),
+        const SkeletonBox(width: 130, height: 12),
+        const SizedBox(height: 12),
+        for (var i = 0; i < 3; i++) ...[
+          const Row(
+            children: [
+              SkeletonCircle(size: 40),
+              SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SkeletonBox(width: 150, height: 13),
+                    SizedBox(height: 6),
+                    SkeletonBox(width: 210, height: 11),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+        ],
+      ],
     );
   }
 }

@@ -95,18 +95,18 @@ Future<String?> showFlexiyoContextMenu({
 
 class _MenuMetrics {
   static const double maxWidth = 320.0;
-  static const double itemHeight = 48.0;
+  static const double itemHeight = 50.0;
   static const double edgeInset = 8.0;
   static const double verticalGap = 8.0;
   static const double defaultHeaderHeight = 55.0;
   static const double screenMargin = 12.0;
   static const double safeTop = 16.0;
-  static const double iconSize = 18.0;
-  static const double iconColumn = 24.0;
+  static const double iconSize = 21.0;
+  static const double iconColumn = 26.0;
   static const double iconGap = 16.0;
   static const double horizontalPadding = 20.0;
   static const double radius = 24.0;
-  static const double fontSize = 16.0;
+  static const double fontSize = 16.5;
 }
 
 class _FlexiyoContextMenuOverlay extends StatefulWidget {

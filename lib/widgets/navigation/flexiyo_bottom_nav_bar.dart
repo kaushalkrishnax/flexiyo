@@ -1,6 +1,7 @@
+import 'dart:ui';
+
 import 'package:flexiyo/widgets/profile/cached_profile_media.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:hugeicons/hugeicons.dart';
 
 class FlexiyoBottomNavBar extends StatelessWidget {
@@ -8,7 +9,6 @@ class FlexiyoBottomNavBar extends StatelessWidget {
     super.key,
     required this.currentIndex,
     required this.onSelectTab,
-    required this.onOpenFlicks,
     this.avatarUrl,
     this.username = 'User',
     this.unreadChatsCount = 0,
@@ -16,7 +16,6 @@ class FlexiyoBottomNavBar extends StatelessWidget {
 
   final int currentIndex;
   final ValueChanged<int> onSelectTab;
-  final VoidCallback onOpenFlicks;
   final String? avatarUrl;
   final String username;
   final int unreadChatsCount;
@@ -28,196 +27,153 @@ class FlexiyoBottomNavBar extends StatelessWidget {
     final isDark = theme.brightness == Brightness.dark;
     final bottomPadding = MediaQuery.paddingOf(context).bottom;
 
-    const double barContentHeight = 46.0;
-    const double iconBoxSize = 26.0;
-    final double iconBottomGap =
-        (barContentHeight - iconBoxSize) / 2 + bottomPadding;
-    final double orbRadius =
-        (barContentHeight + bottomPadding - iconBottomGap).clamp(23.0, 28.0);
-    final double orbSize = orbRadius * 2;
-    final double totalHeight = orbRadius + barContentHeight + bottomPadding;
+    const double barHeight = 66.0;
+    const double iconSize = 28.0;
 
-    final borderColor =
-        isDark ? const Color(0xFF262B32) : const Color(0xFFDDE3EA);
+    final glassColor = isDark
+        ? const Color(0xFF1C1C1E).withValues(alpha: 0.72)
+        : const Color(0xFFF7F7FA).withValues(alpha: 0.78);
+    final borderColor = isDark
+        ? Colors.white.withValues(alpha: 0.14)
+        : Colors.white.withValues(alpha: 0.75);
+    final outerStrokeColor = isDark
+        ? Colors.black.withValues(alpha: 0.35)
+        : Colors.black.withValues(alpha: 0.06);
+    final activePillColor = isDark
+        ? Colors.white.withValues(alpha: 0.12)
+        : Colors.black.withValues(alpha: 0.07);
     final activeColor = isDark ? Colors.white : Colors.black;
-    final inactiveColor = cs.onSurfaceVariant;
+    final inactiveColor = isDark
+        ? Colors.white.withValues(alpha: 0.56)
+        : Colors.black.withValues(alpha: 0.52);
 
-    return SizedBox(
-      height: totalHeight,
-      child: Stack(
-        clipBehavior: Clip.none,
-        alignment: Alignment.topCenter,
-        children: [
-          Positioned(
-            top: orbRadius,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: Container(
-              padding: EdgeInsets.only(bottom: bottomPadding),
-              decoration: BoxDecoration(
-                color: cs.surface,
-                border: Border(
-                  top: BorderSide(color: borderColor, width: 1),
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        18,
+        0,
+        18,
+        bottomPadding > 0 ? bottomPadding : 12,
+      ),
+      child: Center(
+        heightFactor: 1,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 260),
+          child: Container(
+            height: barHeight,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(34),
+              border: Border.all(color: outerStrokeColor, width: 0.5),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: isDark ? 0.42 : 0.12),
+                  blurRadius: 24,
+                  offset: const Offset(0, 8),
                 ),
-              ),
-              child: SizedBox(
-                height: barContentHeight,
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: _NavIconButton(
-                        tooltip: 'Chats',
-                        selected: currentIndex == 0,
-                        onTap: () => onSelectTab(0),
-                        child: Stack(
-                          clipBehavior: Clip.none,
-                          children: [
-                            SizedBox(
-                              width: iconBoxSize,
-                              height: iconBoxSize,
-                              child: Center(
-                                child: HugeIcon(
-                                  icon: HugeIcons.strokeRoundedMessage02,
-                                  size: 23,
+              ],
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(34),
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: glassColor,
+                    borderRadius: BorderRadius.circular(34),
+                    border: Border.all(color: borderColor, width: 1),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(
+                          child: _IosGlassNavItem(
+                            tooltip: 'Chats',
+                            selected: currentIndex == 0,
+                            activePillColor: activePillColor,
+                            onTap: () => onSelectTab(0),
+                            child: Stack(
+                              clipBehavior: Clip.none,
+                              children: [
+                                HugeIcon(
+                                  icon: HugeIcons.strokeRoundedChat01,
+                                  size: iconSize,
+                                  strokeWidth: currentIndex == 0 ? 2.4 : 1.7,
                                   color: currentIndex == 0
                                       ? activeColor
                                       : inactiveColor,
                                 ),
-                              ),
-                            ),
-                            if (unreadChatsCount > 0)
-                              Positioned(
-                                right: -3,
-                                top: -2,
-                                child: Container(
-                                  width: 8,
-                                  height: 8,
-                                  decoration: BoxDecoration(
-                                    color: cs.primary,
-                                    shape: BoxShape.circle,
+                                if (unreadChatsCount > 0)
+                                  Positioned(
+                                    right: -3,
+                                    top: -2,
+                                    child: Container(
+                                      width: 8,
+                                      height: 8,
+                                      decoration: BoxDecoration(
+                                        color: cs.primary,
+                                        shape: BoxShape.circle,
+                                      ),
+                                    ),
                                   ),
-                                ),
-                              ),
-                          ],
+                              ],
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
-                    SizedBox(width: orbSize + 16),
-                    Expanded(
-                      child: _NavIconButton(
-                        tooltip: 'Search',
-                        selected: currentIndex == 1,
-                        onTap: () => onSelectTab(1),
-                        child: SizedBox(
-                          width: iconBoxSize,
-                          height: iconBoxSize,
-                          child: Center(
+                        Expanded(
+                          child: _IosGlassNavItem(
+                            tooltip: 'Search',
+                            selected: currentIndex == 1,
+                            activePillColor: activePillColor,
+                            onTap: () => onSelectTab(1),
                             child: HugeIcon(
                               icon: HugeIcons.strokeRoundedSearch01,
-                              size: 23,
+                              size: iconSize,
+                              strokeWidth: currentIndex == 1 ? 2.4 : 1.7,
                               color: currentIndex == 1
                                   ? activeColor
                                   : inactiveColor,
                             ),
                           ),
                         ),
-                      ),
-                    ),
-                    Expanded(
-                      child: _NavIconButton(
-                        tooltip: 'Profile',
-                        selected: currentIndex == 2,
-                        onTap: () => onSelectTab(2),
-                        child: SizedBox(
-                          width: iconBoxSize,
-                          height: iconBoxSize,
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              border: currentIndex == 2
-                                  ? Border.all(
-                                      color: activeColor,
-                                      width: 1.8,
-                                    )
-                                  : null,
-                            ),
-                            child: Padding(
-                              padding: EdgeInsets.all(
-                                currentIndex == 2 ? 2.0 : 0.0,
-                              ),
-                              child: CachedAvatar(
-                                url: avatarUrl,
-                                size: currentIndex == 2
-                                    ? iconBoxSize - 4.0
-                                    : iconBoxSize,
-                                fallbackText: username,
-                              ),
+                        Expanded(
+                          child: _IosGlassNavItem(
+                            tooltip: 'Profile',
+                            selected: currentIndex == 2,
+                            activePillColor: activePillColor,
+                            onTap: () => onSelectTab(2),
+                            child: CachedAvatar(
+                              url: avatarUrl,
+                              size: iconSize,
+                              fallbackText: username,
                             ),
                           ),
                         ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          Positioned(
-            top: 0,
-            child: Semantics(
-              button: true,
-              label: 'Flicks',
-              child: GestureDetector(
-                onTap: onOpenFlicks,
-                child: Container(
-                  width: orbSize,
-                  height: orbSize,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: isDark ? const Color(0xFF171A1F) : Colors.white,
-                    border: Border.all(color: borderColor, width: 1.2),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: isDark ? 0.35 : 0.12),
-                        blurRadius: 10,
-                        offset: const Offset(0, 3),
-                      ),
-                    ],
-                  ),
-                  child: ClipOval(
-                    child: Padding(
-                      padding: const EdgeInsets.all(8),
-                      child: SvgPicture.asset(
-                        'assets/sicons/flexiyo_icon.svg',
-                        fit: BoxFit.contain,
-                        errorBuilder: (_, __, ___) => Image.asset(
-                          'assets/images/app_icon.png',
-                          fit: BoxFit.contain,
-                        ),
-                      ),
+                      ],
                     ),
                   ),
                 ),
               ),
             ),
           ),
-        ],
+        ),
       ),
     );
   }
 }
 
-class _NavIconButton extends StatelessWidget {
-  const _NavIconButton({
+class _IosGlassNavItem extends StatelessWidget {
+  const _IosGlassNavItem({
     required this.tooltip,
     required this.selected,
+    required this.activePillColor,
     required this.onTap,
     required this.child,
   });
 
   final String tooltip;
   final bool selected;
+  final Color activePillColor;
   final VoidCallback onTap;
   final Widget child;
 
@@ -225,10 +181,18 @@ class _NavIconButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return Tooltip(
       message: tooltip,
-      child: InkResponse(
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
         onTap: onTap,
-        radius: 24,
-        child: Center(child: child),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          decoration: BoxDecoration(
+            color: selected ? activePillColor : Colors.transparent,
+            borderRadius: BorderRadius.circular(26),
+          ),
+          child: Center(child: child),
+        ),
       ),
     );
   }

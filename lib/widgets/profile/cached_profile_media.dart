@@ -89,10 +89,24 @@ class _CachedAvatarState extends State<CachedAvatar> {
     });
   }
 
-  String _initialLetter() {
-    final trimmed = widget.fallbackText.trim();
-    if (trimmed.isEmpty) return '?';
-    return trimmed[0].toUpperCase();
+  Widget _buildDefaultAvatar(BuildContext context, Color fg) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final assetPath = isDark
+        ? 'assets/images/default_profile_avatar_dark.png'
+        : 'assets/images/default_profile_avatar_light.png';
+    return Image.asset(
+      assetPath,
+      width: widget.size,
+      height: widget.size,
+      fit: BoxFit.cover,
+      errorBuilder: (_, __, ___) => Center(
+        child: Icon(
+          Icons.person_rounded,
+          color: fg,
+          size: (widget.size * 0.55).clamp(14.0, 48.0),
+        ),
+      ),
+    );
   }
 
   @override
@@ -105,32 +119,14 @@ class _CachedAvatarState extends State<CachedAvatar> {
 
     Widget content;
     if (!hasUrl || _failed) {
-      content = Center(
-        child: Text(
-          _initialLetter(),
-          style: TextStyle(
-            color: fg,
-            fontSize: (widget.size * 0.42).clamp(10.0, 36.0),
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-      );
+      content = _buildDefaultAvatar(context, fg);
     } else if (kIsWeb) {
       content = Image.network(
         url,
         width: widget.size,
         height: widget.size,
         fit: BoxFit.cover,
-        errorBuilder: (_, __, ___) => Center(
-          child: Text(
-            _initialLetter(),
-            style: TextStyle(
-              color: fg,
-              fontSize: (widget.size * 0.42).clamp(10.0, 36.0),
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ),
+        errorBuilder: (_, __, ___) => _buildDefaultAvatar(context, fg),
       );
     } else if (_file != null) {
       final image = Image.file(
@@ -140,16 +136,7 @@ class _CachedAvatarState extends State<CachedAvatar> {
         height: widget.size,
         fit: BoxFit.cover,
         gaplessPlayback: true,
-        errorBuilder: (_, __, ___) => Center(
-          child: Text(
-            _initialLetter(),
-            style: TextStyle(
-              color: fg,
-              fontSize: (widget.size * 0.42).clamp(10.0, 36.0),
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ),
+        errorBuilder: (_, __, ___) => _buildDefaultAvatar(context, fg),
       );
       if (_fromNetwork) {
         content = TweenAnimationBuilder<double>(

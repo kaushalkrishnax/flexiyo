@@ -182,18 +182,25 @@ class _UserAvatarState extends State<UserAvatar> {
   }
 
   Widget _buildInitialsFallback() {
-    final initial =
-        widget.username.isNotEmpty ? widget.username[0].toUpperCase() : '?';
-    return CircleAvatar(
-      radius: widget.radius,
-      backgroundColor: _colorFor(widget.username),
-      child: Text(
-        initial,
-        style: TextStyle(
-          color: Colors.white,
-          fontSize: widget.radius * 0.75,
-          fontWeight: FontWeight.w600,
-          height: 1,
+    final size = widget.radius * 2;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final assetPath = isDark
+        ? 'assets/images/default_profile_avatar_dark.png'
+        : 'assets/images/default_profile_avatar_light.png';
+    return ClipOval(
+      child: Image.asset(
+        assetPath,
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        errorBuilder: (_, __, ___) => CircleAvatar(
+          radius: widget.radius,
+          backgroundColor: _colorFor(widget.username),
+          child: Icon(
+            Icons.person_rounded,
+            color: Colors.white,
+            size: widget.radius * 1.05,
+          ),
         ),
       ),
     );

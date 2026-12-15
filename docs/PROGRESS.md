@@ -8,23 +8,26 @@ Flexiyo (`v1.0.5-beta.4`) is a working end-to-end encrypted messenger across Flu
 
 Last verified locally:
 
-- `flutter analyze --no-pub` — no issues.
+- `flutter analyze --no-pub` — no issues (as of beta.4).
 - `bun run type-check` — clean (`tsc --noEmit`).
 - `bun run build:android` — builds `dist/release-apks/Flexiyo-1.0.5-beta.4-*-RELEASE.apk`.
+- `worker/npm test` — 11 files, 70 tests passed.
+- `worker/npm run type-check` — passed.
 
 Remote deployment uses Turso migrations (`bun run db:migrate:remote` via `scripts/migrate-turso.js`), `bun run worker:deploy`, and `bun run build:web && bun run pages:deploy`.
 
 ## Implemented areas (`v1.0.5-beta.2` – `v1.0.5-beta.4`)
 
-- **Multi-Profile, Privacy & Requests System (`0021`–`0026`):** `user_profiles` (`profile_number`, `profile_type`, `is_private`, `username`, `bio_work`, `based_in`, JSON `pronouns` & `bio_links`), `followers` with atomic counter triggers, and `pending_requests` (`follow` / `message` requests with `is_approved`, `is_declined`, and push notifications). `user_blocks` is scoped by `user_id`, notification preferences (`push_recieve`, `push_show_content`) live on `push_tokens`, and `messages` / `chats` / `message_reactions` were cleaned up (dropping `message_effects`, `local_deletions`, `chats.request_status`, and redundant `messages` columns).
+- **Multi-Profile, Privacy & Requests System (`0021`–`0028`):** `user_profiles` (`profile_number`, `profile_type`, `is_private`, `username`, `bio_work`, `based_in`, JSON `pronouns` & `bio_links`), `followers` with atomic counter triggers, and `pending_requests` (`follow` / `message` requests with `is_approved`, `is_declined`, and push notifications). `user_blocks` is scoped by `user_id`, notification preferences (`push_recieve`, `push_show_content`) live on `push_tokens`, and `messages` / `chats` / `message_reactions` were cleaned up (dropping `message_effects`, `local_deletions`, `chats.request_status`, and redundant `messages` columns). Migration `0027` adds `device_profile_mounts`, account fields (`account_name`, `dob`, `recovery_email`, `primary_email_verified` dropped via `0028`), and `user_limits` scope columns. Migration `0028` drops `primary_email_verified` from `users` and adds `user_sessions.last_seen_at`.
 - **Theme Modularization, `AppPopup` & Follow Requests UI:** Modularized `lib/core/theme/` (`flexiyo_tokens.dart`, `flexiyo_theme.dart`), standardized `AppPopup` / `showAppPopup` dialogs, added `FollowRequestsScreen` (`Today` / `Yesterday` / `Earlier` with `Accept` / `Decline`), Settings `Profile` section (`Profile type` & `Private Account`), inbox top-right avatar `FlexiyoContextMenu`, and `>= 320px` sidebar with subtle grey divider (`docs/DESIGN_CONVENTIONS.md` & `docs/UI_PATTERNS.md`).
-- **Apple Glass Profile UI & R2 Media:** Dark/light frosted glass profile card centered on the banner edge, `104px` avatar, `Posts` / `Followers` / `Following` cursor-paginated lists, `Follow` / `Follow Back` / `Following` + `Message` actions, `/:username` profile routing with skeleton loading, profile switcher, native share, and client-side 1:1 avatar & 3:1 banner WebP croppers moderated by Workers AI (within the 100 Neurons/day user budget) and stored in R2.
+- **Apple Glass Profile UI & R2 Media:** Dark/light frosted glass profile card centered on the banner edge, `104px` avatar, `Follow` / `Follow Back` / `Following` + `Message` actions, `/:username` profile routing with skeleton loading, profile switcher, native share, and client-side 1:1 avatar & 3:1 banner WebP croppers moderated by Workers AI (within the 100 Neurons/day user budget) and stored in R2. No `Posts` section.
 - **Chat Info Page, Media Viewer & Link Previews (`FYLNK`):** Titleless `ChatInfoScreen` with `Profile`, `Mute/Unmute`, `Options` (including `Unblock`/`Unrestrict`), 3-column **Shared Media** photo grid (opening in `MediaViewerScreen`), and **Shared Links** cards; `FYLNK:` link messages embedding OG metadata with persistent cache and external-link confirmation dialog; redesigned `MediaViewerScreen` with sender header, download toggle, rounded uncropped canvas, reply composer, and `FLAG_SECURE` lock for view-limited media.
 - **Zero-Flicker Chat, TTL Media Cache & Inbox Polish:** Replaced whole-chat skeleton with fixed-size element skeletons (including exact Klipy dimensions with watermark), `AutomaticKeepAliveClientMixin` for special messages during scroll, reserved reaction pill space, TTL disk/memory caching (`NetworkMediaCache` + E2EE 14-day TTL + manual reload invalidation) for object-storage stickers, avatars, banners, and unlimited chat images (with live lazy-loading for Klipy GIFs/stickers and Apple Music covers), `UserAvatar` automatic avatar resolution across inbox/top bars/bubbles, compact inbox tiles (`Sent`/`Seen` with 10-week cutoff, `Reacted`, `new message(s)`), and updated reaction pill + emoji drawer tabs/recents.
 - **Unified `FlexiyoContextMenu` & People Search:** Shared context menu (dark/light, destructive red states) across profile 3-dot, message long-press, inbox, and requests menus; merged **People** search results with profile tap and quick-message icon.
 - **iTunes Music Picker & Vinyl Cards (`v1.0.5-beta.2`):** In-drawer Music browser with 20-track local `.m4a` LRU cache, dominant-color mini-player, and interactive `FYMUS` Vinyl Music Cards.
 - **Unified Limits & Sessions (`0018`–`0020`):** Consolidated `user_limits` (`media_up`, `media_down`, `ai_neurons`, `rate_limit`) and `user_sessions` tables, R2-backed AI-moderated `sticker_cutouts`, `FLAG_SECURE` media viewer with explicit view-ping, and 3-state email verification.
 - **Carried forward from `v1.0.5-beta.1` / `v1.0.4`:** KLIPY Stickers & GIFs, on-device `edge_sam_3x` cutout studio, 60fps message effects, responsive split-pane layout, conversation-key encryption (v2), and pre-login QR/manual pairing.
+- **Profile media disk cache & versioning:** `flutter_cache_manager` 7-day/500 objects cache for avatars/banners; per-profile media versioning to support deactivate/reactivate flows.
 
 ## Deferred to future releases
 
@@ -34,3 +37,4 @@ Remote deployment uses Turso migrations (`bun run db:migrate:remote` via `script
 
 - Push notifications remain Android-only (FCM).
 - macOS native `flutter_onnxruntime` builds require Xcode with Swift 6.2 (SPM) or a working `onnxruntime-objc` CocoaPods binary mirror (`download.onnxruntime.ai` currently fails SSL verification).
+- `worker/npm test` → 11 files, 70 tests passed; `worker/npm run type-check` passed after test cleanup.

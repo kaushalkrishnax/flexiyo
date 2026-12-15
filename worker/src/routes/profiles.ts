@@ -1008,6 +1008,64 @@ async function handleProfileImageUpload(
   });
 }
 
+async function handleProfileImageDelete(
+  request: IRequest,
+  env: Env,
+  ctx: ExecutionContext,
+  kind: 'avatars' | 'banners',
+): Promise<Response> {
+  const authReq = request as unknown as AuthenticatedRequest;
+  const { profileId } = request.params as { profileId: string };
+  const db = getSqlDb(env, request as unknown as Request);
+  const existing = await db
+    .prepare('SELECT id, user_id, username, avatar_url, banner_url FROM user_profiles WHERE id = ? LIMIT 1')
+    .bind(profileId)
+    .first<{
+      id: string;
+      user_id: string;
+      username: string;
+      avatar_url: string | null;
+      banner_url: string | null;
+    }>();
+
+  if (!existing) return jsonResponse({ error: 'Profile not found' }, 404);
+  if (existing.user_id !== authReq.user.sub) {
+    return jsonResponse({ error: 'Forbidden' }, 403);
+  }
+
+  const column = kind === 'avatars' ? 'avatar_url' : 'banner_url';
+  const previousUrl = kind === 'avatars' ? existing.avatar_url : existing.banner_url;
+  const now = Math.floor(Date.now() / 1000);
+  const updated = await db
+    .prepare(
+      `UPDATE user_profiles
+       SET ${column} = NULL, updated_at = ?
+       WHERE id = ?
+       RETURNING ${PUBLIC_PROFILE_COLUMNS}`,
+    )
+    .bind(now, profileId)
+    .first<RawProfileRow>();
+
+  if (!updated) {
+    return jsonResponse({ error: 'Profile not found' }, 404);
+  }
+
+  const oldKey = extractR2KeyFromUrl(previousUrl, `${kind}/${profileId}/`);
+  if (oldKey) {
+    ctx.waitUntil(
+      env.MEDIA.delete(oldKey).catch((error) => {
+        console.error('Failed to delete profile image from R2:', error);
+      }),
+    );
+  }
+
+  invalidateProfileCache(profileId, updated.username);
+  const matesCount = await getMatesCount(db, profileId);
+  return jsonResponse({
+    profile: mapPublicProfile(updated, { is_following: false, mates_count: matesCount }),
+  });
+}
+
 profilesRouter.post(
   '/profiles/:profileId/avatar',
   rateLimitMiddleware({ limit: 10, windowMs: 60_000 }),
@@ -1024,6 +1082,24 @@ profilesRouter.post(
   (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
   // @ts-ignore
   (req: IRequest, env: Env, ctx: ExecutionContext) => handleProfileImageUpload(req, env, ctx, 'banners'),
+);
+
+profilesRouter.delete(
+  '/profiles/:profileId/avatar',
+  rateLimitMiddleware({ limit: 10, windowMs: 60_000 }),
+  // @ts-ignore
+  (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
+  // @ts-ignore
+  (req: IRequest, env: Env, ctx: ExecutionContext) => handleProfileImageDelete(req, env, ctx, 'avatars'),
+);
+
+profilesRouter.delete(
+  '/profiles/:profileId/banner',
+  rateLimitMiddleware({ limit: 10, windowMs: 60_000 }),
+  // @ts-ignore
+  (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
+  // @ts-ignore
+  (req: IRequest, env: Env, ctx: ExecutionContext) => handleProfileImageDelete(req, env, ctx, 'banners'),
 );
 
 async function handleFollowChange(

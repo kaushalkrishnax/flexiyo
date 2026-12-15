@@ -1044,36 +1044,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           )
         else if (!_canViewFollowLists && !isOwn)
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-            child: _GlassProfileCard(
-              isDark: isDark,
-              padding: const EdgeInsets.all(20),
-              child: Column(
-                children: [
-                  Icon(
-                    Icons.lock_outline_rounded,
-                    size: 30,
-                    color: primaryText.withValues(alpha: 0.6),
-                  ),
-                  const SizedBox(height: 10),
-                  Text(
-                    'This account is private',
-                    style: TextStyle(
-                      color: primaryText,
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  const Text(
-                    'Follow this account to see their followers, following, and suggestions.',
-                    style: TextStyle(
-                      color: _mutedColor,
-                      fontSize: 13,
-                    ),
-                    textAlign: TextAlign.center,
-                  ),
-                ],
+            padding: const EdgeInsets.symmetric(vertical: 24),
+            child: Center(
+              child: Icon(
+                Icons.lock_outline_rounded,
+                size: 52,
+                color: primaryText.withValues(alpha: 0.6),
               ),
             ),
           )

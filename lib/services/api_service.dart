@@ -395,6 +395,23 @@ class ApiService {
     return _uploadProfileImage('/api/profiles/$profileId/banner', webpBytes);
   }
 
+  Future<UserProfile> deleteProfileAvatar(String profileId) =>
+      _deleteProfileImage('/api/profiles/$profileId/avatar');
+
+  Future<UserProfile> deleteProfileBanner(String profileId) =>
+      _deleteProfileImage('/api/profiles/$profileId/banner');
+
+  Future<UserProfile> _deleteProfileImage(String path) async {
+    try {
+      final resp = await _dio.delete<dynamic>(path);
+      final map = _unwrap(resp);
+      final profileMap = (map['profile'] as Map<String, dynamic>?) ?? map;
+      return UserProfile.fromJson(profileMap);
+    } on DioException catch (e) {
+      throw _mapDioError(e);
+    }
+  }
+
   Future<UserProfile> _uploadProfileImage(
     String path,
     Uint8List webpBytes,

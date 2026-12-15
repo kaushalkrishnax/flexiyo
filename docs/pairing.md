@@ -5,24 +5,35 @@ conversation keys, or the secret that protects them, to the server.
 
 ## Pre-login single-request pairing (`v1.0.4-beta.3`)
 
+**Note:** The pre-login `init`/`claim` flow is deprecated in favor of the
+authenticated QR session flow. The pre-login flow is kept for backward
+compatibility but new devices should use the QR session flow.
+
+### Pre-login Init (`v1.0.4-beta.3`)
+
 1. **Init (trusted logged-in device — Settings → Linked devices → Link a device):**
    - Generates a 32-byte `pairingSecret` locally and encrypts the account's X25519 identity keypair with `pairingSecret` (XChaCha20-Poly1305).
    - Calls `POST /api/devices/pairing/init` (authenticated) to obtain a 3-minute TTL `pairingId` and an 8-character `manualCode`.
    - Displays both a QR code (`flexiyo://pair?id=<pairingId>&sec=<pairingSecret>`) and the manual code + secret for keyboard entry (e.g. macOS).
+
 2. **Claim (unauthenticated new device — Login screen → Settings → Pair device):**
    - Scans the QR or enters the manual code + secret (`pairingSecret` stays client-side).
    - Computes `sessionDeviceHash` via `flutter_udid` (`FlutterUdid.consistentUdid` + SHA-256) and calls `POST /api/devices/pairing/claim`.
-   - The server atomically consumes the `pairing_tokens` row, creates an active `devices` row and a paired `sessions` row (`is_paired = 1`), and returns a session JWT + `encryptedKeyBundle`.
+   - The server atomically consumes the `pairing_tokens` row, creates an active `user_sessions` row and promotes the device, and returns a session JWT + `encryptedKeyBundle`.
    - The new device decrypts the account keypair locally with `pairingSecret` and signs in immediately.
+
 3. **Unpair revocation cascade:**
    - Removing any paired device (`DELETE /api/devices/:id`) marks all *other* paired devices as `revalidation_required = 1` (`status = 'disabled'`), revokes their session tokens, disconnects their WebSockets, and sets `key_rotation_required = 1` on active conversations.
    - Only the initiating device remains `active` and rotates `key_epoch + 1`.
 
-## Legacy authenticated protocol (`create` / `join` / `approve`)
+---
 
-- Both installations must be signed in to the same account. The Worker
-  authenticates the account JWT; it does not authorize the new installation on
-  its own.
+## Authenticated QR Session Flow (current, recommended)
+
+Both installations must be signed in to the same account. The Worker
+authenticates the account JWT; it does not authorize the new installation on
+its own.
+
 - An **existing, active conversation-key device** must create the session and
   approve the new device. Approval is bound to that exact device, not just to
   the account.
@@ -33,57 +44,64 @@ conversation keys, or the secret that protects them, to the server.
 - The server never receives the pairing secret. It relays opaque public keys
   and one AEAD proof.
 
-## Protocol
+### Protocol flow
 
-Notation: `IK` is the joining installation's X25519 identity key, `E` an
+**Notation:** `IK` is the joining installation's X25519 identity key, `E` an
 ephemeral X25519 key, and `HKDF` is HKDF-SHA256 with 32-byte output.
 
-1. **Create (existing device).**
-   - Requires an active v2 device.
-   - The client generates an ephemeral X25519 key pair `(e_i, E_i)` and a
-     random 32-byte `pairingSecret`.
-   - `POST /api/devices/pairing/create` with `E_i`. The server stores a session
-     with `initiator_device_id`, `status = pending`, and a 180-second expiry.
-   - The client stores `e_i` and `pairingSecret` in secure storage keyed by the
-     session id.
+#### 1. Create (existing device)
 
-2. **Display.**
-   - The app renders a QR code whose JSON payload is:
-     `{"type":"flexiyo-pairing-v2","sessionId", "initiatorEphemeralPublic": E_i, "pairingSecret", "expiresAt"}`.
-   - The payload is also copyable for devices without a camera.
+- Requires an active v2 device.
+- The client generates an ephemeral X25519 key pair `(e_i, E_i)` and a
+  random 32-byte `pairingSecret`.
+- `POST /api/devices/pairing/create` with `E_i`. The server stores a session
+  with `initiator_device_id`, `status = pending`, and a 180-second expiry.
+- The client stores `e_i` and `pairingSecret` in secure storage keyed by the
+  session id.
 
-3. **Join (new device).**
-   - The device scans or pastes the payload, then generates its identity key
-     pair `IK` (if absent) and an ephemeral key pair `(e_j, E_j)`.
-   - `S = X25519(e_j, E_i)`.
-   - `K = HKDF(S, salt = pairingSecret, info = transcript)`, where the
-     transcript is the JSON array
-     `["flexiyo-pairing-proof-v2", sessionId, installationId, base64(IK.public)]`.
-   - `proof = XChaCha20-Poly1305(K, nonce, challenge, aad = transcript)` with a
-     random 32-byte challenge.
-   - `POST /api/devices/pairing/:id/join` with `installationId`, `IK.public`,
-     `E_j`, `nonce`, `ciphertext`, `tag`. The server does not verify the proof;
-     it only stores it for the initiator.
-   - The joining device **does not** send or store `pairingSecret`; it only
-     reads it from the QR payload.
+#### 2. Display
 
-4. **Verify and approve (existing device).**
-   - The initiator polls `GET /api/devices/pairing/:id`.
-   - When `status = joined`, it recomputes the shared secret from `e_i` and
-     `E_j`, re-derives `K` with the stored `pairingSecret` and the transcript
-     from the server response, and decrypts the proof.
-   - A proof of the wrong length or a failed AEAD tag aborts approval. The
-     initiator never approves on a mismatch.
-   - On success it calls `POST /api/devices/pairing/:id/approve`. The server
-     creates or promotes the device row atomically and marks the session
-     approved.
-   - The initiator then wraps the current conversation key, for every existing
-     conversation, to the new device identity and uploads the envelopes.
+- The app renders a QR code whose JSON payload is:
+  `{"type":"flexiyo-pairing-v2","sessionId", "initiatorEphemeralPublic": E_i, "pairingSecret", "expiresAt"}`.
+- The payload is also copyable for devices without a camera.
 
-5. **Accept (new device).**
-   - The new device polls until `status = approved`, stores the returned device
-     id, and calls the v2 upgrade endpoint to verify the registration.
-   - It fetches missing envelopes lazily when opening conversations.
+#### 3. Join (new device)
+
+- The device scans or pastes the payload, then generates its identity key
+  pair `IK` (if absent) and an ephemeral key pair `(e_j, E_j)`.
+- `S = X25519(e_j, E_i)`.
+- `K = HKDF(S, salt = pairingSecret, info = transcript)`, where the
+  transcript is the JSON array
+  `["flexiyo-pairing-proof-v2", sessionId, installationId, base64(IK.public)]`.
+- `proof = XChaCha20-Poly1305(K, nonce, challenge, aad = transcript)` with a
+  random 32-byte challenge.
+- `POST /api/devices/pairing/:id/join` with `installationId`, `IK.public`,
+  `E_j`, `nonce`, `ciphertext`, `tag`. The server does not verify the proof;
+  it only stores it for the initiator.
+- The joining device **does not** send or store `pairingSecret`; it only
+  reads it from the QR payload.
+
+#### 4. Verify and approve (existing device)
+
+- The initiator polls `GET /api/devices/pairing/:id`.
+- When `status = joined`, it recomputes the shared secret from `e_i` and
+  `E_j`, re-derives `K` with the stored `pairingSecret` and the transcript
+  from the server response, and decrypts the proof.
+- A proof of the wrong length or a failed AEAD tag aborts approval. The
+  initiator never approves on a mismatch.
+- On success it calls `POST /api/devices/pairing/:id/approve`. The server
+  creates or promotes the device row atomically and marks the session
+  approved.
+- The initiator then wraps the current conversation key, for every existing
+  conversation, to the new device identity and uploads the envelopes.
+
+#### 5. Accept (new device)
+
+- The new device polls until `status = approved`, stores the returned device
+  id, and calls the v2 upgrade endpoint to verify the registration.
+- It fetches missing envelopes lazily when opening conversations.
+
+---
 
 ## Server rules
 
@@ -100,6 +118,8 @@ ephemeral X25519 key, and `HKDF` is HKDF-SHA256 with 32-byte output.
 - Only the approved device receives the new envelopes; the envelope upload
   endpoint accepts only the caller's own active v2 devices.
 
+---
+
 ## Failure behavior
 
 | Condition | Result |
@@ -112,6 +132,8 @@ ephemeral X25519 key, and `HKDF` is HKDF-SHA256 with 32-byte output.
 | Installation already v2 | Join rejected with `409` |
 | Session approved twice | Second approval `409` |
 | Provisioning fails after approval | Approval stands; the initiator retries provisioning idempotently |
+
+---
 
 ## Limitations
 

@@ -1,4 +1,12 @@
-# Flexiyo — D1 SQL Efficiency Audit
+# Flexiyo — D1 SQL Efficiency Audit (HISTORICAL)
+
+*This audit documents D1-sqlite optimizations implemented on Nov 13 2026,
+as a historical snapshot. The repository has since migrated from Cloudflare D1
+to Turso/libSQL production database. The current schema, 24 indexes, and index
+drop statements are defined in `worker/src/database/indexes.ts` and
+`worker/migrations/` through `0028_drop_primary_email_verified.sql`. This report
+is superseded by the current architecture and should not be presented as
+representing the current D1 state.*
 
 Date: Fri Nov 13 2026
 Scope: `worker/src` (API routes, Durable Objects, WebSocket handlers, services, cron/cleanup),

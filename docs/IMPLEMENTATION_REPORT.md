@@ -1,4 +1,10 @@
-# Flexiyo — D1 Performance Implementation Report
+# Flexiyo — D1 Performance Implementation Report (HISTORICAL)
+
+*This report documents D1-sqlite performance improvements implemented on Nov 13 2026,
+as a historical snapshot. The repository has since migrated from Cloudflare D1 to
+Turso/libSQL production database. See `docs/architecture.md` for the current Turso
+schema and index structure. This report is superseded by the current architecture
+and should not be presented as representing the current D1 state.*
 
 Date: Fri Nov 13 2026
 Branch: created from `main` (see git section below)

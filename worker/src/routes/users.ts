@@ -24,7 +24,6 @@ usersRouter.get(
            up.id AS profile_id,
            up.username AS username,
            u.email AS email,
-           u.primary_email_verified AS primary_email_verified,
            u.created_at AS created_at
          FROM users u
          LEFT JOIN user_profiles up
@@ -38,7 +37,6 @@ usersRouter.get(
         profile_id: string | null;
         username: string | null;
         email: string | null;
-        primary_email_verified: number;
         created_at: number;
       }>();
 
@@ -55,7 +53,7 @@ usersRouter.get(
         profile_id: user.profile_id,
         username: user.username ?? 'user',
         email: user.email ?? null,
-        emailVerified: user.primary_email_verified === 1,
+        emailVerified: Boolean(user.email && user.email.trim().length > 0),
         createdAt: user.created_at,
       }),
       { status: 200, headers: { 'Content-Type': 'application/json' } },

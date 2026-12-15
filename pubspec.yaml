@@ -94,7 +94,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/images/
-    - assets/sicons/
+    - assets/icons/
   config:
     enable-swift-package-manager: false
 

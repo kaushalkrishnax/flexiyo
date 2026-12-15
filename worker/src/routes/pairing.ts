@@ -170,7 +170,7 @@ pairingRouter.post(
 
     const user = await db
       .prepare(
-        `SELECT u.id, COALESCE(up.username, 'user') AS username, u.email, u.primary_email_verified, u.created_at
+        `SELECT u.id, COALESCE(up.username, 'user') AS username, u.email, u.created_at
          FROM users u
          LEFT JOIN user_profiles up ON up.user_id = u.id AND up.profile_number = 1
          WHERE u.id = ? LIMIT 1`,
@@ -180,7 +180,6 @@ pairingRouter.post(
         id: string;
         username: string;
         email: string | null;
-        primary_email_verified: number;
         created_at: number;
       }>();
 
@@ -234,7 +233,7 @@ pairingRouter.post(
         id: user.id,
         username: user.username,
         email: user.email,
-        emailVerified: user.primary_email_verified === 1,
+        emailVerified: Boolean(user.email && user.email.trim().length > 0),
         createdAt: user.created_at,
       },
       deviceId: deviceRow.id,

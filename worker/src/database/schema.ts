@@ -11,7 +11,6 @@ export const users = sqliteTable(
     recoveryEmail: text('recovery_email'),
     accountName: text('account_name'),
     dob: text('dob'),
-    primaryEmailVerified: integer('primary_email_verified').notNull().default(0),
     recoveryEmailVerified: integer('recovery_email_verified').notNull().default(0),
     passwordResetTokenHash: text('password_reset_token_hash'),
     passwordResetExpiresAt: integer('password_reset_expires_at'),

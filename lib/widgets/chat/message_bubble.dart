@@ -280,7 +280,7 @@ class MessageBubble extends StatelessWidget {
         children: [
           Padding(
             padding: EdgeInsets.only(
-              bottom: message.reactionMap.isNotEmpty ? 16.0 : 0.0,
+              bottom: message.reactionMap.isNotEmpty ? 20.0 : 0.0,
             ),
             child: MessageEffectDecorator(
               effectId: message.effectId,
@@ -426,7 +426,7 @@ class MessageBubble extends StatelessWidget {
             ),
           if (message.reactionMap.isNotEmpty)
             Positioned(
-              bottom: 0,
+              bottom: -2,
               left: 6,
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
@@ -447,15 +447,15 @@ class MessageBubble extends StatelessWidget {
 
                     return Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 9,
-                        vertical: 4,
+                        horizontal: 6,
+                        vertical: 2.5,
                       ),
                       decoration: BoxDecoration(
                         color: isDark ? const Color(0xFF262626) : Colors.white,
-                        borderRadius: BorderRadius.circular(16),
+                        borderRadius: BorderRadius.circular(14),
                         border: Border.all(
                           color: outerRing,
-                          width: 2.5,
+                          width: 2.0,
                         ),
                         boxShadow: [
                           BoxShadow(
@@ -470,7 +470,7 @@ class MessageBubble extends StatelessWidget {
                         child: Text(
                           label,
                           style: TextStyle(
-                            fontSize: 15,
+                            fontSize: 13.5,
                             height: 1.1,
                             color: isDark ? Colors.white : Colors.black,
                             fontWeight: FontWeight.w600,

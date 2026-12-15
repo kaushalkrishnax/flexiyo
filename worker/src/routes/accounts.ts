@@ -2,7 +2,7 @@ import { IRequest, Router } from 'itty-router';
 import { getSqlDb } from '../database/turso.js';
 import { authMiddleware } from '../middleware/auth.js';
 import { rateLimitMiddleware } from '../middleware/rateLimit.js';
-import { issueEmailVerificationCode, sendEmail, verifyEmailCode } from '../services/brevo.js';
+import { issueEmailVerificationCode, sendEmail, verifyEmailCodeWithEmail } from '../services/brevo.js';
 import type { AuthenticatedRequest, Env } from '../types.js';
 import { hashPassword } from '../utils/crypto.js';
 import { readJsonBody } from '../utils/http.js';
@@ -53,7 +53,6 @@ accountsRouter.get(
            id,
            account_name,
            email,
-           primary_email_verified,
            recovery_email,
            recovery_email_verified,
            dob,
@@ -69,7 +68,6 @@ accountsRouter.get(
         id: string;
         account_name: string | null;
         email: string | null;
-        primary_email_verified: number;
         recovery_email: string | null;
         recovery_email_verified: number;
         dob: string | null;
@@ -87,10 +85,11 @@ accountsRouter.get(
            installation_id,
            status,
            jti,
-           created_at
+           created_at,
+           COALESCE(last_seen_at, created_at) AS last_seen_at
          FROM user_sessions
          WHERE user_id = ? AND status = 'active' AND revoked_at IS NULL
-         ORDER BY created_at DESC`,
+         ORDER BY last_seen_at DESC`,
       )
       .bind(authReq.user.sub)
       .all<{
@@ -99,6 +98,7 @@ accountsRouter.get(
         status: string;
         jti: string | null;
         created_at: number;
+        last_seen_at: number;
       }>();
 
     const sessions = sessionsRs.results ?? [];
@@ -107,6 +107,13 @@ accountsRouter.get(
         (installationId && s.installation_id === installationId) ||
         (authReq.user.jti && s.jti === authReq.user.jti),
     ) ?? null;
+
+    if (currentSession) {
+      await db
+        .prepare('UPDATE user_sessions SET last_seen_at = unixepoch() WHERE id = ?')
+        .bind(currentSession.id)
+        .run();
+    }
 
     const currentSessionId = currentSession?.id ?? -1;
 
@@ -147,19 +154,20 @@ accountsRouter.get(
         is_mounted: number;
       }>();
 
+    const hasPrimaryEmail = Boolean(account.email && account.email.trim().length > 0);
+
     return json({
       account: {
         id: account.id,
         account_name: account.account_name ?? null,
         email: account.email ?? null,
-        primary_email_verified: account.primary_email_verified === 1,
         recovery_email: account.recovery_email ?? null,
         recovery_email_verified: account.recovery_email_verified === 1,
         dob: account.dob ?? null,
         data_reset_scheduled_at: account.data_reset_scheduled_at ?? null,
         deletion_scheduled_at: account.deletion_scheduled_at ?? null,
         created_at: account.created_at,
-        profile_quota: account.primary_email_verified === 1 ? 3 : 1,
+        profile_quota: hasPrimaryEmail ? 3 : 1,
       },
       profiles: (profilesRs.results ?? []).map((p) => ({
         id: p.id,
@@ -180,6 +188,9 @@ accountsRouter.get(
         installation_id: s.installation_id,
         status: s.status,
         created_at: s.created_at,
+        last_seen_at: currentSession?.id === s.id
+          ? Math.floor(Date.now() / 1000)
+          : s.last_seen_at,
         is_current: currentSession?.id === s.id,
       })),
     });
@@ -205,12 +216,11 @@ accountsRouter.patch(
 
     const db = getSqlDb(env, request as unknown as Request);
     const existing = await db
-      .prepare('SELECT id, email, primary_email_verified, account_name, dob FROM users WHERE id = ? LIMIT 1')
+      .prepare('SELECT id, email, account_name, dob FROM users WHERE id = ? LIMIT 1')
       .bind(authReq.user.sub)
       .first<{
         id: string;
         email: string | null;
-        primary_email_verified: number;
         account_name: string | null;
         dob: string | null;
       }>();
@@ -235,43 +245,26 @@ accountsRouter.patch(
       nextDob = trimmed.length > 0 ? trimmed : null;
     }
 
-    let nextEmail = existing.email;
-    let nextVerified = existing.primary_email_verified;
     if (body.email !== undefined) {
       const normalized = (body.email ?? '').trim().toLowerCase();
-      if (normalized.length === 0) {
-        return json({ error: 'Primary email cannot be empty' }, 400);
-      }
-      if (!EMAIL_RE.test(normalized)) {
-        return json({ error: 'Valid email address is required' }, 400);
-      }
       if (normalized !== (existing.email ?? '').toLowerCase()) {
-        const conflict = await db
-          .prepare('SELECT id FROM users WHERE lower(email) = ? AND id <> ? LIMIT 1')
-          .bind(normalized, authReq.user.sub)
-          .first<{ id: string }>();
-        if (conflict) {
-          return json({ error: 'Email already registered with another account' }, 409);
-        }
-        nextEmail = normalized;
-        nextVerified = 0;
+        return json({ error: 'Verify your email address in Manage Emails before saving' }, 400);
       }
     }
 
     await db
       .prepare(
         `UPDATE users
-         SET account_name = ?, dob = ?, email = ?, primary_email_verified = ?
+         SET account_name = ?, dob = ?
          WHERE id = ?`,
       )
-      .bind(nextAccountName, nextDob, nextEmail, nextVerified, authReq.user.sub)
+      .bind(nextAccountName, nextDob, authReq.user.sub)
       .run();
 
     return json({
       account_name: nextAccountName,
       dob: nextDob,
-      email: nextEmail,
-      primary_email_verified: nextVerified === 1,
+      email: existing.email,
     });
   },
 );
@@ -348,15 +341,6 @@ accountsRouter.post(
         .bind(requestedEmail, authReq.user.sub)
         .first<{ id: string }>();
       if (conflict) return json({ error: 'Email already registered with another account' }, 409);
-      await db
-        .prepare('UPDATE users SET email = ?, primary_email_verified = 0 WHERE id = ?')
-        .bind(requestedEmail, authReq.user.sub)
-        .run();
-    } else if (target === 'recovery' && requestedEmail && requestedEmail !== (user.recovery_email ?? '').toLowerCase()) {
-      await db
-        .prepare('UPDATE users SET recovery_email = ?, recovery_email_verified = 0 WHERE id = ?')
-        .bind(requestedEmail, authReq.user.sub)
-        .run();
     }
 
     const { sent, capped, error, reason } = await issueEmailVerificationCode(
@@ -395,25 +379,32 @@ accountsRouter.post(
       return json({ error: 'Enter the 6 digit code from your email' }, 400);
     }
 
-    const valid = await verifyEmailCode(env, authReq.user.sub, code);
-    if (!valid) {
+    const check = await verifyEmailCodeWithEmail(env, authReq.user.sub, code);
+    if (!check.ok || !check.email) {
       return json({ error: 'That code is invalid or expired' }, 400);
     }
 
     const db = getSqlDb(env, request as unknown as Request);
     if (target === 'recovery') {
       await db
-        .prepare('UPDATE users SET recovery_email_verified = 1 WHERE id = ?')
-        .bind(authReq.user.sub)
+        .prepare('UPDATE users SET recovery_email = ?, recovery_email_verified = 1 WHERE id = ?')
+        .bind(check.email, authReq.user.sub)
         .run();
     } else {
+      const conflict = await db
+        .prepare('SELECT id FROM users WHERE lower(email) = ? AND id <> ? LIMIT 1')
+        .bind(check.email.toLowerCase(), authReq.user.sub)
+        .first<{ id: string }>();
+      if (conflict) {
+        return json({ error: 'Email already registered with another account' }, 409);
+      }
       await db
-        .prepare('UPDATE users SET primary_email_verified = 1 WHERE id = ?')
-        .bind(authReq.user.sub)
+        .prepare('UPDATE users SET email = ? WHERE id = ?')
+        .bind(check.email.toLowerCase(), authReq.user.sub)
         .run();
     }
 
-    return json({ verified: true, target });
+    return json({ verified: true, target, email: check.email });
   },
 );
 
@@ -431,13 +422,12 @@ accountsRouter.post(
     const db = getSqlDb(env, request as unknown as Request);
     const user = await db
       .prepare(
-        `SELECT email, primary_email_verified, recovery_email, recovery_email_verified
+        `SELECT email, recovery_email, recovery_email_verified
          FROM users WHERE id = ? LIMIT 1`,
       )
       .bind(authReq.user.sub)
       .first<{
         email: string | null;
-        primary_email_verified: number;
         recovery_email: string | null;
         recovery_email_verified: number;
       }>();
@@ -447,7 +437,7 @@ accountsRouter.post(
     let destination: string | null = null;
     if (body.target === 'recovery' && user.recovery_email_verified === 1 && user.recovery_email) {
       destination = user.recovery_email;
-    } else if (user.primary_email_verified === 1 && user.email) {
+    } else if (user.email && user.email.trim().length > 0) {
       destination = user.email;
     } else if (user.recovery_email_verified === 1 && user.recovery_email) {
       destination = user.recovery_email;
@@ -600,7 +590,7 @@ accountsRouter.get(
 
     const account = await db
       .prepare(
-        `SELECT id, account_name, email, primary_email_verified, recovery_email,
+        `SELECT id, account_name, email, recovery_email,
                 recovery_email_verified, dob, data_reset_scheduled_at,
                 deletion_scheduled_at, created_at
          FROM users WHERE id = ? LIMIT 1`,

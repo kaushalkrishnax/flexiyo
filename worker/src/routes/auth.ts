@@ -8,7 +8,7 @@ import { hashPassword, verifyPassword, generateId } from '../utils/crypto.js';
 import { signJWT } from '../utils/jwt.js';
 import { authMiddleware } from '../middleware/auth.js';
 import { rateLimitMiddleware } from '../middleware/rateLimit.js';
-import { issueEmailVerificationCode, verifyEmailCode } from '../services/brevo.js';
+import { issueEmailVerificationCode, verifyEmailCodeWithEmail } from '../services/brevo.js';
 import { readJsonBody } from '../utils/http.js';
 import { getSqlDb } from '../database/turso.js';
 import {
@@ -145,7 +145,6 @@ authRouter.post(
            up.username AS username,
            u.password_hash AS password_hash,
            u.email AS email,
-           u.primary_email_verified AS primary_email_verified,
            u.created_at AS created_at
          FROM user_profiles up
          INNER JOIN users u ON u.id = up.user_id
@@ -159,7 +158,6 @@ authRouter.post(
         username: string;
         password_hash: string;
         email: string | null;
-        primary_email_verified: number;
         created_at: number;
       }>();
 
@@ -200,7 +198,7 @@ authRouter.post(
           id: user.id,
           username: user.username,
           email: user.email ?? null,
-          emailVerified: user.primary_email_verified === 1,
+          emailVerified: Boolean(user.email && user.email.trim().length > 0),
           createdAt: user.created_at,
         },
       }),
@@ -252,7 +250,6 @@ authRouter.get(
            up.id AS profile_id,
            up.username AS username,
            u.email AS email,
-           u.primary_email_verified AS primary_email_verified,
            u.created_at AS created_at
          FROM users u
          LEFT JOIN user_profiles up
@@ -266,7 +263,6 @@ authRouter.get(
         profile_id: string | null;
         username: string | null;
         email: string | null;
-        primary_email_verified: number;
         created_at: number;
       }>();
 
@@ -283,7 +279,7 @@ authRouter.get(
         profile_id: user.profile_id,
         username: user.username ?? 'user',
         email: user.email ?? null,
-        emailVerified: user.primary_email_verified === 1,
+        emailVerified: Boolean(user.email && user.email.trim().length > 0),
         createdAt: user.created_at,
       }),
       { status: 200, headers: { 'Content-Type': 'application/json' } },
@@ -464,7 +460,6 @@ export const handleGoogleOAuth = async (request: IRequest, env: Env): Promise<Re
       }).run();
     }
     const updates: Partial<typeof users.$inferInsert> = {};
-    if (existingUser.primaryEmailVerified !== 1) updates.primaryEmailVerified = 1;
     if (!existingUser.email && verifiedEmail) updates.email = verifiedEmail;
     if (!existingUser.googleId && verifiedGoogleId) updates.googleId = verifiedGoogleId;
     if (Object.keys(updates).length > 0) {
@@ -483,8 +478,8 @@ export const handleGoogleOAuth = async (request: IRequest, env: Env): Promise<Re
     await sqlDb.batch([
       sqlDb
         .prepare(
-          `INSERT INTO users (id, email, google_id, primary_email_verified, password_hash, created_at)
-           VALUES (?, ?, ?, 1, '', ?)`,
+          `INSERT INTO users (id, email, google_id, password_hash, created_at)
+           VALUES (?, ?, ?, '', ?)`,
         )
         .bind(userId, verifiedEmail || null, verifiedGoogleId || null, now),
       sqlDb
@@ -575,9 +570,6 @@ authRouter.post(
       });
     }
 
-    // Persist the (unverified) email, then email a single use verification code via Brevo. The account stays unverified until the code round trips.
-    await db.update(users).set({ email, primaryEmailVerified: 0 }).where(eq(users.id, authReq.user.sub)).run();
-
     const { sent, capped, error: emailError, reason } = await issueEmailVerificationCode(
       env,
       authReq.user.sub,
@@ -641,18 +633,18 @@ authRouter.post(
     // Verify the code server side: hashed match, TTL, and a per code attempt ceiling , guessing is impossible even with this endpoint rate limited.
     const authReq = request as unknown as AuthenticatedRequest;
     const db = getDb(env);
-    const valid = await verifyEmailCode(env, authReq.user.sub, code);
-    if (!valid) {
+    const check = await verifyEmailCodeWithEmail(env, authReq.user.sub, code);
+    if (!check.ok || !check.email) {
       return new Response(JSON.stringify({ error: 'That code is invalid or expired' }), {
         status: 400,
         headers: { 'Content-Type': 'application/json' },
       });
     }
 
-    await db.update(users).set({ primaryEmailVerified: 1 }).where(eq(users.id, authReq.user.sub)).run();
+    await db.update(users).set({ email: check.email.toLowerCase() }).where(eq(users.id, authReq.user.sub)).run();
 
     return new Response(
-      JSON.stringify({ message: 'Email verified successfully', verified: true }),
+      JSON.stringify({ message: 'Email verified successfully', verified: true, email: check.email }),
       { status: 200, headers: { 'Content-Type': 'application/json' } },
     );
   },

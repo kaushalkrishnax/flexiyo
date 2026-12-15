@@ -482,23 +482,24 @@ profilesRouter.post(
     const quotaRow = await db
       .prepare(
         `SELECT
-           u.primary_email_verified AS primary_email_verified,
+           u.email AS email,
            (SELECT COUNT(*) FROM user_profiles up WHERE up.user_id = u.id) AS profile_count
          FROM users u
          WHERE u.id = ?
          LIMIT 1`,
       )
       .bind(authReq.user.sub)
-      .first<{ primary_email_verified: number; profile_count: number }>();
+      .first<{ email: string | null; profile_count: number }>();
 
     if (!quotaRow) {
       return jsonResponse({ error: 'Account not found' }, 404);
     }
-    const maxProfiles = quotaRow.primary_email_verified === 1 ? 3 : 1;
+    const hasEmail = Boolean(quotaRow.email && quotaRow.email.trim().length > 0);
+    const maxProfiles = hasEmail ? 3 : 1;
     if (quotaRow.profile_count >= maxProfiles) {
       return jsonResponse(
         {
-          error: quotaRow.primary_email_verified === 1
+          error: hasEmail
             ? 'Maximum of 3 profiles per verified account reached'
             : 'Verify your primary email to create up to 3 profiles',
           code: 'PROFILE_QUOTA_EXCEEDED',
@@ -1445,7 +1446,7 @@ profilesRouter.post(
       .prepare(
         `SELECT
            u.id AS id,
-           u.primary_email_verified AS primary_email_verified,
+           u.email AS email,
            (SELECT COUNT(*) FROM user_profiles up WHERE up.user_id = u.id) AS profile_count,
            COALESCE((SELECT MAX(profile_number) FROM user_profiles up WHERE up.user_id = u.id), 0) AS max_number
          FROM users u
@@ -1455,7 +1456,7 @@ profilesRouter.post(
       .bind(targetEmail)
       .first<{
         id: string;
-        primary_email_verified: number;
+        email: string | null;
         profile_count: number;
         max_number: number;
       }>();
@@ -1464,7 +1465,7 @@ profilesRouter.post(
     if (targetAccount.id === authReq.user.sub) {
       return jsonResponse({ error: 'Profile already belongs to this account' }, 400);
     }
-    if (targetAccount.primary_email_verified !== 1) {
+    if (!targetAccount.email || targetAccount.email.trim().length === 0) {
       return jsonResponse({ error: 'Target account primary email must be verified' }, 403);
     }
     if (targetAccount.profile_count >= 3) {

@@ -16,6 +16,8 @@ import 'package:flexiyo/services/link_preview_service.dart';
 import 'package:flexiyo/services/media/media_service.dart';
 import 'package:flexiyo/widgets/context_menu.dart';
 import 'package:flexiyo/widgets/chat/avatar.dart';
+import 'package:flexiyo/widgets/chat/chat_composer_bar.dart';
+import 'package:flexiyo/widgets/chat/chat_misc_widgets.dart';
 import 'package:flexiyo/widgets/chat/date_separator.dart';
 import 'package:flexiyo/widgets/chat/emoji_reactions_drawer.dart';
 import 'package:flexiyo/widgets/chat/message_context_overlay.dart';
@@ -76,6 +78,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   final Map<String, GlobalKey> _messageKeys = {};
   final GlobalKey _centerKey = GlobalKey();
   String? _anchorMessageId;
+  double _lastKeyboardInset = 0;
   late final ChatsNotifier _chatsNotifier;
 
   /// Distance (logical px) a bubble slides at full swipe travel.
@@ -775,6 +778,17 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
 
   @override
   Widget build(BuildContext context) {
+    final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
+    if (keyboardInset > _lastKeyboardInset && _atBottom && !_showMediaDrawer) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_scrollController.hasClients) return;
+        final pos = _scrollController.position;
+        if (pos.hasContentDimensions) {
+          pos.jumpTo(pos.maxScrollExtent);
+        }
+      });
+    }
+    _lastKeyboardInset = keyboardInset;
     // Re-initialize if auth finishes loading after direct /chats/:id navigation on Web.
     ref.listen<String?>(
       authProvider.select((a) => a.activeProfileId ?? a.user?.id),
@@ -920,7 +934,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                       left: 0,
                       right: 0,
                       child: Center(
-                        child: _FirstMessageState(
+                        child: ChatFirstMessageState(
                           otherUsername: conv.otherUsername,
                         ),
                       ),
@@ -1004,7 +1018,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                                         message.decryptedText!)
                                     .isNotEmpty);
 
-                        return _KeepAliveSlot(
+                        return ChatKeepAliveSlot(
                           keepAlive: keepAlive,
                           child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1321,7 +1335,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                 ),
               )
             else if (chatState.isSelectionMode)
-              _SelectionBar(
+              ChatSelectionBar(
                 selectedCount: chatState.selectedMessageIds.length,
                 onCancel: () => ref
                     .read(chatProvider(widget.chatId).notifier)
@@ -1346,7 +1360,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                 },
               )
             else
-              _ComposerBar(
+              ChatComposerBar(
                 controller: _messageController,
                 focusNode: _composerFocus,
                 chatId: widget.chatId,
@@ -1547,580 +1561,3 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   }
 }
 
-class _ComposerBar extends ConsumerWidget {
-  const _ComposerBar({
-    required this.controller,
-    required this.focusNode,
-    required this.chatId,
-    required this.onSend,
-    required this.onChanged,
-    required this.isSending,
-    required this.replyTo,
-    required this.replyToTitle,
-    required this.editDraft,
-    required this.selectedEffectId,
-    required this.isMediaDrawerOpen,
-    required this.onEffectsTap,
-    required this.onStickerTap,
-    required this.onMoreTap,
-    required this.onCameraTap,
-    required this.onGalleryTap,
-    required this.onMicTap,
-    required this.onCancelReply,
-    required this.onCancelEdit,
-  });
-
-  final TextEditingController controller;
-  final FocusNode focusNode;
-  final String chatId;
-  final VoidCallback onSend;
-  final ValueChanged<String> onChanged;
-  final bool isSending;
-  final Message? replyTo;
-  final String? replyToTitle;
-  final EditDraft? editDraft;
-  final String? selectedEffectId;
-  final bool isMediaDrawerOpen;
-  final VoidCallback onEffectsTap;
-  final VoidCallback onStickerTap;
-  final VoidCallback onMoreTap;
-  final VoidCallback onCameraTap;
-  final VoidCallback onGalleryTap;
-  final VoidCallback onMicTap;
-  final VoidCallback onCancelReply;
-  final VoidCallback onCancelEdit;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    return Container(
-      color: Theme.of(context).scaffoldBackgroundColor,
-      child: SafeArea(
-        top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (replyTo != null)
-              _ReplyBanner(
-                message: replyTo!,
-                title: replyToTitle ?? 'Replying',
-                onDismiss: onCancelReply,
-                colorScheme: colorScheme,
-              ),
-            if (editDraft != null)
-              _EditBanner(
-                originalText: editDraft!.text,
-                onDismiss: onCancelEdit,
-                colorScheme: colorScheme,
-              ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-              child: ValueListenableBuilder<TextEditingValue>(
-                valueListenable: controller,
-                builder: (context, value, _) {
-                  final hasText = value.text.trim().isNotEmpty;
-                  final isUnchangedEdit = editDraft != null &&
-                      value.text == (editDraft!.message.decryptedText ?? '');
-                  final canSend = hasText && !isUnchangedEdit && !isSending;
-                  final isMultiline =
-                      value.text.contains('\n') || value.text.length > 40;
-                  final accentPink = colorScheme.primary;
-
-                  return Row(
-                    crossAxisAlignment: isMultiline
-                        ? CrossAxisAlignment.end
-                        : CrossAxisAlignment.center,
-                    children: [
-                      Expanded(
-                        child: Container(
-                          constraints: const BoxConstraints(minHeight: 52),
-                          decoration: BoxDecoration(
-                            color: colorScheme.surfaceContainer,
-                            border: Border.all(color: colorScheme.outlineVariant),
-                            borderRadius: BorderRadius.circular(24),
-                          ),
-                          child: Row(
-                            crossAxisAlignment: isMultiline
-                                ? CrossAxisAlignment.end
-                                : CrossAxisAlignment.center,
-                            children: [
-                              if (editDraft == null)
-                                _ComposerIconButton(
-                                  icon: hasText
-                                      ? HugeIcons.strokeRoundedWand
-                                      : HugeIcons.strokeRoundedCamera01,
-                                  color: Colors.white,
-                                  forceBackgroundColor:
-                                      selectedEffectId != null && hasText
-                                          ? (MessageEffectType.fromId(
-                                                      selectedEffectId)
-                                                  ?.accentColor ??
-                                              accentPink)
-                                          : accentPink,
-                                  extraRight: 6,
-                                  tooltip:
-                                      hasText ? 'Message effects' : 'Camera',
-                                  onTap: hasText ? onEffectsTap : onCameraTap,
-                                )
-                              else
-                                const SizedBox(width: 14),
-                              Expanded(
-                                child: Theme(
-                                  data: Theme.of(context).copyWith(
-                                    inputDecorationTheme:
-                                        const InputDecorationTheme(
-                                      filled: false,
-                                      fillColor: Colors.transparent,
-                                      border: InputBorder.none,
-                                      enabledBorder: InputBorder.none,
-                                      focusedBorder: InputBorder.none,
-                                      disabledBorder: InputBorder.none,
-                                      errorBorder: InputBorder.none,
-                                      focusedErrorBorder: InputBorder.none,
-                                    ),
-                                  ),
-                                  child: TextField(
-                                    controller: controller,
-                                    focusNode: focusNode,
-                                    onChanged: onChanged,
-                                    onSubmitted: (_) => onSend(),
-                                    minLines: 1,
-                                    maxLines: 5,
-                                    textInputAction: TextInputAction.newline,
-                                    keyboardType: TextInputType.multiline,
-                                    style: TextStyle(
-                                      fontSize: 16,
-                                      color:
-                                          isDark ? Colors.white : Colors.black,
-                                    ),
-                                    decoration: InputDecoration(
-                                      hintText: editDraft != null
-                                          ? 'Edit message…'
-                                          : 'Message…',
-                                      hintStyle: TextStyle(
-                                        fontSize: 16,
-                                        color: isDark
-                                            ? Colors.white38
-                                            : Colors.black38,
-                                      ),
-                                      filled: false,
-                                      fillColor: Colors.transparent,
-                                      border: InputBorder.none,
-                                      enabledBorder: InputBorder.none,
-                                      focusedBorder: InputBorder.none,
-                                      disabledBorder: InputBorder.none,
-                                      errorBorder: InputBorder.none,
-                                      focusedErrorBorder: InputBorder.none,
-                                      isDense: true,
-                                      contentPadding:
-                                          const EdgeInsets.symmetric(
-                                              vertical: 14),
-                                    ),
-                                  ),
-                                ),
-                              ),
-
-                              // Swap trailing media actions to send button while typing without losing focus.
-                              if (!hasText && editDraft == null) ...[
-                                _ComposerIconButton(
-                                  icon: HugeIcons.strokeRoundedMic01,
-                                  color: isDark ? Colors.white : Colors.black,
-                                  tooltip: 'Voice note',
-                                  onTap: onMicTap,
-                                ),
-                                const SizedBox(width: 4),
-                                _ComposerIconButton(
-                                  icon: HugeIcons.strokeRoundedImage01,
-                                  color: isDark ? Colors.white : Colors.black,
-                                  tooltip: 'Gallery',
-                                  onTap: onGalleryTap,
-                                ),
-                                const SizedBox(width: 4),
-                                _ComposerIconButton(
-                                  icon: HugeIcons.strokeRoundedSticker,
-                                  color: isDark ? Colors.white : Colors.black,
-                                  extraRight: 8,
-                                  tooltip: 'Stickers & GIFs',
-                                  onTap: onStickerTap,
-                                ),
-                              ] else ...[
-                                if (isSending) ...[
-                                  Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 6),
-                                    child: SizedBox(
-                                      width: 18,
-                                      height: 18,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                        color: accentPink,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                ],
-                                _ComposerIconButton(
-                                  icon: HugeIcons.strokeRoundedSend,
-                                  color:
-                                      canSend ? Colors.white : Colors.white54,
-                                  forceBackgroundColor: canSend
-                                      ? accentPink
-                                      : accentPink.withValues(alpha: 0.35),
-                                  tooltip:
-                                      editDraft != null ? 'Update' : 'Send',
-                                  onTap: canSend ? onSend : null,
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-                  );
-                },
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Icon button inside the composer capsule.
-class _ComposerIconButton extends StatelessWidget {
-  const _ComposerIconButton({
-    required this.icon,
-    required this.color,
-    required this.tooltip,
-    required this.onTap,
-    this.forceBackgroundColor,
-    this.extraRight = 0,
-  });
-
-  final List<List<dynamic>> icon;
-  final Color color;
-  final String tooltip;
-  final VoidCallback? onTap;
-  final Color? forceBackgroundColor;
-  final double extraRight;
-
-  @override
-  Widget build(BuildContext context) {
-    final inline = forceBackgroundColor != null;
-    // Tight gaps between composer icons, per the reference layout; the padded
-    // material tap target is dropped so the 30x38 boxes keep their spacing.
-    return Padding(
-      padding: EdgeInsets.only(
-        left: inline ? 5 : 2,
-        right: (inline ? 4 : 2) + extraRight,
-        top: 3,
-        bottom: 3,
-      ),
-      child: Material(
-        color: forceBackgroundColor ?? Colors.transparent,
-        shape: inline ? const CircleBorder() : null,
-        child: IconButton(
-          icon: HugeIcon(icon: icon, size: 26, color: color),
-          padding: EdgeInsets.zero,
-          tooltip: tooltip,
-          style: IconButton.styleFrom(
-            splashFactory: NoSplash.splashFactory,
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          ),
-          constraints: BoxConstraints(
-            minWidth: inline ? 42 : 34,
-            minHeight: 46,
-          ),
-          onPressed: onTap,
-        ),
-      ),
-    );
-  }
-}
-
-class _ReplyBanner extends StatelessWidget {
-  const _ReplyBanner({
-    required this.message,
-    required this.title,
-    required this.onDismiss,
-    required this.colorScheme,
-  });
-
-  final Message message;
-  final String title;
-  final VoidCallback onDismiss;
-  final ColorScheme colorScheme;
-
-  @override
-  Widget build(BuildContext context) {
-    final text = message.replyPreviewLabel;
-    final List<List<dynamic>>? icon;
-    if (message.musicRef != null) {
-      icon = HugeIcons.strokeRoundedMusicNote01;
-    } else if (message.stickerRef != null ||
-        (message.gifRef?.isSticker ?? false)) {
-      icon = HugeIcons.strokeRoundedSticker;
-    } else if (message.gifRef != null) {
-      icon = HugeIcons.strokeRoundedGif01;
-    } else {
-      icon = null;
-    }
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    // Use neutral surface to avoid pink seed tint behind reply banner.
-    final bannerBg = isDark ? const Color(0xFF212124) : const Color(0xFFF2F2F4);
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
-      decoration: BoxDecoration(
-        color: bannerBg,
-        border: Border(
-          top: BorderSide(
-            color: isDark ? Colors.white12 : Colors.black12,
-            width: 0.5,
-          ),
-        ),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600,
-                    color: colorScheme.onSurface,
-                  ),
-                ),
-                const SizedBox(height: 1),
-                if (icon != null)
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      HugeIcon(
-                        icon: icon,
-                        size: 14,
-                        color: colorScheme.onSurfaceVariant,
-                      ),
-                      const SizedBox(width: 5),
-                      Flexible(
-                        child: Text(
-                          text,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                      ),
-                    ],
-                  )
-                else
-                  Text(
-                    text,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          IconButton(
-            icon:
-                const HugeIcon(icon: HugeIcons.strokeRoundedCancel01, size: 18),
-            onPressed: onDismiss,
-            color: colorScheme.onSurfaceVariant,
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _EditBanner extends StatelessWidget {
-  const _EditBanner({
-    required this.originalText,
-    required this.onDismiss,
-    required this.colorScheme,
-  });
-
-  final String originalText;
-  final VoidCallback onDismiss;
-  final ColorScheme colorScheme;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerLow,
-        border: Border(
-          left: BorderSide(color: colorScheme.tertiary, width: 3),
-        ),
-      ),
-      child: Row(
-        children: [
-          HugeIcon(
-              icon: HugeIcons.strokeRoundedPencilEdit02,
-              size: 16,
-              color: colorScheme.tertiary),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  'Editing message',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: colorScheme.tertiary,
-                  ),
-                ),
-                Text(
-                  originalText,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                      fontSize: 13, color: colorScheme.onSurfaceVariant),
-                ),
-              ],
-            ),
-          ),
-          IconButton(
-            icon:
-                const HugeIcon(icon: HugeIcons.strokeRoundedCancel01, size: 16),
-            onPressed: onDismiss,
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SelectionBar extends StatelessWidget {
-  const _SelectionBar({
-    required this.selectedCount,
-    required this.onCancel,
-    required this.onDeleteForMe,
-  });
-
-  final int selectedCount;
-  final VoidCallback onCancel;
-  final VoidCallback onDeleteForMe;
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return Container(
-      color: colorScheme.surfaceContainerLow,
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      child: SafeArea(
-        top: false,
-        child: Row(
-          children: [
-            IconButton(
-              icon: const HugeIcon(icon: HugeIcons.strokeRoundedCancel01),
-              onPressed: onCancel,
-              tooltip: 'Cancel',
-            ),
-            Expanded(
-              child: Text(
-                '$selectedCount selected',
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
-              ),
-            ),
-            TextButton.icon(
-              onPressed: selectedCount > 0 ? onDeleteForMe : null,
-              icon: const HugeIcon(icon: HugeIcons.strokeRoundedDelete02),
-              label: const Text('Delete for me'),
-              style: TextButton.styleFrom(
-                foregroundColor: colorScheme.error,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Empty-state prompt: other user's avatar and name with a first-message invite, shown at top center.
-class _FirstMessageState extends StatelessWidget {
-  const _FirstMessageState({required this.otherUsername});
-
-  final String otherUsername;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        UserAvatar(username: otherUsername, radius: 40),
-        const SizedBox(height: 14),
-        Text(
-          otherUsername,
-          style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.w700,
-                letterSpacing: -0.3,
-              ),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          'Say hi — this is your first message.',
-          textAlign: TextAlign.center,
-          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: cs.onSurfaceVariant,
-              ),
-        ),
-      ],
-    );
-  }
-}
-
-class _KeepAliveSlot extends StatefulWidget {
-  const _KeepAliveSlot({required this.keepAlive, required this.child});
-
-  final bool keepAlive;
-  final Widget child;
-
-  @override
-  State<_KeepAliveSlot> createState() => _KeepAliveSlotState();
-}
-
-class _KeepAliveSlotState extends State<_KeepAliveSlot>
-    with AutomaticKeepAliveClientMixin {
-  @override
-  bool get wantKeepAlive => widget.keepAlive;
-
-  @override
-  void didUpdateWidget(covariant _KeepAliveSlot oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.keepAlive != widget.keepAlive) {
-      updateKeepAlive();
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    super.build(context);
-    return widget.child;
-  }
-}

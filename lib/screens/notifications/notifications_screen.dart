@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flexiyo/services/api_service.dart';
+import 'package:flexiyo/widgets/common/flexiyo_top_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -47,20 +48,9 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
       },
       child: Scaffold(
       backgroundColor: bgColor,
-      appBar: AppBar(
+      appBar: FlexiyoAppBar(
+        title: 'Notifications',
         backgroundColor: bgColor,
-        title: const Text('Notifications'),
-        leading: IconButton(
-          icon: const HugeIcon(icon: HugeIcons.strokeRoundedArrowLeft02),
-          onPressed: () {
-            if (context.canPop()) {
-              context.pop();
-            } else {
-              context.go('/chats');
-            }
-          },
-          tooltip: 'Back',
-        ),
       ),
       body: Column(
         children: [

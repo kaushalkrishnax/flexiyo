@@ -2,15 +2,17 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flexiyo/providers/accounts_provider.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/storage/local_db.dart';
 import 'package:flexiyo/widgets/chat/skeleton.dart';
+import 'package:flexiyo/widgets/common/flexiyo_top_bar.dart';
 import 'package:flexiyo/widgets/confirm_popup.dart';
 import 'package:flexiyo/widgets/profile/cached_profile_media.dart';
+import 'package:flexiyo/widgets/settings/accounts_skeleton.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
@@ -24,14 +26,6 @@ class FlexiyoAccountsScreen extends ConsumerStatefulWidget {
 }
 
 class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
-  bool _loading = true;
-  bool _busy = false;
-  String? _error;
-
-  Map<String, dynamic> _account = {};
-  List<Map<String, dynamic>> _profiles = [];
-  List<Map<String, dynamic>> _sessions = [];
-
   final _accountNameCtrl = TextEditingController();
   final _primaryEmailCtrl = TextEditingController();
   final _primaryOtpCtrl = TextEditingController();
@@ -41,6 +35,7 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
   final _newPasswordCtrl = TextEditingController();
 
   String? _dob;
+  bool _syncedControllers = false;
   bool _showPrimaryOtpInput = false;
   bool _showRecoveryOtpInput = false;
   bool _showPasswordResetBox = false;
@@ -50,7 +45,9 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
   @override
   void initState() {
     super.initState();
-    unawaited(_loadSummary());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(ref.read(accountsProvider.notifier).load());
+    });
   }
 
   @override
@@ -66,40 +63,13 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
     super.dispose();
   }
 
-  Future<void> _loadSummary() async {
-    setState(() {
-      _loading = _account.isEmpty;
-      _error = null;
-    });
-    try {
-      final data = await ref.read(apiServiceProvider).getAccountSummary();
-      if (!mounted) return;
-      final account = Map<String, dynamic>.from(data['account'] as Map? ?? {});
-      final profiles = (data['profiles'] as List? ?? [])
-          .map((e) => Map<String, dynamic>.from(e as Map))
-          .toList();
-      final sessions = (data['sessions'] as List? ?? [])
-          .map((e) => Map<String, dynamic>.from(e as Map))
-          .toList();
-
-      _accountNameCtrl.text = (account['account_name'] as String?) ?? '';
-      _primaryEmailCtrl.text = (account['email'] as String?) ?? '';
-      _recoveryEmailCtrl.text = (account['recovery_email'] as String?) ?? '';
-      _dob = account['dob'] as String?;
-
-      setState(() {
-        _account = account;
-        _profiles = profiles;
-        _sessions = sessions;
-        _loading = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _loading = false;
-        _error = e.toString();
-      });
-    }
+  void _syncFromState(Map<String, dynamic> account) {
+    if (_syncedControllers || account.isEmpty) return;
+    _syncedControllers = true;
+    _accountNameCtrl.text = (account['account_name'] as String?) ?? '';
+    _primaryEmailCtrl.text = (account['email'] as String?) ?? '';
+    _recoveryEmailCtrl.text = (account['recovery_email'] as String?) ?? '';
+    _dob = account['dob'] as String?;
   }
 
   void _showSnack(String message, {bool isError = false}) {
@@ -113,19 +83,16 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
   }
 
   Future<void> _saveDetails() async {
-    setState(() => _busy = true);
     try {
-      await ref.read(apiServiceProvider).updateAccountDetails(
+      await ref.read(accountsProvider.notifier).saveDetails(
             accountName: _accountNameCtrl.text.trim(),
             dob: _dob ?? '',
             email: _primaryEmailCtrl.text.trim(),
           );
-      await _loadSummary();
+      _syncedControllers = false;
       _showSnack('Account details saved');
     } catch (e) {
       _showSnack(e.toString(), isError: true);
-    } finally {
-      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -144,12 +111,11 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
   }
 
   Future<void> _requestEmailOtp(String target) async {
-    setState(() => _busy = true);
     try {
       final email = target == 'primary'
           ? _primaryEmailCtrl.text.trim()
           : _recoveryEmailCtrl.text.trim();
-      await ref.read(apiServiceProvider).requestAccountEmailVerification(
+      await ref.read(accountsProvider.notifier).requestEmailOtp(
             target: target,
             email: email.isEmpty ? null : email,
           );
@@ -164,8 +130,6 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
       _showSnack('6 digit verification code sent');
     } catch (e) {
       _showSnack(e.toString(), isError: true);
-    } finally {
-      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -177,12 +141,10 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
       _showSnack('Enter the 6 digit code', isError: true);
       return;
     }
-    setState(() => _busy = true);
     try {
-      await ref.read(apiServiceProvider).confirmAccountEmailVerification(
-            target: target,
-            code: code,
-          );
+      await ref
+          .read(accountsProvider.notifier)
+          .confirmEmailOtp(target: target, code: code);
       if (target == 'primary') {
         _primaryOtpCtrl.clear();
         _showPrimaryOtpInput = false;
@@ -190,27 +152,22 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
         _recoveryOtpCtrl.clear();
         _showRecoveryOtpInput = false;
       }
-      await _loadSummary();
+      _syncedControllers = false;
       _showSnack('Email verified');
     } catch (e) {
       _showSnack(e.toString(), isError: true);
-    } finally {
-      if (mounted) setState(() => _busy = false);
     }
   }
 
   Future<void> _saveRecoveryEmail() async {
-    setState(() => _busy = true);
     try {
       await ref
-          .read(apiServiceProvider)
-          .updateRecoveryEmail(_recoveryEmailCtrl.text.trim());
-      await _loadSummary();
+          .read(accountsProvider.notifier)
+          .saveRecoveryEmail(_recoveryEmailCtrl.text.trim());
+      _syncedControllers = false;
       _showSnack('Recovery email updated');
     } catch (e) {
       _showSnack(e.toString(), isError: true);
-    } finally {
-      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -232,9 +189,9 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
   }
 
   Future<void> _requestPasswordOtp() async {
-    setState(() => _busy = true);
     try {
-      final res = await ref.read(apiServiceProvider).requestPasswordChangeOtp();
+      final res =
+          await ref.read(accountsProvider.notifier).requestPasswordOtp();
       final ttl = (res['ttl_seconds'] as int?) ?? 300;
       if (!mounted) return;
       setState(() => _showPasswordResetBox = true);
@@ -242,15 +199,12 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
       _showSnack('Password OTP sent to ${res['email']}');
     } catch (e) {
       _showSnack(e.toString(), isError: true);
-    } finally {
-      if (mounted) setState(() => _busy = false);
     }
   }
 
   Future<void> _changePassword() async {
-    setState(() => _busy = true);
     try {
-      await ref.read(apiServiceProvider).changePasswordWithOtp(
+      await ref.read(accountsProvider.notifier).changePassword(
             otp: _passwordOtpCtrl.text.trim(),
             newPassword: _newPasswordCtrl.text,
           );
@@ -262,17 +216,13 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
         _showPasswordResetBox = false;
         _passwordOtpSecondsLeft = 0;
       });
-      await _loadSummary();
       _showSnack('Password updated and other sessions revoked');
     } catch (e) {
       _showSnack(e.toString(), isError: true);
-    } finally {
-      if (mounted) setState(() => _busy = false);
     }
   }
 
   Future<void> _downloadMyData() async {
-    setState(() => _busy = true);
     try {
       final serverExport =
           await ref.read(apiServiceProvider).exportAccountData();
@@ -298,7 +248,8 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
       final file = File(
         '${dir.path}/flexiyo_account_export_${DateTime.now().millisecondsSinceEpoch}.json',
       );
-      await file.writeAsString(const JsonEncoder.withIndent('  ').convert(combined));
+      await file.writeAsString(
+          const JsonEncoder.withIndent('  ').convert(combined));
       await SharePlus.instance.share(
         ShareParams(
           files: [XFile(file.path)],
@@ -307,8 +258,6 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
       );
     } catch (e) {
       _showSnack(e.toString(), isError: true);
-    } finally {
-      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -325,18 +274,10 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
       );
       if (!confirmed) return;
     }
-    setState(() => _busy = true);
     try {
-      if (isScheduled) {
-        await ref.read(apiServiceProvider).cancelAccountReset();
-      } else {
-        await ref.read(apiServiceProvider).scheduleAccountReset();
-      }
-      await _loadSummary();
+      await ref.read(accountsProvider.notifier).toggleReset(isScheduled);
     } catch (e) {
       _showSnack(e.toString(), isError: true);
-    } finally {
-      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -353,18 +294,10 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
       );
       if (!confirmed) return;
     }
-    setState(() => _busy = true);
     try {
-      if (isScheduled) {
-        await ref.read(apiServiceProvider).cancelAccountDeletion();
-      } else {
-        await ref.read(apiServiceProvider).scheduleAccountDeletion();
-      }
-      await _loadSummary();
+      await ref.read(accountsProvider.notifier).toggleDeletion(isScheduled);
     } catch (e) {
       _showSnack(e.toString(), isError: true);
-    } finally {
-      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -406,19 +339,14 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
     );
     if (created != true) return;
 
-    setState(() => _busy = true);
     try {
-      await ref.read(apiServiceProvider).createMyProfile(
+      await ref.read(accountsProvider.notifier).createProfile(
             username: usernameCtrl.text.trim().toLowerCase(),
             name: nameCtrl.text.trim().isEmpty ? null : nameCtrl.text.trim(),
           );
-      await ref.read(authProvider.notifier).refreshOwnProfiles();
-      await _loadSummary();
       _showSnack('Profile created');
     } catch (e) {
       _showSnack(e.toString(), isError: true);
-    } finally {
-      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -463,20 +391,15 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
     );
     if (ok != true) return;
 
-    setState(() => _busy = true);
     try {
-      await ref.read(apiServiceProvider).transferProfileOwnership(
-            profileId,
+      await ref.read(accountsProvider.notifier).transferProfile(
+            profileId: profileId,
             targetEmail: emailCtrl.text.trim(),
             password: passCtrl.text,
           );
-      await ref.read(authProvider.notifier).refreshOwnProfiles();
-      await _loadSummary();
       _showSnack('Profile ownership transferred');
     } catch (e) {
       _showSnack(e.toString(), isError: true);
-    } finally {
-      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -528,45 +451,51 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final state = ref.watch(accountsProvider);
+    _syncFromState(state.account);
+
     final activeProfileId = ref.watch(authProvider).activeProfile?.id;
-    final primaryVerified = _account['primary_email_verified'] == true;
-    final recoveryVerified = _account['recovery_email_verified'] == true;
-    final resetScheduledAt = _account['data_reset_scheduled_at'] as int?;
-    final deletionScheduledAt = _account['deletion_scheduled_at'] as int?;
-    final quota = (_account['profile_quota'] as int?) ?? (primaryVerified ? 3 : 1);
+    final primaryVerified = state.account['primary_email_verified'] == true;
+    final recoveryVerified = state.account['recovery_email_verified'] == true;
+    final resetScheduledAt = state.account['data_reset_scheduled_at'] as int?;
+    final deletionScheduledAt = state.account['deletion_scheduled_at'] as int?;
+    final quota =
+        (state.account['profile_quota'] as int?) ?? (primaryVerified ? 3 : 1);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Flexiyo Accounts'),
-        leading: IconButton(
-          icon: const HugeIcon(icon: HugeIcons.strokeRoundedArrowLeft02),
-          onPressed: () => context.pop(),
-        ),
+      appBar: const FlexiyoAppBar(
+        title: 'Flexiyo Accounts',
+        fallbackRoute: '/settings',
       ),
-      body: _loading
-          ? const _AccountsSkeleton()
-          : _error != null && _account.isEmpty
+      body: state.isLoading
+          ? const AccountsSkeleton()
+          : state.error != null && state.account.isEmpty
               ? Center(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(_error!, textAlign: TextAlign.center),
+                      Text(state.error!, textAlign: TextAlign.center),
                       const SizedBox(height: 12),
                       FilledButton(
-                        onPressed: _loadSummary,
+                        onPressed: () =>
+                            ref.read(accountsProvider.notifier).load(),
                         child: const Text('Retry'),
                       ),
                     ],
                   ),
                 )
               : RefreshIndicator(
-                  onRefresh: _loadSummary,
+                  onRefresh: () {
+                    _syncedControllers = false;
+                    return ref.read(accountsProvider.notifier).load();
+                  },
                   child: ListView(
                     padding: const EdgeInsets.only(bottom: 36),
                     children: [
-                      if (_busy)
+                      if (state.isBusy)
                         const Padding(
-                          padding: EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                          padding:
+                              EdgeInsets.symmetric(horizontal: 16, vertical: 6),
                           child: SkeletonBox(height: 4),
                         ),
                       _buildSectionHeader(context, 'Account'),
@@ -589,38 +518,34 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
                                 decoration: const InputDecoration(
                                   labelText: 'Date of Birth',
                                   border: OutlineInputBorder(),
-                                  suffixIcon: Icon(Icons.calendar_today_rounded, size: 18),
+                                  suffixIcon:
+                                      Icon(Icons.calendar_today_rounded, size: 18),
                                 ),
                                 child: Text(_dob ?? 'Select date'),
                               ),
                             ),
                             const SizedBox(height: 12),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: TextField(
-                                    controller: _primaryEmailCtrl,
-                                    keyboardType: TextInputType.emailAddress,
-                                    decoration: InputDecoration(
-                                      labelText: 'Primary Email',
-                                      border: const OutlineInputBorder(),
-                                      suffix: _buildStatusBadge(context, primaryVerified),
-                                    ),
-                                  ),
-                                ),
-                              ],
+                            TextField(
+                              controller: _primaryEmailCtrl,
+                              keyboardType: TextInputType.emailAddress,
+                              decoration: InputDecoration(
+                                labelText: 'Primary Email',
+                                border: const OutlineInputBorder(),
+                                suffix:
+                                    _buildStatusBadge(context, primaryVerified),
+                              ),
                             ),
                             const SizedBox(height: 8),
                             Row(
                               children: [
                                 FilledButton.tonal(
-                                  onPressed: _busy ? null : _saveDetails,
+                                  onPressed: state.isBusy ? null : _saveDetails,
                                   child: const Text('Save Details'),
                                 ),
                                 const SizedBox(width: 8),
                                 if (!primaryVerified)
                                   OutlinedButton(
-                                    onPressed: _busy
+                                    onPressed: state.isBusy
                                         ? null
                                         : () => _requestEmailOtp('primary'),
                                     child: const Text('Verify Email'),
@@ -645,7 +570,7 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
                                   ),
                                   const SizedBox(width: 8),
                                   FilledButton(
-                                    onPressed: _busy
+                                    onPressed: state.isBusy
                                         ? null
                                         : () => _confirmEmailOtp('primary'),
                                     child: const Text('Confirm'),
@@ -659,11 +584,13 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
                       const Divider(height: 32),
                       _buildSectionHeader(context, 'Privacy & Security'),
                       ListTile(
-                        leading: const HugeIcon(icon: HugeIcons.strokeRoundedLockPassword),
+                        leading: const HugeIcon(
+                            icon: HugeIcons.strokeRoundedLockPassword),
                         title: const Text('Change / Reset Password'),
                         subtitle: const Text('Requires 5 minute numeric OTP'),
                         trailing: TextButton(
-                          onPressed: _busy ? null : _requestPasswordOtp,
+                          onPressed:
+                              state.isBusy ? null : _requestPasswordOtp,
                           child: const Text('Send OTP'),
                         ),
                       ),
@@ -706,16 +633,18 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
                               ),
                               const SizedBox(height: 8),
                               FilledButton(
-                                onPressed: _busy || _passwordOtpSecondsLeft == 0
-                                    ? null
-                                    : _changePassword,
+                                onPressed:
+                                    state.isBusy || _passwordOtpSecondsLeft == 0
+                                        ? null
+                                        : _changePassword,
                                 child: const Text('Update Password'),
                               ),
                             ],
                           ),
                         ),
                       Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 16, vertical: 8),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -725,8 +654,9 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
                               decoration: InputDecoration(
                                 labelText: 'Recovery Email (optional)',
                                 border: const OutlineInputBorder(),
-                                suffix: (_recoveryEmailCtrl.text.trim().isNotEmpty)
-                                    ? _buildStatusBadge(context, recoveryVerified)
+                                suffix: _recoveryEmailCtrl.text.trim().isNotEmpty
+                                    ? _buildStatusBadge(
+                                        context, recoveryVerified)
                                     : null,
                               ),
                             ),
@@ -734,14 +664,15 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
                             Row(
                               children: [
                                 FilledButton.tonal(
-                                  onPressed: _busy ? null : _saveRecoveryEmail,
+                                  onPressed:
+                                      state.isBusy ? null : _saveRecoveryEmail,
                                   child: const Text('Save Recovery'),
                                 ),
                                 const SizedBox(width: 8),
                                 if (_recoveryEmailCtrl.text.trim().isNotEmpty &&
                                     !recoveryVerified)
                                   OutlinedButton(
-                                    onPressed: _busy
+                                    onPressed: state.isBusy
                                         ? null
                                         : () => _requestEmailOtp('recovery'),
                                     child: const Text('Verify'),
@@ -766,7 +697,7 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
                                   ),
                                   const SizedBox(width: 8),
                                   FilledButton(
-                                    onPressed: _busy
+                                    onPressed: state.isBusy
                                         ? null
                                         : () => _confirmEmailOtp('recovery'),
                                     child: const Text('Confirm'),
@@ -784,40 +715,40 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
                           style: TextStyle(fontWeight: FontWeight.w600),
                         ),
                       ),
-                      ..._sessions.map((s) {
+                      ...state.sessions.map((s) {
                         final isCurrent = s['is_current'] == true;
                         final id = s['id'] as int;
-                        final installId = (s['installation_id'] as String?) ?? 'Device';
+                        final installId =
+                            (s['installation_id'] as String?) ?? 'Device';
                         return ListTile(
-                          leading: const HugeIcon(icon: HugeIcons.strokeRoundedSmartPhone01),
-                          title: Text(
-                            isCurrent ? 'This device' : 'Session #$id',
-                          ),
+                          leading: const HugeIcon(
+                              icon: HugeIcons.strokeRoundedSmartPhone01),
+                          title: Text(isCurrent ? 'This device' : 'Session #$id'),
                           subtitle: Text(installId),
                           trailing: isCurrent
                               ? const Chip(label: Text('Current'))
                               : TextButton(
-                                  onPressed: _busy
+                                  onPressed: state.isBusy
                                       ? null
-                                      : () async {
-                                          await ref
-                                              .read(apiServiceProvider)
-                                              .revokeAccountSession(id);
-                                          await _loadSummary();
-                                        },
+                                      : () => ref
+                                          .read(accountsProvider.notifier)
+                                          .revokeSession(id),
                                   child: const Text('Revoke'),
                                 ),
                         );
                       }),
                       ListTile(
-                        leading: const HugeIcon(icon: HugeIcons.strokeRoundedDownload01),
+                        leading: const HugeIcon(
+                            icon: HugeIcons.strokeRoundedDownload01),
                         title: const Text('Download My Data'),
-                        subtitle: const Text('Export account, profiles, graph & local messages'),
-                        onTap: _busy ? null : _downloadMyData,
+                        subtitle: const Text(
+                            'Export account, profiles, graph & local messages'),
+                        onTap: state.isBusy ? null : _downloadMyData,
                       ),
                       if (resetScheduledAt != null)
                         Container(
-                          margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                          margin: const EdgeInsets.symmetric(
+                              horizontal: 16, vertical: 6),
                           padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(
                             color: cs.errorContainer.withValues(alpha: 0.4),
@@ -831,7 +762,7 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
                                 ),
                               ),
                               TextButton(
-                                onPressed: _busy
+                                onPressed: state.isBusy
                                     ? null
                                     : () => _toggleAccountReset(true),
                                 child: const Text('Cancel Reset'),
@@ -849,12 +780,16 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
                             'Reset Account Data',
                             style: TextStyle(color: cs.error),
                           ),
-                          subtitle: const Text('15 day grace period before purge'),
-                          onTap: _busy ? null : () => _toggleAccountReset(false),
+                          subtitle:
+                              const Text('15 day grace period before purge'),
+                          onTap: state.isBusy
+                              ? null
+                              : () => _toggleAccountReset(false),
                         ),
                       if (deletionScheduledAt != null)
                         Container(
-                          margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                          margin: const EdgeInsets.symmetric(
+                              horizontal: 16, vertical: 6),
                           padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(
                             color: cs.errorContainer.withValues(alpha: 0.4),
@@ -868,7 +803,7 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
                                 ),
                               ),
                               TextButton(
-                                onPressed: _busy
+                                onPressed: state.isBusy
                                     ? null
                                     : () => _toggleAccountDeletion(true),
                                 child: const Text('Cancel Deletion'),
@@ -886,8 +821,11 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
                             'Delete Account',
                             style: TextStyle(color: cs.error),
                           ),
-                          subtitle: const Text('30 day grace period before permanent deletion'),
-                          onTap: _busy ? null : () => _toggleAccountDeletion(false),
+                          subtitle: const Text(
+                              '30 day grace period before permanent deletion'),
+                          onTap: state.isBusy
+                              ? null
+                              : () => _toggleAccountDeletion(false),
                         ),
                       const Divider(height: 32),
                       Padding(
@@ -896,17 +834,22 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
                           children: [
                             Expanded(
                               child: Text(
-                                'MANAGE PROFILES (${_profiles.length} of $quota)',
-                                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                                'MANAGE PROFILES (${state.profiles.length} of $quota)',
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .labelMedium
+                                    ?.copyWith(
                                       color: cs.primary,
                                       fontWeight: FontWeight.w700,
                                       letterSpacing: 0.8,
                                     ),
                               ),
                             ),
-                            if (_profiles.length < quota)
+                            if (state.profiles.length < quota)
                               FilledButton.tonalIcon(
-                                onPressed: _busy ? null : _createNewProfileDialog,
+                                onPressed: state.isBusy
+                                    ? null
+                                    : _createNewProfileDialog,
                                 icon: const Icon(Icons.add, size: 18),
                                 label: const Text('New Profile'),
                               ),
@@ -914,7 +857,7 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
                         ),
                       ),
                       const SizedBox(height: 8),
-                      ..._profiles.map((p) {
+                      ...state.profiles.map((p) {
                         final id = p['id'] as String;
                         final username = (p['username'] as String?) ?? 'user';
                         final avatarUrl = p['avatar_url'] as String?;
@@ -933,9 +876,7 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
 
                         return Card(
                           margin: const EdgeInsets.symmetric(
-                            horizontal: 16,
-                            vertical: 5,
-                          ),
+                              horizontal: 16, vertical: 5),
                           child: ListTile(
                             leading: CachedAvatar(
                               url: avatarUrl,
@@ -944,7 +885,8 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
                             ),
                             title: Text(
                               '@$username',
-                              style: const TextStyle(fontWeight: FontWeight.w700),
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w700),
                             ),
                             subtitle: Text(
                               statusParts.isEmpty
@@ -953,30 +895,17 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
                             ),
                             trailing: PopupMenuButton<String>(
                               onSelected: (action) async {
-                                final api = ref.read(apiServiceProvider);
+                                if (action == 'transfer') {
+                                  await _transferProfileDialog(id, username);
+                                  return;
+                                }
                                 try {
+                                  await ref
+                                      .read(accountsProvider.notifier)
+                                      .runProfileAction(id, action);
                                   if (action == 'switch') {
-                                    await ref
-                                        .read(authProvider.notifier)
-                                        .switchProfile(id);
                                     _showSnack('Switched to @$username');
-                                  } else if (action == 'mount') {
-                                    await api.mountProfileOnDevice(id);
-                                  } else if (action == 'unmount') {
-                                    await api.unmountProfileFromDevice(id);
-                                  } else if (action == 'deactivate') {
-                                    await api.deactivateProfile(id);
-                                  } else if (action == 'reactivate') {
-                                    await api.reactivateProfile(id);
-                                  } else if (action == 'transfer') {
-                                    await _transferProfileDialog(id, username);
-                                    return;
-                                  } else if (action == 'schedule_delete') {
-                                    await api.scheduleProfileDeletion(id);
-                                  } else if (action == 'cancel_delete') {
-                                    await api.cancelProfileDeletion(id);
                                   }
-                                  await _loadSummary();
                                 } catch (e) {
                                   _showSnack(e.toString(), isError: true);
                                 }
@@ -1027,48 +956,6 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
                     ],
                   ),
                 ),
-    );
-  }
-}
-
-class _AccountsSkeleton extends StatelessWidget {
-  const _AccountsSkeleton();
-
-  @override
-  Widget build(BuildContext context) {
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        const SkeletonBox(width: 90, height: 12),
-        const SizedBox(height: 12),
-        SkeletonBox(height: 52, borderRadius: BorderRadius.circular(10)),
-        const SizedBox(height: 12),
-        SkeletonBox(height: 52, borderRadius: BorderRadius.circular(10)),
-        const SizedBox(height: 12),
-        SkeletonBox(height: 52, borderRadius: BorderRadius.circular(10)),
-        const SizedBox(height: 24),
-        const SkeletonBox(width: 130, height: 12),
-        const SizedBox(height: 12),
-        for (var i = 0; i < 3; i++) ...[
-          const Row(
-            children: [
-              SkeletonCircle(size: 40),
-              SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SkeletonBox(width: 150, height: 13),
-                    SizedBox(height: 6),
-                    SkeletonBox(width: 210, height: 11),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-        ],
-      ],
     );
   }
 }

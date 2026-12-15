@@ -7,6 +7,7 @@ import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/services/cutout/cutout_model_manager.dart';
 import 'package:flexiyo/services/cutout/edge_sam_service.dart';
 import 'package:flexiyo/widgets/app_popup.dart';
+import 'package:flexiyo/widgets/common/flexiyo_top_bar.dart';
 import 'package:flexiyo/widgets/confirm_popup.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -31,19 +32,9 @@ class SettingsScreen extends ConsumerWidget {
         }
       },
       child: Scaffold(
-      appBar: AppBar(
-        title: const Text('Settings'),
-        leading: IconButton(
-          icon: const HugeIcon(icon: HugeIcons.strokeRoundedArrowLeft02),
-          onPressed: () {
-            if (context.canPop()) {
-              context.pop();
-            } else {
-              context.go(isAuthenticated ? '/chats' : '/login');
-            }
-          },
-          tooltip: 'Back',
-        ),
+      appBar: FlexiyoAppBar(
+        title: 'Settings',
+        fallbackRoute: isAuthenticated ? '/chats' : '/login',
       ),
       body: SafeArea(
         child: ListView(

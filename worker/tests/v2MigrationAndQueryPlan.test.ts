@@ -1,5 +1,5 @@
 import { env, runInDurableObject } from 'cloudflare:test';
-import type { D1Migration } from '@cloudflare/vitest-pool-workers/config';
+import type { D1Migration } from '@cloudflare/vitest-plugin';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { chatListQuery } from '../src/services/conversationList.js';
 import { db, resetDatabase, roomStub } from './support.js';

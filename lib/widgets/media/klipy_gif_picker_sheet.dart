@@ -11,7 +11,7 @@ import 'package:flexiyo/widgets/media/cutout_creator_sheet.dart';
 import 'package:flexiyo/widgets/media/klipy_ad_view.dart';
 import 'package:flexiyo/widgets/media/music_browser_view.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hugeicons/hugeicons.dart';
 
 sealed class KlipyPickerResult {
@@ -60,17 +60,17 @@ class KlipyMediaDrawer extends StatefulWidget {
   final KlipyService? service;
 
   @override
-  State<KlipyMediaDrawer> createState() => _KlipyMediaDrawerState();
+  KlipyMediaDrawerState createState() => KlipyMediaDrawerState();
 }
 
-class _KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
+class KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
   late final KlipyService _service = widget.service ?? KlipyService();
   final _searchController = TextEditingController();
   final _searchFocus = FocusNode();
   Timer? _debounce;
   late KlipyDrawerTab _tab = widget.initialTab;
   List<KlipyGridItem> _gifItems = const [];
-  List<KlipyGif> _stickerItems = const [];
+  List<KlipyGridItem> _stickerItems = const [];
   List<StickerCutoutRef> _ownCutouts = const [];
   List<RecentStickerItem> _recentStickers = const [];
   bool _loadingKlipy = true;
@@ -190,8 +190,13 @@ class _KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
           _loadingKlipy = false;
         });
       } else {
+        final bounds = _tileAdBounds();
         final results = await _service.fetchTrendingStickers(
           userId: widget.userId,
+          adMinWidth: bounds.minW,
+          adMaxWidth: bounds.maxW,
+          adMinHeight: bounds.minH,
+          adMaxHeight: bounds.maxH,
         );
         if (!mounted) return;
         setState(() {
@@ -244,9 +249,14 @@ class _KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
           _loadingKlipy = false;
         });
       } else {
+        final bounds = _tileAdBounds();
         final results = await _service.searchStickers(
           userId: widget.userId,
           query: query,
+          adMinWidth: bounds.minW,
+          adMaxWidth: bounds.maxW,
+          adMinHeight: bounds.minH,
+          adMaxHeight: bounds.maxH,
         );
         if (!mounted) return;
         setState(() {
@@ -318,6 +328,15 @@ class _KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
     widget.onExpandedChanged?.call(expanded);
   }
 
+  void collapseForBack() {
+    if (!_expandedFull) return;
+    _searchFocus.unfocus();
+    setState(() {
+      _setExpandedFull(false);
+      _dragOffset = 0;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -330,9 +349,8 @@ class _KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
     final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
 
     return AnimatedContainer(
-      duration: _dragOffset == 0
-          ? const Duration(milliseconds: 200)
-          : Duration.zero,
+      duration:
+          _dragOffset == 0 ? const Duration(milliseconds: 200) : Duration.zero,
       curve: Curves.easeOutCubic,
       height: effectiveHeight,
       padding: EdgeInsets.only(bottom: _expandedFull ? keyboardInset : 0),
@@ -364,8 +382,7 @@ class _KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
               setState(() => _dragOffset = 0);
             }
           } else {
-            if (_dragOffset < -(fullHeight - halfHeight) * 0.25 ||
-                vel < -320) {
+            if (_dragOffset < -(fullHeight - halfHeight) * 0.25 || vel < -320) {
               setState(() {
                 _setExpandedFull(true);
                 _dragOffset = 0;
@@ -428,46 +445,46 @@ class _KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
                     ),
                 ],
               ),
-            Expanded(
-              child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 220),
-                switchInCurve: Curves.easeOutCubic,
-                switchOutCurve: Curves.easeInCubic,
-                child: _inMusicView
-                    ? MusicBrowserView(
-                        key: const ValueKey('music_browser'),
-                        onSearchFocus: () {
-                          if (!_expandedFull && mounted) {
-                            setState(() {
-                              _setExpandedFull(true);
-                              _dragOffset = 0;
-                            });
-                          }
-                        },
-                        onBack: () {
-                          MusicPlaybackController.instance.stop();
-                          setState(() => _inMusicView = false);
-                        },
-                        onSend: (track) => _emitPicked(
-                          KlipyPickerMusicResult(track: track),
-                        ),
-                      )
-                    : Column(
-                        key: const ValueKey('klipy_browser'),
-                        children: [
-                          Expanded(
-                            child: _tab == KlipyDrawerTab.gifs
-                                ? _buildGifGrid(cs)
-                                : _buildStickersContent(cs, isDark),
+              Expanded(
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 220),
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeInCubic,
+                  child: _inMusicView
+                      ? MusicBrowserView(
+                          key: const ValueKey('music_browser'),
+                          onSearchFocus: () {
+                            if (!_expandedFull && mounted) {
+                              setState(() {
+                                _setExpandedFull(true);
+                                _dragOffset = 0;
+                              });
+                            }
+                          },
+                          onBack: () {
+                            MusicPlaybackController.instance.stop();
+                            setState(() => _inMusicView = false);
+                          },
+                          onSend: (track) => _emitPicked(
+                            KlipyPickerMusicResult(track: track),
                           ),
-                          _buildBottomModeBar(cs, isDark),
-                        ],
-                      ),
+                        )
+                      : Column(
+                          key: const ValueKey('klipy_browser'),
+                          children: [
+                            Expanded(
+                              child: _tab == KlipyDrawerTab.gifs
+                                  ? _buildGifGrid(cs)
+                                  : _buildStickersContent(cs, isDark),
+                            ),
+                            _buildBottomModeBar(cs, isDark),
+                          ],
+                        ),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
-      ),
       ),
     );
   }
@@ -614,38 +631,80 @@ class _KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
             child: Center(child: Text('No stickers found')),
           )
         else
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-            sliver: SliverGrid(
-              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: 3,
-                mainAxisSpacing: 10,
-                crossAxisSpacing: 10,
-                childAspectRatio: 1.0,
-              ),
-              delegate: SliverChildBuilderDelegate(
-                (context, index) {
-                  final sticker = _stickerItems[index];
-                  return _StickerGridTile(
-                    onTap: () => _pickKlipySticker(sticker),
-                    child: Image.network(
-                      sticker.previewUrl,
-                      fit: BoxFit.contain,
-                      loadingBuilder: (ctx, child, prog) => prog == null
-                          ? child
-                          : SkeletonBox(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                      errorBuilder: (_, __, ___) =>
-                          const Icon(Icons.broken_image),
-                    ),
-                  );
-                },
-                childCount: _stickerItems.length,
-              ),
+          ..._buildKlipyStickerSlivers(),
+      ],
+    );
+  }
+
+  List<Widget> _buildKlipyStickerSlivers() {
+    final slivers = <Widget>[];
+    final stickerBatch = <KlipyGif>[];
+
+    void flushStickerBatch() {
+      if (stickerBatch.isEmpty) return;
+      final batch = List<KlipyGif>.from(stickerBatch);
+      stickerBatch.clear();
+      slivers.add(
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+          sliver: SliverGrid(
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 3,
+              mainAxisSpacing: 10,
+              crossAxisSpacing: 10,
+              childAspectRatio: 1.0,
+            ),
+            delegate: SliverChildBuilderDelegate(
+              (context, index) {
+                final sticker = batch[index];
+                return _StickerGridTile(
+                  onTap: () => _pickKlipySticker(sticker),
+                  child: Image.network(
+                    sticker.previewUrl,
+                    fit: BoxFit.contain,
+                    loadingBuilder: (ctx, child, prog) => prog == null
+                        ? child
+                        : SkeletonBox(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                    errorBuilder: (_, __, ___) =>
+                        const Icon(Icons.broken_image),
+                  ),
+                );
+              },
+              childCount: batch.length,
             ),
           ),
-      ],
+        ),
+      );
+    }
+
+    for (final item in _stickerItems) {
+      if (item is KlipyAd) {
+        flushStickerBatch();
+        slivers.add(_buildKlipyAdSliver(item));
+      } else if (item is KlipyGif) {
+        stickerBatch.add(item);
+      }
+    }
+    flushStickerBatch();
+    return slivers;
+  }
+
+  SliverToBoxAdapter _buildKlipyAdSliver(KlipyAd ad) {
+    final adHeight = (ad.height ?? 120).clamp(60.0, 250.0);
+    return SliverToBoxAdapter(
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: SizedBox(
+            height: adHeight,
+            width: double.infinity,
+            child: KlipyAdView(ad: ad),
+          ),
+        ),
+      ),
     );
   }
 
@@ -770,22 +829,7 @@ class _KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
     for (final item in _gifItems) {
       if (item is KlipyAd) {
         flushGifBatch();
-        final adH = (item.height ?? 120).clamp(60.0, 250.0);
-        slivers.add(
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: SizedBox(
-                  height: adH,
-                  width: double.infinity,
-                  child: KlipyAdView(ad: item),
-                ),
-              ),
-            ),
-          ),
-        );
+        slivers.add(_buildKlipyAdSliver(item));
       } else if (item is KlipyGif) {
         gifBatch.add(item);
       }

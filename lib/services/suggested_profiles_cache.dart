@@ -137,8 +137,7 @@ class SuggestedProfilesCache {
   ) async {
     if (ownerProfileId.isEmpty || followedProfileId.isEmpty) return;
     final existing = await getCached(ownerProfileId);
-    final filtered =
-        existing.where((p) => p.id != followedProfileId).toList();
+    final filtered = existing.where((p) => p.id != followedProfileId).toList();
     if (filtered.length != existing.length) {
       await _save(ownerProfileId, filtered);
     }

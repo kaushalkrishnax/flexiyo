@@ -78,14 +78,14 @@ class LinkMessageRef {
       );
 
   String toMessagePayload() => '$messagePrefix${jsonEncode({
-        'text': text,
-        'url': url,
-        'domain': domain,
-        if (title != null) 'title': title,
-        if (description != null) 'description': description,
-        if (imageUrl != null) 'imageUrl': imageUrl,
-        if (faviconUrl != null) 'faviconUrl': faviconUrl,
-      })}';
+            'text': text,
+            'url': url,
+            'domain': domain,
+            if (title != null) 'title': title,
+            if (description != null) 'description': description,
+            if (imageUrl != null) 'imageUrl': imageUrl,
+            if (faviconUrl != null) 'faviconUrl': faviconUrl,
+          })}';
 
   static LinkMessageRef? tryParsePayload(String? raw) {
     if (raw == null) return null;
@@ -184,7 +184,8 @@ class LinkPreviewService {
   Future<void> _saveToDisk(String normalized, LinkMetadata meta) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('$_prefsPrefix$normalized', jsonEncode(meta.toJson()));
+      await prefs.setString(
+          '$_prefsPrefix$normalized', jsonEncode(meta.toJson()));
     } catch (_) {}
   }
 
@@ -242,8 +243,8 @@ class LinkPreviewService {
       final description = _extractMeta(html, 'og:description') ??
           _extractMeta(html, 'twitter:description') ??
           _extractMeta(html, 'description');
-      final rawImage = _extractMeta(html, 'og:image') ??
-          _extractMeta(html, 'twitter:image');
+      final rawImage =
+          _extractMeta(html, 'og:image') ?? _extractMeta(html, 'twitter:image');
       final imageUrl = _resolveRelative(uri, rawImage);
       final rawIcon = _extractFavicon(html);
       final faviconUrl = _resolveRelative(uri, rawIcon) ?? fallbackFavicon;

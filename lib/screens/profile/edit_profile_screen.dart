@@ -9,7 +9,7 @@ import 'package:flexiyo/widgets/app_popup.dart';
 import 'package:flexiyo/widgets/media/cached_network_image.dart';
 import 'package:flexiyo/widgets/profile/banner_network_painter.dart';
 import 'package:flexiyo/widgets/profile/image_cropper_dialog.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 

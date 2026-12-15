@@ -11,7 +11,7 @@ import 'package:flexiyo/widgets/confirm_popup.dart';
 import 'package:flexiyo/widgets/media/media_gallery_sheet.dart';
 import 'package:flexiyo/widgets/media/media_image_bubble.dart';
 import 'package:flutter/foundation.dart' show compute;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:image/image.dart' as img;
@@ -278,9 +278,7 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
       : HugeIcons.strokeRoundedFlash;
 
   Future<void> _cycleFlash() async {
-    final next = _flashMode == FlashMode.off
-        ? FlashMode.always
-        : FlashMode.off;
+    final next = _flashMode == FlashMode.off ? FlashMode.always : FlashMode.off;
     setState(() => _flashMode = next);
     if (!_isFrontCamera) {
       try {
@@ -401,10 +399,7 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
 
   String get _otherUsername {
     return widget.otherUsername ??
-        ref
-            .read(chatProvider(widget.chatId))
-            .chat
-            ?.otherUsername ??
+        ref.read(chatProvider(widget.chatId)).chat?.otherUsername ??
         '';
   }
 

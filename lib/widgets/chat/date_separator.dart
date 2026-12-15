@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:intl/intl.dart';
 
 // A centered date chip divider shown between messages from different calendar days. Displays 'Today', 'Yesterday', or a formatted date string.

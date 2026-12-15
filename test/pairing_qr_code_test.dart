@@ -75,8 +75,8 @@ void main() {
         initiatorEphemeralPublic: publicKey,
         pairingSecret: secret,
         expiresAt: DateTime.now()
-            .subtract(const Duration(seconds: 1))
-            .millisecondsSinceEpoch ~/
+                .subtract(const Duration(seconds: 1))
+                .millisecondsSinceEpoch ~/
             1000,
       );
 

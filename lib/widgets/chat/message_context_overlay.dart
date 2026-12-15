@@ -4,7 +4,7 @@ import 'package:flexiyo/core/emoji_reactions.dart';
 import 'package:flexiyo/models/message.dart';
 import 'package:flexiyo/widgets/context_menu.dart';
 import 'package:flexiyo/widgets/chat/emoji_reactions_drawer.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:intl/intl.dart';
 
@@ -190,14 +190,12 @@ class _MessageOverlayBody extends StatelessWidget {
 
     final minX = bounds.left + margin;
     final maxMenuX = math.max(minX, bounds.right - menuWidth - margin);
-    final double menuLeft = isMine
-        ? maxMenuX
-        : math.max(minX, math.min(bubbleRect.left, maxMenuX));
+    final double menuLeft =
+        isMine ? maxMenuX : math.max(minX, math.min(bubbleRect.left, maxMenuX));
 
     final maxPillX = math.max(minX, bounds.right - pillWidth - margin);
-    final double pillLeft = isMine
-        ? maxPillX
-        : math.max(minX, math.min(bubbleRect.left, maxPillX));
+    final double pillLeft =
+        isMine ? maxPillX : math.max(minX, math.min(bubbleRect.left, maxPillX));
 
     final minMenuTop = bounds.top + margin + pillHeight + pillGap;
     final maxBottom = bounds.bottom - margin;
@@ -447,9 +445,7 @@ class _MenuRow extends StatelessWidget {
       onTap: () => Navigator.of(context).pop(_OverlayResult(menuId: item.id)),
       splashFactory: NoSplash.splashFactory,
       overlayColor: WidgetStatePropertyAll(
-        item.destructive
-            ? errorColor.withValues(alpha: 0.14)
-            : pressedOverlay,
+        item.destructive ? errorColor.withValues(alpha: 0.14) : pressedOverlay,
       ),
       child: row,
     );

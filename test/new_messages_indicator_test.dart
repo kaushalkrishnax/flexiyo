@@ -1,6 +1,6 @@
 import 'package:flexiyo/widgets/chat/avatar.dart';
 import 'package:flexiyo/widgets/chat/new_messages_indicator.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Future<void> _pump(
@@ -32,13 +32,15 @@ void main() {
     expect(find.text('1'), findsNothing);
     expect(
       find.byWidgetPredicate(
-        (widget) => widget is PhysicalShape && widget.clipper is NewMessagesDropClipper,
+        (widget) =>
+            widget is PhysicalShape && widget.clipper is NewMessagesDropClipper,
       ),
       findsOneWidget,
     );
   });
 
-  testWidgets('shows a count badge for multiple unseen messages', (tester) async {
+  testWidgets('shows a count badge for multiple unseen messages',
+      (tester) async {
     await _pump(tester, count: 4, onTap: () {});
 
     expect(find.text('4'), findsOneWidget);

@@ -1,6 +1,6 @@
 import 'package:flexiyo/providers/update_provider.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 // On Android it offers an in app APK install; on iOS (and as a fallback) the primary action opens the release page in the browser.

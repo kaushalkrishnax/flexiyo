@@ -1,5 +1,5 @@
 import 'package:flexiyo/widgets/chat/avatar.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 // Centered drop shaped jump to latest control shown while the reader is scrolled away from the newest message.
 class NewMessagesIndicator extends StatelessWidget {

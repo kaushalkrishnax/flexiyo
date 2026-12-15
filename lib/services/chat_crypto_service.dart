@@ -177,8 +177,8 @@ class ChatCryptoService {
     if (currentEpoch > 0 && !rotationRequired) {
       try {
         final cached = await _readKey(myUserId, chatId, currentEpoch);
-        final key = cached ??
-            await _fetchAndUnwrapKey(myUserId, chatId, currentEpoch);
+        final key =
+            cached ?? await _fetchAndUnwrapKey(myUserId, chatId, currentEpoch);
         return (key: key, epoch: currentEpoch);
       } on StateError {
         // Current device lacks an envelope for currentEpoch (e.g. fresh login or reinstall); rotate to currentEpoch + 1 below.
@@ -230,8 +230,8 @@ class ChatCryptoService {
       final rotationRequired = state['keyRotationRequired'] == true;
       if (latestEpoch > 0 && !rotationRequired) {
         final cached = await _readKey(myUserId, chatId, latestEpoch);
-        final key = cached ??
-            await _fetchAndUnwrapKey(myUserId, chatId, latestEpoch);
+        final key =
+            cached ?? await _fetchAndUnwrapKey(myUserId, chatId, latestEpoch);
         return (key: key, epoch: latestEpoch);
       }
       rethrow;
@@ -415,11 +415,11 @@ class ChatCryptoService {
     final response = await _keys.getEnvelopes(chatId, epoch: epoch);
     final envelopes = (response['envelopes'] as List<dynamic>?) ?? const [];
     final envelope = envelopes.cast<Map<String, dynamic>>().firstWhere(
-      (item) => (item['epoch'] as num?)?.toInt() == epoch,
-      orElse: () => throw StateError(
-        'Chat key for epoch $epoch has not been provisioned to this device',
-      ),
-    );
+          (item) => (item['epoch'] as num?)?.toInt() == epoch,
+          orElse: () => throw StateError(
+            'Chat key for epoch $epoch has not been provisioned to this device',
+          ),
+        );
     final key = await _unwrapChatKey(
       userId: userId,
       chatId: chatId,

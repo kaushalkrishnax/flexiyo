@@ -4,7 +4,7 @@ import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/providers/chat_crypto_provider.dart';
 import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/widgets/confirm_popup.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons/hugeicons.dart';
@@ -94,8 +94,7 @@ class _LinkedDevicesScreenState extends ConsumerState<LinkedDevicesScreen> {
     final confirmed = await ConfirmPopup.show(
       context,
       title: 'Revoke device?',
-      message:
-          'The device is signed out immediately. Every chat rotates '
+      message: 'The device is signed out immediately. Every chat rotates '
           'to a new key that the revoked device cannot read.',
       confirmLabel: 'Revoke',
       cancelLabel: 'Cancel',
@@ -130,7 +129,8 @@ class _LinkedDevicesScreenState extends ConsumerState<LinkedDevicesScreen> {
         title: const Text('Linked devices'),
         leading: IconButton(
           icon: const HugeIcon(icon: HugeIcons.strokeRoundedArrowLeft02),
-          onPressed: () => context.canPop() ? context.pop() : context.go('/settings'),
+          onPressed: () =>
+              context.canPop() ? context.pop() : context.go('/settings'),
           tooltip: 'Back',
         ),
       ),
@@ -330,7 +330,8 @@ class _ErrorPanel extends StatelessWidget {
           const SizedBox(height: 12),
           TextButton.icon(
             onPressed: onRetry,
-            icon: const HugeIcon(icon: HugeIcons.strokeRoundedRefresh, size: 18),
+            icon:
+                const HugeIcon(icon: HugeIcons.strokeRoundedRefresh, size: 18),
             label: const Text('Try again'),
           ),
         ],

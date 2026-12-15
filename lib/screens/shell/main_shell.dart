@@ -5,7 +5,7 @@ import 'package:flexiyo/screens/chats/responsive_chats_shell.dart';
 import 'package:flexiyo/screens/profile/profile_screen.dart';
 import 'package:flexiyo/screens/search/search_screen.dart';
 import 'package:flexiyo/widgets/navigation/flexiyo_bottom_nav_bar.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -73,7 +73,8 @@ class _MainShellState extends ConsumerState<MainShell> {
   Widget build(BuildContext context) {
     final activeProfile = ref.watch(authProvider).activeProfile;
     final chats = ref.watch(chatsProvider).chats;
-    final unreadCount = chats.fold<int>(0, (sum, c) => sum + (c.unreadCount > 0 ? 1 : 0));
+    final unreadCount =
+        chats.fold<int>(0, (sum, c) => sum + (c.unreadCount > 0 ? 1 : 0));
 
     final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     final showBottomBar = !keyboardOpen &&

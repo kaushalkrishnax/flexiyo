@@ -8,7 +8,7 @@ import 'package:flexiyo/widgets/auth/auth_background.dart';
 import 'package:flexiyo/widgets/auth/auth_text_field.dart';
 import 'package:flexiyo/widgets/auth/email_verification_form.dart';
 import 'package:flexiyo/widgets/google_sign_in/google_sign_in_button.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons/hugeicons.dart';

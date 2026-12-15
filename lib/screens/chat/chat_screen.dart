@@ -34,7 +34,7 @@ import 'package:flexiyo/widgets/media/voice_recorder_bar.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -64,6 +64,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   final _composerFocus = FocusNode();
   final _scrollController = ScrollController();
   final GlobalKey _messagesAreaKey = GlobalKey();
+  final GlobalKey<KlipyMediaDrawerState> _mediaDrawerKey =
+      GlobalKey<KlipyMediaDrawerState>();
   bool _atBottom = true;
   bool _recordingVoice = false;
   bool _showMediaDrawer = false;
@@ -235,8 +237,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
 
     if (_swipe.value >= _swipeReplyThreshold) {
       Message? target;
-      final messages =
-          ref.read(chatProvider(widget.chatId)).messages;
+      final messages = ref.read(chatProvider(widget.chatId)).messages;
       for (final message in messages) {
         if (message.id == id) {
           target = message;
@@ -245,9 +246,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       }
       if (target != null) {
         HapticFeedback.mediumImpact();
-        ref
-            .read(chatProvider(widget.chatId).notifier)
-            .setReplyTo(target);
+        ref.read(chatProvider(widget.chatId).notifier).setReplyTo(target);
         _focusComposer();
       }
     }
@@ -339,7 +338,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       if (exists) {
         // Parent is loaded offscreen above; scroll upward toward it until built.
         if (pos.pixels <= pos.minScrollExtent + 1) break;
-        final next = (pos.pixels - 380).clamp(pos.minScrollExtent, pos.maxScrollExtent);
+        final next =
+            (pos.pixels - 380).clamp(pos.minScrollExtent, pos.maxScrollExtent);
         await _scrollController.animateTo(
           next,
           duration: const Duration(milliseconds: 140),
@@ -440,9 +440,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
 
     _loadingOlderFromTop = true;
     try {
-      await ref
-          .read(chatProvider(widget.chatId).notifier)
-          .loadOlderMessages();
+      await ref.read(chatProvider(widget.chatId).notifier).loadOlderMessages();
     } finally {
       _loadingOlderFromTop = false;
     }
@@ -462,7 +460,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     }
 
     final firstTarget = _scrollController.position.maxScrollExtent;
-    if (animate && (_scrollController.position.pixels - firstTarget).abs() > 1) {
+    if (animate &&
+        (_scrollController.position.pixels - firstTarget).abs() > 1) {
       await _scrollController.animateTo(
         firstTarget,
         duration: const Duration(milliseconds: 280),
@@ -575,9 +574,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
           query: query,
           isSticker: gif.isSticker,
         ));
-        await ref
-            .read(chatProvider(widget.chatId).notifier)
-            .sendMessage(
+        await ref.read(chatProvider(widget.chatId).notifier).sendMessage(
               gif.toMessagePayload(),
               declaredType: 'gif',
             );
@@ -595,9 +592,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
             LocalStickerStore.instance.recordCutoutRecent(uploaded.ref.id),
           );
           if (!mounted) return;
-          await ref
-              .read(chatProvider(widget.chatId).notifier)
-              .sendMessage(
+          await ref.read(chatProvider(widget.chatId).notifier).sendMessage(
                 uploaded.ref.toMessagePayload(),
                 declaredType: 'sticker',
               );
@@ -613,9 +608,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       case KlipyPickerCutoutRefResult(:final cutout):
         if (!_inFlightStickerIds.add(cutout.id)) return;
         try {
-          await ref
-              .read(chatProvider(widget.chatId).notifier)
-              .sendMessage(
+          await ref.read(chatProvider(widget.chatId).notifier).sendMessage(
                 cutout.toMessagePayload(),
                 declaredType: 'sticker',
               );
@@ -624,9 +617,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
           _inFlightStickerIds.remove(cutout.id);
         }
       case KlipyPickerMusicResult(:final track):
-        await ref
-            .read(chatProvider(widget.chatId).notifier)
-            .sendMessage(
+        await ref.read(chatProvider(widget.chatId).notifier).sendMessage(
               track.toMessagePayload(),
               declaredType: 'music',
             );
@@ -649,8 +640,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
 
   Future<void> _openCamera() async {
     if (!_requireVerifiedEmail('media')) return;
-    final conv =
-        ref.read(chatProvider(widget.chatId)).chat;
+    final conv = ref.read(chatProvider(widget.chatId)).chat;
     // Web uses file input capture to avoid repeated camera permission prompts.
     if (kIsWeb) {
       final bytes = await pickImageBytes(fromCamera: true);
@@ -687,8 +677,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       return;
     }
 
-    final conv =
-        ref.read(chatProvider(widget.chatId)).chat;
+    final conv = ref.read(chatProvider(widget.chatId)).chat;
     await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => CameraScreen(
@@ -753,9 +742,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   }
 
   void _onUserTyping() {
-    ref
-        .read(chatProvider(widget.chatId).notifier)
-        .onUserTyping();
+    ref.read(chatProvider(widget.chatId).notifier).onUserTyping();
   }
 
   void _showContextMenu(
@@ -765,8 +752,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   ) {
     final myProfileId = ref.read(authProvider).activeProfileId ?? '';
     final isMine = message.senderId == myProfileId;
-    final notifier =
-        ref.read(chatProvider(widget.chatId).notifier);
+    final notifier = ref.read(chatProvider(widget.chatId).notifier);
     final areaBounds =
         flexiyoContextMenuBoundsOf(_messagesAreaKey.currentContext) ??
             (Offset.zero & MediaQuery.sizeOf(context));
@@ -861,8 +847,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       },
     );
 
-    final chatState =
-        ref.watch(chatProvider(widget.chatId));
+    final chatState = ref.watch(chatProvider(widget.chatId));
     final authState = ref.watch(authProvider);
     final myProfileId = authState.activeProfileId ?? '';
     final colorScheme = Theme.of(context).colorScheme;
@@ -923,8 +908,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     final olderCount = safeAnchor;
     final newerCount = messages.length - safeAnchor;
 
-    final showFirstMessagePrompt =
-        messages.isEmpty &&
+    final showFirstMessagePrompt = messages.isEmpty &&
         !chatState.isLoading &&
         conv != null &&
         widget.browseMode == null &&
@@ -933,7 +917,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
         !chatState.isSelectionMode &&
         !_recordingVoice;
 
-    
     final replyTo = chatState.replyTo;
     final replyToTitle = replyTo == null
         ? null
@@ -946,6 +929,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       BackDismissRegistry.instance.register(this, () {
         if (!mounted) return;
         if (_showMediaDrawer) {
+          if (_mediaDrawerExpanded) {
+            _mediaDrawerKey.currentState?.collapseForBack();
+            FocusManager.instance.primaryFocus?.unfocus();
+            return;
+          }
           if (MediaQuery.viewInsetsOf(context).bottom > 0) {
             FocusManager.instance.primaryFocus?.unfocus();
             return;
@@ -964,570 +952,629 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     return Stack(
       children: [
         Scaffold(
-      resizeToAvoidBottomInset: !_showMediaDrawer,
-      backgroundColor: colorScheme.surface,
-      appBar: _buildAppBar(context, chatState, colorScheme),
-      body: SafeArea(
-        child: Column(
-          children: [
-            Expanded(
-              key: _messagesAreaKey,
-              child: Stack(
-                children: [
-                  if (chatState.isLoading && messages.isEmpty)
-                    const Center(
-                      child: FlexiyoSpinner(size: 28),
-                    )
-                  else if (chatState.error != null && messages.isEmpty)
-                    Center(
-                      child: Padding(
-                        padding: const EdgeInsets.all(24),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              chatState.error!,
-                              textAlign: TextAlign.center,
-                              style: TextStyle(color: colorScheme.onSurfaceVariant),
-                            ),
-                            const SizedBox(height: 12),
-                            FilledButton.tonal(
-                              onPressed: _initChat,
-                              child: const Text('Retry'),
-                            ),
-                          ],
-                        ),
-                      ),
-                    )
-                  else if (showFirstMessagePrompt)
-                    Positioned(
-                      top: 20,
-                      left: 0,
-                      right: 0,
-                      child: Center(
-                        child: ChatFirstMessageState(
-                          otherUsername: conv.otherUsername,
-                        ),
-                      ),
-                    ),
-                  GestureDetector(
-                    onTap: () {
-                      if (chatState.isSelectionMode) {
-                        ref
-                            .read(chatProvider(widget.chatId)
-                                .notifier)
-                            .exitSelectionMode();
-                      }
-                    },
-                    // Horizontal drag reveals message timestamps in the right lane.
-                    onHorizontalDragStart: _onTimesDragStart,
-                    onHorizontalDragUpdate: _onTimesDragUpdate,
-                    onHorizontalDragEnd: (_) => _springBackTimes(),
-                    onHorizontalDragCancel: _springBackTimes,
-                    child: Listener(
-                      onPointerDown: (_) => _cancelReplyAutoScroll(),
-                      child: NotificationListener<UserScrollNotification>(
-                        onNotification: (n) {
-                          if (n.direction != ScrollDirection.idle) {
-                            _userScrolled = true;
-                            _stickToBottomOnKeyboard = false;
-                            _scrollLatestSeq++;
-                            _cancelReplyAutoScroll();
-                          }
-                          return false;
-                        },
-                        child: NotificationListener<ScrollMetricsNotification>(
-                          onNotification: _onScrollMetricsChanged,
-                          child: Opacity(
-                            opacity: (_initialScrollDone || messages.isEmpty)
-                                ? 1.0
-                                : 0.0,
-                            child: Builder(
-                              builder: (context) {
-                                Widget buildMessageAt(int msgIndex) {
-
-                        final message = messages[msgIndex];
-                        final isMine = message.senderId == myProfileId;
-
-                        final prev =
-                            msgIndex > 0 ? messages[msgIndex - 1] : null;
-                        final next = msgIndex < messages.length - 1
-                            ? messages[msgIndex + 1]
-                            : null;
-
-                        final sameAsPrev = prev?.senderId == message.senderId &&
-                            message.createdAt
-                                    .difference(prev!.createdAt)
-                                    .inMinutes <
-                                3;
-                        final sameAsNext = next?.senderId == message.senderId &&
-                            next!.createdAt
-                                    .difference(message.createdAt)
-                                    .inMinutes <
-                                3;
-
-                        final isPlainText = _isPlainTextMessage(message);
-                        final prevIsPlainText =
-                            prev != null && _isPlainTextMessage(prev);
-                        final nextIsPlainText =
-                            next != null && _isPlainTextMessage(next);
-
-                        final consecutiveTextPrev =
-                            sameAsPrev && isPlainText && prevIsPlainText;
-                        final consecutiveTextNext =
-                            sameAsNext && isPlainText && nextIsPlainText;
-
-                        final isFirst = !consecutiveTextPrev;
-                        final isLast = !consecutiveTextNext;
-                        final isLatestMessage = msgIndex == messages.length - 1;
-                        final showAvatar = !isMine && !sameAsNext;
-
-                        final topGap = consecutiveTextPrev
-                            ? 1.0
-                            : (sameAsPrev ? 2.0 : 5.0);
-                        final bottomGap = consecutiveTextNext
-                            ? 1.0
-                            : (sameAsNext ? 2.0 : 5.0);
-
-                        final showSeparator = prev == null ||
-                            !_isSameDay(prev.createdAt, message.createdAt);
-
-                        Message? replyToMsg;
-                        if (message.replyToId != null) {
-                          try {
-                            replyToMsg = messages.firstWhere(
-                              (m) => m.id == message.replyToId,
-                            );
-                          } catch (_) {}
-                        }
-
-                        final isSelected = chatState.selectedMessageIds
-                            .contains(message.id);
-
-                        final swipeEnabled = !chatState.isSelectionMode;
-                        final keepAlive = message.isSpecialMessage ||
-                            (message.decryptedText != null &&
-                                LinkPreviewService.extractLinks(
-                                        message.decryptedText!)
-                                    .isNotEmpty);
-
-                        return ChatKeepAliveSlot(
-                          keepAlive: keepAlive,
-                          child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            if (showSeparator)
-                              DateSeparator(date: message.createdAt),
-                            // Swipe inward to arm reply; hold and drag left to peek timestamps.
-                            GestureDetector(
-                              behavior: chatState.isSelectionMode
-                                  ? HitTestBehavior.opaque
-                                  : HitTestBehavior.deferToChild,
-                              onHorizontalDragStart: swipeEnabled
-                                  ? (_) => _onMessageSwipeStart(message.id)
-                                  : null,
-                              onHorizontalDragUpdate: swipeEnabled
-                                  ? (details) => _onMessageSwipeUpdate(
-                                        details,
-                                        message.id,
-                                        isMine,
-                                      )
-                                  : null,
-                              onHorizontalDragEnd: swipeEnabled
-                                  ? (_) => _onMessageSwipeEnd(message.id)
-                                  : null,
-                              onHorizontalDragCancel: swipeEnabled
-                                  ? () => _onMessageSwipeEnd(message.id)
-                                  : null,
-                              onLongPressStart: (details) {
-                                if (chatState.isSelectionMode) {
-                                  ref
-                                      .read(chatProvider(
-                                              widget.chatId)
-                                          .notifier)
-                                      .toggleSelection(message.id);
-                                } else {
-                                  _showContextMenu(
-                                    context,
-                                    message,
-                                    details.globalPosition,
-                                  );
-                                }
-                              },
-                              child: AnimatedBuilder(
-                                animation: _swipe,
-                                child: MessageBubble(
-                                  key: _messageKeys.putIfAbsent(
-                                    message.id,
-                                    () => GlobalKey(),
-                                  ),
-                                  message: message,
-                                  isMine: isMine,
-                                  isFirst: isFirst,
-                                  isLast: isLast,
-                                  isLatestMessage: isLatestMessage,
-                                  topPad: topGap,
-                                  bottomPad: bottomGap,
-                                  showAvatar: showAvatar,
-                                  otherUsername: conv?.otherUsername ?? '',
-                                  isSelected: isSelected,
-                                  onAvatarTap: (!isMine && conv != null)
-                                      ? () => context
-                                          .push('/${conv.otherUsername}')
-                                      : null,
-                                  replyToMessage: replyToMsg,
-                                  onReplyTap: message.replyToId != null
-                                      ? () => unawaited(
-                                          _scrollToParentReply(message.replyToId!))
-                                      : null,
-                                  onReactionTap: message.reactionMap.isNotEmpty
-                                      ? () {
-                                          final currentReaction =
-                                              message.reactionMap[myProfileId];
-                                          ReactionsDetailSheet.show(
-                                            context,
-                                            reactionMap: message.reactionMap,
-                                            otherProfileId:
-                                                conv?.otherProfileId ?? '',
-                                            otherUsername:
-                                                conv?.otherUsername ?? '',
-                                            onRemoveOwnReaction: () {
-                                              if (currentReaction != null) {
-                                                ref
-                                                    .read(chatProvider(
-                                                            widget
-                                                                .chatId)
-                                                        .notifier)
-                                                    .reactToMessage(
-                                                      message.id,
-                                                      currentReaction,
-                                                    );
-                                              }
-                                            },
-                                          );
-                                        }
-                                      : null,
-                                  swipeAnimation: swipeEnabled ? _swipe : null,
-                                  swiping: _swipingId == message.id,
-                                  timesReveal: _timesReveal,
-                                  onTap: chatState.isSelectionMode
-                                      ? () => ref
-                                          .read(chatProvider(
-                                                  widget.chatId)
-                                              .notifier)
-                                          .toggleSelection(message.id)
-                                      : (message.status ==
-                                                  MessageStatus.failed &&
-                                              isMine
-                                          ? () => ref
-                                              .read(chatProvider(
-                                                      widget.chatId)
-                                                  .notifier)
-                                              .retryFailedMessage(message.id)
-                                          : null),
+          resizeToAvoidBottomInset: !_showMediaDrawer,
+          backgroundColor: colorScheme.surface,
+          appBar: _buildAppBar(context, chatState, colorScheme),
+          body: SafeArea(
+            child: Column(
+              children: [
+                Expanded(
+                  key: _messagesAreaKey,
+                  child: Stack(
+                    children: [
+                      if (chatState.isLoading && messages.isEmpty)
+                        const Center(
+                          child: FlexiyoSpinner(size: 28),
+                        )
+                      else if (chatState.error != null && messages.isEmpty)
+                        Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  chatState.error!,
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                      color: colorScheme.onSurfaceVariant),
                                 ),
-                                builder: (context, child) {
-                                  final t = _swipingId == message.id
-                                      ? _swipe.value
-                                      : 0.0;
-                                  return Stack(
-                                    clipBehavior: Clip.none,
-                                    children: [
-                                      // Reply affordance fades in behind the swiped bubble.
-                                      Positioned.fill(
-                                        child: IgnorePointer(
-                                          child: Align(
-                                            alignment: isMine
-                                                ? Alignment.centerRight
-                                                : Alignment.centerLeft,
-                                            child: Opacity(
-                                              opacity: t,
-                                              child: Padding(
-                                                padding: EdgeInsets.only(
-                                                  left: isMine ? 0 : 44,
-                                                  right: isMine ? 12 : 0,
+                                const SizedBox(height: 12),
+                                FilledButton.tonal(
+                                  onPressed: _initChat,
+                                  child: const Text('Retry'),
+                                ),
+                              ],
+                            ),
+                          ),
+                        )
+                      else if (showFirstMessagePrompt)
+                        Positioned(
+                          top: 20,
+                          left: 0,
+                          right: 0,
+                          child: Center(
+                            child: ChatFirstMessageState(
+                              otherUsername: conv.otherUsername,
+                            ),
+                          ),
+                        ),
+                      GestureDetector(
+                        onTap: () {
+                          if (chatState.isSelectionMode) {
+                            ref
+                                .read(chatProvider(widget.chatId).notifier)
+                                .exitSelectionMode();
+                          }
+                        },
+                        // Horizontal drag reveals message timestamps in the right lane.
+                        onHorizontalDragStart: _onTimesDragStart,
+                        onHorizontalDragUpdate: _onTimesDragUpdate,
+                        onHorizontalDragEnd: (_) => _springBackTimes(),
+                        onHorizontalDragCancel: _springBackTimes,
+                        child: Listener(
+                          onPointerDown: (_) => _cancelReplyAutoScroll(),
+                          child: NotificationListener<UserScrollNotification>(
+                            onNotification: (n) {
+                              if (n.direction != ScrollDirection.idle) {
+                                _userScrolled = true;
+                                _stickToBottomOnKeyboard = false;
+                                _scrollLatestSeq++;
+                                _cancelReplyAutoScroll();
+                              }
+                              return false;
+                            },
+                            child:
+                                NotificationListener<ScrollMetricsNotification>(
+                              onNotification: _onScrollMetricsChanged,
+                              child: Opacity(
+                                opacity:
+                                    (_initialScrollDone || messages.isEmpty)
+                                        ? 1.0
+                                        : 0.0,
+                                child: Builder(
+                                  builder: (context) {
+                                    Widget buildMessageAt(int msgIndex) {
+                                      final message = messages[msgIndex];
+                                      final isMine =
+                                          message.senderId == myProfileId;
+
+                                      final prev = msgIndex > 0
+                                          ? messages[msgIndex - 1]
+                                          : null;
+                                      final next =
+                                          msgIndex < messages.length - 1
+                                              ? messages[msgIndex + 1]
+                                              : null;
+
+                                      final sameAsPrev = prev?.senderId ==
+                                              message.senderId &&
+                                          message.createdAt
+                                                  .difference(prev!.createdAt)
+                                                  .inMinutes <
+                                              3;
+                                      final sameAsNext = next?.senderId ==
+                                              message.senderId &&
+                                          next!.createdAt
+                                                  .difference(message.createdAt)
+                                                  .inMinutes <
+                                              3;
+
+                                      final isPlainText =
+                                          _isPlainTextMessage(message);
+                                      final prevIsPlainText = prev != null &&
+                                          _isPlainTextMessage(prev);
+                                      final nextIsPlainText = next != null &&
+                                          _isPlainTextMessage(next);
+
+                                      final consecutiveTextPrev = sameAsPrev &&
+                                          isPlainText &&
+                                          prevIsPlainText;
+                                      final consecutiveTextNext = sameAsNext &&
+                                          isPlainText &&
+                                          nextIsPlainText;
+
+                                      final isFirst = !consecutiveTextPrev;
+                                      final isLast = !consecutiveTextNext;
+                                      final isLatestMessage =
+                                          msgIndex == messages.length - 1;
+                                      final showAvatar = !isMine && !sameAsNext;
+
+                                      final topGap = consecutiveTextPrev
+                                          ? 1.0
+                                          : (sameAsPrev ? 2.0 : 5.0);
+                                      final bottomGap = consecutiveTextNext
+                                          ? 1.0
+                                          : (sameAsNext ? 2.0 : 5.0);
+
+                                      final showSeparator = prev == null ||
+                                          !_isSameDay(prev.createdAt,
+                                              message.createdAt);
+
+                                      Message? replyToMsg;
+                                      if (message.replyToId != null) {
+                                        try {
+                                          replyToMsg = messages.firstWhere(
+                                            (m) => m.id == message.replyToId,
+                                          );
+                                        } catch (_) {}
+                                      }
+
+                                      final isSelected = chatState
+                                          .selectedMessageIds
+                                          .contains(message.id);
+
+                                      final swipeEnabled =
+                                          !chatState.isSelectionMode;
+                                      final keepAlive = message
+                                              .isSpecialMessage ||
+                                          (message.decryptedText != null &&
+                                              LinkPreviewService.extractLinks(
+                                                      message.decryptedText!)
+                                                  .isNotEmpty);
+
+                                      return ChatKeepAliveSlot(
+                                        keepAlive: keepAlive,
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.stretch,
+                                          children: [
+                                            if (showSeparator)
+                                              DateSeparator(
+                                                  date: message.createdAt),
+                                            // Swipe inward to arm reply; hold and drag left to peek timestamps.
+                                            GestureDetector(
+                                              behavior:
+                                                  chatState.isSelectionMode
+                                                      ? HitTestBehavior.opaque
+                                                      : HitTestBehavior
+                                                          .deferToChild,
+                                              onHorizontalDragStart:
+                                                  swipeEnabled
+                                                      ? (_) =>
+                                                          _onMessageSwipeStart(
+                                                              message.id)
+                                                      : null,
+                                              onHorizontalDragUpdate:
+                                                  swipeEnabled
+                                                      ? (details) =>
+                                                          _onMessageSwipeUpdate(
+                                                            details,
+                                                            message.id,
+                                                            isMine,
+                                                          )
+                                                      : null,
+                                              onHorizontalDragEnd: swipeEnabled
+                                                  ? (_) => _onMessageSwipeEnd(
+                                                      message.id)
+                                                  : null,
+                                              onHorizontalDragCancel:
+                                                  swipeEnabled
+                                                      ? () =>
+                                                          _onMessageSwipeEnd(
+                                                              message.id)
+                                                      : null,
+                                              onLongPressStart: (details) {
+                                                if (chatState.isSelectionMode) {
+                                                  ref
+                                                      .read(chatProvider(
+                                                              widget.chatId)
+                                                          .notifier)
+                                                      .toggleSelection(
+                                                          message.id);
+                                                } else {
+                                                  _showContextMenu(
+                                                    context,
+                                                    message,
+                                                    details.globalPosition,
+                                                  );
+                                                }
+                                              },
+                                              child: AnimatedBuilder(
+                                                animation: _swipe,
+                                                child: MessageBubble(
+                                                  key: _messageKeys.putIfAbsent(
+                                                    message.id,
+                                                    () => GlobalKey(),
+                                                  ),
+                                                  message: message,
+                                                  isMine: isMine,
+                                                  isFirst: isFirst,
+                                                  isLast: isLast,
+                                                  isLatestMessage:
+                                                      isLatestMessage,
+                                                  topPad: topGap,
+                                                  bottomPad: bottomGap,
+                                                  showAvatar: showAvatar,
+                                                  otherUsername:
+                                                      conv?.otherUsername ?? '',
+                                                  isSelected: isSelected,
+                                                  onAvatarTap: (!isMine &&
+                                                          conv != null)
+                                                      ? () => context.push(
+                                                          '/${conv.otherUsername}')
+                                                      : null,
+                                                  replyToMessage: replyToMsg,
+                                                  onReplyTap: message
+                                                              .replyToId !=
+                                                          null
+                                                      ? () => unawaited(
+                                                          _scrollToParentReply(
+                                                              message
+                                                                  .replyToId!))
+                                                      : null,
+                                                  onReactionTap:
+                                                      message.reactionMap
+                                                              .isNotEmpty
+                                                          ? () {
+                                                              final currentReaction =
+                                                                  message.reactionMap[
+                                                                      myProfileId];
+                                                              ReactionsDetailSheet
+                                                                  .show(
+                                                                context,
+                                                                reactionMap: message
+                                                                    .reactionMap,
+                                                                otherProfileId:
+                                                                    conv?.otherProfileId ??
+                                                                        '',
+                                                                otherUsername:
+                                                                    conv?.otherUsername ??
+                                                                        '',
+                                                                onRemoveOwnReaction:
+                                                                    () {
+                                                                  if (currentReaction !=
+                                                                      null) {
+                                                                    ref
+                                                                        .read(chatProvider(widget.chatId)
+                                                                            .notifier)
+                                                                        .reactToMessage(
+                                                                          message
+                                                                              .id,
+                                                                          currentReaction,
+                                                                        );
+                                                                  }
+                                                                },
+                                                              );
+                                                            }
+                                                          : null,
+                                                  swipeAnimation: swipeEnabled
+                                                      ? _swipe
+                                                      : null,
+                                                  swiping:
+                                                      _swipingId == message.id,
+                                                  timesReveal: _timesReveal,
+                                                  onTap: chatState
+                                                          .isSelectionMode
+                                                      ? () => ref
+                                                          .read(chatProvider(
+                                                                  widget.chatId)
+                                                              .notifier)
+                                                          .toggleSelection(
+                                                              message.id)
+                                                      : (message.status ==
+                                                                  MessageStatus
+                                                                      .failed &&
+                                                              isMine
+                                                          ? () => ref
+                                                              .read(
+                                                                  chatProvider(widget.chatId)
+                                                                      .notifier)
+                                                              .retryFailedMessage(
+                                                                  message.id)
+                                                          : null),
                                                 ),
-                                                child: _replySwipeIcon(
-                                                  context,
-                                                  t,
-                                                ),
+                                                builder: (context, child) {
+                                                  final t =
+                                                      _swipingId == message.id
+                                                          ? _swipe.value
+                                                          : 0.0;
+                                                  return Stack(
+                                                    clipBehavior: Clip.none,
+                                                    children: [
+                                                      // Reply affordance fades in behind the swiped bubble.
+                                                      Positioned.fill(
+                                                        child: IgnorePointer(
+                                                          child: Align(
+                                                            alignment: isMine
+                                                                ? Alignment
+                                                                    .centerRight
+                                                                : Alignment
+                                                                    .centerLeft,
+                                                            child: Opacity(
+                                                              opacity: t,
+                                                              child: Padding(
+                                                                padding:
+                                                                    EdgeInsets
+                                                                        .only(
+                                                                  left: isMine
+                                                                      ? 0
+                                                                      : 44,
+                                                                  right: isMine
+                                                                      ? 12
+                                                                      : 0,
+                                                                ),
+                                                                child:
+                                                                    _replySwipeIcon(
+                                                                  context,
+                                                                  t,
+                                                                ),
+                                                              ),
+                                                            ),
+                                                          ),
+                                                        ),
+                                                      ),
+                                                      // Bubble slides inside MessageBubble so incoming avatars stay anchored.
+                                                      child!,
+                                                    ],
+                                                  );
+                                                },
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      );
+                                    }
+
+                                    return CustomScrollView(
+                                      controller: _scrollController,
+                                      center: _centerKey,
+                                      dragStartBehavior: DragStartBehavior.down,
+                                      scrollCacheExtent:
+                                          ScrollCacheExtent.pixels(600),
+                                      slivers: [
+                                        if (chatState.isLoadingOlderMessages)
+                                          const SliverToBoxAdapter(
+                                            child: Padding(
+                                              padding: EdgeInsets.symmetric(
+                                                  vertical: 20),
+                                              child: Center(
+                                                child: FlexiyoSpinner(size: 26),
                                               ),
                                             ),
                                           ),
-                                        ),
-                                      ),
-                                      // Bubble slides inside MessageBubble so incoming avatars stay anchored.
-                                      child!,
-                                    ],
-                                  );
-                                },
-                              ),
-                            ),
-                          ],
-                        ),
-                        );
-                                }
-                                return CustomScrollView(
-                                  controller: _scrollController,
-                                  center: _centerKey,
-                                  dragStartBehavior: DragStartBehavior.down,
-                                  scrollCacheExtent:
-                                      ScrollCacheExtent.pixels(600),
-                                  slivers: [
-                                    if (chatState.isLoadingOlderMessages)
-                                      const SliverToBoxAdapter(
-                                        child: Padding(
-                                          padding: EdgeInsets.symmetric(
-                                              vertical: 20),
-                                          child: Center(
-                                            child: FlexiyoSpinner(size: 26),
+                                        if (olderCount > 0)
+                                          SliverPadding(
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 12),
+                                            sliver: SliverList.builder(
+                                              itemCount: olderCount,
+                                              itemBuilder: (context, index) =>
+                                                  buildMessageAt(
+                                                      olderCount - 1 - index),
+                                            ),
+                                          ),
+                                        SliverPadding(
+                                          key: _centerKey,
+                                          padding: const EdgeInsets.symmetric(
+                                              horizontal: 12, vertical: 8),
+                                          sliver: SliverList.builder(
+                                            itemCount: newerCount +
+                                                (chatState.isTyping ? 1 : 0),
+                                            itemBuilder: (context, index) {
+                                              if (chatState.isTyping &&
+                                                  index == newerCount) {
+                                                return const Padding(
+                                                  padding: EdgeInsets.only(
+                                                      bottom: 8),
+                                                  child: TypingIndicator(),
+                                                );
+                                              }
+                                              return buildMessageAt(
+                                                  safeAnchor + index);
+                                            },
                                           ),
                                         ),
-                                      ),
-                                    if (olderCount > 0)
-                                      SliverPadding(
-                                        padding: const EdgeInsets.symmetric(
-                                            horizontal: 12),
-                                        sliver: SliverList.builder(
-                                          itemCount: olderCount,
-                                          itemBuilder: (context, index) =>
-                                              buildMessageAt(
-                                                  olderCount - 1 - index),
-                                        ),
-                                      ),
-                                    SliverPadding(
-                                      key: _centerKey,
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 12, vertical: 8),
-                                      sliver: SliverList.builder(
-                                        itemCount: newerCount +
-                                            (chatState.isTyping ? 1 : 0),
-                                        itemBuilder: (context, index) {
-                                          if (chatState.isTyping &&
-                                              index == newerCount) {
-                                            return const Padding(
-                                              padding:
-                                                  EdgeInsets.only(bottom: 8),
-                                              child: TypingIndicator(),
-                                            );
-                                          }
-                                          return buildMessageAt(
-                                              safeAnchor + index);
-                                        },
-                                      ),
-                                    ),
-                                  ],
-                                );
-                              },
+                                      ],
+                                    );
+                                  },
+                                ),
+                              ),
                             ),
-                    ),
-                    ),
-                    ),
-                    ),
-                  ),
-                  if (_unseenMessageIds.isNotEmpty && conv != null)
-                    Positioned(
-                      bottom: 8,
-                      left: 0,
-                      right: 0,
-                      child: Center(
-                        child: NewMessagesIndicator(
-                          username: conv.otherUsername,
-                          count: _unseenMessageIds.length,
-                          onTap: _scrollToBottom,
+                          ),
                         ),
                       ),
+                      if (_unseenMessageIds.isNotEmpty && conv != null)
+                        Positioned(
+                          bottom: 8,
+                          left: 0,
+                          right: 0,
+                          child: Center(
+                            child: NewMessagesIndicator(
+                              username: conv.otherUsername,
+                              count: _unseenMessageIds.length,
+                              onTap: _scrollToBottom,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                if (widget.browseMode != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: () {
+                              if (_showMediaDrawer) {
+                                _closeMediaDrawer();
+                                return;
+                              }
+                              context.pop();
+                            },
+                            child: const Text('Cancel'),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: FilledButton(
+                            onPressed: () async {
+                              final notifier = ref.read(chatsProvider.notifier);
+                              if (widget.browseMode == 'restricted') {
+                                await notifier.unrestrict(widget.chatId);
+                              } else {
+                                await notifier.unblock(widget.chatId);
+                              }
+                              if (context.mounted) context.pop();
+                            },
+                            child: Text(widget.browseMode == 'restricted'
+                                ? 'Unrestrict'
+                                : 'Unblock'),
+                          ),
+                        ),
+                      ],
                     ),
-                ],
-              ),
+                  )
+                else if (widget.isMessageRequest)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: () => _respondToRequest(accept: false),
+                            icon: const HugeIcon(
+                                icon: HugeIcons.strokeRoundedDelete02),
+                            label: const Text('Decline'),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: FilledButton.icon(
+                            onPressed: () => _respondToRequest(accept: true),
+                            icon: const HugeIcon(
+                                icon: HugeIcons.strokeRoundedCheck),
+                            label: const Text('Accept'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  )
+                else if (chatState.chat?.requestStatus == 'pending' &&
+                    chatState.chat?.initiatedById == myProfileId &&
+                    messages.any(
+                        (m) => !m.isUnsent && m.status != MessageStatus.failed))
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Text(
+                      'Request sent. You can message again after it is accepted.',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                            color: colorScheme.onSurfaceVariant,
+                          ),
+                    ),
+                  )
+                else if (chatState.chat?.requestStatus == 'rejected')
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Text(
+                      'This message request was declined.',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                            color: colorScheme.onSurfaceVariant,
+                          ),
+                    ),
+                  )
+                else if (chatState.isSelectionMode)
+                  ChatSelectionBar(
+                    selectedCount: chatState.selectedMessageIds.length,
+                    onCancel: () => ref
+                        .read(chatProvider(widget.chatId).notifier)
+                        .exitSelectionMode(),
+                    onDeleteForMe: () => ref
+                        .read(chatProvider(widget.chatId).notifier)
+                        .deleteSelectedForMe(),
+                  )
+                else if (_recordingVoice)
+                  VoiceRecorderBar(
+                    onCancel: () => setState(() => _recordingVoice = false),
+                    onSend: (bytes, durationMs, mimeType) async {
+                      if (mounted) {
+                        setState(() => _recordingVoice = false);
+                      }
+                      await _sendMediaEnvelope(
+                        bytes,
+                        MediaKind.voice,
+                        durationMs: durationMs,
+                        mimeType: mimeType,
+                      );
+                    },
+                  )
+                else
+                  ChatComposerBar(
+                    controller: _messageController,
+                    focusNode: _composerFocus,
+                    chatId: widget.chatId,
+                    onSend: _sendMessage,
+                    onChanged: (_) => _onUserTyping(),
+                    isSending: chatState.isSending,
+                    replyTo: chatState.replyTo,
+                    replyToTitle: replyToTitle,
+                    editDraft: chatState.editDraft,
+                    selectedEffectId: _selectedEffectId,
+                    isMediaDrawerOpen: _showMediaDrawer,
+                    onEffectsTap: _openEffectsPicker,
+                    onStickerTap: _toggleMediaDrawer,
+                    onMoreTap: _openEffectsPicker,
+                    onCameraTap: _openCamera,
+                    onGalleryTap: _openGallery,
+                    onMicTap: () {
+                      if (!_requireVerifiedEmail('voice notes')) return;
+                      if (_showMediaDrawer) {
+                        unawaited(MusicPlaybackController.instance.stop());
+                      }
+                      setState(() {
+                        _showMediaDrawer = false;
+                        _mediaDrawerExpanded = false;
+                        _recordingVoice = true;
+                      });
+                    },
+                    onCancelReply: () => ref
+                        .read(chatProvider(widget.chatId).notifier)
+                        .clearReplyTo(),
+                    onCancelEdit: () {
+                      ref
+                          .read(chatProvider(widget.chatId).notifier)
+                          .clearEditDraft();
+                      _messageController.clear();
+                    },
+                  ),
+                AnimatedSize(
+                  duration: const Duration(milliseconds: 200),
+                  curve: Curves.easeOutCubic,
+                  child: _showMediaDrawer &&
+                          !_mediaDrawerExpanded &&
+                          ref.read(authProvider).user != null
+                      ? SizedBox(
+                          height: MediaQuery.sizeOf(context).height * 0.50,
+                        )
+                      : const SizedBox.shrink(),
+                ),
+              ],
             ),
-            if (widget.browseMode != null)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        onPressed: () {
-                if (_showMediaDrawer) {
-                  _closeMediaDrawer();
-                  return;
-                }
-                context.pop();
-              },
-                        child: const Text('Cancel'),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: FilledButton(
-                        onPressed: () async {
-                          final notifier = ref.read(chatsProvider.notifier);
-                          if (widget.browseMode == 'restricted') {
-                            await notifier.unrestrict(widget.chatId);
-                          } else {
-                            await notifier.unblock(widget.chatId);
-                          }
-                          if (context.mounted) context.pop();
-                        },
-                        child: Text(widget.browseMode == 'restricted'
-                            ? 'Unrestrict'
-                            : 'Unblock'),
-                      ),
-                    ),
-                  ],
-                ),
-              )
-            else if (widget.isMessageRequest)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        onPressed: () => _respondToRequest(accept: false),
-                        icon: const HugeIcon(
-                            icon: HugeIcons.strokeRoundedDelete02),
-                        label: const Text('Decline'),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: FilledButton.icon(
-                        onPressed: () => _respondToRequest(accept: true),
-                        icon:
-                            const HugeIcon(icon: HugeIcons.strokeRoundedCheck),
-                        label: const Text('Accept'),
-                      ),
-                    ),
-                  ],
-                ),
-              )
-            else if (chatState.chat?.requestStatus ==
-                    'pending' &&
-                chatState.chat?.initiatedById == myProfileId &&
-                messages.any(
-                    (m) => !m.isUnsent && m.status != MessageStatus.failed))
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: Text(
-                  'Request sent. You can message again after it is accepted.',
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
-                      ),
-                ),
-              )
-            else if (chatState.chat?.requestStatus ==
-                'rejected')
-              Padding(
-                padding: const EdgeInsets.all(16),
-                child: Text(
-                  'This message request was declined.',
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: colorScheme.onSurfaceVariant,
-                      ),
-                ),
-              )
-            else if (chatState.isSelectionMode)
-              ChatSelectionBar(
-                selectedCount: chatState.selectedMessageIds.length,
-                onCancel: () => ref
-                    .read(chatProvider(widget.chatId).notifier)
-                    .exitSelectionMode(),
-                onDeleteForMe: () => ref
-                    .read(chatProvider(widget.chatId).notifier)
-                    .deleteSelectedForMe(),
-              )
-            else if (_recordingVoice)
-              VoiceRecorderBar(
-                onCancel: () => setState(() => _recordingVoice = false),
-                onSend: (bytes, durationMs, mimeType) async {
-                  if (mounted) {
-                    setState(() => _recordingVoice = false);
-                  }
-                  await _sendMediaEnvelope(
-                    bytes,
-                    MediaKind.voice,
-                    durationMs: durationMs,
-                    mimeType: mimeType,
-                  );
-                },
-              )
-            else
-              ChatComposerBar(
-                controller: _messageController,
-                focusNode: _composerFocus,
-                chatId: widget.chatId,
-                onSend: _sendMessage,
-                onChanged: (_) => _onUserTyping(),
-                isSending: chatState.isSending,
-                replyTo: chatState.replyTo,
-                replyToTitle: replyToTitle,
-                editDraft: chatState.editDraft,
-                selectedEffectId: _selectedEffectId,
-                isMediaDrawerOpen: _showMediaDrawer,
-                onEffectsTap: _openEffectsPicker,
-                onStickerTap: _toggleMediaDrawer,
-                onMoreTap: _openEffectsPicker,
-                onCameraTap: _openCamera,
-                onGalleryTap: _openGallery,
-                onMicTap: () {
-                  if (!_requireVerifiedEmail('voice notes')) return;
-                  if (_showMediaDrawer) {
-                    unawaited(MusicPlaybackController.instance.stop());
-                  }
-                  setState(() {
-                    _showMediaDrawer = false;
-                    _mediaDrawerExpanded = false;
-                    _recordingVoice = true;
-                  });
-                },
-                onCancelReply: () => ref
-                    .read(chatProvider(widget.chatId).notifier)
-                    .clearReplyTo(),
-                onCancelEdit: () {
-                  ref
-                      .read(
-                          chatProvider(widget.chatId).notifier)
-                      .clearEditDraft();
-                  _messageController.clear();
-                },
-              ),
-            AnimatedSize(
-              duration: const Duration(milliseconds: 200),
-              curve: Curves.easeOutCubic,
-              child: _showMediaDrawer &&
-                      !_mediaDrawerExpanded &&
-                      ref.read(authProvider).user != null
-                  ? SizedBox(
-                      height: MediaQuery.sizeOf(context).height * 0.50,
-                    )
-                  : const SizedBox.shrink(),
-            ),
-          ],
+          ),
         ),
-      ),
-    ),
-          if (_showMediaDrawer && ref.read(authProvider).user != null)
-            Positioned(
-              left: 0,
-              right: 0,
-              top: _mediaDrawerExpanded ? 0 : null,
-              bottom: 0,
-              child: Material(
-                type: MaterialType.transparency,
-                child: KlipyMediaDrawer(
-                  userId: ref.read(authProvider).user!.id,
-                  onPicked: _handleMediaDrawerPick,
-                  onExpandedChanged: (expanded) =>
-                      setState(() => _mediaDrawerExpanded = expanded),
-                  onClose: _closeMediaDrawer,
-                ),
+        if (_showMediaDrawer && ref.read(authProvider).user != null)
+          Positioned(
+            left: 0,
+            right: 0,
+            top: _mediaDrawerExpanded ? 0 : null,
+            bottom: 0,
+            child: Material(
+              type: MaterialType.transparency,
+              child: KlipyMediaDrawer(
+                key: _mediaDrawerKey,
+                userId: ref.read(authProvider).user!.id,
+                onPicked: _handleMediaDrawerPick,
+                onExpandedChanged: (expanded) =>
+                    setState(() => _mediaDrawerExpanded = expanded),
+                onClose: _closeMediaDrawer,
               ),
             ),
-        ],
+          ),
+      ],
     );
   }
 
@@ -1538,6 +1585,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   ) {
     final conv = state.chat;
     final isTyping = state.isTyping;
+    final otherName = conv?.otherName?.trim();
+    final title = otherName == null || otherName.isEmpty
+        ? conv?.otherUsername
+        : otherName;
 
     return AppBar(
       backgroundColor: colorScheme.surface,
@@ -1578,8 +1629,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                 Expanded(
                   child: InkWell(
                     borderRadius: BorderRadius.circular(8),
-                    onTap: () =>
-                        context.push('/chats/${widget.chatId}/info'),
+                    onTap: () => context.push('/chats/${widget.chatId}/info'),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(vertical: 4),
                       child: Column(
@@ -1587,7 +1637,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(
-                            conv.otherUsername,
+                            title ?? conv.otherUsername,
                             style: Theme.of(context)
                                 .textTheme
                                 .titleMedium
@@ -1599,19 +1649,17 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                             overflow: TextOverflow.ellipsis,
                           ),
                           Text(
-                            isTyping ? 'typing…' : 'Tap for more info',
-                            style: Theme.of(context)
-                                .textTheme
-                                .bodySmall
-                                ?.copyWith(
-                                  color: isTyping
-                                      ? colorScheme.primary
-                                      : colorScheme.onSurfaceVariant,
-                                  fontStyle: isTyping
-                                      ? FontStyle.italic
-                                      : FontStyle.normal,
-                                  fontSize: 11,
-                                ),
+                            '@${conv.otherUsername}${isTyping ? ' · typing…' : ''}',
+                            style:
+                                Theme.of(context).textTheme.bodySmall?.copyWith(
+                                      color: isTyping
+                                          ? colorScheme.primary
+                                          : colorScheme.onSurfaceVariant,
+                                      fontStyle: isTyping
+                                          ? FontStyle.italic
+                                          : FontStyle.normal,
+                                      fontSize: 11,
+                                    ),
                           ),
                         ],
                       ),
@@ -1655,4 +1703,3 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     return la.year == lb.year && la.month == lb.month && la.day == lb.day;
   }
 }
-

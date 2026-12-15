@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:image/image.dart' as img;
 
 class ImageCropperDialog extends StatefulWidget {
@@ -79,10 +79,8 @@ class _ImageCropperDialogState extends State<ImageCropperDialog> {
       final offsetX = (_viewportSize.width - displayedWidth) / 2;
       final offsetY = (_viewportSize.height - displayedHeight) / 2;
 
-      final cropLeft =
-          ((-translation.x / scale) - offsetX) / fitScale;
-      final cropTop =
-          ((-translation.y / scale) - offsetY) / fitScale;
+      final cropLeft = ((-translation.x / scale) - offsetX) / fitScale;
+      final cropTop = ((-translation.y / scale) - offsetY) / fitScale;
       final cropWidth = (_viewportSize.width / scale) / fitScale;
       final cropHeight = (_viewportSize.height / scale) / fitScale;
 

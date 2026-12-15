@@ -1,5 +1,5 @@
 import 'package:flexiyo/widgets/chat/skeleton.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class AccountsSkeleton extends StatelessWidget {
   const AccountsSkeleton({super.key});

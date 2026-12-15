@@ -210,8 +210,7 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
               isMuted: c.isMuted,
               isRestricted: c.isRestricted,
               peerSeenAt: peerSeenAt,
-              lastMessageIsMine:
-                  c.lastMessageIsMine || chat.lastMessageIsMine,
+              lastMessageIsMine: c.lastMessageIsMine || chat.lastMessageIsMine,
             )
           : chat.copyWith(peerSeenAt: peerSeenAt);
     }
@@ -219,7 +218,8 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
     final incomingHydrated = await _hydrate(
       [...inbox, ...requests, ...blockedServer].map(merge).toList(),
     );
-    final mergedSource = append ? [...cached, ...incomingHydrated] : incomingHydrated;
+    final mergedSource =
+        append ? [...cached, ...incomingHydrated] : incomingHydrated;
 
     final byId = <String, Chat>{};
     for (final conv in mergedSource) {
@@ -273,7 +273,8 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
     _lastSyncAt = DateTime.now();
 
     if (!append && !hasMore) {
-      await LocalDb.instance.deleteStaleChats({for (final conv in deduped) conv.id});
+      await LocalDb.instance
+          .deleteStaleChats({for (final conv in deduped) conv.id});
     }
     if (initialMessages.isNotEmpty) {
       await _cachePreloadedMessages(initialMessages);
@@ -318,21 +319,20 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
           if (cached.isNotEmpty) {
             state = state.copyWith(chats: _sort(cached));
           }
-          final restrictedRows =
-              await LocalDb.instance.getRestrictedChats();
+          final restrictedRows = await LocalDb.instance.getRestrictedChats();
           final blockedRows = await LocalDb.instance.getBlockedChats();
           state = state.copyWith(
             restrictedChats:
                 _sort(restrictedRows.map(Chat.fromDbJson).toList()),
-            blockedChats:
-                _sort(blockedRows.map(Chat.fromDbJson).toList()),
+            blockedChats: _sort(blockedRows.map(Chat.fromDbJson).toList()),
           );
         } catch (_) {}
         _initialized = true;
       }
 
       try {
-        final seed = await _api.getChatSeed(limit: 10, offset: 0, includeMessages: true);
+        final seed =
+            await _api.getChatSeed(limit: 10, offset: 0, includeMessages: true);
         final blockedServer = await _api.getChats(scope: 'blocked');
         await _applySeed(
           seed.chats,
@@ -428,9 +428,7 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
             event['lastMessageAt'] is int ? event['lastMessageAt'] as int : 0;
         final preview = event['preview'] as String? ?? 'New message';
         if (_activeChatId != chatId) {
-          final match = state.chats
-              .where((c) => c.id == chatId)
-              .firstOrNull;
+          final match = state.chats.where((c) => c.id == chatId).firstOrNull;
           PushService.onForegroundMessage?.call(
             chatId,
             match?.otherUsername ?? 'New message',
@@ -505,15 +503,13 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
         hydrated.initiatedById != null &&
         hydrated.initiatedById == hydrated.otherProfileId &&
         !hydrated.isRestricted) {
-      final remaining =
-          state.chats.where((c) => c.id != chat.id).toList();
+      final remaining = state.chats.where((c) => c.id != chat.id).toList();
       state = state.copyWith(
         chats: remaining,
         requestCount: state.requestCount + 1,
         clearError: true,
       );
-      await LocalDb.instance
-          .upsertChat(_chatToDbRow(chat));
+      await LocalDb.instance.upsertChat(_chatToDbRow(chat));
       await LocalDb.instance.applyChatState(
         chat.id,
         isPinned: hydrated.isPinned,
@@ -534,18 +530,15 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
       list.insert(0, merged);
       state = state.copyWith(restrictedChats: _sort(list));
     } else if (isBlocked) {
-      final list = [...state.blockedChats]
-        ..removeWhere((c) => c.id == chat.id);
+      final list = [...state.blockedChats]..removeWhere((c) => c.id == chat.id);
       list.insert(0, merged);
       state = state.copyWith(blockedChats: _sort(list));
     } else {
-      final list = [...state.chats]
-        ..removeWhere((c) => c.id == chat.id);
+      final list = [...state.chats]..removeWhere((c) => c.id == chat.id);
       list.insert(0, merged);
       state = state.copyWith(chats: _sort(list));
     }
-    await LocalDb.instance
-        .upsertChat(_chatToDbRow(chat));
+    await LocalDb.instance.upsertChat(_chatToDbRow(chat));
     await LocalDb.instance.applyChatState(
       chat.id,
       isPinned: hydrated.isPinned,
@@ -581,27 +574,21 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
   }
 
   Future<void> upsertChat(Chat chat) async {
-    final chats = [...state.chats]
-      ..removeWhere((item) => item.id == chat.id);
+    final chats = [...state.chats]..removeWhere((item) => item.id == chat.id);
     chats.insert(0, chat);
-    state =
-        state.copyWith(chats: _sort(chats), clearError: true);
-    await LocalDb.instance
-        .upsertChat(_chatToDbRow(chat));
+    state = state.copyWith(chats: _sort(chats), clearError: true);
+    await LocalDb.instance.upsertChat(_chatToDbRow(chat));
   }
 
   // resurrecting it.
   Future<void> removeChat(String chatId) async {
-    final messageIds =
-        await LocalDb.instance.deleteChatData(chatId);
+    final messageIds = await LocalDb.instance.deleteChatData(chatId);
     await LocalDb.instance.applyChatState(chatId, isDeleted: true);
     state = state.copyWith(
-      chats:
-          state.chats.where((c) => c.id != chatId).toList(),
+      chats: state.chats.where((c) => c.id != chatId).toList(),
       restrictedChats:
           state.restrictedChats.where((c) => c.id != chatId).toList(),
-      blockedChats:
-          state.blockedChats.where((c) => c.id != chatId).toList(),
+      blockedChats: state.blockedChats.where((c) => c.id != chatId).toList(),
     );
     void _ = messageIds;
   }

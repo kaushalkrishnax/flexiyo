@@ -105,7 +105,8 @@ class AuthController extends StateNotifier<AuthState> {
     try {
       final service =
           ApiService(_secureKeys, onServerRejected: invalidateSession);
-      final deviceHash = await DeviceFingerprintService.getDeviceRateLimitHash();
+      final deviceHash =
+          await DeviceFingerprintService.getDeviceRateLimitHash();
       final result = await service.login(
         username: username,
         password: password,
@@ -150,7 +151,8 @@ class AuthController extends StateNotifier<AuthState> {
     try {
       final service =
           ApiService(_secureKeys, onServerRejected: invalidateSession);
-      final deviceHash = await DeviceFingerprintService.getDeviceRateLimitHash();
+      final deviceHash =
+          await DeviceFingerprintService.getDeviceRateLimitHash();
       final result = await service.register(
         username: username,
         password: password,
@@ -195,7 +197,8 @@ class AuthController extends StateNotifier<AuthState> {
     try {
       final service =
           ApiService(_secureKeys, onServerRejected: invalidateSession);
-      final deviceHash = await DeviceFingerprintService.getDeviceRateLimitHash();
+      final deviceHash =
+          await DeviceFingerprintService.getDeviceRateLimitHash();
       final result = await service.loginWithGoogle(
         idToken: idToken,
         sessionDeviceHash: deviceHash,

@@ -169,8 +169,7 @@ class ApiService {
   Future<Map<String, dynamic>> fetchChatKeyEpochs(
     String chatId,
   ) async =>
-      await _get('/api/chats/$chatId/key-epochs')
-          as Map<String, dynamic>;
+      await _get('/api/chats/$chatId/key-epochs') as Map<String, dynamic>;
 
   Future<Map<String, dynamic>> publishChatKeyEpoch({
     required String chatId,
@@ -352,12 +351,16 @@ class ApiService {
   Future<ProfilePagePayload> getProfilePage(String profileId) async {
     final data = await _get('/api/profiles/$profileId') as Map<String, dynamic>;
     final profile = UserProfile.fromJson(data);
-    final rawFollowers = (data['initial_followers'] as List<dynamic>?) ?? const [];
-    final rawFollowing = (data['initial_following'] as List<dynamic>?) ?? const [];
-    final rawSuggested = (data['suggested_profiles'] as List<dynamic>?) ?? const [];
+    final rawFollowers =
+        (data['initial_followers'] as List<dynamic>?) ?? const [];
+    final rawFollowing =
+        (data['initial_following'] as List<dynamic>?) ?? const [];
+    final rawSuggested =
+        (data['suggested_profiles'] as List<dynamic>?) ?? const [];
     return ProfilePagePayload(
       profile: profile,
-      canViewFollowLists: data['can_view_follow_lists'] as bool? ?? !profile.isPrivate,
+      canViewFollowLists:
+          data['can_view_follow_lists'] as bool? ?? !profile.isPrivate,
       initialFollowers: rawFollowers
           .whereType<Map<String, dynamic>>()
           .map(UserProfile.fromJson)
@@ -440,7 +443,8 @@ class ApiService {
 
   Future<Map<String, dynamic>> unfollowProfile(String profileId) async {
     try {
-      final resp = await _dio.delete<dynamic>('/api/profiles/$profileId/follow');
+      final resp =
+          await _dio.delete<dynamic>('/api/profiles/$profileId/follow');
       return _unwrap(resp);
     } on DioException catch (e) {
       throw _mapDioError(e);
@@ -449,7 +453,8 @@ class ApiService {
 
   Future<Map<String, dynamic>> removeFollower(String profileId) async {
     try {
-      final resp = await _dio.delete<dynamic>('/api/profiles/$profileId/follower');
+      final resp =
+          await _dio.delete<dynamic>('/api/profiles/$profileId/follower');
       return _unwrap(resp);
     } on DioException catch (e) {
       throw _mapDioError(e);
@@ -484,8 +489,10 @@ class ApiService {
     ) as Map<String, dynamic>;
     final raw = (data['profiles'] as List<dynamic>?) ?? const [];
     return FollowListPage(
-      profiles:
-          raw.whereType<Map<String, dynamic>>().map(UserProfile.fromJson).toList(),
+      profiles: raw
+          .whereType<Map<String, dynamic>>()
+          .map(UserProfile.fromJson)
+          .toList(),
       nextCursor: data['next_cursor'] as String?,
     );
   }
@@ -552,7 +559,8 @@ class ApiService {
         .map((r) => Chat.fromJson(r as Map<String, dynamic>))
         .toList();
     final hasMore = map['hasMore'] == true;
-    final rawInitial = map['initialMessages'] as Map<String, dynamic>? ?? const {};
+    final rawInitial =
+        map['initialMessages'] as Map<String, dynamic>? ?? const {};
     final initialMessages = <String, List<Message>>{};
     rawInitial.forEach((chatId, rawList) {
       if (rawList is List) {
@@ -572,17 +580,15 @@ class ApiService {
   // Inboxes list and message requests are the same projection , one merged endpoint. scope: 'inbox' (default) | 'requests' | 'all'.
   Future<List<Chat>> getChats({String scope = 'inbox'}) async {
     final data = await _get('/api/chats', params: {'scope': scope});
-    final List<dynamic> rawList = data is List
-        ? data
-        : data['chats'] as List<dynamic>? ?? const [];
+    final List<dynamic> rawList =
+        data is List ? data : data['chats'] as List<dynamic>? ?? const [];
     return rawList
         .map((c) => Chat.fromJson(c as Map<String, dynamic>))
         .toList();
   }
 
   Future<List<Chat>> getMessageRequests() async {
-    final data =
-        await _get('/api/chats', params: {'scope': 'requests'});
+    final data = await _get('/api/chats', params: {'scope': 'requests'});
     final List<dynamic> rows =
         data is List ? data : data['requests'] as List<dynamic>? ?? const [];
     return rows
@@ -643,7 +649,8 @@ class ApiService {
     if (before != null) params['before'] = before;
     if (beforeCreatedAt != null) {
       // Enables pagination even if the cursor row was deleted remotely.
-      params['beforeCreatedAt'] = beforeCreatedAt.millisecondsSinceEpoch ~/ 1000;
+      params['beforeCreatedAt'] =
+          beforeCreatedAt.millisecondsSinceEpoch ~/ 1000;
     }
     final data = await _get(
       '/api/chats/$chatId/messages',
@@ -722,7 +729,8 @@ class ApiService {
     });
   }
 
-  Future<Map<String, dynamic>> updateRecoveryEmail(String? recoveryEmail) async {
+  Future<Map<String, dynamic>> updateRecoveryEmail(
+      String? recoveryEmail) async {
     return _patch('/api/account/recovery-email', {
       'recovery_email': recoveryEmail,
     });
@@ -748,7 +756,8 @@ class ApiService {
     });
   }
 
-  Future<Map<String, dynamic>> requestPasswordChangeOtp({String? target}) async {
+  Future<Map<String, dynamic>> requestPasswordChangeOtp(
+      {String? target}) async {
     return _post('/api/account/password/request-otp', {
       if (target != null) 'target': target,
     });
@@ -795,7 +804,8 @@ class ApiService {
     });
   }
 
-  Future<void> unmountProfileFromDevice(String profileId, {int? sessionId}) async {
+  Future<void> unmountProfileFromDevice(String profileId,
+      {int? sessionId}) async {
     final query = sessionId != null ? '?session_id=$sessionId' : '';
     await _delete('/api/profiles/$profileId/mount$query');
   }
@@ -902,8 +912,7 @@ class ApiService {
     final status = e.response?.statusCode;
     final data = e.response?.data;
     final map = data is Map ? data : null;
-    final message =
-        map?['error']?.toString() ?? e.message ?? 'Request failed';
+    final message = map?['error']?.toString() ?? e.message ?? 'Request failed';
     final code = map?['code']?.toString();
 
     if (e.type == DioExceptionType.connectionTimeout ||

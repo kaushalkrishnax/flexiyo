@@ -216,14 +216,15 @@ class FlexiyoAccountsNotifier extends StateNotifier<FlexiyoAccountsState> {
         final activeId = _ref.read(authProvider).activeProfile?.id;
         if ((action == 'unmount' || action == 'deactivate') &&
             activeId == profileId) {
-          final fallback = state.profiles.cast<Map<String, dynamic>?>().firstWhere(
-                (p) =>
-                    p != null &&
-                    p['id'] != profileId &&
-                    p['is_mounted'] == true &&
-                    p['deactivated_at'] == null,
-                orElse: () => null,
-              );
+          final fallback =
+              state.profiles.cast<Map<String, dynamic>?>().firstWhere(
+                    (p) =>
+                        p != null &&
+                        p['id'] != profileId &&
+                        p['is_mounted'] == true &&
+                        p['deactivated_at'] == null,
+                    orElse: () => null,
+                  );
           if (fallback != null) {
             await _ref
                 .read(authProvider.notifier)

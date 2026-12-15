@@ -4,7 +4,7 @@ import 'package:flexiyo/models/user.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/screens/auth/login_screen.dart';
 import 'package:flexiyo/storage/secure_keys.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 

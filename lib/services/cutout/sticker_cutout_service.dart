@@ -19,10 +19,10 @@ class StickerCutoutRef {
   final String url;
 
   String toMessagePayload() => '$messagePrefix${jsonEncode({
-        'id': id,
-        'title': title,
-        'url': url,
-      })}';
+            'id': id,
+            'title': title,
+            'url': url,
+          })}';
 
   static StickerCutoutRef? tryParsePayload(String? text) {
     if (text == null) return null;

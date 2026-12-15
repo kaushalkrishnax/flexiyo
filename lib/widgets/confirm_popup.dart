@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 // Shared two action confirmation popup used across the app (logout, discarding a camera photo, etc.). Layout: a title, a short explanation, then a destructive/confirm action on top and a safe action below, split by hairline dividers. It is a touch narrower than the 280px minimum of a plain [Dialog] so it reads as a compact warning rather than a full width alert.
 class ConfirmPopup extends StatelessWidget {

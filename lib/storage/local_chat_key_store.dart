@@ -38,8 +38,10 @@ class LocalChatKeyStore {
     if (privateSeed.length != 32 || publicKey.length != 32) {
       throw ArgumentError('X25519 identity keys must be 32 bytes');
     }
-    await _storage.saveString(_identityPrivateKey(userId), base64Encode(privateSeed));
-    await _storage.saveString(_identityPublicKey(userId), base64Encode(publicKey));
+    await _storage.saveString(
+        _identityPrivateKey(userId), base64Encode(privateSeed));
+    await _storage.saveString(
+        _identityPublicKey(userId), base64Encode(publicKey));
   }
 
   Future<Uint8List?> readIdentityPrivateSeed(String userId) async {
@@ -110,11 +112,12 @@ class LocalChatKeyStore {
     }
   }
 
-  Future<void> savePairingSecret(String sessionId, Uint8List secret) =>
-      _storage.saveString('flexiyo.v2.pairing.secret.$sessionId', base64Encode(secret));
+  Future<void> savePairingSecret(String sessionId, Uint8List secret) => _storage
+      .saveString('flexiyo.v2.pairing.secret.$sessionId', base64Encode(secret));
 
   Future<Uint8List?> readPairingSecret(String sessionId) async {
-    final value = await _storage.readString('flexiyo.v2.pairing.secret.$sessionId');
+    final value =
+        await _storage.readString('flexiyo.v2.pairing.secret.$sessionId');
     if (value == null) return null;
     try {
       final secret = Uint8List.fromList(base64Decode(value));

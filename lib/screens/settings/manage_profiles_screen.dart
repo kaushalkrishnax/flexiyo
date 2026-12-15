@@ -3,7 +3,7 @@ import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/widgets/common/flexiyo_top_bar.dart';
 import 'package:flexiyo/widgets/context_menu.dart';
 import 'package:flexiyo/widgets/profile/cached_profile_media.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons/hugeicons.dart';
 
@@ -168,7 +168,8 @@ class _ManageProfilesScreenState extends ConsumerState<ManageProfilesScreen> {
         if (!(isActive && isMounted && !hasOtherMounted))
           FlexiyoContextMenuItem(
             id: isMounted ? 'unmount' : 'mount',
-            label: isMounted ? 'Log out of this device' : 'Log in on this device',
+            label:
+                isMounted ? 'Log out of this device' : 'Log in on this device',
             icon: isMounted
                 ? HugeIcons.strokeRoundedLogout02
                 : HugeIcons.strokeRoundedSmartPhone01,
@@ -187,8 +188,9 @@ class _ManageProfilesScreenState extends ConsumerState<ManageProfilesScreen> {
         ),
         FlexiyoContextMenuItem(
           id: isDeleting ? 'cancel_delete' : 'schedule_delete',
-          label:
-              isDeleting ? 'Cancel scheduled deletion' : 'Schedule 30d deletion',
+          label: isDeleting
+              ? 'Cancel scheduled deletion'
+              : 'Schedule 30d deletion',
           icon: HugeIcons.strokeRoundedDelete02,
           destructive: !isDeleting,
         ),

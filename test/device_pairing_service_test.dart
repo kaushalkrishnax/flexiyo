@@ -222,7 +222,8 @@ void main() {
     );
   });
 
-  test('an invalid QR payload is rejected before contacting the server', () async {
+  test('an invalid QR payload is rejected before contacting the server',
+      () async {
     final api = _FakePairingApi();
     final joiningStore = LocalChatKeyStore(_MemorySecureStore());
     final joining = DevicePairingService(

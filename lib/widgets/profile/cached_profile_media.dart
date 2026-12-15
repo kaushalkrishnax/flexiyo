@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:flexiyo/services/profile_media_cache.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class CachedAvatar extends StatefulWidget {
   const CachedAvatar({
@@ -114,8 +114,8 @@ class _CachedAvatarState extends State<CachedAvatar> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final bg = widget.backgroundColor ??
         (isDark ? const Color(0xFF2B2D31) : const Color(0xFFE5E7EB));
-    final fg = widget.foregroundColor ??
-        (isDark ? Colors.white54 : Colors.black45);
+    final fg =
+        widget.foregroundColor ?? (isDark ? Colors.white54 : Colors.black45);
     final url = widget.url;
     final hasUrl = url != null && url.isNotEmpty;
 
@@ -145,7 +145,8 @@ class _CachedAvatarState extends State<CachedAvatar> {
           key: ValueKey('fade_$url'),
           tween: Tween(begin: 0.0, end: 1.0),
           duration: const Duration(milliseconds: 220),
-          builder: (context, opacity, child) => Opacity(opacity: opacity, child: child),
+          builder: (context, opacity, child) =>
+              Opacity(opacity: opacity, child: child),
           child: image,
         );
       } else {
@@ -285,7 +286,8 @@ class _CachedBannerState extends State<CachedBanner> {
           key: ValueKey('fade_$url'),
           tween: Tween(begin: 0.0, end: 1.0),
           duration: const Duration(milliseconds: 220),
-          builder: (context, opacity, child) => Opacity(opacity: opacity, child: child),
+          builder: (context, opacity, child) =>
+              Opacity(opacity: opacity, child: child),
           child: image,
         );
       } else {

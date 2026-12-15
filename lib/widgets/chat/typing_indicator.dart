@@ -1,8 +1,5 @@
-import 'dart:math' as math;
+import 'package:material_ui/material_ui.dart';
 
-import 'package:flutter/material.dart';
-
-// Animated three dot typing indicator, shown when the remote peer is typing. The three dots animate in a sequential wave (each dot rises slightly after the previous one). Wrap visibility in an [AnimatedSwitcher] at the call site if a fade in/out transition is desired.
 class TypingIndicator extends StatefulWidget {
   const TypingIndicator({super.key});
 
@@ -17,7 +14,6 @@ class _TypingIndicatorState extends State<TypingIndicator>
   static const _dotCount = 3;
   static const _cycleDuration = Duration(milliseconds: 900);
   static const _dotSize = 7.0;
-  static const _bounceHeight = 5.0;
 
   @override
   void initState() {
@@ -30,15 +26,6 @@ class _TypingIndicatorState extends State<TypingIndicator>
   void dispose() {
     _controller.dispose();
     super.dispose();
-  }
-
-  // Returns a [0, 1] bounce value for the dot at [index] given animation [t].
-  double _dotBounce(int index, double t) {
-    // Each dot is phase shifted by 1/dotCount of the full cycle.
-    final shifted = (t - index / _dotCount + 1) % 1.0;
-    // Only the first half of the shifted cycle produces the upward arch.
-    if (shifted > 0.5) return 0.0;
-    return math.sin(shifted * 2 * math.pi).clamp(0.0, 1.0);
   }
 
   @override
@@ -66,21 +53,22 @@ class _TypingIndicatorState extends State<TypingIndicator>
           child: AnimatedBuilder(
             animation: _controller,
             builder: (context, _) {
+              final activeDot = (_controller.value * _dotCount)
+                  .floor()
+                  .clamp(0, _dotCount - 1);
               return Row(
                 mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.end,
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: List.generate(_dotCount, (i) {
-                  final bounce = _dotBounce(i, _controller.value);
                   return Padding(
                     padding: EdgeInsets.only(
                       right: i < _dotCount - 1 ? 4 : 0,
-                      bottom: bounce * _bounceHeight,
                     ),
                     child: Container(
                       width: _dotSize,
                       height: _dotSize,
                       decoration: BoxDecoration(
-                        color: cs.onSurfaceVariant.withValues(alpha: 0.7),
+                        color: i == activeDot ? Colors.white : Colors.grey,
                         shape: BoxShape.circle,
                       ),
                     ),

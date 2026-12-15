@@ -1,7 +1,7 @@
 import 'package:flexiyo/core/image_picker/platform_image_picker.dart';
 import 'package:flexiyo/widgets/common/flexiyo_spinner.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:photo_manager/photo_manager.dart';
 
@@ -13,6 +13,7 @@ Future<({Uint8List bytes, bool edit})?> showMediaGallerySheet(
     return showModalBottomSheet<({Uint8List bytes, bool edit})>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: const Color(0xFF1B1B1D),
       barrierColor: Colors.black54,
       shape: const RoundedRectangleBorder(
@@ -25,6 +26,7 @@ Future<({Uint8List bytes, bool edit})?> showMediaGallerySheet(
   return showModalBottomSheet<({Uint8List bytes, bool edit})>(
     context: context,
     isScrollControlled: true,
+    useSafeArea: true,
     backgroundColor: const Color(0xFF1B1B1D),
     barrierColor: Colors.black54,
     shape: const RoundedRectangleBorder(
@@ -149,6 +151,7 @@ class _MediaGallerySheetState extends State<_MediaGallerySheet> {
   bool _preparing = false;
   bool _expandedFull = false;
   double _dragOffset = 0;
+  double _scrollDistanceBeforeExpansion = 0;
 
   @override
   void initState() {
@@ -381,19 +384,25 @@ class _MediaGallerySheetState extends State<_MediaGallerySheet> {
 
   @override
   Widget build(BuildContext context) {
-    final fullHeight = MediaQuery.sizeOf(context).height;
+    final mediaQuery = MediaQuery.of(context);
+    final fullHeight = (mediaQuery.size.height - mediaQuery.viewPadding.top)
+        .clamp(0.0, mediaQuery.size.height)
+        .toDouble();
     final halfHeight = fullHeight * 0.5;
+    final rowHeight = mediaQuery.size.width / 3;
+    final expansionStart = rowHeight * 2.5;
+    final expansionEnd = rowHeight * 3.5;
+    final expansionRange = (fullHeight - halfHeight).clamp(0.0, fullHeight);
     final baseHeight = _expandedFull ? fullHeight : halfHeight;
     final effectiveHeight = (baseHeight - _dragOffset).clamp(0.0, fullHeight);
 
     return AnimatedContainer(
-      duration: _dragOffset == 0
-          ? const Duration(milliseconds: 220)
-          : Duration.zero,
+      duration:
+          _dragOffset == 0 ? const Duration(milliseconds: 220) : Duration.zero,
       curve: Curves.easeOutCubic,
       height: effectiveHeight,
       child: SafeArea(
-        top: _expandedFull,
+        top: _expandedFull || _dragOffset < 0,
         bottom: false,
         child: Column(
           children: [
@@ -401,6 +410,7 @@ class _MediaGallerySheetState extends State<_MediaGallerySheet> {
               behavior: HitTestBehavior.opaque,
               onVerticalDragUpdate: (details) {
                 setState(() {
+                  _scrollDistanceBeforeExpansion = 0;
                   final next = _dragOffset + details.delta.dy;
                   final minDrag =
                       _expandedFull ? 0.0 : -(fullHeight - halfHeight);
@@ -414,6 +424,7 @@ class _MediaGallerySheetState extends State<_MediaGallerySheet> {
                     setState(() {
                       _expandedFull = false;
                       _dragOffset = 0;
+                      _scrollDistanceBeforeExpansion = 0;
                     });
                   } else {
                     setState(() => _dragOffset = 0);
@@ -424,11 +435,15 @@ class _MediaGallerySheetState extends State<_MediaGallerySheet> {
                     setState(() {
                       _expandedFull = true;
                       _dragOffset = 0;
+                      _scrollDistanceBeforeExpansion = 0;
                     });
                   } else if (_dragOffset > 90 || vel > 320) {
                     Navigator.of(context).pop();
                   } else {
-                    setState(() => _dragOffset = 0);
+                    setState(() {
+                      _dragOffset = 0;
+                      _scrollDistanceBeforeExpansion = 0;
+                    });
                   }
                 }
               },
@@ -437,6 +452,7 @@ class _MediaGallerySheetState extends State<_MediaGallerySheet> {
                   setState(() {
                     _expandedFull = false;
                     _dragOffset = 0;
+                    _scrollDistanceBeforeExpansion = 0;
                   });
                 }
               },
@@ -456,169 +472,188 @@ class _MediaGallerySheetState extends State<_MediaGallerySheet> {
                 ],
               ),
             ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                // Back out of albums back to Recents.
-                if (_view != _GalleryView.recents)
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: _goBack,
-                      child: const Padding(
-                        padding: EdgeInsets.all(6),
-                        child: HugeIcon(
-                          icon: HugeIcons.strokeRoundedChevronLeft,
-                          color: Colors.white,
-                          size: 22,
-                        ),
-                      ),
-                    ),
-                  ),
-                GestureDetector(
-                  key: _titleKey,
-                  behavior: HitTestBehavior.opaque,
-                  onTap: _showSourcePopup,
-                  child: Padding(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          _title,
-                          style: const TextStyle(
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  // Back out of albums back to Recents.
+                  if (_view != _GalleryView.recents)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: _goBack,
+                        child: const Padding(
+                          padding: EdgeInsets.all(6),
+                          child: HugeIcon(
+                            icon: HugeIcons.strokeRoundedChevronLeft,
                             color: Colors.white,
-                            fontSize: 17,
-                            fontWeight: FontWeight.w700,
+                            size: 22,
                           ),
                         ),
-                        const SizedBox(width: 4),
-                        const HugeIcon(
-                          icon: HugeIcons.strokeRoundedChevronDown,
-                          color: Colors.white,
-                          size: 20,
-                        ),
-                      ],
+                      ),
                     ),
-                  ),
-                ),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: GestureDetector(
-                    onTap: () => setState(() => _hd = !_hd),
-                    child: Container(
+                  GestureDetector(
+                    key: _titleKey,
+                    behavior: HitTestBehavior.opaque,
+                    onTap: _showSourcePopup,
+                    child: Padding(
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 7, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: _hd ? Colors.white : Colors.transparent,
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(
-                          color: _hd ? Colors.white : Colors.white54,
-                          width: 1.4,
-                        ),
-                      ),
-                      child: Text(
-                        'HD',
-                        style: TextStyle(
-                          color: _hd ? Colors.black : Colors.white54,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w800,
-                        ),
+                          horizontal: 10, vertical: 6),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            _title,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 17,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          const HugeIcon(
+                            icon: HugeIcons.strokeRoundedChevronDown,
+                            color: Colors.white,
+                            size: 20,
+                          ),
+                        ],
                       ),
                     ),
                   ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-          Expanded(
-            child: NotificationListener<ScrollNotification>(
-              onNotification: (n) {
-                if (!_expandedFull &&
-                    n is ScrollUpdateNotification &&
-                    ((n.scrollDelta ?? 0) > 2 || n.metrics.pixels > 8)) {
-                  setState(() {
-                    _expandedFull = true;
-                    _dragOffset = 0;
-                  });
-                }
-                return false;
-              },
-              child:
-                  _view == _GalleryView.albums ? _buildAlbums() : _buildGrid(),
-            ),
-          ),
-          if (!widget.pickDirectForEdit)
-            Container(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-              color: const Color(0xFF161618),
-              child: SafeArea(
-                top: false,
-                child: Row(
-                  children: [
-                    const Spacer(),
-                    GestureDetector(
-                      onTap: _selected == null || _preparing
-                          ? null
-                          : () => _confirm(edit: true),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: GestureDetector(
+                      onTap: () => setState(() => _hd = !_hd),
                       child: Container(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 18, vertical: 10),
+                            horizontal: 7, vertical: 3),
                         decoration: BoxDecoration(
-                          color: Colors.white12,
-                          borderRadius: BorderRadius.circular(20),
+                          color: _hd ? Colors.white : Colors.transparent,
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(
+                            color: _hd ? Colors.white : Colors.white54,
+                            width: 1.4,
+                          ),
                         ),
                         child: Text(
-                          'Edit',
+                          'HD',
                           style: TextStyle(
-                            color: _selected == null
-                                ? Colors.white38
-                                : Colors.white70,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
+                            color: _hd ? Colors.black : Colors.white54,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
                           ),
                         ),
                       ),
                     ),
-                    const SizedBox(width: 12),
-                    GestureDetector(
-                      onTap: _selected == null || _preparing
-                          ? null
-                          : () => _confirm(edit: false),
-                      child: Container(
-                        width: 74,
-                        height: 42,
-                        decoration: BoxDecoration(
-                          color:
-                              _selected == null ? Colors.white38 : Colors.white,
-                          borderRadius: BorderRadius.circular(21),
-                        ),
-                        child: Center(
-                          child: _preparing
-                              ? const FlexiyoSpinner(
-                                  size: 18,
-                                  strokeWidth: 2,
-                                  color: Colors.black,
-                                )
-                              : const HugeIcon(
-                                  icon: HugeIcons.strokeRoundedSend,
-                                  color: Colors.black,
-                                  size: 20,
-                                ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
-        ],
-      ),
+            const SizedBox(height: 12),
+            Expanded(
+              child: NotificationListener<ScrollNotification>(
+                onNotification: (n) {
+                  if (!_expandedFull &&
+                      n is ScrollUpdateNotification &&
+                      n.metrics.axis == Axis.vertical &&
+                      n.scrollDelta != null &&
+                      n.scrollDelta != 0) {
+                    final scrollDistance =
+                        (_scrollDistanceBeforeExpansion + n.scrollDelta!)
+                            .clamp(0.0, expansionEnd)
+                            .toDouble();
+                    final progress = expansionEnd == expansionStart
+                        ? 1.0
+                        : ((scrollDistance - expansionStart) /
+                                (expansionEnd - expansionStart))
+                            .clamp(0.0, 1.0)
+                            .toDouble();
+                    setState(() {
+                      _scrollDistanceBeforeExpansion = scrollDistance;
+                      _dragOffset = -expansionRange * progress;
+                      if (progress >= 1) {
+                        _expandedFull = true;
+                        _dragOffset = 0;
+                        _scrollDistanceBeforeExpansion = 0;
+                      }
+                    });
+                  }
+                  return false;
+                },
+                child: _view == _GalleryView.albums
+                    ? _buildAlbums()
+                    : _buildGrid(),
+              ),
+            ),
+            if (!widget.pickDirectForEdit)
+              Container(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+                color: const Color(0xFF161618),
+                child: SafeArea(
+                  top: false,
+                  child: Row(
+                    children: [
+                      const Spacer(),
+                      GestureDetector(
+                        onTap: _selected == null || _preparing
+                            ? null
+                            : () => _confirm(edit: true),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 18, vertical: 10),
+                          decoration: BoxDecoration(
+                            color: Colors.white12,
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Text(
+                            'Edit',
+                            style: TextStyle(
+                              color: _selected == null
+                                  ? Colors.white38
+                                  : Colors.white70,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      GestureDetector(
+                        onTap: _selected == null || _preparing
+                            ? null
+                            : () => _confirm(edit: false),
+                        child: Container(
+                          width: 74,
+                          height: 42,
+                          decoration: BoxDecoration(
+                            color: _selected == null
+                                ? Colors.white38
+                                : Colors.white,
+                            borderRadius: BorderRadius.circular(21),
+                          ),
+                          child: Center(
+                            child: _preparing
+                                ? const FlexiyoSpinner(
+                                    size: 18,
+                                    strokeWidth: 2,
+                                    color: Colors.black,
+                                  )
+                                : const HugeIcon(
+                                    icon: HugeIcons.strokeRoundedSend,
+                                    color: Colors.black,
+                                    size: 20,
+                                  ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }

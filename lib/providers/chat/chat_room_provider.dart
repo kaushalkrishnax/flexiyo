@@ -138,15 +138,13 @@ class ChatNotifier extends StateNotifier<ChatState> {
     state = state.copyWith(clearError: true);
 
     final chatsState = _ref.read(chatsProvider);
-    Chat? cachedChat = chatsState.chats
-        .where((chat) => chat.id == chatId)
-        .firstOrNull;
+    Chat? cachedChat =
+        chatsState.chats.where((chat) => chat.id == chatId).firstOrNull;
     cachedChat ??= chatsState.restrictedChats
         .where((chat) => chat.id == chatId)
         .firstOrNull;
-    cachedChat ??= chatsState.blockedChats
-        .where((chat) => chat.id == chatId)
-        .firstOrNull;
+    cachedChat ??=
+        chatsState.blockedChats.where((chat) => chat.id == chatId).firstOrNull;
     if (cachedChat == null) {
       try {
         final row = await LocalDb.instance.getChat(chatId);
@@ -234,7 +232,8 @@ class ChatNotifier extends StateNotifier<ChatState> {
 
       final messages = await messagesFuture
         ..sort(_compareMessages);
-      hasMoreMessages = hasMoreMessages || hasOlderPage(fetched: messages.length);
+      hasMoreMessages =
+          hasMoreMessages || hasOlderPage(fetched: messages.length);
       final crypto = _ref.read(chatCryptoProvider);
       final cachedById = {
         for (final message in state.messages) message.id: message
@@ -347,7 +346,8 @@ class ChatNotifier extends StateNotifier<ChatState> {
         limit: 10,
         before: cursorMessage.id,
         beforeCreatedAt: cursorMessage.createdAt,
-      )..sort(_compareMessages);
+      )
+        ..sort(_compareMessages);
       remoteFetchSucceeded = true;
     } catch (_) {}
 
@@ -379,7 +379,8 @@ class ChatNotifier extends StateNotifier<ChatState> {
           }
           if (remoteIds.contains(id)) return false;
           final inSyncedRange = exhausted ||
-              (oldestRemoteAt != null && !msg.createdAt.isBefore(oldestRemoteAt));
+              (oldestRemoteAt != null &&
+                  !msg.createdAt.isBefore(oldestRemoteAt));
           if (inSyncedRange) {
             staleIds.add(id);
             return true;
@@ -531,9 +532,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
     if (requestStatus == 'accepted') {
       await _ref.read(chatsProvider.notifier).upsertChat(updated);
     } else if (requestStatus == 'rejected') {
-      await _ref
-          .read(chatsProvider.notifier)
-          .removeChat(chatId);
+      await _ref.read(chatsProvider.notifier).removeChat(chatId);
     }
   }
 
@@ -546,7 +545,8 @@ class ChatNotifier extends StateNotifier<ChatState> {
     if (msgId == null || state.messages.any((m) => m.id == msgId)) return;
 
     final senderId = event['senderId'] as String? ?? '';
-    final encryptionVersion = (event['encryptionVersion'] as num?)?.toInt() ?? 2;
+    final encryptionVersion =
+        (event['encryptionVersion'] as num?)?.toInt() ?? 2;
     if (encryptionVersion != 2) return;
     final senderDeviceId = (event['senderDeviceId'] as num?)?.toInt();
     final replyToId = event['replyToId'] as String?;
@@ -555,12 +555,14 @@ class ChatNotifier extends StateNotifier<ChatState> {
 
     DateTime createdAt = DateTime.now();
     if (createdAtRaw is int) {
-      final timestamp = createdAtRaw > 1e12 ? createdAtRaw : createdAtRaw * 1000;
+      final timestamp =
+          createdAtRaw > 1e12 ? createdAtRaw : createdAtRaw * 1000;
       createdAt = DateTime.fromMillisecondsSinceEpoch(timestamp);
     }
     DateTime? expiresAt;
     if (expiresAtRaw is int) {
-      final timestamp = expiresAtRaw > 1e12 ? expiresAtRaw : expiresAtRaw * 1000;
+      final timestamp =
+          expiresAtRaw > 1e12 ? expiresAtRaw : expiresAtRaw * 1000;
       expiresAt = DateTime.fromMillisecondsSinceEpoch(timestamp);
     }
 
@@ -576,14 +578,14 @@ class ChatNotifier extends StateNotifier<ChatState> {
         keyEpoch != null) {
       try {
         plaintext = await _ref.read(chatCryptoProvider).decryptMessage(
-          userId: _myUserId,
-          chatId: chatId,
-          messageId: msgId,
-          keyEpoch: keyEpoch,
-          ciphertext: encryptedPayload,
-          nonce: nonce,
-          authTag: authTag,
-        );
+              userId: _myUserId,
+              chatId: chatId,
+              messageId: msgId,
+              keyEpoch: keyEpoch,
+              ciphertext: encryptedPayload,
+              nonce: nonce,
+              authTag: authTag,
+            );
       } catch (_) {
         plaintext = null;
       }
@@ -618,17 +620,17 @@ class ChatNotifier extends StateNotifier<ChatState> {
     final isIncoming = senderId != _myProfileId;
 
     if (isIncoming) {
-      state = state.copyWith(newIncomingMessages: state.newIncomingMessages + 1);
+      state =
+          state.copyWith(newIncomingMessages: state.newIncomingMessages + 1);
     }
 
     _ref.read(chatsProvider.notifier).onNewMessage(
-      chatId: chatId,
-      preview: Message.formatPreview(plaintext) ?? 'Message',
-      lastMessageAt: createdAt,
-      isIncoming: isIncoming,
-    );
+          chatId: chatId,
+          preview: Message.formatPreview(plaintext) ?? 'Message',
+          lastMessageAt: createdAt,
+          isIncoming: isIncoming,
+        );
   }
-
 
   void _onDisappearingTimerChanged(Map<String, dynamic> event) {
     final timer = event['timer'];
@@ -693,8 +695,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
   }
 
   Future<void> markLatestMessagesRead() async {
-    if (state.chat?.requestStatus != 'accepted' ||
-        await _isRestricted()) {
+    if (state.chat?.requestStatus != 'accepted' || await _isRestricted()) {
       return;
     }
     await _markChatRead();
@@ -723,7 +724,8 @@ class ChatNotifier extends StateNotifier<ChatState> {
       }).toList();
       state = state.copyWith(messages: updated);
       for (final message in updated) {
-        if (message.senderId != _myProfileId && message.expiresAt == expiresAt) {
+        if (message.senderId != _myProfileId &&
+            message.expiresAt == expiresAt) {
           unawaited(_cacheMessage(message));
         }
       }
@@ -777,11 +779,12 @@ class ChatNotifier extends StateNotifier<ChatState> {
   Future<void> _onRemoteMessageEdited(Map<String, dynamic> event) async {
     final messageId = event['messageId'] as String?;
     if (messageId == null) return;
-    final original = state.messages.where((message) => message.id == messageId).firstOrNull;
+    final original =
+        state.messages.where((message) => message.id == messageId).firstOrNull;
     if (original == null) return;
 
-    final encryptionVersion =
-        (event['encryptionVersion'] as num?)?.toInt() ?? original.encryptionVersion;
+    final encryptionVersion = (event['encryptionVersion'] as num?)?.toInt() ??
+        original.encryptionVersion;
     if (encryptionVersion != 2) return;
     final version = (event['version'] as num?)?.toInt() ?? original.version;
     final editedAtRaw = event['editedAt'];
@@ -803,14 +806,14 @@ class ChatNotifier extends StateNotifier<ChatState> {
         keyEpoch != null) {
       try {
         plaintext = await _ref.read(chatCryptoProvider).decryptMessage(
-          userId: _myUserId,
-          chatId: chatId,
-          messageId: messageId,
-          keyEpoch: keyEpoch,
-          ciphertext: ciphertext,
-          nonce: nonce,
-          authTag: authTag,
-        );
+              userId: _myUserId,
+              chatId: chatId,
+              messageId: messageId,
+              keyEpoch: keyEpoch,
+              ciphertext: ciphertext,
+              nonce: nonce,
+              authTag: authTag,
+            );
       } catch (_) {
         plaintext = null;
       }
@@ -832,7 +835,6 @@ class ChatNotifier extends StateNotifier<ChatState> {
     _upsertMessage(updated);
     await _cacheMessage(updated);
   }
-
 
   void _onRemoteMessageDeleted(Map<String, dynamic> event) {
     final msgId = event['messageId'] as String?;
@@ -921,12 +923,15 @@ class ChatNotifier extends StateNotifier<ChatState> {
     }
     if (text.isEmpty || conv == null) return;
     if (await _isRestricted()) {
-      if (mounted) state = state.copyWith(error: 'Unrestrict this chat to send messages');
+      if (mounted)
+        state = state.copyWith(error: 'Unrestrict this chat to send messages');
       return;
     }
-    if (conv.requestStatus == 'pending' && conv.initiatedById != _myProfileId) return;
+    if (conv.requestStatus == 'pending' && conv.initiatedById != _myProfileId)
+      return;
     if (conv.requestStatus == 'pending' &&
-        state.messages.any((message) => !message.isUnsent && message.status != MessageStatus.failed)) {
+        state.messages.any((message) =>
+            !message.isUnsent && message.status != MessageStatus.failed)) {
       return;
     }
 
@@ -977,10 +982,10 @@ class ChatNotifier extends StateNotifier<ChatState> {
     await _cacheMessage(optimistic);
     state = state.copyWith(clearReplyTo: true);
     _ref.read(chatsProvider.notifier).onNewMessage(
-      chatId: chatId,
-      preview: Message.formatPreview(payloadText) ?? payloadText,
-      lastMessageAt: now,
-    );
+          chatId: chatId,
+          preview: Message.formatPreview(payloadText) ?? payloadText,
+          lastMessageAt: now,
+        );
     state = state.copyWith(isSending: true);
 
     try {
@@ -1051,7 +1056,8 @@ class ChatNotifier extends StateNotifier<ChatState> {
         if (code == 'key_rotation_required' ||
             code == 'key_epoch_conflict' ||
             code == 'chat_keys_not_provisioned') {
-          throw StateError('$code: reopen the chat to synchronize encryption keys');
+          throw StateError(
+              '$code: reopen the chat to synchronize encryption keys');
         }
         throw StateError(ack['message']?.toString() ?? code);
       }
@@ -1071,9 +1077,8 @@ class ChatNotifier extends StateNotifier<ChatState> {
       debugPrint('[SEND] failed: $error\n$stackTrace');
       _updateMessageStatus(msgId, MessageStatus.failed);
       if (mounted) {
-        final msg = error is FlexiyoException
-            ? error.message
-            : 'Send failed: $error';
+        final msg =
+            error is FlexiyoException ? error.message : 'Send failed: $error';
         state = state.copyWith(error: msg);
       }
     } finally {
@@ -1081,13 +1086,13 @@ class ChatNotifier extends StateNotifier<ChatState> {
     }
   }
 
-
   Future<void> retryFailedMessage(String messageId) async {
     final msg = state.messages.firstWhere(
       (m) => m.id == messageId,
       orElse: () => throw StateError('Message not found'),
     );
-    if (msg.senderId != _myProfileId || msg.status != MessageStatus.failed) return;
+    if (msg.senderId != _myProfileId || msg.status != MessageStatus.failed)
+      return;
     final text = msg.decryptedText;
     if (text == null || text.isEmpty) return;
 
@@ -1160,7 +1165,6 @@ class ChatNotifier extends StateNotifier<ChatState> {
       if (mounted) state = state.copyWith(error: 'Edit failed: $error');
     }
   }
-
 
   Future<void> unsendMessage(String messageId) async {
     final msg = state.messages.firstWhere(
@@ -1263,7 +1267,6 @@ class ChatNotifier extends StateNotifier<ChatState> {
       await LocalDb.instance.markLocallyDeleted(id);
     }
   }
-
 
   // Typing indicator (outgoing)
 
@@ -1382,8 +1385,8 @@ class ChatNotifier extends StateNotifier<ChatState> {
   }
 }
 
-final chatProvider = StateNotifierProvider.autoDispose
-    .family<ChatNotifier, ChatState, String>(
+final chatProvider =
+    StateNotifierProvider.autoDispose.family<ChatNotifier, ChatState, String>(
   (ref, chatId) {
     final api = ref.watch(apiServiceProvider);
     final identity = ref.watch(

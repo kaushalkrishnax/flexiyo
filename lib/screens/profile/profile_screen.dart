@@ -21,7 +21,7 @@ import 'package:flexiyo/widgets/profile/follow_list_sheet.dart';
 import 'package:flexiyo/widgets/profile/image_cropper_dialog.dart';
 import 'package:flexiyo/widgets/profile/profile_avatar_overlay.dart';
 import 'package:flexiyo/widgets/profile/profile_switcher_sheet.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -127,9 +127,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       final auth = ref.read(authProvider);
       final ownIds = auth.ownProfiles.map((p) => p.id);
       final isOwn = ownIds.contains(fetched.id);
-      final withOwnership = isOwn
-          ? fetched.copyWith(userId: auth.user?.id)
-          : fetched;
+      final withOwnership =
+          isOwn ? fetched.copyWith(userId: auth.user?.id) : fetched;
       await LocalDb.instance.upsertUserProfile(withOwnership.toDbRow());
       if (isOwn) {
         ref.read(authProvider.notifier).updateCachedProfile(withOwnership);
@@ -380,8 +379,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     );
     if (croppedWebp == null || !mounted) return;
     try {
-      final updated =
-          await ref.read(apiServiceProvider).uploadProfileAvatar(p.id, croppedWebp);
+      final updated = await ref
+          .read(apiServiceProvider)
+          .uploadProfileAvatar(p.id, croppedWebp);
       if (!mounted) return;
       setState(() => _profile = updated);
       ref.read(authProvider.notifier).updateCachedProfile(updated);
@@ -592,8 +592,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                               },
                               child: SingleChildScrollView(
                                 padding: const EdgeInsets.only(bottom: 96),
-                                physics:
-                                    const AlwaysScrollableScrollPhysics(),
+                                physics: const AlwaysScrollableScrollPhysics(),
                                 child: Center(
                                   child: ConstrainedBox(
                                     constraints:
@@ -641,7 +640,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     )
                 : null,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              padding: EdgeInsets.fromLTRB(isOwn ? 8 : 2, 6, 8, 6),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -821,8 +820,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                       child: _ActionPill(
                                         label: 'Edit Profile',
                                         backgroundColor: isDark
-                                            ? Colors.white.withValues(alpha: 0.14)
-                                            : Colors.black.withValues(alpha: 0.08),
+                                            ? Colors.white
+                                                .withValues(alpha: 0.14)
+                                            : Colors.black
+                                                .withValues(alpha: 0.08),
                                         textColor: primaryText,
                                         onTap: _openEdit,
                                       ),
@@ -832,8 +833,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                       child: _ActionPill(
                                         label: 'Share Profile',
                                         backgroundColor: isDark
-                                            ? Colors.white.withValues(alpha: 0.14)
-                                            : Colors.black.withValues(alpha: 0.08),
+                                            ? Colors.white
+                                                .withValues(alpha: 0.14)
+                                            : Colors.black
+                                                .withValues(alpha: 0.08),
                                         textColor: primaryText,
                                         onTap: () => _shareProfile(profile),
                                       ),
@@ -862,8 +865,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                       child: _ActionPill(
                                         label: _messageBusy ? '...' : 'Message',
                                         backgroundColor: isDark
-                                            ? Colors.white.withValues(alpha: 0.14)
-                                            : Colors.black.withValues(alpha: 0.08),
+                                            ? Colors.white
+                                                .withValues(alpha: 0.14)
+                                            : Colors.black
+                                                .withValues(alpha: 0.08),
                                         textColor: primaryText,
                                         onTap: _openMessage,
                                       ),
@@ -1045,12 +1050,32 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         else if (!_canViewFollowLists && !isOwn)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 24),
-            child: Center(
-              child: Icon(
-                Icons.lock_outline_rounded,
-                size: 52,
-                color: primaryText.withValues(alpha: 0.6),
-              ),
+            child: Column(
+              children: [
+                Icon(
+                  Icons.lock_outline_rounded,
+                  size: 52,
+                  color: primaryText.withValues(alpha: 0.6),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  'This account is private',
+                  style: TextStyle(
+                    color: primaryText,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Follow this account to see their followers, following, and suggestions.',
+                  style: TextStyle(
+                    color: _mutedColor,
+                    fontSize: 13,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+              ],
             ),
           )
         else if (_suggestedProfiles.isNotEmpty) ...[
@@ -1158,10 +1183,9 @@ class _SuggestedProfileCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final displayName =
-        (profile.name != null && profile.name!.isNotEmpty)
-            ? profile.name!
-            : profile.username;
+    final displayName = (profile.name != null && profile.name!.isNotEmpty)
+        ? profile.name!
+        : profile.username;
     final subtitle = profile.mutualCount > 0
         ? '${profile.mutualCount} mutual${profile.mutualCount == 1 ? '' : 's'}'
         : '@${profile.username}';

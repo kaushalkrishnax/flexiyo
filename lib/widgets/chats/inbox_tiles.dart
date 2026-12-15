@@ -4,7 +4,7 @@ import 'package:flexiyo/models/message.dart';
 import 'package:flexiyo/models/user_profile.dart';
 import 'package:flexiyo/storage/local_db.dart';
 import 'package:flexiyo/widgets/chat/avatar.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hugeicons/hugeicons.dart';
 
 class InboxSearchSectionHeader extends StatelessWidget {
@@ -31,7 +31,8 @@ class InboxSearchSectionHeader extends StatelessWidget {
 }
 
 class InboxUserTile extends StatelessWidget {
-  const InboxUserTile({super.key, 
+  const InboxUserTile({
+    super.key,
     required this.user,
     required this.onTap,
     required this.onStartChat,
@@ -219,7 +220,8 @@ class InboxNotesRail extends StatelessWidget {
 }
 
 class InboxChatTile extends StatefulWidget {
-  const InboxChatTile({super.key, 
+  const InboxChatTile({
+    super.key,
     required this.chat,
     required this.currentUserId,
     required this.isDark,
@@ -502,7 +504,8 @@ class InboxEmptyState extends StatelessWidget {
 }
 
 class InboxErrorState extends StatelessWidget {
-  const InboxErrorState({super.key, required this.message, required this.onRetry});
+  const InboxErrorState(
+      {super.key, required this.message, required this.onRetry});
   final String message;
   final VoidCallback onRetry;
 

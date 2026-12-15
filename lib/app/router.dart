@@ -14,7 +14,7 @@ import 'package:flexiyo/screens/settings/scan_pairing_screen.dart';
 import 'package:flexiyo/screens/settings/settings_screen.dart';
 import 'package:flexiyo/screens/settings/verify_email_screen.dart';
 import 'package:flexiyo/screens/shell/main_shell.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -89,7 +89,10 @@ class AppRouterNotifier extends ChangeNotifier {
       if (location != '/login' && location != '/register' && location != '/') {
         _pendingDeepLink = uri;
       }
-      return hasSession || isAuthRoute || isPublicSettingsRoute || isPublicProfileRoute
+      return hasSession ||
+              isAuthRoute ||
+              isPublicSettingsRoute ||
+              isPublicProfileRoute
           ? null
           : '/login';
     }

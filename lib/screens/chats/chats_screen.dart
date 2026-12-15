@@ -14,7 +14,7 @@ import 'package:flexiyo/widgets/chats/inbox_tiles.dart';
 import 'package:flexiyo/widgets/chat/skeleton.dart';
 import 'package:flexiyo/widgets/common/flexiyo_spinner.dart';
 import 'package:flexiyo/widgets/media/compact_search_bar.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons/hugeicons.dart';
@@ -184,234 +184,232 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
               await ref.read(chatsProvider.notifier).load(forceRefresh: true);
             },
             child: CustomScrollView(
-            slivers: [
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  child: SizedBox(
-                    height: 58,
-                    child: Row(
-                      children: [
-                        if (context.canPop()) ...[
-                          IconButton(
-                            onPressed: () => context.pop(),
-                            icon: const HugeIcon(
-                                icon: HugeIcons.strokeRoundedArrowLeft02,
-                                size: 24),
-                            visualDensity: VisualDensity.compact,
+              slivers: [
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    child: SizedBox(
+                      height: 58,
+                      child: Row(
+                        children: [
+                          if (context.canPop()) ...[
+                            IconButton(
+                              onPressed: () => context.pop(),
+                              icon: const HugeIcon(
+                                  icon: HugeIcons.strokeRoundedArrowLeft02,
+                                  size: 24),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                            const SizedBox(width: 4),
+                          ],
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(10),
+                            child: Image.asset(
+                              'assets/images/app_icon.png',
+                              width: 34,
+                              height: 34,
+                              fit: BoxFit.cover,
+                            ),
                           ),
-                          const SizedBox(width: 4),
-                        ],
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(10),
-                          child: Image.asset(
-                            'assets/images/app_icon.png',
-                            width: 34,
-                            height: 34,
-                            fit: BoxFit.cover,
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.center,
-                            children: [
-                              Text(
-                                'Flexiyo',
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .titleLarge
-                                    ?.copyWith(
-                                      fontWeight: FontWeight.w800,
-                                      fontSize: 22,
-                                      letterSpacing: -0.45,
-                                    ),
-                              ),
-                              const SizedBox(width: 5),
-                              Transform.translate(
-                                offset: const Offset(0, 4),
-                                child: Text(
-                                  'v$appVersion',
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                Text(
+                                  'Flexiyo',
                                   style: Theme.of(context)
                                       .textTheme
-                                      .labelSmall
+                                      .titleLarge
                                       ?.copyWith(
-                                        color: colorScheme.onSurfaceVariant,
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.w500,
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 22,
+                                        letterSpacing: -0.45,
                                       ),
                                 ),
-                              ),
-                              if (hasActivityBadge) ...[
-                                const SizedBox(width: 7),
-                                Container(
-                                  width: 8,
-                                  height: 8,
-                                  decoration: const BoxDecoration(
-                                    color: Color(0xFFFF3040),
-                                    shape: BoxShape.circle,
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ),
-                        IconButton(
-                          onPressed: () => context.push('/notifications'),
-                          tooltip: 'Notifications',
-                          icon: HugeIcon(
-                            icon: HugeIcons.strokeRoundedNotification01,
-                            size: 26,
-                            color: isDark ? Colors.white : Colors.black,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
-                  child: CompactSearchBar(
-                    controller: _searchController,
-                    focusNode: _searchFocus,
-                    hintText: 'Search',
-                    showBackOnNonEmpty: true,
-                    onChanged: _onSearchChanged,
-                  ),
-                ),
-              ),
-              if (_searchQuery.isEmpty)
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    child: InboxNotesRail(
-                      myUsername: authState.activeProfile?.username ?? 'You',
-                      myAvatarUrl: authState.activeProfile?.avatarUrl,
-                      chats: chatsState.chats,
-                      onSelectChat: (conv) =>
-                          context.go('/chats/${conv.id}'),
-                    ),
-                  ),
-                ),
-              if (_searchQuery.isEmpty)
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                    child: Row(
-                      children: [
-                        Text(
-                          'Messages',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            color: isDark ? Colors.white : Colors.black,
-                          ),
-                        ),
-                        const Spacer(),
-                        GestureDetector(
-                          onTap: () => context.go('/chats/requests'),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                'Requests',
-                                style: TextStyle(
-                                  color: const Color(0xFF0095F6),
-                                  fontWeight: chatsState.requestCount > 0
-                                      ? FontWeight.w700
-                                      : FontWeight.w600,
-                                  fontSize: 14,
-                                ),
-                              ),
-                              if (chatsState.requestCount > 0) ...[
-                                const SizedBox(width: 6),
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 6,
-                                    vertical: 2,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFF0095F6),
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
+                                const SizedBox(width: 5),
+                                Transform.translate(
+                                  offset: const Offset(0, 4),
                                   child: Text(
-                                    '${chatsState.requestCount}',
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w700,
+                                    'v$appVersion',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .labelSmall
+                                        ?.copyWith(
+                                          color: colorScheme.onSurfaceVariant,
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w500,
+                                        ),
+                                  ),
+                                ),
+                                if (hasActivityBadge) ...[
+                                  const SizedBox(width: 7),
+                                  Container(
+                                    width: 8,
+                                    height: 8,
+                                    decoration: const BoxDecoration(
+                                      color: Color(0xFFFF3040),
+                                      shape: BoxShape.circle,
                                     ),
                                   ),
-                                ),
+                                ],
                               ],
-                            ],
+                            ),
                           ),
-                        ),
-                      ],
+                          IconButton(
+                            onPressed: () => context.push('/notifications'),
+                            tooltip: 'Notifications',
+                            icon: HugeIcon(
+                              icon: HugeIcons.strokeRoundedNotification01,
+                              size: 26,
+                              color: isDark ? Colors.white : Colors.black,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              if (authState.user == null ||
-                  (!chatsState.hasLoaded &&
-                      chatsState.chats.isEmpty &&
-                      chatsState.restrictedChats.isEmpty))
-                // Skeleton mirrors the exact tile layout , no spinners.
-                const SliverFillRemaining(
-                  hasScrollBody: false,
-                  child: ChatsSkeletonList(),
-                )
-              else if (chatsState.error != null &&
-                  chatsState.chats.isEmpty)
-                SliverFillRemaining(
-                  child: InboxErrorState(
-                    message: chatsState.error!,
-                    onRetry: () => ref
-                        .read(chatsProvider.notifier)
-                        .load(forceRefresh: true),
-                  ),
-                )
-              else if (isSearching)
-                ..._searchSlivers(
-                  context,
-                  chats,
-                  userResults,
-                  userId: userId,
-                  isDark: isDark,
-                )
-              else if (chats.isEmpty)
-                SliverFillRemaining(
-                  child: InboxEmptyState(
-                    onSearchTapped: () => _searchFocus.requestFocus(),
-                  ),
-                )
-              else
-                SliverList(
-                  delegate: SliverChildBuilderDelegate(
-                    (context, index) => _chatTile(
-                      context,
-                      chats[index],
-                      userId: userId,
-                      isDark: isDark,
-                    ),
-                    childCount: chats.length,
-                  ),
-                ),
-              if (chatsState.isLoadingMore)
-                const SliverToBoxAdapter(
+                SliverToBoxAdapter(
                   child: Padding(
-                    padding: EdgeInsets.symmetric(vertical: 16),
-                    child: Center(child: FlexiyoSpinner(size: 24)),
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+                    child: CompactSearchBar(
+                      controller: _searchController,
+                      focusNode: _searchFocus,
+                      hintText: 'Search',
+                      showBackOnNonEmpty: true,
+                      onChanged: _onSearchChanged,
+                    ),
                   ),
                 ),
-              const SliverToBoxAdapter(
-                child: SizedBox(height: 96),
-              ),
-            ],
+                if (_searchQuery.isEmpty)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: InboxNotesRail(
+                        myUsername: authState.activeProfile?.username ?? 'You',
+                        myAvatarUrl: authState.activeProfile?.avatarUrl,
+                        chats: chatsState.chats,
+                        onSelectChat: (conv) => context.go('/chats/${conv.id}'),
+                      ),
+                    ),
+                  ),
+                if (_searchQuery.isEmpty)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                      child: Row(
+                        children: [
+                          Text(
+                            'Messages',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                              color: isDark ? Colors.white : Colors.black,
+                            ),
+                          ),
+                          const Spacer(),
+                          GestureDetector(
+                            onTap: () => context.go('/chats/requests'),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  'Requests',
+                                  style: TextStyle(
+                                    color: const Color(0xFF0095F6),
+                                    fontWeight: chatsState.requestCount > 0
+                                        ? FontWeight.w700
+                                        : FontWeight.w600,
+                                    fontSize: 14,
+                                  ),
+                                ),
+                                if (chatsState.requestCount > 0) ...[
+                                  const SizedBox(width: 6),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFF0095F6),
+                                      borderRadius: BorderRadius.circular(10),
+                                    ),
+                                    child: Text(
+                                      '${chatsState.requestCount}',
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                if (authState.user == null ||
+                    (!chatsState.hasLoaded &&
+                        chatsState.chats.isEmpty &&
+                        chatsState.restrictedChats.isEmpty))
+                  // Skeleton mirrors the exact tile layout , no spinners.
+                  const SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: ChatsSkeletonList(),
+                  )
+                else if (chatsState.error != null && chatsState.chats.isEmpty)
+                  SliverFillRemaining(
+                    child: InboxErrorState(
+                      message: chatsState.error!,
+                      onRetry: () => ref
+                          .read(chatsProvider.notifier)
+                          .load(forceRefresh: true),
+                    ),
+                  )
+                else if (isSearching)
+                  ..._searchSlivers(
+                    context,
+                    chats,
+                    userResults,
+                    userId: userId,
+                    isDark: isDark,
+                  )
+                else if (chats.isEmpty)
+                  SliverFillRemaining(
+                    child: InboxEmptyState(
+                      onSearchTapped: () => _searchFocus.requestFocus(),
+                    ),
+                  )
+                else
+                  SliverList(
+                    delegate: SliverChildBuilderDelegate(
+                      (context, index) => _chatTile(
+                        context,
+                        chats[index],
+                        userId: userId,
+                        isDark: isDark,
+                      ),
+                      childCount: chats.length,
+                    ),
+                  ),
+                if (chatsState.isLoadingMore)
+                  const SliverToBoxAdapter(
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(vertical: 16),
+                      child: Center(child: FlexiyoSpinner(size: 24)),
+                    ),
+                  ),
+                const SliverToBoxAdapter(
+                  child: SizedBox(height: 96),
+                ),
+              ],
+            ),
           ),
-        ),
         ),
       ),
     );

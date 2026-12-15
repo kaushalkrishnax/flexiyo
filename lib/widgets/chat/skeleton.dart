@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 // Pulsing skeleton blocks used instead of spinners everywhere a screen depends on async data. Skeletons communicate layout (what will appear where) instead of process (a spinner), so users see the final shape early.
 class _Skeleton extends StatefulWidget {

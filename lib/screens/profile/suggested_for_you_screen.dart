@@ -4,7 +4,7 @@ import 'package:flexiyo/services/suggested_profiles_cache.dart';
 import 'package:flexiyo/widgets/common/flexiyo_spinner.dart';
 import 'package:flexiyo/widgets/common/flexiyo_top_bar.dart';
 import 'package:flexiyo/widgets/profile/banner_network_painter.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -94,7 +94,8 @@ class _SuggestedForYouScreenState extends ConsumerState<SuggestedForYouScreen> {
                     padding: const EdgeInsets.symmetric(horizontal: 24),
                     child: Text(
                       'No suggestions available right now',
-                      style: TextStyle(color: cs.onSurfaceVariant, fontSize: 15),
+                      style:
+                          TextStyle(color: cs.onSurfaceVariant, fontSize: 15),
                       textAlign: TextAlign.center,
                     ),
                   ),
@@ -112,8 +113,9 @@ class _SuggestedForYouScreenState extends ConsumerState<SuggestedForYouScreen> {
                         : isRequested
                             ? 'Requested'
                             : 'Follow';
-                    final title =
-                        (p.name != null && p.name!.isNotEmpty) ? p.name! : p.username;
+                    final title = (p.name != null && p.name!.isNotEmpty)
+                        ? p.name!
+                        : p.username;
                     final subtitle = p.mutualCount > 0
                         ? '@${p.username} · ${p.mutualCount} mutual${p.mutualCount == 1 ? '' : 's'}'
                         : '@${p.username}';
@@ -154,7 +156,8 @@ class _SuggestedForYouScreenState extends ConsumerState<SuggestedForYouScreen> {
                           backgroundColor: isOutlined
                               ? Colors.transparent
                               : const Color(0xFF1D9BF0),
-                          foregroundColor: isOutlined ? cs.onSurface : Colors.white,
+                          foregroundColor:
+                              isOutlined ? cs.onSurface : Colors.white,
                           side: BorderSide(
                             color: isOutlined
                                 ? cs.outlineVariant

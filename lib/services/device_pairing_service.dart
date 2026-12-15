@@ -159,7 +159,10 @@ class DevicePairingService {
     final userMap = resp['user'] as Map<String, dynamic>?;
     final deviceId = (resp['deviceId'] as num?)?.toInt();
     final bundleRaw = resp['encryptedKeyBundle'] as String?;
-    if (token == null || userMap == null || deviceId == null || bundleRaw == null) {
+    if (token == null ||
+        userMap == null ||
+        deviceId == null ||
+        bundleRaw == null) {
       throw StateError('Incomplete pairing handoff response from server');
     }
 
@@ -241,7 +244,9 @@ class DevicePairingService {
     final sessionId = qrPayload['sessionId'] as String?;
     final initiatorPublic = qrPayload['initiatorEphemeralPublic'] as String?;
     final pairingSecretValue = qrPayload['pairingSecret'] as String?;
-    if (sessionId == null || initiatorPublic == null || pairingSecretValue == null) {
+    if (sessionId == null ||
+        initiatorPublic == null ||
+        pairingSecretValue == null) {
       throw StateError('Pairing QR code is incomplete');
     }
 
@@ -301,9 +306,12 @@ class DevicePairingService {
 
     final privateSeed = await _store.readPairingPrivateSeed(sessionId);
     final pairingSecret = await _store.readPairingSecret(sessionId);
-    if (privateSeed == null || privateSeed.length != 32 ||
-        pairingSecret == null || pairingSecret.length != 32) {
-      throw StateError('Pairing secret is unavailable on the initiating device');
+    if (privateSeed == null ||
+        privateSeed.length != 32 ||
+        pairingSecret == null ||
+        pairingSecret.length != 32) {
+      throw StateError(
+          'Pairing secret is unavailable on the initiating device');
     }
 
     final installationId = session['joinedInstallationId'] as String?;
@@ -311,11 +319,14 @@ class DevicePairingService {
     if (installationId == null || identityPublicKey == null) {
       throw StateError('Joined device identity is incomplete');
     }
-    final joinedPublic = base64Decode(session['joinedEphemeralPublic'] as String);
+    final joinedPublic =
+        base64Decode(session['joinedEphemeralPublic'] as String);
     final nonce = base64Decode(session['joinedNonce'] as String);
     final ciphertext = base64Decode(session['joinedCiphertext'] as String);
     final mac = base64Decode(session['joinedMac'] as String);
-    if (joinedPublic.length != 32 || nonce.length != 24 || mac.length != 16 ||
+    if (joinedPublic.length != 32 ||
+        nonce.length != 24 ||
+        mac.length != 16 ||
         ciphertext.length != 32) {
       throw StateError('Invalid pairing proof envelope');
     }

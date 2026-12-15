@@ -203,8 +203,7 @@ class LocalDb {
         await database.execute(
           'CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_settings_chat ON chat_settings(chat_id);',
         );
-        await database
-            .execute('ALTER TABLE chats RENAME TO chats_old;');
+        await database.execute('ALTER TABLE chats RENAME TO chats_old;');
         await database.execute('''
           CREATE TABLE chats (
             id TEXT PRIMARY KEY,
@@ -271,7 +270,8 @@ class LocalDb {
     }
     if (oldVersion < 11) {
       try {
-        await database.execute('ALTER TABLE messages ADD COLUMN effect_id TEXT;');
+        await database
+            .execute('ALTER TABLE messages ADD COLUMN effect_id TEXT;');
       } catch (_) {}
     }
     if (oldVersion < 12) {
@@ -461,8 +461,7 @@ class LocalDb {
     final database = await db;
     await database.delete(
       'messages',
-      where:
-          'chat_id = ? AND expires_at IS NOT NULL AND expires_at <= ?',
+      where: 'chat_id = ? AND expires_at IS NOT NULL AND expires_at <= ?',
       whereArgs: [chatId, DateTime.now().millisecondsSinceEpoch],
     );
   }

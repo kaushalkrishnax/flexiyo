@@ -28,7 +28,8 @@ void main() {
     expect(parsed.pairingSecret, 'secret-abc_xyz');
   });
 
-  test('KlipyGif payload round-trips and hashes customer_id deterministically', () {
+  test('KlipyGif payload round-trips and hashes customer_id deterministically',
+      () {
     const gif = KlipyGif(
       slug: 'happy-cat',
       url: 'https://cdn.klipy.com/cat.gif',

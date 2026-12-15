@@ -8,7 +8,7 @@ import 'package:flexiyo/providers/theme_provider.dart';
 import 'package:flexiyo/providers/update_provider.dart';
 import 'package:flexiyo/services/push_service.dart';
 import 'package:flexiyo/widgets/app_update_dialog.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 class FlexiyoApp extends ConsumerStatefulWidget {
@@ -139,9 +139,7 @@ class _FlexiyoAppState extends ConsumerState<FlexiyoApp> {
                         vertical: 12,
                       ),
                       decoration: BoxDecoration(
-                        color: isDark
-                            ? const Color(0xFF1F2128)
-                            : Colors.white,
+                        color: isDark ? const Color(0xFF1F2128) : Colors.white,
                         borderRadius: BorderRadius.circular(14),
                         boxShadow: [
                           BoxShadow(

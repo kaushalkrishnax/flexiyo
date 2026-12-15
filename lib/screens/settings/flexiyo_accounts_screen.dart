@@ -11,7 +11,7 @@ import 'package:flexiyo/widgets/chat/skeleton.dart';
 import 'package:flexiyo/widgets/common/flexiyo_top_bar.dart';
 import 'package:flexiyo/widgets/confirm_popup.dart';
 import 'package:flexiyo/widgets/settings/accounts_skeleton.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:path_provider/path_provider.dart';
@@ -177,8 +177,8 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
       final file = File(
         '${dir.path}/flexiyo_account_export_${DateTime.now().millisecondsSinceEpoch}.json',
       );
-      await file.writeAsString(
-          const JsonEncoder.withIndent('  ').convert(combined));
+      await file
+          .writeAsString(const JsonEncoder.withIndent('  ').convert(combined));
       await SharePlus.instance.share(
         ShareParams(
           files: [XFile(file.path)],
@@ -377,7 +377,8 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
                             Builder(
                               builder: (context) {
                                 final savedName =
-                                    ((state.account['account_name'] as String?) ??
+                                    ((state.account['account_name']
+                                                as String?) ??
                                             '')
                                         .trim();
                                 final nameDirty =
@@ -434,8 +435,7 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
                         title: const Text('Change Password'),
                         subtitle: const Text('Requires 5 minute numeric OTP'),
                         trailing: TextButton(
-                          onPressed:
-                              state.isBusy ? null : _requestPasswordOtp,
+                          onPressed: state.isBusy ? null : _requestPasswordOtp,
                           child: const Text('Send OTP'),
                         ),
                       ),

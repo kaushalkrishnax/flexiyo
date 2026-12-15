@@ -139,7 +139,8 @@ void main() {
     test('fails all pending requests when the socket disconnects', () async {
       final ws = await connectedWs(channel: channel);
 
-      final request = ws.request({'type': 'send_message', 'requestId': 'req-4'});
+      final request =
+          ws.request({'type': 'send_message', 'requestId': 'req-4'});
 
       channel.simulateDisconnect();
 

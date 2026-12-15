@@ -2,7 +2,7 @@ import 'package:flexiyo/core/exceptions.dart';
 import 'package:flexiyo/core/theme.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/widgets/auth/auth_text_field.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons/hugeicons.dart';
 
@@ -183,7 +183,8 @@ class _EmailVerificationFormState extends ConsumerState<EmailVerificationForm> {
     }
 
     final inputMatchesCurrent = isVerified &&
-        _emailController.text.trim().toLowerCase() == currentEmail.toLowerCase();
+        _emailController.text.trim().toLowerCase() ==
+            currentEmail.toLowerCase();
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -364,8 +365,7 @@ class _EmailVerificationFormState extends ConsumerState<EmailVerificationForm> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: BoxDecoration(
-              color:
-                  isDark ? const Color(0xFF132A1C) : const Color(0xFFECFDF5),
+              color: isDark ? const Color(0xFF132A1C) : const Color(0xFFECFDF5),
               borderRadius: BorderRadius.circular(12),
               border: Border.all(
                 color: const Color(0xFF22C55E)

@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 enum MessageEffectType {
   hearts('hearts', 'Hearts', Color(0xFFEC4899)),
@@ -37,8 +37,7 @@ class MessageEffectDecorator extends StatefulWidget {
   final double borderRadius;
 
   @override
-  State<MessageEffectDecorator> createState() =>
-      _MessageEffectDecoratorState();
+  State<MessageEffectDecorator> createState() => _MessageEffectDecoratorState();
 }
 
 class _MessageEffectDecoratorState extends State<MessageEffectDecorator>
@@ -104,8 +103,8 @@ class _MessageEffectDecoratorState extends State<MessageEffectDecorator>
               boxShadow: [
                 BoxShadow(
                   color: effect.accentColor.withValues(
-                    alpha: 0.14 +
-                        0.06 * math.sin(_controller.value * 2 * math.pi),
+                    alpha:
+                        0.14 + 0.06 * math.sin(_controller.value * 2 * math.pi),
                   ),
                   blurRadius: 14,
                   spreadRadius: 0.5,
@@ -261,8 +260,10 @@ class _EffectBorderPainter extends CustomPainter {
           final w = 3.8 * (0.7 + 0.3 * flick);
           final path = Path()
             ..moveTo(center.dx, center.dy - h)
-            ..quadraticBezierTo(center.dx + w, center.dy, center.dx, center.dy + h * 0.45)
-            ..quadraticBezierTo(center.dx - w, center.dy, center.dx, center.dy - h);
+            ..quadraticBezierTo(
+                center.dx + w, center.dy, center.dx, center.dy + h * 0.45)
+            ..quadraticBezierTo(
+                center.dx - w, center.dy, center.dx, center.dy - h);
           canvas.drawPath(path, Paint()..color = outerColor);
           canvas.drawCircle(
             center.translate(0, -h * 0.15),

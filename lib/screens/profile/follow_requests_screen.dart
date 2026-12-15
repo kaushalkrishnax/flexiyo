@@ -4,7 +4,7 @@ import 'package:flexiyo/core/theme.dart';
 import 'package:flexiyo/models/pending_request.dart';
 import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/widgets/chat/avatar.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -34,9 +34,8 @@ class _FollowRequestsScreenState extends ConsumerState<FollowRequestsScreen> {
       _error = null;
     });
     try {
-      final list = await ref
-          .read(apiServiceProvider)
-          .getPendingRequests(type: 'follow');
+      final list =
+          await ref.read(apiServiceProvider).getPendingRequests(type: 'follow');
       if (!mounted) return;
       setState(() {
         _requests = list;
@@ -123,7 +122,8 @@ class _FollowRequestsScreenState extends ConsumerState<FollowRequestsScreen> {
                     children: [
                       Text(_error!, style: TextStyle(color: cs.error)),
                       const SizedBox(height: FlexiyoSpacing.s12),
-                      FilledButton(onPressed: _load, child: const Text('Retry')),
+                      FilledButton(
+                          onPressed: _load, child: const Text('Retry')),
                     ],
                   ),
                 )

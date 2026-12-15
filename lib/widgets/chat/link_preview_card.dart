@@ -3,7 +3,7 @@ import 'package:flexiyo/widgets/chat/skeleton.dart';
 import 'package:flexiyo/widgets/external_link_dialog.dart';
 import 'package:flexiyo/widgets/media/cached_network_image.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class LinkifiedMessageText extends StatefulWidget {
   const LinkifiedMessageText({
@@ -37,7 +37,8 @@ class _LinkifiedMessageTextState extends State<LinkifiedMessageText> {
     }
     _recognizers.clear();
 
-    final matches = LinkPreviewService.linkRegex.allMatches(widget.text).toList();
+    final matches =
+        LinkPreviewService.linkRegex.allMatches(widget.text).toList();
     if (matches.isEmpty) {
       return Text(widget.text, style: widget.style);
     }

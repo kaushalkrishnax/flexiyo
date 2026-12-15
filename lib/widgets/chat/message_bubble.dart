@@ -15,7 +15,7 @@ import 'package:flexiyo/widgets/chat/skeleton.dart';
 import 'package:flexiyo/widgets/media/media_image_bubble.dart';
 import 'package:flexiyo/widgets/media/media_voice_bubble.dart';
 import 'package:flexiyo/widgets/media/vinyl_music_card.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hugeicons/hugeicons.dart';
 
 // Distance (logical px) a bubble slides when fully swiped for a reply.
@@ -143,7 +143,8 @@ class MessageBubble extends StatelessWidget {
     final List<List<dynamic>>? quoteIcon;
     if (replied.musicRef != null) {
       quoteIcon = HugeIcons.strokeRoundedMusicNote01;
-    } else if (replied.stickerRef != null || (replied.gifRef?.isSticker ?? false)) {
+    } else if (replied.stickerRef != null ||
+        (replied.gifRef?.isSticker ?? false)) {
       quoteIcon = HugeIcons.strokeRoundedSticker;
     } else if (replied.gifRef != null) {
       quoteIcon = HugeIcons.strokeRoundedGif01;
@@ -230,7 +231,8 @@ class MessageBubble extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final screenWidth = MediaQuery.sizeOf(context).width;
 
-    final effectiveTopPad = topPad ?? (isFirst ? 5.5 : 1.0);
+    final effectiveTopPad =
+        (topPad ?? (isFirst ? 5.5 : 1.0)) + (replyToMessage == null ? 0 : 4);
     final effectiveBottomPad = bottomPad ?? (isLast ? 5.5 : 1.0);
 
     final isMediaMessage = message.isMedia;
@@ -276,9 +278,16 @@ class MessageBubble extends StatelessWidget {
     final showFailed =
         isMine && isLast && message.status == MessageStatus.failed;
 
-    final maxBubbleWidth = screenWidth * (isMediaMessage ? 0.78 : 0.7);
+    final maxBubbleWidth = screenWidth *
+        (isMediaMessage
+            ? 0.78
+            : isMusicMessage
+                ? 0.8
+                : 0.7);
 
-    final links = (!isTransparentVisual && linkRef == null && message.decryptedText != null)
+    final links = (!isTransparentVisual &&
+            linkRef == null &&
+            message.decryptedText != null)
         ? LinkPreviewService.extractLinks(message.decryptedText!)
         : const <String>[];
     final firstLink = linkRef?.url ?? (links.isNotEmpty ? links.first : null);
@@ -298,152 +307,157 @@ class MessageBubble extends StatelessWidget {
               effectId: message.effectId,
               child: Container(
                 constraints: BoxConstraints(maxWidth: maxBubbleWidth),
-            padding: isTransparentVisual
-                ? EdgeInsets.zero
-                : const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            decoration: bubbleDecoration,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (isMediaMessage)
-                  message.isVoiceMedia
-                      ? MediaVoiceBubble(message: message, isMine: isMine)
-                      : MediaImageBubble(message: message, isMine: isMine)
-                else if (isMusicMessage)
-                  VinylMusicCard(track: musicRef, onTapOverride: onTap)
-                else if (isStickerMessage)
-                  GestureDetector(
-                    onTap: onTap ??
-                        () => _saveReceivedCutoutSticker(context, stickerRef),
-                    child: SizedBox(
-                      width: 160,
-                      height: 160,
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(14),
-                        child: Image.network(
-                          _resolveMediaUrl(stickerRef.url),
-                          key: ValueKey('sticker_${stickerRef.url}'),
+                padding: isTransparentVisual
+                    ? EdgeInsets.zero
+                    : const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                decoration: bubbleDecoration,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (isMediaMessage)
+                      message.isVoiceMedia
+                          ? MediaVoiceBubble(message: message, isMine: isMine)
+                          : MediaImageBubble(message: message, isMine: isMine)
+                    else if (isMusicMessage)
+                      VinylMusicCard(track: musicRef, onTapOverride: onTap)
+                    else if (isStickerMessage)
+                      GestureDetector(
+                        onTap: onTap ??
+                            () =>
+                                _saveReceivedCutoutSticker(context, stickerRef),
+                        child: SizedBox(
                           width: 160,
                           height: 160,
-                          fit: BoxFit.contain,
-                          gaplessPlayback: true,
-                          loadingBuilder: (ctx, child, prog) => prog == null
-                              ? child
-                              : SkeletonBox(
-                                  width: 160,
-                                  height: 160,
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
-                          errorBuilder: (_, __, ___) => const SizedBox(
-                            width: 120,
-                            height: 120,
-                            child: Icon(Icons.broken_image),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(14),
+                            child: Image.network(
+                              _resolveMediaUrl(stickerRef.url),
+                              key: ValueKey('sticker_${stickerRef.url}'),
+                              width: 160,
+                              height: 160,
+                              fit: BoxFit.contain,
+                              gaplessPlayback: true,
+                              loadingBuilder: (ctx, child, prog) => prog == null
+                                  ? child
+                                  : SkeletonBox(
+                                      width: 160,
+                                      height: 160,
+                                      borderRadius: BorderRadius.circular(14),
+                                    ),
+                              errorBuilder: (_, __, ___) => const SizedBox(
+                                width: 120,
+                                height: 120,
+                                child: Icon(Icons.broken_image),
+                              ),
+                            ),
                           ),
                         ),
-                      ),
-                    ),
-                  )
-                else if (isGifMessage)
-                  Builder(
-                    builder: (context) {
-                      final klipySize = _klipyDisplaySize(gifRef);
-                      return ClipRRect(
-                        borderRadius: _bubbleRadius(),
-                        child: SizedBox(
-                          width: klipySize.width,
-                          height: klipySize.height,
-                          child: Stack(
-                            children: [
-                              Image.network(
-                                _resolveMediaUrl(gifRef.url),
-                                key: ValueKey('gif_${gifRef.url}'),
-                                width: klipySize.width,
-                                height: klipySize.height,
-                                fit: gifRef.isSticker
-                                    ? BoxFit.contain
-                                    : BoxFit.cover,
-                                gaplessPlayback: true,
-                                loadingBuilder: (ctx, child, prog) =>
-                                    prog == null
-                                        ? child
-                                        : SkeletonBox(
-                                            width: klipySize.width,
-                                            height: klipySize.height,
-                                            borderRadius: _bubbleRadius(),
-                                          ),
-                                errorBuilder: (_, __, ___) => Container(
-                                  width: klipySize.width,
-                                  height: klipySize.height,
-                                  color: cs.surfaceContainerHighest,
-                                  child: const Icon(Icons.broken_image),
-                                ),
-                              ),
-                              Positioned(
-                                left: 8,
-                                bottom: 6,
-                                child: IgnorePointer(
-                                  child: Opacity(
-                                    opacity: 0.8,
-                                    child: Image.asset(
-                                      'assets/images/klipy_watermark.png',
-                                      height: 12,
-                                      fit: BoxFit.contain,
+                      )
+                    else if (isGifMessage)
+                      Builder(
+                        builder: (context) {
+                          final klipySize = _klipyDisplaySize(gifRef);
+                          return ClipRRect(
+                            borderRadius: _bubbleRadius(),
+                            child: SizedBox(
+                              width: klipySize.width,
+                              height: klipySize.height,
+                              child: Stack(
+                                children: [
+                                  Image.network(
+                                    _resolveMediaUrl(gifRef.url),
+                                    key: ValueKey('gif_${gifRef.url}'),
+                                    width: klipySize.width,
+                                    height: klipySize.height,
+                                    fit: gifRef.isSticker
+                                        ? BoxFit.contain
+                                        : BoxFit.cover,
+                                    gaplessPlayback: true,
+                                    loadingBuilder: (ctx, child, prog) =>
+                                        prog == null
+                                            ? child
+                                            : SkeletonBox(
+                                                width: klipySize.width,
+                                                height: klipySize.height,
+                                                borderRadius: _bubbleRadius(),
+                                              ),
+                                    errorBuilder: (_, __, ___) => Container(
+                                      width: klipySize.width,
+                                      height: klipySize.height,
+                                      color: cs.surfaceContainerHighest,
+                                      child: const Icon(Icons.broken_image),
                                     ),
                                   ),
-                                ),
+                                  Positioned(
+                                    left: 8,
+                                    bottom: 6,
+                                    child: IgnorePointer(
+                                      child: Opacity(
+                                        opacity: 0.8,
+                                        child: Image.asset(
+                                          'assets/images/klipy_watermark.png',
+                                          height: 12,
+                                          fit: BoxFit.contain,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
-                            ],
-                          ),
+                            ),
+                          );
+                        },
+                      )
+                    else
+                      LinkifiedMessageText(
+                        text: bodyText,
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                              color: textColor,
+                              fontSize: 15.2,
+                              height: 1.3,
+                            ),
+                      ),
+                    if (message.isEdited || showFailed) ...[
+                      const SizedBox(height: 4),
+                      Padding(
+                        padding: EdgeInsets.only(
+                          left: isMediaMessage ? 8 : 0,
+                          right: isMediaMessage ? 6 : 0,
+                          bottom: isMediaMessage ? 2 : 0,
                         ),
-                      );
-                    },
-                  )
-                else
-                  LinkifiedMessageText(
-                    text: bodyText,
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          color: textColor,
-                          fontSize: 15.2,
-                          height: 1.3,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (message.isEdited)
+                              Text(
+                                'Edited',
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .labelSmall
+                                    ?.copyWith(
+                                      color: isMine || isDark
+                                          ? Colors.white.withValues(alpha: 0.55)
+                                          : Colors.black
+                                              .withValues(alpha: 0.42),
+                                    ),
+                              ),
+                            if (message.isEdited && showFailed)
+                              const SizedBox(width: 5),
+                            if (showFailed)
+                              const HugeIcon(
+                                icon: HugeIcons.strokeRoundedCancel01,
+                                size: 12,
+                                color: Colors.redAccent,
+                              ),
+                          ],
                         ),
-                  ),
-                if (message.isEdited || showFailed) ...[
-                  const SizedBox(height: 4),
-                  Padding(
-                    padding: EdgeInsets.only(
-                      left: isMediaMessage ? 8 : 0,
-                      right: isMediaMessage ? 6 : 0,
-                      bottom: isMediaMessage ? 2 : 0,
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (message.isEdited)
-                          Text(
-                            'Edited',
-                            style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                                  color: isMine || isDark
-                                      ? Colors.white.withValues(alpha: 0.55)
-                                      : Colors.black.withValues(alpha: 0.42),
-                                ),
-                          ),
-                        if (message.isEdited && showFailed)
-                          const SizedBox(width: 5),
-                        if (showFailed)
-                          const HugeIcon(
-                            icon: HugeIcons.strokeRoundedCancel01,
-                            size: 12,
-                            color: Colors.redAccent,
-                          ),
-                      ],
-                    ),
-                  ),
-                ],
-              ],
+                      ),
+                    ],
+                  ],
+                ),
+              ),
             ),
-          ),
-          ),
           ),
           if (isSelected)
             Positioned.fill(

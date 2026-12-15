@@ -7,7 +7,7 @@ import 'package:flexiyo/services/profile_media_cache.dart';
 import 'package:flexiyo/widgets/profile/banner_network_painter.dart';
 import 'package:flexiyo/widgets/profile/profile_qr_screen.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:image/image.dart' as img;
@@ -246,7 +246,7 @@ class _ProfileAvatarOverlayState extends State<ProfileAvatarOverlay> {
                                 ),
                                 child: const Center(
                                   child: HugeIcon(
-                                    icon: HugeIcons.strokeRoundedPencilEdit02,
+                                    icon: HugeIcons.strokeRoundedEdit03,
                                     size: 20,
                                     color: Colors.white,
                                   ),

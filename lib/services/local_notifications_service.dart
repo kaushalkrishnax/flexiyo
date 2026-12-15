@@ -3,7 +3,8 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 class LocalNotificationsService {
   LocalNotificationsService._();
 
-  static final LocalNotificationsService instance = LocalNotificationsService._();
+  static final LocalNotificationsService instance =
+      LocalNotificationsService._();
   static const int mediaNotificationId = 9001;
 
   final FlutterLocalNotificationsPlugin _plugin =

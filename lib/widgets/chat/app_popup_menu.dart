@@ -4,7 +4,7 @@ import 'package:flexiyo/models/chat.dart';
 import 'package:flexiyo/models/message.dart';
 import 'package:flexiyo/widgets/app_popup.dart';
 import 'package:flexiyo/widgets/context_menu.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hugeicons/hugeicons.dart';
 
 class AppPopupMenu {
@@ -68,7 +68,8 @@ class AppPopupMenu {
                   onReact(emoji);
                 },
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
                   child: Text(
                     emoji,
                     style: const TextStyle(
@@ -85,9 +86,8 @@ class AppPopupMenu {
     final selected = await showFlexiyoContextMenu(
       context: context,
       anchor: FlexiyoContextMenuAnchor.fromOffset(tapPosition),
-      align: isMine
-          ? FlexiyoContextMenuAlign.right
-          : FlexiyoContextMenuAlign.left,
+      align:
+          isMine ? FlexiyoContextMenuAlign.right : FlexiyoContextMenuAlign.left,
       header: header,
       items: items,
     );

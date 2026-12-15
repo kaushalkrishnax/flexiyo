@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/providers/chat_crypto_provider.dart';
 import 'package:flexiyo/services/device_pairing_service.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -197,8 +197,7 @@ class _PairDeviceScreenState extends ConsumerState<PairDeviceScreen> {
                                 Expanded(
                                   child: SelectableText(
                                     _tokenResult!.manualCode,
-                                    style:
-                                        theme.textTheme.titleLarge?.copyWith(
+                                    style: theme.textTheme.titleLarge?.copyWith(
                                       fontWeight: FontWeight.w700,
                                       letterSpacing: 1.5,
                                     ),

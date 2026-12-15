@@ -1,7 +1,7 @@
 import 'package:flexiyo/models/message.dart';
 import 'package:flexiyo/providers/chat/chat_room_provider.dart';
 import 'package:flexiyo/widgets/chat/message_effects.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons/hugeicons.dart';
 
@@ -97,7 +97,8 @@ class ChatComposerBar extends ConsumerWidget {
                           constraints: const BoxConstraints(minHeight: 52),
                           decoration: BoxDecoration(
                             color: colorScheme.surfaceContainer,
-                            border: Border.all(color: colorScheme.outlineVariant),
+                            border:
+                                Border.all(color: colorScheme.outlineVariant),
                             borderRadius: BorderRadius.circular(24),
                           ),
                           child: Row(
@@ -496,4 +497,3 @@ class _EditBanner extends StatelessWidget {
     );
   }
 }
-

@@ -398,7 +398,8 @@ class MediaService {
   }
 
   void _rememberBytes(String mediaId, Uint8List bytes) {
-    if (_memCache.length >= _maxMemoryCache && !_memCache.containsKey(mediaId)) {
+    if (_memCache.length >= _maxMemoryCache &&
+        !_memCache.containsKey(mediaId)) {
       _memCache.remove(_memCache.keys.first);
     }
     _memCache[mediaId] = bytes;

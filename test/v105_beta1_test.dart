@@ -9,7 +9,9 @@ import 'package:flexiyo/services/music/itunes_music_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-  test('PromptGeometry generates box, interior positive, and exterior negative prompts', () {
+  test(
+      'PromptGeometry generates box, interior positive, and exterior negative prompts',
+      () {
     final poly = [
       const Offset(200, 200),
       const Offset(600, 200),
@@ -28,7 +30,8 @@ void main() {
     expect(prompts.labels.where((l) => l == 0.0).length, 8);
   });
 
-  test('mask post-processing upsamples, feathers, and composites 6px outline', () {
+  test('mask post-processing upsamples, feathers, and composites 6px outline',
+      () {
     final logits = Float32List(256 * 256)..fillRange(0, 256 * 256, -4.0);
     for (int y = 64; y < 192; y++) {
       for (int x = 64; x < 192; x++) {
@@ -60,7 +63,8 @@ void main() {
     expect(stickerRgba.length, 400 * 300 * 4);
   });
 
-  test('KlipyService stickers parsing excludes ads and preserves sticker flag', () {
+  test('KlipyService stickers parsing keeps ads and preserves sticker flag',
+      () {
     final items = KlipyService.parseItems(
       {
         'data': {
@@ -71,7 +75,11 @@ void main() {
               'slug': 'cool-cat',
               'file': {
                 'md': {
-                  'webp': {'url': 'https://cdn.example/cat.webp', 'width': 256, 'height': 256}
+                  'webp': {
+                    'url': 'https://cdn.example/cat.webp',
+                    'width': 256,
+                    'height': 256
+                  }
                 }
               }
             }
@@ -79,16 +87,17 @@ void main() {
         }
       },
       isSticker: true,
-      allowAds: false,
     );
 
-    expect(items.length, 1);
-    final sticker = items.first as KlipyGif;
+    expect(items.length, 2);
+    expect(items.first, isA<KlipyAd>());
+    final sticker = items[1] as KlipyGif;
     expect(sticker.isSticker, isTrue);
     expect(sticker.slug, 'cool-cat');
   });
 
-  test('Message.formatPreview formats FYGIF and raw JSON sticker/GIF payloads', () {
+  test('Message.formatPreview formats FYGIF and raw JSON sticker/GIF payloads',
+      () {
     const gifPayload = KlipyGif(
       slug: 'dance',
       url: 'https://cdn.example/dance.gif',
@@ -133,7 +142,8 @@ void main() {
     expect(Message.formatPreview(payload), 'Sent a sticker');
   });
 
-  test('smoothBoundaryOnly keeps interior 255, exterior 0, and smooths contour', () {
+  test('smoothBoundaryOnly keeps interior 255, exterior 0, and smooths contour',
+      () {
     final binary = Uint8List(20 * 20);
     for (int y = 5; y < 15; y++) {
       for (int x = 5; x < 15; x++) {
@@ -150,14 +160,17 @@ void main() {
     expect(smoothed[5 * 20 + 10], lessThan(255));
   });
 
-  test('ItunesMusicService.parseSearchResults upgrades artwork and parses explicit/duration', () {
+  test(
+      'ItunesMusicService.parseSearchResults upgrades artwork and parses explicit/duration',
+      () {
     final parsed = ItunesMusicService.parseSearchResults({
       'results': [
         {
           'trackId': 1440857781,
           'trackName': 'Starboy (feat. Daft Punk)',
           'artistName': 'The Weeknd',
-          'artworkUrl100': 'https://is1-ssl.mzstatic.com/image/thumb/100x100bb.jpg',
+          'artworkUrl100':
+              'https://is1-ssl.mzstatic.com/image/thumb/100x100bb.jpg',
           'previewUrl': 'https://audio-ssl.itunes.apple.com/preview.m4a',
           'trackViewUrl': 'https://music.apple.com/in/album/starboy/1440857781',
           'trackTimeMillis': 230000,
@@ -185,7 +198,9 @@ void main() {
     expect(track.isExplicit, isTrue);
   });
 
-  test('MusicTrackRef FYMUS payload round-trips and Message.formatPreview returns Sent a song', () {
+  test(
+      'MusicTrackRef FYMUS payload round-trips and Message.formatPreview returns Sent a song',
+      () {
     const track = MusicTrackRef(
       trackId: '1440857781',
       title: 'Starboy (feat. Daft Punk)',

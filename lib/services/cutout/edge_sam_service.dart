@@ -262,8 +262,8 @@ class EdgeSamService {
   }) async {
     await ensureDecoderLoaded();
     final decoder = _decoder!;
-    final hasPrevMask =
-        previousLowResLogits != null && previousLowResLogits.length == 256 * 256;
+    final hasPrevMask = previousLowResLogits != null &&
+        previousLowResLogits.length == 256 * 256;
 
     final primaryEmbedKey = encoded.embeddings.keys.firstWhere(
       (k) => k.toLowerCase().contains('embed'),
@@ -296,9 +296,7 @@ class EdgeSamService {
           ownedInputs.add(t);
         } else if (name == 'mask_input') {
           final t = await OrtValue.fromList(
-            hasPrevMask
-                ? previousLowResLogits
-                : Float32List(1 * 1 * 256 * 256),
+            hasPrevMask ? previousLowResLogits : Float32List(1 * 1 * 256 * 256),
             [1, 1, 256, 256],
           );
           feeds[name] = t;

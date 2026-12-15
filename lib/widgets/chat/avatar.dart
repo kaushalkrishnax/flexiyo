@@ -3,7 +3,7 @@ import 'package:flexiyo/services/media/network_media_cache.dart';
 import 'package:flexiyo/storage/local_db.dart';
 import 'package:flexiyo/storage/secure_keys.dart';
 import 'package:flexiyo/widgets/profile/cached_profile_media.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class AvatarUrlResolver {
   AvatarUrlResolver._();
@@ -68,7 +68,8 @@ class AvatarUrlResolver {
     return future;
   }
 
-  static Future<String?> _fetch(String key, {required bool forceRefresh}) async {
+  static Future<String?> _fetch(String key,
+      {required bool forceRefresh}) async {
     if (!forceRefresh) {
       try {
         final row = await LocalDb.instance.getUserProfile(key);

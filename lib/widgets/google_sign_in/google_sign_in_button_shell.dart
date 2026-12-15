@@ -1,5 +1,5 @@
 import 'package:flexiyo/core/theme.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hugeicons/hugeicons.dart';
 
 // Shared visual shell for the Google sign in buttons across platforms.

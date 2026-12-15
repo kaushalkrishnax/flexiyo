@@ -116,9 +116,10 @@ class UserProfile {
     final rawIsPrivate = json['is_private'];
     final isPrivate = rawIsPrivate == true || rawIsPrivate == 1;
     final rawProfileType = json['profile_type'] as String?;
-    final profileType = (rawProfileType == 'creator' || rawProfileType == 'business')
-        ? rawProfileType!
-        : 'user';
+    final profileType =
+        (rawProfileType == 'creator' || rawProfileType == 'business')
+            ? rawProfileType!
+            : 'user';
 
     return UserProfile(
       id: json['id'] as String? ?? '',

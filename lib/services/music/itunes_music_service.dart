@@ -77,7 +77,8 @@ class MusicTrackRef {
       coverUrl: (map['cover_url'] ?? map['coverUrl'])?.toString() ?? '',
       previewUrl: previewUrl,
       storeUrl: (map['store_url'] ?? map['storeUrl'])?.toString() ?? '',
-      durationMs: ((map['duration_ms'] ?? map['durationMs']) as num?)?.toInt() ?? 0,
+      durationMs:
+          ((map['duration_ms'] ?? map['durationMs']) as num?)?.toInt() ?? 0,
       isExplicit: (map['is_explicit'] ?? map['isExplicit']) == true,
     );
   }
@@ -143,9 +144,8 @@ class ItunesMusicService {
       },
     );
 
-    final dynamic rawData = resp.data is String
-        ? jsonDecode(resp.data as String)
-        : resp.data;
+    final dynamic rawData =
+        resp.data is String ? jsonDecode(resp.data as String) : resp.data;
     if (rawData is! Map<String, dynamic>) return const [];
     return parseSearchResults(rawData);
   }

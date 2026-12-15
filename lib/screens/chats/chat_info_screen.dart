@@ -14,7 +14,7 @@ import 'package:flexiyo/widgets/chat/app_popup_menu.dart';
 import 'package:flexiyo/widgets/chat/avatar.dart';
 import 'package:flexiyo/widgets/external_link_dialog.dart';
 import 'package:flexiyo/widgets/media/cached_network_image.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons/hugeicons.dart';
@@ -137,9 +137,7 @@ class _ChatInfoScreenState extends ConsumerState<ChatInfoScreen> {
         chatsState.restrictedChats
             .where((c) => c.id == widget.chatId)
             .firstOrNull ??
-        chatsState.blockedChats
-            .where((c) => c.id == widget.chatId)
-            .firstOrNull;
+        chatsState.blockedChats.where((c) => c.id == widget.chatId).firstOrNull;
     final isBlocked =
         conv != null && chatsState.blockedChats.any((c) => c.id == conv.id);
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -182,8 +180,9 @@ class _ChatInfoScreenState extends ConsumerState<ChatInfoScreen> {
         elevation: 0,
         leading: IconButton(
           icon: Icon(Icons.arrow_back, color: fgColor),
-          onPressed: () =>
-              context.canPop() ? context.pop() : context.go('/chats/${widget.chatId}'),
+          onPressed: () => context.canPop()
+              ? context.pop()
+              : context.go('/chats/${widget.chatId}'),
         ),
       ),
       body: conv == null
@@ -208,11 +207,23 @@ class _ChatInfoScreenState extends ConsumerState<ChatInfoScreen> {
                     const SizedBox(height: 12),
                     Center(
                       child: Text(
-                        conv.otherUsername,
+                        conv.otherName?.trim().isNotEmpty == true
+                            ? conv.otherName!.trim()
+                            : conv.otherUsername,
                         style: TextStyle(
                           color: fgColor,
                           fontSize: 20,
                           fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Center(
+                      child: Text(
+                        '@${conv.otherUsername}',
+                        style: TextStyle(
+                          color: mutedColor,
+                          fontSize: 14,
                         ),
                       ),
                     ),
@@ -672,8 +683,9 @@ class _SharedLinkTileState extends State<_SharedLinkTile> {
     final cardColor =
         widget.isDark ? const Color(0xFF171A1F) : const Color(0xFFF1F5F9);
     final uri = Uri.tryParse(widget.url);
-    final domain =
-        _meta?.domain ?? uri?.host.replaceFirst(RegExp(r'^www\.'), '') ?? widget.url;
+    final domain = _meta?.domain ??
+        uri?.host.replaceFirst(RegExp(r'^www\.'), '') ??
+        widget.url;
     final title = (_meta?.title?.isNotEmpty ?? false) ? _meta!.title! : domain;
     final thumbUrl = (_meta?.faviconUrl?.isNotEmpty ?? false)
         ? _meta!.faviconUrl!

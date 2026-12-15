@@ -1,9 +1,10 @@
 import 'package:flexiyo/widgets/chat/avatar.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hugeicons/hugeicons.dart';
 
 class ChatSelectionBar extends StatelessWidget {
-  const ChatSelectionBar({super.key, 
+  const ChatSelectionBar({
+    super.key,
     required this.selectedCount,
     required this.onCancel,
     required this.onDeleteForMe,
@@ -86,7 +87,8 @@ class ChatFirstMessageState extends StatelessWidget {
 }
 
 class ChatKeepAliveSlot extends StatefulWidget {
-  const ChatKeepAliveSlot({super.key, required this.keepAlive, required this.child});
+  const ChatKeepAliveSlot(
+      {super.key, required this.keepAlive, required this.child});
 
   final bool keepAlive;
   final Widget child;

@@ -189,7 +189,8 @@ class Message {
       chatId: json['chatId'] as String? ?? '',
       senderId: json['senderId'] as String? ?? '',
       senderDeviceId: json['senderDeviceId'] as int?,
-      encryptedPayload: (json['ciphertext'] as String?) ?? json['encryptedPayload'] as String?,
+      encryptedPayload: (json['ciphertext'] as String?) ??
+          json['encryptedPayload'] as String?,
       encryptionVersion: (json['encryptionVersion'] as num?)?.toInt() ?? 2,
       nonce: json['nonce'] as String?,
       authTag: json['authTag'] as String?,

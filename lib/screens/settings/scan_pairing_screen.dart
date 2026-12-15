@@ -5,7 +5,7 @@ import 'package:flexiyo/providers/chat_crypto_provider.dart';
 import 'package:flexiyo/services/device_pairing_service.dart';
 import 'package:flexiyo/services/pairing_qr_code.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons/hugeicons.dart';
@@ -89,8 +89,8 @@ class _ScanPairingScreenState extends ConsumerState<ScanPairingScreen> {
     final code = _manualCodeController.text.trim().toUpperCase();
     final secret = _secretController.text.trim();
     if (code.isEmpty || secret.isEmpty) {
-      setState(() =>
-          _error = 'Enter both the manual code and pairing secret, or paste the pairing link.');
+      setState(() => _error =
+          'Enter both the manual code and pairing secret, or paste the pairing link.');
       return;
     }
     await _claim(manualCode: code, pairingSecret: secret);
@@ -217,7 +217,8 @@ class _ScanPairingScreenState extends ConsumerState<ScanPairingScreen> {
                             TextField(
                               controller: _linkController,
                               decoration: const InputDecoration(
-                                labelText: 'Paste pairing link (flexiyo://pair?...)',
+                                labelText:
+                                    'Paste pairing link (flexiyo://pair?...)',
                                 border: OutlineInputBorder(),
                               ),
                             ),

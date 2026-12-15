@@ -7,7 +7,7 @@ import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/widgets/chat/skeleton.dart';
 import 'package:flexiyo/widgets/media/compact_search_bar.dart';
 import 'package:flexiyo/widgets/profile/cached_profile_media.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons/hugeicons.dart';
@@ -54,9 +54,8 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       final decoded = jsonDecode(raw) as List<dynamic>;
       if (!mounted) return;
       setState(() {
-        _history = decoded
-            .map((e) => Map<String, String?>.from(e as Map))
-            .toList();
+        _history =
+            decoded.map((e) => Map<String, String?>.from(e as Map)).toList();
       });
     } catch (_) {}
   }
@@ -79,8 +78,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       _history.removeWhere(
         (item) =>
             item['id'] == profile.id ||
-            (item['username']?.toLowerCase() ==
-                profile.username.toLowerCase()),
+            (item['username']?.toLowerCase() == profile.username.toLowerCase()),
       );
       _history.insert(0, entry);
       if (_history.length > 20) {
@@ -110,7 +108,8 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       return;
     }
     setState(() => _loading = true);
-    _debounce = Timer(const Duration(milliseconds: 280), () => _runSearch(trimmed));
+    _debounce =
+        Timer(const Duration(milliseconds: 280), () => _runSearch(trimmed));
   }
 
   Future<void> _runSearch(String query) async {
@@ -228,7 +227,8 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                               ),
                               title: Text(
                                 displayName,
-                                style: const TextStyle(fontWeight: FontWeight.w600),
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w600),
                               ),
                               subtitle: Text('@$username'),
                               trailing: IconButton(

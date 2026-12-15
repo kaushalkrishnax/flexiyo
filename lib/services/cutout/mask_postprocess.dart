@@ -439,7 +439,8 @@ CutoutMaskOutput _runPostprocessSync({
     binary[i] = upsampled[i] >= CutoutPostprocessConfig.threshold ? 255 : 0;
   }
   if (positivePointsOrig.isNotEmpty) {
-    binary = filterDisconnectedIslands(binary, origW, origH, positivePointsOrig);
+    binary =
+        filterDisconnectedIslands(binary, origW, origH, positivePointsOrig);
   }
   if (lockedBaseMask != null && lockedBaseMask.length == binary.length) {
     for (int i = 0; i < binary.length; i++) {

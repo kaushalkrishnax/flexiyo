@@ -31,14 +31,14 @@ class KlipyGif extends KlipyGridItem {
   final bool isSticker;
 
   String toMessagePayload() => '$messagePrefix${jsonEncode({
-        'slug': slug,
-        'url': url,
-        'previewUrl': previewUrl,
-        if (width != null) 'width': width,
-        if (height != null) 'height': height,
-        if (title != null) 'title': title,
-        if (isSticker) 'isSticker': true,
-      })}';
+            'slug': slug,
+            'url': url,
+            'previewUrl': previewUrl,
+            if (width != null) 'width': width,
+            if (height != null) 'height': height,
+            if (title != null) 'title': title,
+            if (isSticker) 'isSticker': true,
+          })}';
 
   String get previewLabel => isSticker ? 'Sent a sticker' : 'Sent a GIF';
 
@@ -223,9 +223,13 @@ class KlipyService {
     }
   }
 
-  Future<List<KlipyGif>> fetchTrendingStickers({
+  Future<List<KlipyGridItem>> fetchTrendingStickers({
     required String userId,
     int perPage = 24,
+    int adMinWidth = 140,
+    int adMaxWidth = 260,
+    int adMinHeight = 100,
+    int adMaxHeight = 200,
   }) async {
     if (!isConfigured) {
       throw StateError('KLIPY_API_KEY is not configured');
@@ -235,17 +239,25 @@ class KlipyService {
       queryParameters: {
         'customer_id': customerIdForUser(userId),
         'per_page': perPage,
+        ..._adParams(
+          adMinWidth: adMinWidth,
+          adMaxWidth: adMaxWidth,
+          adMinHeight: adMinHeight,
+          adMaxHeight: adMaxHeight,
+        ),
       },
     );
-    return parseItems(resp.data, isSticker: true, allowAds: false)
-        .whereType<KlipyGif>()
-        .toList();
+    return parseItems(resp.data, isSticker: true);
   }
 
-  Future<List<KlipyGif>> searchStickers({
+  Future<List<KlipyGridItem>> searchStickers({
     required String userId,
     required String query,
     int perPage = 24,
+    int adMinWidth = 140,
+    int adMaxWidth = 260,
+    int adMinHeight = 100,
+    int adMaxHeight = 200,
   }) async {
     if (!isConfigured) {
       throw StateError('KLIPY_API_KEY is not configured');
@@ -256,11 +268,15 @@ class KlipyService {
         'q': query,
         'customer_id': customerIdForUser(userId),
         'per_page': perPage,
+        ..._adParams(
+          adMinWidth: adMinWidth,
+          adMaxWidth: adMaxWidth,
+          adMinHeight: adMinHeight,
+          adMaxHeight: adMaxHeight,
+        ),
       },
     );
-    return parseItems(resp.data, isSticker: true, allowAds: false)
-        .whereType<KlipyGif>()
-        .toList();
+    return parseItems(resp.data, isSticker: true);
   }
 
   static Map<String, dynamic>? _pickMediaVariant(Map<String, dynamic>? tier) {

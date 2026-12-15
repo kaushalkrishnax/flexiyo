@@ -3,7 +3,6 @@ import 'package:flexiyo/models/message.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
-
   test('parses the Worker chat response', () {
     final chat = Chat.fromJson(const {
       'id': 'chat-id',

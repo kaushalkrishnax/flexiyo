@@ -1,6 +1,6 @@
 import 'package:flexiyo/screens/chats/chats_screen.dart';
 import 'package:flexiyo/screens/chat/chat_screen.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hugeicons/hugeicons.dart';
 
 class ResponsiveChatsShell extends StatelessWidget {
@@ -48,9 +48,8 @@ class ResponsiveChatsShell extends StatelessWidget {
               VerticalDivider(
                 width: 1,
                 thickness: 1,
-                color: isDark
-                    ? const Color(0xFF262B32)
-                    : const Color(0xFFDDE3EA),
+                color:
+                    isDark ? const Color(0xFF262B32) : const Color(0xFFDDE3EA),
               ),
               Expanded(
                 child: chatId != null

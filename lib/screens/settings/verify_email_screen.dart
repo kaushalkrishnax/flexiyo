@@ -1,7 +1,7 @@
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/widgets/auth/auth_background.dart';
 import 'package:flexiyo/widgets/auth/email_verification_form.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons/hugeicons.dart';
@@ -46,7 +46,8 @@ class VerifyEmailScreen extends ConsumerWidget {
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 400),
                 child: EmailVerificationForm(
-                  username: ref.watch(authProvider).activeProfile?.username ?? '',
+                  username:
+                      ref.watch(authProvider).activeProfile?.username ?? '',
                   initialEmail: user?.email,
                   isEmailVerified: user?.emailVerified ?? false,
                   onVerified: () {

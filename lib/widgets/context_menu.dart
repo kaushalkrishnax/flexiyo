@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flexiyo/core/back_handler.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hugeicons/hugeicons.dart';
 
 class FlexiyoContextMenuItem {
@@ -174,12 +174,12 @@ class _FlexiyoContextMenuOverlayState extends State<_FlexiyoContextMenuOverlay>
     final textScaler = MediaQuery.textScalerOf(context);
     final textDirection = Directionality.of(context);
     final baseStyle = DefaultTextStyle.of(context).style.merge(
-      const TextStyle(
-        fontSize: _MenuMetrics.fontSize,
-        fontWeight: FontWeight.w700,
-        height: 1.2,
-      ),
-    );
+          const TextStyle(
+            fontSize: _MenuMetrics.fontSize,
+            fontWeight: FontWeight.w700,
+            height: 1.2,
+          ),
+        );
     var widest = 0.0;
     for (final item in widget.items) {
       final painter = TextPainter(
@@ -212,8 +212,7 @@ class _FlexiyoContextMenuOverlayState extends State<_FlexiyoContextMenuOverlay>
     final resolvedHeaderHeight = widget.header == null
         ? 0.0
         : (widget.headerHeight ?? _MenuMetrics.defaultHeaderHeight);
-    final estimatedHeight =
-        widget.items.length * _MenuMetrics.itemHeight +
+    final estimatedHeight = widget.items.length * _MenuMetrics.itemHeight +
         (_MenuMetrics.edgeInset * (widget.header == null ? 2 : 1)) +
         resolvedHeaderHeight +
         2;
@@ -229,8 +228,7 @@ class _FlexiyoContextMenuOverlayState extends State<_FlexiyoContextMenuOverlay>
         : math.max(0.0, panelRight! - panelLeft!);
     final maxWidth = math.min(_MenuMetrics.maxWidth, availableWidth);
     final minWidth = math.min(120.0, maxWidth);
-    final menuWidth =
-        widget.width ??
+    final menuWidth = widget.width ??
         _intrinsicWidth(context).clamp(minWidth, maxWidth).toDouble();
 
     double left;
@@ -285,8 +283,7 @@ class _FlexiyoContextMenuOverlayState extends State<_FlexiyoContextMenuOverlay>
         .clamp(topLimit, math.max(topLimit, bottomLimit - estimatedHeight))
         .toDouble();
 
-    final openToRight =
-        widget.align == FlexiyoContextMenuAlign.right ||
+    final openToRight = widget.align == FlexiyoContextMenuAlign.right ||
         (widget.align == FlexiyoContextMenuAlign.auto &&
             left + menuWidth / 2 > anchor.position.dx);
     final horizontal = openToRight ? Alignment.topRight : Alignment.topLeft;
@@ -332,8 +329,7 @@ class _FlexiyoMenuSurface extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bgColor =
-        isDark ? const Color(0xFF171A1F) : const Color(0xFFF1F5F9);
+    final bgColor = isDark ? const Color(0xFF171A1F) : const Color(0xFFF1F5F9);
     final borderColor =
         isDark ? const Color(0x1AFFFFFF) : const Color(0x1F0F172A);
     final shadowColor = isDark
@@ -378,9 +374,8 @@ class _FlexiyoMenuSurface extends StatelessWidget {
                   item: items[index],
                   topInset:
                       header == null && index == 0 ? _MenuMetrics.edgeInset : 0,
-                  bottomInset: index == items.length - 1
-                      ? _MenuMetrics.edgeInset
-                      : 0,
+                  bottomInset:
+                      index == items.length - 1 ? _MenuMetrics.edgeInset : 0,
                 ),
             ],
           ),

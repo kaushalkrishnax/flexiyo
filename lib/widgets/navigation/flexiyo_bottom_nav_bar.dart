@@ -1,7 +1,7 @@
 import 'dart:ui';
 
 import 'package:flexiyo/widgets/profile/cached_profile_media.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hugeicons/hugeicons.dart';
 
 class FlexiyoBottomNavBar extends StatelessWidget {
@@ -82,7 +82,8 @@ class FlexiyoBottomNavBar extends StatelessWidget {
                     border: Border.all(color: borderColor, width: 1),
                   ),
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [

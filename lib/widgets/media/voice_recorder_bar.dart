@@ -4,7 +4,7 @@ import 'dart:math' as math;
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flexiyo/core/audio/platform_audio.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:record/record.dart';
 
@@ -361,7 +361,8 @@ class _VoiceRecorderBarState extends State<VoiceRecorderBar>
                   Expanded(
                     child: Center(
                       child: InkWell(
-                        onTap: _phase == _RecPhase.stopped ? null : _togglePause,
+                        onTap:
+                            _phase == _RecPhase.stopped ? null : _togglePause,
                         borderRadius: BorderRadius.circular(20),
                         child: Opacity(
                           opacity: _phase == _RecPhase.stopped ? 0.45 : 1.0,
@@ -386,7 +387,9 @@ class _VoiceRecorderBarState extends State<VoiceRecorderBar>
                                       : HugeIcons.strokeRoundedMicOff01,
                                   color: _phase == _RecPhase.paused
                                       ? const Color(0xFFFFD54F)
-                                      : (isDark ? Colors.white : Colors.black87),
+                                      : (isDark
+                                          ? Colors.white
+                                          : Colors.black87),
                                   size: 18,
                                 ),
                                 const SizedBox(width: 6),

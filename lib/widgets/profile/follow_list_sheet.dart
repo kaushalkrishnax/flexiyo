@@ -4,7 +4,7 @@ import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/services/suggested_profiles_cache.dart';
 import 'package:flexiyo/widgets/common/flexiyo_spinner.dart';
 import 'package:flexiyo/widgets/profile/banner_network_painter.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -235,7 +235,9 @@ class _FollowListSheetState extends ConsumerState<FollowListSheet> {
                                 (n is ScrollUpdateNotification &&
                                     n.metrics.pixels > 4)) {
                               final sc = widget.sheetController;
-                              if (sc != null && sc.isAttached && sc.size < 0.98) {
+                              if (sc != null &&
+                                  sc.isAttached &&
+                                  sc.size < 0.98) {
                                 sc.animateTo(
                                   1.0,
                                   duration: const Duration(milliseconds: 240),
@@ -256,7 +258,8 @@ class _FollowListSheetState extends ConsumerState<FollowListSheet> {
                               if (index >= _items.length) {
                                 return const Padding(
                                   padding: EdgeInsets.all(16),
-                                  child: Center(child: FlexiyoSpinner(size: 22)),
+                                  child:
+                                      Center(child: FlexiyoSpinner(size: 22)),
                                 );
                               }
                               final p = _items[index];
@@ -311,7 +314,9 @@ class _FollowListSheetState extends ConsumerState<FollowListSheet> {
                                           ),
                                         ),
                                         child: Text(
-                                          p.isFollowing ? 'Following' : 'Follow',
+                                          p.isFollowing
+                                              ? 'Following'
+                                              : 'Follow',
                                           style: const TextStyle(
                                             fontSize: 12,
                                             fontWeight: FontWeight.w600,

@@ -104,7 +104,8 @@ void main() {
     expect(restored.encryptedPayload, 'c2lnbmFsLWNpcGhlcnRleHQ=');
   });
 
-  test('v7 to v10 upgrade drops signal_sessions and purges un-upgraded V1 rows while preserving V2 rows',
+  test(
+      'v7 to v10 upgrade drops signal_sessions and purges un-upgraded V1 rows while preserving V2 rows',
       () async {
     final dbPath = p.join(tempDir.path, 'upgrade.db');
     final oldDb = await databaseFactory.openDatabase(

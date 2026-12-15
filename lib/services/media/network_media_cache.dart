@@ -56,7 +56,8 @@ class NetworkMediaCache {
       _memExpiryMs.remove(oldestKey);
     }
     _mem[url] = bytes;
-    _memExpiryMs[url] = DateTime.now().millisecondsSinceEpoch + ttl.inMilliseconds;
+    _memExpiryMs[url] =
+        DateTime.now().millisecondsSinceEpoch + ttl.inMilliseconds;
   }
 
   Future<void> invalidate(String url) async {

@@ -1,5 +1,5 @@
 import 'package:flexiyo/core/theme.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 Future<T?> showAppPopup<T>({
   required BuildContext context,
@@ -12,7 +12,8 @@ Future<T?> showAppPopup<T>({
     context: context,
     barrierDismissible: barrierDismissible,
     barrierLabel: 'Dismiss popup',
-    barrierColor: Theme.of(context).scaffoldBackgroundColor.withValues(alpha: 0.72),
+    barrierColor:
+        Theme.of(context).scaffoldBackgroundColor.withValues(alpha: 0.72),
     transitionDuration: FlexiyoMotion.popup,
     pageBuilder: (context, animation, secondaryAnimation) {
       final cs = Theme.of(context).colorScheme;

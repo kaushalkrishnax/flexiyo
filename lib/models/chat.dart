@@ -48,16 +48,13 @@ class Chat {
   factory Chat.fromJson(Map<String, dynamic> json) {
     final otherUser =
         json['conversant'] is Map ? json['conversant'] as Map : const {};
-    final otherProfileId =
-        (json['otherProfileId'] ??
-                otherUser['profile_id'] ??
-                otherUser['id'] ??
-                '')
-            as String;
+    final otherProfileId = (json['otherProfileId'] ??
+        otherUser['profile_id'] ??
+        otherUser['id'] ??
+        '') as String;
     final otherUsername =
         (json['otherUsername'] ?? otherUser['username'] ?? 'Unknown') as String;
-    final otherName =
-        (json['otherName'] ?? otherUser['name']) as String?;
+    final otherName = (json['otherName'] ?? otherUser['name']) as String?;
     final otherAvatarUrl =
         (json['otherAvatarUrl'] ?? otherUser['avatar_url']) as String?;
 

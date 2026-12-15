@@ -11,7 +11,7 @@ import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/services/media/media_service.dart';
 import 'package:flexiyo/storage/local_db.dart';
 import 'package:flexiyo/widgets/chat/avatar.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:share_plus/share_plus.dart';
@@ -189,7 +189,8 @@ class _MediaViewerScreenState extends ConsumerState<MediaViewerScreen>
   Widget build(BuildContext context) {
     final auth = ref.watch(authProvider);
     final myProfileId = auth.activeProfileId;
-    final isMine = myProfileId != null && widget.message.senderId == myProfileId;
+    final isMine =
+        myProfileId != null && widget.message.senderId == myProfileId;
     final chatsState = ref.watch(chatsProvider);
     final matchingChat = chatsState.chats
         .where((c) => c.id == widget.message.chatId)

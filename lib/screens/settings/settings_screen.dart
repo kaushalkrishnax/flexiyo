@@ -9,7 +9,7 @@ import 'package:flexiyo/services/cutout/edge_sam_service.dart';
 import 'package:flexiyo/widgets/app_popup.dart';
 import 'package:flexiyo/widgets/common/flexiyo_top_bar.dart';
 import 'package:flexiyo/widgets/confirm_popup.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons/hugeicons.dart';
@@ -32,100 +32,134 @@ class SettingsScreen extends ConsumerWidget {
         }
       },
       child: Scaffold(
-      appBar: FlexiyoAppBar(
-        title: 'Settings',
-        fallbackRoute: isAuthenticated ? '/chats' : '/login',
-      ),
-      body: SafeArea(
-        child: ListView(
-          children: [
-            if (isAuthenticated && user != null) ...[
-              Material(
-                color: Theme.of(context).scaffoldBackgroundColor,
-                child: ListTile(
-                  leading: const HugeIcon(icon: HugeIcons.strokeRoundedUserAccount),
-                  title: const Text(
-                    'Flexiyo Accounts',
-                    style: TextStyle(fontWeight: FontWeight.w600),
+        appBar: FlexiyoAppBar(
+          title: 'Settings',
+          fallbackRoute: isAuthenticated ? '/chats' : '/login',
+        ),
+        body: SafeArea(
+          child: ListView(
+            children: [
+              if (isAuthenticated && user != null) ...[
+                Material(
+                  color: Theme.of(context).scaffoldBackgroundColor,
+                  child: ListTile(
+                    leading: const HugeIcon(
+                        icon: HugeIcons.strokeRoundedUserAccount),
+                    title: const Text(
+                      'Flexiyo Accounts',
+                      style: TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                    subtitle:
+                        const Text('Account details, security, and profiles'),
+                    trailing: Icon(
+                      Icons.chevron_right_rounded,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                    onTap: () => context.push('/settings/accounts'),
                   ),
-                  subtitle: const Text('Account details, security, and profiles'),
-                  trailing: Icon(
-                    Icons.chevron_right_rounded,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+                Divider(
+                  height: 1,
+                  color: Theme.of(context)
+                      .colorScheme
+                      .outlineVariant
+                      .withValues(alpha: 0.4),
+                ),
+                const ListTile(
+                  leading: HugeIcon(icon: HugeIcons.strokeRoundedLock),
+                  title: Text('Privacy'),
+                  subtitle:
+                      Text('End-to-end encryption is enabled by the client.'),
+                ),
+                ListTile(
+                  leading: const HugeIcon(
+                      icon: HugeIcons.strokeRoundedComputerPhoneSync),
+                  title: const Text('Linked devices'),
+                  subtitle: const Text('Pair a device or revoke access'),
+                  onTap: () => context.push('/settings/devices'),
+                ),
+              ] else ...[
+                ListTile(
+                  leading: const HugeIcon(icon: HugeIcons.strokeRoundedQrCode),
+                  title: const Text('Pair device'),
+                  subtitle: const Text(
+                      'Link this device using a QR or manual code from a trusted device'),
+                  onTap: () => context.push('/settings/devices/scan'),
+                ),
+              ],
+              ListTile(
+                leading: const HugeIcon(icon: HugeIcons.strokeRoundedMoon02),
+                title: const Text('Appearance'),
+                subtitle: Text(
+                  themeMode == ThemeMode.system
+                      ? 'Follow system theme'
+                      : (themeMode == ThemeMode.light
+                          ? 'Light mode'
+                          : 'Dark mode'),
+                ),
+                onTap: () => _showThemeDialog(context, ref, themeMode),
+              ),
+              const Divider(),
+              if (authState.activeProfile != null) ...[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                  child: Text(
+                    'Profile',
+                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                          color: Theme.of(context).colorScheme.primary,
+                          fontWeight: FontWeight.w700,
+                        ),
                   ),
-                  onTap: () => context.push('/settings/accounts'),
                 ),
-              ),
-              Divider(
-                height: 1,
-                color: Theme.of(context).colorScheme.outlineVariant.withValues(alpha: 0.4),
-              ),
-              const ListTile(
-                leading: HugeIcon(icon: HugeIcons.strokeRoundedLock),
-                title: Text('Privacy'),
-                subtitle: Text('End-to-end encryption is enabled by the client.'),
-              ),
-              ListTile(
-                leading: const HugeIcon(
-                    icon: HugeIcons.strokeRoundedComputerPhoneSync),
-                title: const Text('Linked devices'),
-                subtitle: const Text('Pair a device or revoke access'),
-                onTap: () => context.push('/settings/devices'),
-              ),
-            ] else ...[
-              ListTile(
-                leading: const HugeIcon(
-                    icon: HugeIcons.strokeRoundedQrCode),
-                title: const Text('Pair device'),
-                subtitle: const Text(
-                    'Link this device using a QR or manual code from a trusted device'),
-                onTap: () => context.push('/settings/devices/scan'),
-              ),
-            ],
-            ListTile(
-              leading: const HugeIcon(icon: HugeIcons.strokeRoundedMoon02),
-              title: const Text('Appearance'),
-              subtitle: Text(
-                themeMode == ThemeMode.system
-                    ? 'Follow system theme'
-                    : (themeMode == ThemeMode.light
-                        ? 'Light mode'
-                        : 'Dark mode'),
-              ),
-              onTap: () => _showThemeDialog(context, ref, themeMode),
-            ),
-            const Divider(),
-            if (authState.activeProfile != null) ...[
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                child: Text(
-                  'Profile',
-                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                        color: Theme.of(context).colorScheme.primary,
-                        fontWeight: FontWeight.w700,
-                      ),
+                ListTile(
+                  leading: const HugeIcon(icon: HugeIcons.strokeRoundedUser),
+                  title: const Text('Profile type'),
+                  trailing: DropdownButton<String>(
+                    value: authState.activeProfile!.profileType,
+                    underline: const SizedBox.shrink(),
+                    items: const [
+                      DropdownMenuItem(value: 'user', child: Text('User')),
+                      DropdownMenuItem(
+                          value: 'creator', child: Text('Creator')),
+                      DropdownMenuItem(
+                          value: 'business', child: Text('Business')),
+                    ],
+                    onChanged: (value) async {
+                      if (value == null) return;
+                      final profile = authState.activeProfile;
+                      if (profile == null) return;
+                      try {
+                        final updated = await ref
+                            .read(apiServiceProvider)
+                            .updateProfile(profile.id, {'profile_type': value});
+                        ref
+                            .read(authProvider.notifier)
+                            .updateCachedProfile(updated);
+                      } catch (e) {
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text(e.toString())),
+                          );
+                        }
+                      }
+                    },
+                  ),
                 ),
-              ),
-              ListTile(
-                leading: const HugeIcon(icon: HugeIcons.strokeRoundedUser),
-                title: const Text('Profile type'),
-                trailing: DropdownButton<String>(
-                  value: authState.activeProfile!.profileType,
-                  underline: const SizedBox.shrink(),
-                  items: const [
-                    DropdownMenuItem(value: 'user', child: Text('User')),
-                    DropdownMenuItem(value: 'creator', child: Text('Creator')),
-                    DropdownMenuItem(
-                        value: 'business', child: Text('Business')),
-                  ],
+                SwitchListTile(
+                  secondary:
+                      const HugeIcon(icon: HugeIcons.strokeRoundedLockKey),
+                  title: const Text('Private Account'),
+                  subtitle: const Text(
+                    'Only approved followers can message you',
+                  ),
+                  value: authState.activeProfile!.isPrivate,
                   onChanged: (value) async {
-                    if (value == null) return;
                     final profile = authState.activeProfile;
                     if (profile == null) return;
                     try {
                       final updated = await ref
                           .read(apiServiceProvider)
-                          .updateProfile(profile.id, {'profile_type': value});
+                          .updateProfile(profile.id, {'is_private': value});
                       ref
                           .read(authProvider.notifier)
                           .updateCachedProfile(updated);
@@ -138,172 +172,146 @@ class SettingsScreen extends ConsumerWidget {
                     }
                   },
                 ),
-              ),
-              SwitchListTile(
-                secondary:
-                    const HugeIcon(icon: HugeIcons.strokeRoundedLockKey),
-                title: const Text('Private Account'),
-                subtitle: const Text(
-                  'Only approved followers can message you',
-                ),
-                value: authState.activeProfile!.isPrivate,
-                onChanged: (value) async {
-                  final profile = authState.activeProfile;
-                  if (profile == null) return;
-                  try {
-                    final updated = await ref
-                        .read(apiServiceProvider)
-                        .updateProfile(profile.id, {'is_private': value});
-                    ref
-                        .read(authProvider.notifier)
-                        .updateCachedProfile(updated);
-                  } catch (e) {
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text(e.toString())),
-                      );
-                    }
-                  }
-                },
-              ),
-              const Divider(),
-            ],
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-              child: Text(
-                'Notifications',
-                style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                      color: Theme.of(context).colorScheme.primary,
-                      fontWeight: FontWeight.w700,
-                    ),
-              ),
-            ),
-            Builder(
-              builder: (context) {
-                final notifSettings = ref.watch(notificationSettingsProvider);
-                final notifNotifier =
-                    ref.read(notificationSettingsProvider.notifier);
-                final contentEnabled = notifSettings.receiveMode !=
-                    NotificationAudience.disabled;
-                return Column(
-                  children: [
-                    ListTile(
-                      leading: const HugeIcon(
-                          icon: HugeIcons.strokeRoundedNotification01),
-                      title: const Text('Receive message notifications'),
-                      trailing: _NotificationDropdown(
-                        value: notifSettings.receiveMode,
-                        enabled: true,
-                        onChanged: notifNotifier.setReceiveMode,
+                const Divider(),
+              ],
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                child: Text(
+                  'Notifications',
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        color: Theme.of(context).colorScheme.primary,
+                        fontWeight: FontWeight.w700,
                       ),
-                    ),
-                    Opacity(
-                      opacity: contentEnabled ? 1.0 : 0.45,
-                      child: ListTile(
-                        enabled: contentEnabled,
+                ),
+              ),
+              Builder(
+                builder: (context) {
+                  final notifSettings = ref.watch(notificationSettingsProvider);
+                  final notifNotifier =
+                      ref.read(notificationSettingsProvider.notifier);
+                  final contentEnabled = notifSettings.receiveMode !=
+                      NotificationAudience.disabled;
+                  return Column(
+                    children: [
+                      ListTile(
                         leading: const HugeIcon(
-                            icon: HugeIcons.strokeRoundedMessage02),
-                        title: const Text('Show message contents'),
+                            icon: HugeIcons.strokeRoundedNotification01),
+                        title: const Text('Receive message notifications'),
                         trailing: _NotificationDropdown(
-                          value: notifSettings.showContentMode,
-                          enabled: contentEnabled,
-                          onChanged: notifNotifier.setShowContentMode,
+                          value: notifSettings.receiveMode,
+                          enabled: true,
+                          onChanged: notifNotifier.setReceiveMode,
                         ),
                       ),
-                    ),
-                  ],
-                );
-              },
-            ),
-            const Divider(),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-              child: Text(
-                'Storage',
-                style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                      color: Theme.of(context).colorScheme.primary,
-                      fontWeight: FontWeight.w700,
-                    ),
-              ),
-            ),
-            ValueListenableBuilder<CutoutPackState>(
-              valueListenable: CutoutModelManager.instance.state,
-              builder: (context, packState, _) {
-                CutoutModelManager.instance.initialize();
-                final isReady = packState is CutoutPackReady;
-                return ListTile(
-                  leading: const HugeIcon(icon: HugeIcons.strokeRoundedDelete02),
-                  title: const Text('Delete Cutout Pack'),
-                  subtitle: Text(
-                    isReady
-                        ? 'EdgeSAM sticker cutout pack installed (~38 MB)'
-                        : 'Not installed',
-                  ),
-                  enabled: isReady,
-                  onTap: isReady
-                      ? () async {
-                          final confirmed = await ConfirmPopup.show(
-                            context,
-                            title: 'Delete Cutout Pack?',
-                            message:
-                                'This removes the ~38 MB on-device EdgeSAM cutout models. You can re-download them anytime.',
-                            confirmLabel: 'Delete',
-                            cancelLabel: 'Cancel',
-                          );
-                          if (!confirmed || !context.mounted) return;
-                          await EdgeSamService.instance.disposeSessions();
-                          await CutoutModelManager.instance.deletePack();
-                          if (!context.mounted) return;
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Cutout pack deleted'),
-                            ),
-                          );
-                        }
-                      : null,
-                );
-              },
-            ),
-            const Divider(),
-            ListTile(
-              leading:
-                  const HugeIcon(icon: HugeIcons.strokeRoundedSystemUpdate01),
-              title: const Text('Check for updates'),
-              subtitle: const Text('Download and install the latest release'),
-              onTap: () async {
-                final messenger = ScaffoldMessenger.of(context);
-                final controller = ref.read(updateControllerProvider.notifier);
-                await controller.checkManually();
-                final state = ref.read(updateControllerProvider);
-                if (!context.mounted) return;
-                if (state.updateAvailable) {
-                  controller.openUpdateDialog();
-                } else {
-                  messenger.showSnackBar(
-                    const SnackBar(content: Text('Flexiyo is up to date')),
+                      Opacity(
+                        opacity: contentEnabled ? 1.0 : 0.45,
+                        child: ListTile(
+                          enabled: contentEnabled,
+                          leading: const HugeIcon(
+                              icon: HugeIcons.strokeRoundedMessage02),
+                          title: const Text('Show message contents'),
+                          trailing: _NotificationDropdown(
+                            value: notifSettings.showContentMode,
+                            enabled: contentEnabled,
+                            onChanged: notifNotifier.setShowContentMode,
+                          ),
+                        ),
+                      ),
+                    ],
                   );
-                }
-              },
-            ),
-            if (isAuthenticated) ...[
+                },
+              ),
+              const Divider(),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                child: Text(
+                  'Storage',
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        color: Theme.of(context).colorScheme.primary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                ),
+              ),
+              ValueListenableBuilder<CutoutPackState>(
+                valueListenable: CutoutModelManager.instance.state,
+                builder: (context, packState, _) {
+                  CutoutModelManager.instance.initialize();
+                  final isReady = packState is CutoutPackReady;
+                  return ListTile(
+                    leading:
+                        const HugeIcon(icon: HugeIcons.strokeRoundedDelete02),
+                    title: const Text('Delete Cutout Pack'),
+                    subtitle: Text(
+                      isReady
+                          ? 'EdgeSAM sticker cutout pack installed (~38 MB)'
+                          : 'Not installed',
+                    ),
+                    enabled: isReady,
+                    onTap: isReady
+                        ? () async {
+                            final confirmed = await ConfirmPopup.show(
+                              context,
+                              title: 'Delete Cutout Pack?',
+                              message:
+                                  'This removes the ~38 MB on-device EdgeSAM cutout models. You can re-download them anytime.',
+                              confirmLabel: 'Delete',
+                              cancelLabel: 'Cancel',
+                            );
+                            if (!confirmed || !context.mounted) return;
+                            await EdgeSamService.instance.disposeSessions();
+                            await CutoutModelManager.instance.deletePack();
+                            if (!context.mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Cutout pack deleted'),
+                              ),
+                            );
+                          }
+                        : null,
+                  );
+                },
+              ),
               const Divider(),
               ListTile(
-                leading: const HugeIcon(
-                    icon: HugeIcons.strokeRoundedLogOut, color: Colors.red),
-                title: const Text('Log out'),
+                leading:
+                    const HugeIcon(icon: HugeIcons.strokeRoundedSystemUpdate01),
+                title: const Text('Check for updates'),
+                subtitle: const Text('Download and install the latest release'),
                 onTap: () async {
-                  final confirmed = await _showLogoutDialog(context);
-                  if (!confirmed || !context.mounted) return;
-                  await ref.read(authProvider.notifier).logout();
-                  if (context.mounted) {
-                    context.go('/login');
+                  final messenger = ScaffoldMessenger.of(context);
+                  final controller =
+                      ref.read(updateControllerProvider.notifier);
+                  await controller.checkManually();
+                  final state = ref.read(updateControllerProvider);
+                  if (!context.mounted) return;
+                  if (state.updateAvailable) {
+                    controller.openUpdateDialog();
+                  } else {
+                    messenger.showSnackBar(
+                      const SnackBar(content: Text('Flexiyo is up to date')),
+                    );
                   }
                 },
               ),
+              if (isAuthenticated) ...[
+                const Divider(),
+                ListTile(
+                  leading: const HugeIcon(
+                      icon: HugeIcons.strokeRoundedLogOut, color: Colors.red),
+                  title: const Text('Log out'),
+                  onTap: () async {
+                    final confirmed = await _showLogoutDialog(context);
+                    if (!confirmed || !context.mounted) return;
+                    await ref.read(authProvider.notifier).logout();
+                    if (context.mounted) {
+                      context.go('/login');
+                    }
+                  },
+                ),
+              ],
             ],
-          ],
+          ),
         ),
-      ),
       ),
     );
   }

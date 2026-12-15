@@ -1,5 +1,5 @@
 import 'package:flexiyo/core/theme.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hugeicons/hugeicons.dart';
 
 // Renders the Flexiyo Music inspired ambient background with glowing orbs.

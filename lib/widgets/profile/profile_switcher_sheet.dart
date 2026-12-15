@@ -4,7 +4,7 @@ import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/widgets/app_popup.dart';
 import 'package:flexiyo/widgets/profile/banner_network_painter.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 class ProfileSwitcherSheet extends ConsumerWidget {
@@ -22,7 +22,8 @@ class ProfileSwitcherSheet extends ConsumerWidget {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
-      builder: (_) => ProfileSwitcherSheet(onProfileSelected: onProfileSelected),
+      builder: (_) =>
+          ProfileSwitcherSheet(onProfileSelected: onProfileSelected),
     );
   }
 

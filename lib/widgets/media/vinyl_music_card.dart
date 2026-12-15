@@ -1,7 +1,7 @@
 import 'package:flexiyo/services/music/itunes_music_service.dart';
 import 'package:flexiyo/widgets/chat/skeleton.dart';
 import 'package:flexiyo/widgets/external_link_dialog.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class VinylMusicCard extends StatefulWidget {
   const VinylMusicCard({
@@ -73,7 +73,7 @@ class _VinylMusicCardState extends State<VinylMusicCard>
                     showSystemNotification: true,
                   ),
           child: SizedBox(
-            width: coverSize + 56,
+            width: coverSize + (discSize * 0.38),
             height: coverSize,
             child: Stack(
               alignment: Alignment.centerLeft,
@@ -131,7 +131,6 @@ class _VinylMusicCardState extends State<VinylMusicCard>
                     ),
                   ),
                 ),
-
                 Container(
                   width: coverSize,
                   height: coverSize,
@@ -169,7 +168,6 @@ class _VinylMusicCardState extends State<VinylMusicCard>
                           ),
                         ),
                       ),
-
                       Positioned(
                         left: 0,
                         right: 0,
@@ -188,7 +186,6 @@ class _VinylMusicCardState extends State<VinylMusicCard>
                           ),
                         ),
                       ),
-
                       Positioned(
                         top: 10,
                         left: 10,
@@ -206,7 +203,6 @@ class _VinylMusicCardState extends State<VinylMusicCard>
                           ],
                         ),
                       ),
-
                       if (widget.track.storeUrl.isNotEmpty)
                         Positioned(
                           top: 10,
@@ -245,7 +241,6 @@ class _VinylMusicCardState extends State<VinylMusicCard>
                             ),
                           ),
                         ),
-
                       Positioned(
                         left: 12,
                         right: 12,
@@ -322,7 +317,8 @@ class _VinylDiscPainter extends CustomPainter {
     }
 
     canvas.save();
-    canvas.clipPath(Path()..addOval(Rect.fromCircle(center: center, radius: radius)));
+    canvas.clipPath(
+        Path()..addOval(Rect.fromCircle(center: center, radius: radius)));
     canvas.drawCircle(
       center,
       radius,

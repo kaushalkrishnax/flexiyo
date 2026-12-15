@@ -4,7 +4,7 @@ import 'package:flexiyo/core/constants.dart';
 import 'package:flexiyo/services/media/network_media_cache.dart';
 import 'package:flexiyo/services/profile_media_cache.dart';
 import 'package:flexiyo/widgets/chat/skeleton.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class CachedNetworkImageView extends StatefulWidget {
   const CachedNetworkImageView({

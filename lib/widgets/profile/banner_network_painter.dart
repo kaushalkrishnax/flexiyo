@@ -2,7 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flexiyo/widgets/profile/cached_profile_media.dart';
 import 'package:flexiyo/widgets/chat/avatar.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 class BannerNetworkFallback extends StatelessWidget {
   const BannerNetworkFallback({super.key});

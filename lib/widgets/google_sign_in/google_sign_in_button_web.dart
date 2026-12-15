@@ -3,7 +3,7 @@ import 'dart:js_interop';
 import 'dart:math' as math;
 
 import 'package:flexiyo/services/google_auth_service.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:google_identity_services_web/id.dart' as gis;
 import 'package:web/web.dart' as web;
 

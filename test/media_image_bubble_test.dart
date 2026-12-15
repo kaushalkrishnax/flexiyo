@@ -4,7 +4,7 @@ import 'package:flexiyo/models/message.dart';
 import 'package:flexiyo/services/media/media_service.dart';
 import 'package:flexiyo/storage/secure_keys.dart';
 import 'package:flexiyo/widgets/media/media_image_bubble.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -110,7 +110,8 @@ void main() {
     expect(find.byType(Image), findsOneWidget);
   });
 
-  testWidgets('own view-limited media is not treated as locked', (tester) async {
+  testWidgets('own view-limited media is not treated as locked',
+      (tester) async {
     final media = _FakeMediaService();
     await _pump(
       tester,

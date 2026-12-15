@@ -6,7 +6,7 @@ import 'package:dio/dio.dart';
 import 'package:flexiyo/services/music/itunes_music_service.dart';
 import 'package:flexiyo/widgets/chat/skeleton.dart';
 import 'package:flexiyo/widgets/media/compact_search_bar.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:image/image.dart' as img;
 
@@ -152,7 +152,8 @@ class _MusicBrowserViewState extends State<MusicBrowserView> {
         thumbUrl,
         options: Options(responseType: ResponseType.bytes),
       );
-      final decoded = img.decodeImage(Uint8List.fromList(resp.data ?? const []));
+      final decoded =
+          img.decodeImage(Uint8List.fromList(resp.data ?? const []));
       if (decoded == null || !mounted || _selectedTrack?.trackId != trackId) {
         return;
       }
@@ -225,7 +226,8 @@ class _MusicBrowserViewState extends State<MusicBrowserView> {
                 IconButton(
                   onPressed: _clearSearch,
                   padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                  constraints:
+                      const BoxConstraints(minWidth: 36, minHeight: 36),
                   visualDensity: VisualDensity.compact,
                   icon: Icon(Icons.arrow_back_rounded, size: 22, color: fg),
                   tooltip: 'Clear search',
@@ -305,8 +307,10 @@ class _MusicBrowserViewState extends State<MusicBrowserView> {
                                   itemBuilder: (context, index) {
                                     final track = _tracks[index];
                                     final isSelected =
-                                        _selectedTrack?.trackId == track.trackId;
-                                    final isCurrent = pb.trackId == track.trackId;
+                                        _selectedTrack?.trackId ==
+                                            track.trackId;
+                                    final isCurrent =
+                                        pb.trackId == track.trackId;
                                     final isActive = isCurrent && pb.isActive;
                                     return _TrackRow(
                                       track: track,
@@ -328,7 +332,8 @@ class _MusicBrowserViewState extends State<MusicBrowserView> {
                     valueListenable: _playback.state,
                     builder: (context, pb, _) {
                       final track = _selectedTrack!;
-                      final isActive = pb.trackId == track.trackId && pb.isActive;
+                      final isActive =
+                          pb.trackId == track.trackId && pb.isActive;
                       return _MiniPlayerBar(
                         track: track,
                         tint: _miniPlayerTint,
@@ -375,9 +380,7 @@ class _FilterPill extends StatelessWidget {
         : (isDark
             ? const Color(0xFF282A2F)
             : cs.surfaceContainerHighest.withValues(alpha: 0.75));
-    final fg = selected
-        ? (isDark ? Colors.black : Colors.white)
-        : cs.onSurface;
+    final fg = selected ? (isDark ? Colors.black : Colors.white) : cs.onSurface;
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(10),
@@ -436,80 +439,81 @@ class _TrackRow extends StatelessWidget {
         borderRadius: BorderRadius.circular(10),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-        child: Row(
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(8),
-              child: Image.network(
-                track.coverUrl,
-                width: 48,
-                height: 48,
-                fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => Container(
+          child: Row(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: Image.network(
+                  track.coverUrl,
                   width: 48,
                   height: 48,
-                  color: cs.surfaceContainerHighest,
-                  child: const Icon(Icons.music_note_rounded, size: 22),
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) => Container(
+                    width: 48,
+                    height: 48,
+                    color: cs.surfaceContainerHighest,
+                    child: const Icon(Icons.music_note_rounded, size: 22),
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    children: [
-                      if (isCurrent) ...[
-                        _EqualizerBars(animating: isPlaying, color: activeBlue),
-                        const SizedBox(width: 6),
-                      ],
-                      Flexible(
-                        child: Text(
-                          track.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 14.5,
-                            fontWeight: FontWeight.w700,
-                            color: isCurrent ? activeBlue : cs.onSurface,
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: [
+                        if (isCurrent) ...[
+                          _EqualizerBars(
+                              animating: isPlaying, color: activeBlue),
+                          const SizedBox(width: 6),
+                        ],
+                        Flexible(
+                          child: Text(
+                            track.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w700,
+                              color: isCurrent ? activeBlue : cs.onSurface,
+                            ),
                           ),
                         ),
-                      ),
-                      if (track.isExplicit) ...[
-                        const SizedBox(width: 6),
-                        const _ExplicitBadge(),
+                        if (track.isExplicit) ...[
+                          const SizedBox(width: 6),
+                          const _ExplicitBadge(),
+                        ],
                       ],
-                    ],
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    '${track.artist} • ${track.durationLabel}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      color: cs.onSurfaceVariant,
                     ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 8),
-            Opacity(
-              opacity: 0.42,
-              child: Padding(
-                padding: const EdgeInsets.all(6),
-                child: Icon(
-                  Icons.bookmark_border_rounded,
-                  size: 22,
-                  color: cs.onSurfaceVariant,
+                    const SizedBox(height: 2),
+                    Text(
+                      '${track.artist} • ${track.durationLabel}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ),
-          ],
-        ),
+              const SizedBox(width: 8),
+              Opacity(
+                opacity: 0.42,
+                child: Padding(
+                  padding: const EdgeInsets.all(6),
+                  child: Icon(
+                    Icons.bookmark_border_rounded,
+                    size: 22,
+                    color: cs.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

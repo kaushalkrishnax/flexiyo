@@ -1,7 +1,7 @@
 import 'package:flexiyo/providers/accounts_provider.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/widgets/common/flexiyo_top_bar.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons/hugeicons.dart';
 
@@ -30,7 +30,8 @@ class _ManageEmailsScreenState extends ConsumerState<ManageEmailsScreen> {
   void initState() {
     super.initState();
     _primaryOtpCtrl.addListener(() {
-      if (mounted) setState(() => _primaryOtpText = _primaryOtpCtrl.text.trim());
+      if (mounted)
+        setState(() => _primaryOtpText = _primaryOtpCtrl.text.trim());
     });
     _recoveryOtpCtrl.addListener(() {
       if (mounted) {

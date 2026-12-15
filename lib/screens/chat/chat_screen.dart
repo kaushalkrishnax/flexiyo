@@ -73,6 +73,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   final Set<String> _unseenMessageIds = <String>{};
   bool _loadingOlderFromTop = false;
   bool _userScrolled = false;
+  bool _stickToBottomOnKeyboard = false;
+  int _scrollLatestSeq = 0;
   bool _initialScrollDone = false;
   bool _cancelAutoScroll = false;
   String? _targetReplyMessageId;
@@ -114,9 +116,48 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   }
 
   void _onComposerFocusChanged() {
-    if (_composerFocus.hasFocus && _showMediaDrawer && mounted) {
-      _closeMediaDrawer();
+    if (_composerFocus.hasFocus) {
+      if (_showMediaDrawer && mounted) {
+        _closeMediaDrawer();
+      }
+      if (_isAnyOfLatestMessagesInView()) {
+        _stickToBottomOnKeyboard = true;
+        _scrollToBottom();
+      } else {
+        _stickToBottomOnKeyboard = false;
+      }
+    } else {
+      _stickToBottomOnKeyboard = false;
     }
+  }
+
+  bool _isAnyOfLatestMessagesInView({int count = 5}) {
+    if (_atBottom) return true;
+    final viewportObj = _messagesAreaKey.currentContext?.findRenderObject();
+    if (viewportObj is! RenderBox || !viewportObj.hasSize) return false;
+    final viewportTop = viewportObj.localToGlobal(Offset.zero).dy;
+    final viewportBottom = viewportTop + viewportObj.size.height;
+
+    final messages = ref
+        .read(chatProvider(widget.chatId))
+        .messages
+        .where((m) => !m.isLocallyDeleted && !m.isExpired && !m.isUnsent)
+        .toList();
+    if (messages.isEmpty) return true;
+
+    final start = (messages.length - count).clamp(0, messages.length);
+    for (var i = messages.length - 1; i >= start; i--) {
+      final msgObj =
+          _messageKeys[messages[i].id]?.currentContext?.findRenderObject();
+      if (msgObj is RenderBox && msgObj.hasSize) {
+        final top = msgObj.localToGlobal(Offset.zero).dy;
+        final bottom = top + msgObj.size.height;
+        if (bottom > viewportTop && top < viewportBottom) {
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   void _closeMediaDrawer() {
@@ -162,9 +203,31 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   // Pulls the keyboard up so a fresh reply only needs typing.
   void _focusComposer() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _composerFocus.requestFocus();
+      if (!mounted) return;
+      _composerFocus.requestFocus();
+      unawaited(
+        SystemChannels.textInput
+            .invokeMethod<void>('TextInput.show')
+            .catchError((_) {}),
+      );
+    });
+    Future.delayed(const Duration(milliseconds: 60), () {
+      if (!mounted || _composerFocus.hasFocus) return;
+      _composerFocus.requestFocus();
+      unawaited(
+        SystemChannels.textInput
+            .invokeMethod<void>('TextInput.show')
+            .catchError((_) {}),
+      );
     });
   }
+
+  bool _isPlainTextMessage(Message m) =>
+      !m.isMedia &&
+      m.gifRef == null &&
+      m.stickerRef == null &&
+      m.musicRef == null &&
+      m.linkRef == null;
 
   void _onMessageSwipeEnd(String messageId) {
     final id = _swipingId;
@@ -392,35 +455,38 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   Future<void> _scrollToLatest({required bool animate}) async {
     _cancelReplyAutoScroll();
     _userScrolled = false;
+    final seq = ++_scrollLatestSeq;
     await WidgetsBinding.instance.endOfFrame;
-    await WidgetsBinding.instance.endOfFrame;
-    if (!_scrollController.hasClients || _cancelAutoScroll) return;
+    if (!mounted || !_scrollController.hasClients || seq != _scrollLatestSeq) {
+      return;
+    }
 
     final firstTarget = _scrollController.position.maxScrollExtent;
-    if (animate && _scrollController.position.pixels != firstTarget) {
+    if (animate && (_scrollController.position.pixels - firstTarget).abs() > 1) {
       await _scrollController.animateTo(
         firstTarget,
-        duration: const Duration(milliseconds: 300),
-        curve: Curves.easeOut,
+        duration: const Duration(milliseconds: 280),
+        curve: Curves.easeOutCubic,
       );
     } else {
       _scrollController.jumpTo(firstTarget);
     }
 
     await WidgetsBinding.instance.endOfFrame;
-    if (!_scrollController.hasClients || _cancelAutoScroll) return;
+    if (!mounted || !_scrollController.hasClients || seq != _scrollLatestSeq) {
+      return;
+    }
     final settledTarget = _scrollController.position.maxScrollExtent;
     if ((_scrollController.position.pixels - settledTarget).abs() > 1) {
       _scrollController.jumpTo(settledTarget);
     }
 
-    if (mounted) {
+    if (mounted && seq == _scrollLatestSeq) {
       setState(() {
         _atBottom = true;
         _unseenMessageIds.clear();
       });
-      final notifier =
-          ref.read(chatProvider(widget.chatId).notifier);
+      final notifier = ref.read(chatProvider(widget.chatId).notifier);
       notifier.resetNewIncomingMessages();
       await notifier.markLatestMessagesRead();
     }
@@ -458,9 +524,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       if (effectId != null) {
         setState(() => _selectedEffectId = null);
       }
-      await ref
-          .read(chatProvider(widget.chatId).notifier)
-          .sendMessage(trimmed, effectId: effectId);
+      unawaited(
+        ref
+            .read(chatProvider(widget.chatId).notifier)
+            .sendMessage(trimmed, effectId: effectId),
+      );
       _scrollToBottom();
     }
   }
@@ -768,11 +836,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   @override
   Widget build(BuildContext context) {
     final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
-    if (keyboardInset > _lastKeyboardInset && _atBottom && !_showMediaDrawer) {
+    if (keyboardInset > _lastKeyboardInset &&
+        (_atBottom || _stickToBottomOnKeyboard) &&
+        !_showMediaDrawer) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || !_scrollController.hasClients) return;
         final pos = _scrollController.position;
-        if (pos.hasContentDimensions) {
+        if (pos.hasContentDimensions &&
+            (pos.pixels - pos.maxScrollExtent).abs() > 1) {
           pos.jumpTo(pos.maxScrollExtent);
         }
       });
@@ -802,17 +873,27 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
         if (previous == null || next.length <= previous.length) return;
         final previousIds = previous.map((message) => message.id).toSet();
         final previousLatest = previous.isEmpty ? null : previous.last;
-        final incoming = next.where((message) {
-          if (previousIds.contains(message.id) ||
-              message.senderId == myProfileId) {
-            return false;
+        var hasNewOutgoing = false;
+        final incoming = <Message>[];
+        for (final message in next) {
+          if (previousIds.contains(message.id)) continue;
+          if (previousLatest != null) {
+            final order = message.createdAt.compareTo(previousLatest.createdAt);
+            if (order < 0 ||
+                (order == 0 && message.id.compareTo(previousLatest.id) <= 0)) {
+              continue;
+            }
           }
-          if (previousLatest == null) return false;
-          final order = message.createdAt.compareTo(previousLatest.createdAt);
-          return order > 0 ||
-              (order == 0 && message.id.compareTo(previousLatest.id) > 0);
-        }).toList();
+          if (message.senderId == myProfileId) {
+            hasNewOutgoing = true;
+          } else if (previousLatest != null) {
+            incoming.add(message);
+          }
+        }
 
+        if (hasNewOutgoing) {
+          _scrollToBottom();
+        }
         if (incoming.isEmpty) return;
         if (_atBottom) {
           _scrollToBottom();
@@ -865,6 +946,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       BackDismissRegistry.instance.register(this, () {
         if (!mounted) return;
         if (_showMediaDrawer) {
+          final primaryFocus = FocusManager.instance.primaryFocus;
+          if (primaryFocus != null &&
+              primaryFocus.hasFocus &&
+              primaryFocus != _composerFocus) {
+            primaryFocus.unfocus();
+            return;
+          }
           _closeMediaDrawer();
           return;
         }
@@ -945,6 +1033,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                         onNotification: (n) {
                           if (n.direction != ScrollDirection.idle) {
                             _userScrolled = true;
+                            _stickToBottomOnKeyboard = false;
+                            _scrollLatestSeq++;
                             _cancelReplyAutoScroll();
                           }
                           return false;
@@ -979,8 +1069,27 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                                     .inMinutes <
                                 3;
 
-                        final isFirst = !sameAsPrev;
-                        final isLast = !sameAsNext;
+                        final isPlainText = _isPlainTextMessage(message);
+                        final prevIsPlainText =
+                            prev != null && _isPlainTextMessage(prev);
+                        final nextIsPlainText =
+                            next != null && _isPlainTextMessage(next);
+
+                        final consecutiveTextPrev =
+                            sameAsPrev && isPlainText && prevIsPlainText;
+                        final consecutiveTextNext =
+                            sameAsNext && isPlainText && nextIsPlainText;
+
+                        final isFirst = !consecutiveTextPrev;
+                        final isLast = !consecutiveTextNext;
+                        final showAvatar = !isMine && !sameAsNext;
+
+                        final topGap = consecutiveTextPrev
+                            ? 1.0
+                            : (sameAsPrev ? 3.5 : 5.5);
+                        final bottomGap = consecutiveTextNext
+                            ? 1.0
+                            : (sameAsNext ? 3.5 : 5.5);
 
                         final showSeparator = prev == null ||
                             !_isSameDay(prev.createdAt, message.createdAt);
@@ -1058,7 +1167,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                                   isMine: isMine,
                                   isFirst: isFirst,
                                   isLast: isLast,
-                                  showAvatar: !isMine && isLast,
+                                  topPad: topGap,
+                                  bottomPad: bottomGap,
+                                  showAvatar: showAvatar,
                                   otherUsername: conv?.otherUsername ?? '',
                                   isSelected: isSelected,
                                   onAvatarTap: (!isMine && conv != null)

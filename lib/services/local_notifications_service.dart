@@ -4,7 +4,7 @@ class LocalNotificationsService {
   LocalNotificationsService._();
 
   static final LocalNotificationsService instance = LocalNotificationsService._();
-  static const int musicNotificationId = 9001;
+  static const int mediaNotificationId = 9001;
 
   final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
@@ -28,16 +28,16 @@ class LocalNotificationsService {
     await _initFuture;
   }
 
-  Future<void> showMusic({
+  Future<void> showMediaPlayback({
     required String title,
-    required String artist,
+    required String subtitle,
   }) async {
     try {
       await ensureInitialized();
       const details = NotificationDetails(
         android: AndroidNotificationDetails(
-          'flexiyo_music_playback',
-          'Music Playback',
+          'flexiyo_media_playback',
+          'Media Playback',
           importance: Importance.low,
           priority: Priority.low,
           ongoing: true,
@@ -56,18 +56,18 @@ class LocalNotificationsService {
         ),
       );
       await _plugin.show(
-        id: musicNotificationId,
+        id: mediaNotificationId,
         title: title,
-        body: artist,
+        body: subtitle,
         notificationDetails: details,
       );
     } catch (_) {}
   }
 
-  Future<void> cancelMusic() async {
+  Future<void> cancelMediaPlayback() async {
     try {
       await ensureInitialized();
-      await _plugin.cancel(id: musicNotificationId);
+      await _plugin.cancel(id: mediaNotificationId);
     } catch (_) {}
   }
 

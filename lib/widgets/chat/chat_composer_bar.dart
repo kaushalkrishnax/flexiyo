@@ -248,14 +248,14 @@ class _ComposerSendPillButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(left: 5, right: 6, top: 5, bottom: 5),
+      padding: const EdgeInsets.only(left: 5, right: 6, top: 4, bottom: 4),
       child: Material(
         color: backgroundColor,
         shape: const StadiumBorder(),
         child: IconButton(
           icon: HugeIcon(
             icon: HugeIcons.strokeRoundedSendHorizontal,
-            size: 20,
+            size: 22,
             color: color,
           ),
           padding: EdgeInsets.zero,
@@ -265,8 +265,8 @@ class _ComposerSendPillButton extends StatelessWidget {
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           ),
           constraints: const BoxConstraints(
-            minWidth: 50,
-            minHeight: 34,
+            minWidth: 54,
+            minHeight: 38,
           ),
           onPressed: onTap,
         ),

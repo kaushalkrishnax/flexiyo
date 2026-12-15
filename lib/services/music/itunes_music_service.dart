@@ -270,13 +270,13 @@ class MusicPlaybackController {
     final track = _currentTrack;
     if (playing && _showSystemNotification && track != null) {
       unawaited(
-        LocalNotificationsService.instance.showMusic(
+        LocalNotificationsService.instance.showMediaPlayback(
           title: track.title,
-          artist: track.artist,
+          subtitle: track.artist,
         ),
       );
     } else {
-      unawaited(LocalNotificationsService.instance.cancelMusic());
+      unawaited(LocalNotificationsService.instance.cancelMediaPlayback());
     }
   }
 

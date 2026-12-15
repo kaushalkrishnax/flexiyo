@@ -111,9 +111,11 @@ class _CachedAvatarState extends State<CachedAvatar> {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final bg = widget.backgroundColor ?? cs.primaryContainer;
-    final fg = widget.foregroundColor ?? cs.onPrimaryContainer;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bg = widget.backgroundColor ??
+        (isDark ? const Color(0xFF2B2D31) : const Color(0xFFE5E7EB));
+    final fg = widget.foregroundColor ??
+        (isDark ? Colors.white54 : Colors.black45);
     final url = widget.url;
     final hasUrl = url != null && url.isNotEmpty;
 

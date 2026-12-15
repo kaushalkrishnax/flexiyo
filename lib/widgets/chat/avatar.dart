@@ -99,21 +99,6 @@ class UserAvatar extends StatefulWidget {
 }
 
 class _UserAvatarState extends State<UserAvatar> {
-  static const _palette = [
-    Color(0xFF5C6BC0),
-    Color(0xFF42A5F5),
-    Color(0xFF26C6DA),
-    Color(0xFF26A69A),
-    Color(0xFF66BB6A),
-    Color(0xFFD4E157),
-    Color(0xFFFFCA28),
-    Color(0xFFFFA726),
-    Color(0xFFEF5350),
-    Color(0xFFEC407A),
-    Color(0xFFAB47BC),
-    Color(0xFF7E57C2),
-  ];
-
   String? _resolvedUrl;
   int _lastEpoch = 0;
 
@@ -175,11 +160,6 @@ class _UserAvatarState extends State<UserAvatar> {
     }
   }
 
-  Color _colorFor(String name) {
-    final hash = name.isEmpty ? 0 : name.codeUnits.fold(0, (h, c) => h ^ c);
-    return _palette[hash.abs() % _palette.length];
-  }
-
   Widget _buildInitialsFallback() {
     final size = widget.radius * 2;
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -194,10 +174,11 @@ class _UserAvatarState extends State<UserAvatar> {
         fit: BoxFit.cover,
         errorBuilder: (_, __, ___) => CircleAvatar(
           radius: widget.radius,
-          backgroundColor: _colorFor(widget.username),
+          backgroundColor:
+              isDark ? const Color(0xFF2B2D31) : const Color(0xFFE5E7EB),
           child: Icon(
             Icons.person_rounded,
-            color: Colors.white,
+            color: isDark ? Colors.white54 : Colors.black45,
             size: widget.radius * 1.05,
           ),
         ),
@@ -215,8 +196,6 @@ class _UserAvatarState extends State<UserAvatar> {
       url: url,
       size: widget.radius * 2,
       fallbackText: widget.username,
-      backgroundColor: _colorFor(widget.username),
-      foregroundColor: Colors.white,
     );
   }
 }

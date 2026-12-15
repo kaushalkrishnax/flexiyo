@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flexiyo/models/message.dart';
+import 'package:flexiyo/services/local_notifications_service.dart';
 import 'package:flexiyo/services/media/media_service.dart';
 import 'package:flexiyo/widgets/common/flexiyo_spinner.dart';
 import 'package:flutter/foundation.dart';
@@ -50,6 +51,7 @@ class _MediaVoiceBubbleState extends ConsumerState<MediaVoiceBubble> {
     super.initState();
     _duration = Duration(milliseconds: _ref.durationMs ?? 0);
     _completeSub = _player.onPlayerComplete.listen((_) {
+      unawaited(LocalNotificationsService.instance.cancelMediaPlayback());
       if (mounted) {
         setState(() {
           _playing = false;
@@ -72,6 +74,9 @@ class _MediaVoiceBubbleState extends ConsumerState<MediaVoiceBubble> {
     _completeSub?.cancel();
     _posSub?.cancel();
     _durSub?.cancel();
+    if (_playing) {
+      unawaited(LocalNotificationsService.instance.cancelMediaPlayback());
+    }
     _player.dispose();
     if (_isViewLimited) {
       unawaited(ref.read(mediaServiceProvider).purgeLocal(_ref.id));
@@ -88,6 +93,7 @@ class _MediaVoiceBubbleState extends ConsumerState<MediaVoiceBubble> {
     }
     if (_playing) {
       await _player.pause();
+      unawaited(LocalNotificationsService.instance.cancelMediaPlayback());
       if (mounted) setState(() => _playing = false);
       return;
     }
@@ -95,6 +101,12 @@ class _MediaVoiceBubbleState extends ConsumerState<MediaVoiceBubble> {
     try {
       if (_player.state == PlayerState.paused && _player.source != null) {
         await _player.resume();
+        unawaited(
+          LocalNotificationsService.instance.showMediaPlayback(
+            title: 'Voice message',
+            subtitle: _format(_duration),
+          ),
+        );
         if (mounted) setState(() => _playing = true);
         return;
       }
@@ -117,6 +129,12 @@ class _MediaVoiceBubbleState extends ConsumerState<MediaVoiceBubble> {
         _viewPingSent = true;
         unawaited(service.markViewed(_ref.id));
       }
+      unawaited(
+        LocalNotificationsService.instance.showMediaPlayback(
+          title: 'Voice message',
+          subtitle: _format(_duration),
+        ),
+      );
       if (mounted) {
         setState(() {
           _playing = true;
@@ -169,11 +187,11 @@ class _MediaVoiceBubbleState extends ConsumerState<MediaVoiceBubble> {
     return GestureDetector(
       onTap: _toggle,
       child: Container(
-        width: 248,
-        padding: const EdgeInsets.fromLTRB(12, 10, 14, 10),
+        width: 264,
+        padding: const EdgeInsets.fromLTRB(14, 14, 16, 14),
         decoration: BoxDecoration(
           color: bubbleColor,
-          borderRadius: BorderRadius.circular(18),
+          borderRadius: BorderRadius.circular(20),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -181,9 +199,8 @@ class _MediaVoiceBubbleState extends ConsumerState<MediaVoiceBubble> {
           children: [
             Row(
               children: [
-                SizedBox(
-                  width: 30,
-                  height: 30,
+                SizedBox.square(
+                  dimension: 32,
                   child: Center(
                     child: _preparing
                         ? const FlexiyoSpinner(
@@ -209,7 +226,7 @@ class _MediaVoiceBubbleState extends ConsumerState<MediaVoiceBubble> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: SizedBox(
-                    height: 26,
+                    height: 34,
                     child: LayoutBuilder(
                       builder: (context, constraints) {
                         return Stack(
@@ -227,12 +244,17 @@ class _MediaVoiceBubbleState extends ConsumerState<MediaVoiceBubble> {
                   ),
                 ),
                 const SizedBox(width: 10),
-                Text(
-                  _expired ? '—' : label,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
+                ConstrainedBox(
+                  constraints: const BoxConstraints(minWidth: 34),
+                  child: Text(
+                    _expired ? '—' : label,
+                    textAlign: TextAlign.end,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
                   ),
                 ),
               ],
@@ -263,7 +285,7 @@ class _MediaVoiceBubbleState extends ConsumerState<MediaVoiceBubble> {
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 0.7),
               child: Container(
-                height: 24 * bars[i],
+                height: 32 * bars[i],
                 decoration: BoxDecoration(
                   color: color,
                   borderRadius: BorderRadius.circular(1.5),

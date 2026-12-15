@@ -308,6 +308,7 @@ class MessageBubble extends StatelessWidget {
                       width: 160,
                       height: 160,
                       child: CachedNetworkImageView(
+                        key: ValueKey('sticker_${stickerRef.url}'),
                         url: stickerRef.url,
                         width: 160,
                         height: 160,
@@ -333,6 +334,7 @@ class MessageBubble extends StatelessWidget {
                           child: Stack(
                             children: [
                               CachedNetworkImageView(
+                                key: ValueKey('gif_${gifRef.url}'),
                                 url: gifRef.url,
                                 width: klipySize.width,
                                 height: klipySize.height,

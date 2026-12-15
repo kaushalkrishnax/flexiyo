@@ -2,7 +2,8 @@ import 'dart:typed_data';
 
 import 'package:flexiyo/core/constants.dart';
 import 'package:flexiyo/services/media/network_media_cache.dart';
-import 'package:flexiyo/widgets/common/flexiyo_spinner.dart';
+import 'package:flexiyo/services/profile_media_cache.dart';
+import 'package:flexiyo/widgets/chat/skeleton.dart';
 import 'package:flutter/material.dart';
 
 class CachedNetworkImageView extends StatefulWidget {
@@ -45,7 +46,7 @@ class _CachedNetworkImageViewState extends State<CachedNetworkImageView> {
     if (widget.refreshOnManualReload) {
       NetworkMediaCache.instance.refreshEpoch.addListener(_onEpochChanged);
     }
-    final mem = NetworkMediaCache.instance.getMemoryCached(widget.url);
+    final mem = NetworkMediaCache.instance.getMemoryCached(_resolvedUrl);
     if (mem != null) {
       _bytes = mem;
     } else {
@@ -65,7 +66,7 @@ class _CachedNetworkImageViewState extends State<CachedNetworkImageView> {
     }
     if (oldWidget.url != widget.url) {
       _failed = false;
-      final mem = NetworkMediaCache.instance.getMemoryCached(widget.url);
+      final mem = NetworkMediaCache.instance.getMemoryCached(_resolvedUrl);
       if (mem != null) {
         _bytes = mem;
       } else {
@@ -107,13 +108,12 @@ class _CachedNetworkImageViewState extends State<CachedNetworkImageView> {
       forceRefresh: forceRefresh,
     );
     if ((bytes == null || bytes.isEmpty) && mounted) {
-      await Future<void>.delayed(const Duration(milliseconds: 600));
-      if (!mounted) return;
-      bytes = await NetworkMediaCache.instance.getOrFetch(
-        targetUrl,
-        ttl: widget.ttl,
-        forceRefresh: true,
-      );
+      final file = await ProfileMediaCacheManager.resolveFile(targetUrl);
+      if (file != null) {
+        try {
+          bytes = await file.readAsBytes();
+        } catch (_) {}
+      }
     }
     if (!mounted) return;
     setState(() {
@@ -140,10 +140,10 @@ class _CachedNetworkImageViewState extends State<CachedNetworkImageView> {
     if (bytes == null) {
       if (widget.placeholder != null) return widget.placeholder!;
       if (widget.width != null && widget.height != null) {
-        return SizedBox(
-          width: widget.width,
-          height: widget.height,
-          child: const Center(child: FlexiyoSpinner(size: 22)),
+        return SkeletonBox(
+          width: widget.width!,
+          height: widget.height!,
+          borderRadius: widget.borderRadius ?? BorderRadius.zero,
         );
       }
       return const SizedBox.shrink();

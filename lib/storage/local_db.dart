@@ -507,6 +507,19 @@ class LocalDb {
     );
   }
 
+  Future<Set<String>> getDecryptedMessageIds(List<String> ids) async {
+    if (ids.isEmpty) return const {};
+    final database = await db;
+    final placeholders = List.filled(ids.length, '?').join(', ');
+    final rows = await database.query(
+      'messages',
+      columns: ['id'],
+      where: 'id IN ($placeholders) AND decrypted_text IS NOT NULL',
+      whereArgs: ids,
+    );
+    return {for (final row in rows) row['id'] as String};
+  }
+
   Future<void> upsertChat(Map<String, dynamic> row) async {
     final database = await db;
     await database.insert(

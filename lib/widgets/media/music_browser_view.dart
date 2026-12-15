@@ -7,6 +7,7 @@ import 'package:flexiyo/services/music/itunes_music_service.dart';
 import 'package:flexiyo/widgets/chat/skeleton.dart';
 import 'package:flexiyo/widgets/media/compact_search_bar.dart';
 import 'package:flutter/material.dart';
+import 'package:hugeicons/hugeicons.dart';
 import 'package:image/image.dart' as img;
 
 class MusicBrowserView extends StatefulWidget {
@@ -267,74 +268,88 @@ class _MusicBrowserViewState extends State<MusicBrowserView> {
           const SizedBox(height: 8),
         ],
         Expanded(
-          child: _loading
-              ? const _MusicSkeletonList()
-              : _error != null
-                  ? Center(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 20),
-                        child: Text(
-                          _error!,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(color: cs.error, fontSize: 13),
-                        ),
-                      ),
-                    )
-                  : _tracks.isEmpty
+          child: Stack(
+            children: [
+              _loading
+                  ? const _MusicSkeletonList()
+                  : _error != null
                       ? Center(
-                          child: Text(
-                            _selectedCategory == 'Recents' && !isTyping
-                                ? 'No recent songs yet'
-                                : 'No songs found',
-                            style: TextStyle(color: cs.onSurfaceVariant),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 20),
+                            child: Text(
+                              _error!,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: cs.error, fontSize: 13),
+                            ),
                           ),
                         )
-                      : ValueListenableBuilder<MusicPlaybackState>(
-                          valueListenable: _playback.state,
-                          builder: (context, pb, _) {
-                            return ListView.builder(
-                              padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
-                              itemCount: _tracks.length,
-                              itemBuilder: (context, index) {
-                                final track = _tracks[index];
-                                final isSelected =
-                                    _selectedTrack?.trackId == track.trackId;
-                                final isCurrent = pb.trackId == track.trackId;
-                                final isActive = isCurrent && pb.isActive;
-                                return _TrackRow(
-                                  track: track,
-                                  isSelected: isSelected,
-                                  isCurrent: isCurrent,
-                                  isPlaying: isActive,
-                                  onTap: () => _onTrackTap(track),
+                      : _tracks.isEmpty
+                          ? Center(
+                              child: Text(
+                                _selectedCategory == 'Recents' && !isTyping
+                                    ? 'No recent songs yet'
+                                    : 'No songs found',
+                                style: TextStyle(color: cs.onSurfaceVariant),
+                              ),
+                            )
+                          : ValueListenableBuilder<MusicPlaybackState>(
+                              valueListenable: _playback.state,
+                              builder: (context, pb, _) {
+                                return ListView.builder(
+                                  padding: EdgeInsets.fromLTRB(
+                                    14,
+                                    0,
+                                    14,
+                                    _selectedTrack != null ? 86 : 12,
+                                  ),
+                                  itemCount: _tracks.length,
+                                  itemBuilder: (context, index) {
+                                    final track = _tracks[index];
+                                    final isSelected =
+                                        _selectedTrack?.trackId == track.trackId;
+                                    final isCurrent = pb.trackId == track.trackId;
+                                    final isActive = isCurrent && pb.isActive;
+                                    return _TrackRow(
+                                      track: track,
+                                      isSelected: isSelected,
+                                      isCurrent: isCurrent,
+                                      isPlaying: isActive,
+                                      onTap: () => _onTrackTap(track),
+                                    );
+                                  },
                                 );
                               },
-                            );
-                          },
-                        ),
-        ),
-        if (_selectedTrack != null)
-          ValueListenableBuilder<MusicPlaybackState>(
-            valueListenable: _playback.state,
-            builder: (context, pb, _) {
-              final track = _selectedTrack!;
-              final isActive = pb.trackId == track.trackId && pb.isActive;
-              return _MiniPlayerBar(
-                track: track,
-                tint: _miniPlayerTint,
-                isPlaying: isActive,
-                onTogglePlay: () => _playback.togglePlay(track),
-                onSend: () {
-                  _playback.stop();
-                  _searchFocus.unfocus();
-                  FocusScope.of(context).unfocus();
-                  setState(() => _selectedTrack = null);
-                  unawaited(_service.recordRecent(track));
-                  widget.onSend(track);
-                },
-              );
-            },
+                            ),
+              if (_selectedTrack != null)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: ValueListenableBuilder<MusicPlaybackState>(
+                    valueListenable: _playback.state,
+                    builder: (context, pb, _) {
+                      final track = _selectedTrack!;
+                      final isActive = pb.trackId == track.trackId && pb.isActive;
+                      return _MiniPlayerBar(
+                        track: track,
+                        tint: _miniPlayerTint,
+                        isPlaying: isActive,
+                        onTogglePlay: () => _playback.togglePlay(track),
+                        onSend: () {
+                          _playback.stop();
+                          _searchFocus.unfocus();
+                          FocusScope.of(context).unfocus();
+                          setState(() => _selectedTrack = null);
+                          unawaited(_service.recordRecent(track));
+                          widget.onSend(track);
+                        },
+                      );
+                    },
+                  ),
+                ),
+            ],
           ),
+        ),
       ],
     );
   }
@@ -617,8 +632,8 @@ class _MiniPlayerBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final glassColor = isDark
-        ? const Color(0xFF1C1C1E).withValues(alpha: 0.78)
-        : const Color(0xFFF7F7FA).withValues(alpha: 0.84);
+        ? const Color(0xFF1C1C1E).withValues(alpha: 0.54)
+        : const Color(0xFFF7F7FA).withValues(alpha: 0.62);
     final borderColor = isDark
         ? Colors.white.withValues(alpha: 0.14)
         : Colors.white.withValues(alpha: 0.85);
@@ -721,10 +736,10 @@ class _MiniPlayerBar extends StatelessWidget {
                 ),
                 IconButton(
                   onPressed: onSend,
-                  icon: Icon(
-                    Icons.fast_forward_rounded,
+                  icon: HugeIcon(
+                    icon: HugeIcons.strokeRoundedArrowRight02,
                     color: titleColor,
-                    size: 26,
+                    size: 24,
                   ),
                   tooltip: 'Send track',
                 ),

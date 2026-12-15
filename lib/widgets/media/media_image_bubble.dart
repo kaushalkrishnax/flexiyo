@@ -5,7 +5,7 @@ import 'dart:typed_data';
 import 'package:flexiyo/models/message.dart';
 import 'package:flexiyo/screens/media/media_viewer_screen.dart';
 import 'package:flexiyo/services/media/media_service.dart';
-import 'package:flexiyo/widgets/common/flexiyo_spinner.dart';
+import 'package:flexiyo/widgets/chat/skeleton.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -202,8 +202,10 @@ class _MediaImageBubbleState extends ConsumerState<MediaImageBubble> {
     }
 
     if (_loading) {
-      return _tile(
-        child: const Center(child: FlexiyoSpinner(size: 24)),
+      return SkeletonBox(
+        width: 210,
+        height: 240,
+        borderRadius: BorderRadius.circular(18),
       );
     }
 

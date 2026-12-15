@@ -369,6 +369,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     return Scaffold(
       backgroundColor: bgColor,
       body: SafeArea(
+        bottom: false,
         child: Column(
           children: [
             _buildTopBar(context, profile, auth, isDark, bgColor),
@@ -403,6 +404,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                 await _fetchById(profile.id);
                               },
                               child: SingleChildScrollView(
+                                padding: const EdgeInsets.only(bottom: 96),
                                 physics:
                                     const AlwaysScrollableScrollPhysics(),
                                 child: Center(

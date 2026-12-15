@@ -139,6 +139,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     return Scaffold(
       backgroundColor: cs.surface,
       body: SafeArea(
+        bottom: false,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -179,6 +180,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                           ),
                         )
                       : ListView.builder(
+                          padding: const EdgeInsets.only(bottom: 96),
                           itemCount: _history.length,
                           itemBuilder: (context, index) {
                             final item = _history[index];
@@ -228,6 +230,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                               ),
                             )
                           : ListView.builder(
+                              padding: const EdgeInsets.only(bottom: 96),
                               itemCount: _results.length,
                               itemBuilder: (context, index) {
                                 final profile = _results[index];

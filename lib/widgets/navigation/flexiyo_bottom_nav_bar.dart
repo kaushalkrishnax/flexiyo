@@ -31,8 +31,8 @@ class FlexiyoBottomNavBar extends StatelessWidget {
     const double iconSize = 28.0;
 
     final glassColor = isDark
-        ? const Color(0xFF1C1C1E).withValues(alpha: 0.72)
-        : const Color(0xFFF7F7FA).withValues(alpha: 0.78);
+        ? const Color(0xFF1C1C1E).withValues(alpha: 0.56)
+        : const Color(0xFFF7F7FA).withValues(alpha: 0.64);
     final borderColor = isDark
         ? Colors.white.withValues(alpha: 0.14)
         : Colors.white.withValues(alpha: 0.75);
@@ -144,7 +144,7 @@ class FlexiyoBottomNavBar extends StatelessWidget {
                             onTap: () => onSelectTab(2),
                             child: CachedAvatar(
                               url: avatarUrl,
-                              size: iconSize,
+                              size: 34,
                               fallbackText: username,
                             ),
                           ),

@@ -168,7 +168,13 @@ class ChatNotifier extends StateNotifier<ChatState> {
 
     try {
       final cachedRows = await LocalDb.instance.getMessages(chatId, limit: 20);
-      final cached = cachedRows.reversed.map(Message.fromDbJson).toList();
+      final cached = cachedRows.reversed
+          .map(Message.fromDbJson)
+          .where((m) =>
+              m.decryptedText != null ||
+              m.isUnsent ||
+              m.encryptedPayload == null)
+          .toList();
       if (cached.isNotEmpty) {
         hasLocalMessages = true;
         hasMoreMessages = hasOlderPage(fetched: cachedRows.length);

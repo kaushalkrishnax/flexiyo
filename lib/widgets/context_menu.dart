@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flexiyo/core/back_handler.dart';
 import 'package:flutter/material.dart';
 import 'package:hugeicons/hugeicons.dart';
 
@@ -153,7 +154,18 @@ class _FlexiyoContextMenuOverlayState extends State<_FlexiyoContextMenuOverlay>
   ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeOutBack));
 
   @override
+  void initState() {
+    super.initState();
+    BackDismissRegistry.instance.register(this, () {
+      if (mounted) {
+        Navigator.of(context, rootNavigator: true).maybePop();
+      }
+    });
+  }
+
+  @override
   void dispose() {
+    BackDismissRegistry.instance.unregister(this);
     _controller.dispose();
     super.dispose();
   }

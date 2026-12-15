@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:typed_data';
+import 'dart:ui';
 
 import 'package:dio/dio.dart';
 import 'package:flexiyo/services/music/itunes_music_service.dart';
@@ -325,6 +326,9 @@ class _MusicBrowserViewState extends State<MusicBrowserView> {
                 onTogglePlay: () => _playback.togglePlay(track),
                 onSend: () {
                   _playback.stop();
+                  _searchFocus.unfocus();
+                  FocusScope.of(context).unfocus();
+                  setState(() => _selectedTrack = null);
                   unawaited(_service.recordRecent(track));
                   widget.onSend(track);
                 },
@@ -401,15 +405,16 @@ class _TrackRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     const activeBlue = Color(0xFF38BDF8);
-    const highlightAccent = Color(0xFFE1306C);
+    final selectedBg = isDark
+        ? Colors.white.withValues(alpha: 0.12)
+        : Colors.black.withValues(alpha: 0.08);
 
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 1.5),
       decoration: BoxDecoration(
-        color: isSelected
-            ? highlightAccent.withValues(alpha: 0.14)
-            : Colors.transparent,
+        color: isSelected ? selectedBg : Colors.transparent,
         borderRadius: BorderRadius.circular(10),
       ),
       child: InkWell(
@@ -610,98 +615,123 @@ class _MiniPlayerBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 260),
-      margin: const EdgeInsets.fromLTRB(10, 4, 10, 8),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final glassColor = isDark
+        ? const Color(0xFF1C1C1E).withValues(alpha: 0.78)
+        : const Color(0xFFF7F7FA).withValues(alpha: 0.84);
+    final borderColor = isDark
+        ? Colors.white.withValues(alpha: 0.14)
+        : Colors.white.withValues(alpha: 0.85);
+    final outerStroke = isDark
+        ? Colors.black.withValues(alpha: 0.35)
+        : Colors.black.withValues(alpha: 0.06);
+    final titleColor = isDark ? Colors.white : Colors.black;
+    final subtitleColor = isDark
+        ? Colors.white.withValues(alpha: 0.65)
+        : Colors.black.withValues(alpha: 0.60);
+
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 4, 12, 10),
       decoration: BoxDecoration(
-        color: tint,
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: Row(
-        children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: Image.network(
-              track.coverUrl,
-              width: 40,
-              height: 40,
-              fit: BoxFit.cover,
-              errorBuilder: (_, __, ___) => Container(
-                width: 40,
-                height: 40,
-                color: Colors.black26,
-                child: const Icon(Icons.music_note_rounded, color: Colors.white),
-              ),
-            ),
+        borderRadius: BorderRadius.circular(28),
+        border: Border.all(color: outerStroke, width: 0.5),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: isDark ? 0.42 : 0.10),
+            blurRadius: 20,
+            offset: const Offset(0, 6),
           ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(28),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(8, 6, 10, 6),
+            decoration: BoxDecoration(
+              color: glassColor,
+              borderRadius: BorderRadius.circular(28),
+              border: Border.all(color: borderColor, width: 1),
+            ),
+            child: Row(
               children: [
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        track.title,
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(10),
+                  child: Image.network(
+                    track.coverUrl,
+                    width: 40,
+                    height: 40,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => Container(
+                      width: 40,
+                      height: 40,
+                      color: isDark ? Colors.white12 : Colors.black12,
+                      child: Icon(Icons.music_note_rounded, color: titleColor),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              track.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                color: titleColor,
+                              ),
+                            ),
+                          ),
+                          if (track.isExplicit) ...[
+                            const SizedBox(width: 5),
+                            const _ExplicitBadge(),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 1),
+                      Text(
+                        track.artist,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w700,
-                          color: Colors.white,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: subtitleColor,
                         ),
                       ),
-                    ),
-                    if (track.isExplicit) ...[
-                      const SizedBox(width: 5),
-                      const _ExplicitBadge(),
                     ],
-                  ],
-                ),
-                const SizedBox(height: 1),
-                Text(
-                  track.artist,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: Colors.white.withValues(alpha: 0.78),
                   ),
+                ),
+                IconButton(
+                  onPressed: onTogglePlay,
+                  icon: Icon(
+                    isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                    color: titleColor,
+                    size: 28,
+                  ),
+                  tooltip: isPlaying ? 'Pause' : 'Play',
+                ),
+                IconButton(
+                  onPressed: onSend,
+                  icon: Icon(
+                    Icons.fast_forward_rounded,
+                    color: titleColor,
+                    size: 26,
+                  ),
+                  tooltip: 'Send track',
                 ),
               ],
             ),
           ),
-          IconButton(
-            onPressed: onTogglePlay,
-            icon: Icon(
-              isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-              color: Colors.white,
-              size: 28,
-            ),
-            tooltip: isPlaying ? 'Pause' : 'Play',
-          ),
-          const SizedBox(width: 4),
-          InkWell(
-            onTap: onSend,
-            customBorder: const CircleBorder(),
-            child: Container(
-              width: 34,
-              height: 34,
-              decoration: const BoxDecoration(
-                color: Colors.white,
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                Icons.arrow_forward_rounded,
-                color: Colors.black,
-                size: 20,
-              ),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }

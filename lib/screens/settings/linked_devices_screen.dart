@@ -132,7 +132,7 @@ class _LinkedDevicesScreenState extends ConsumerState<LinkedDevicesScreen> {
       appBar: AppBar(
         title: const Text('Linked devices'),
         leading: IconButton(
-          icon: const HugeIcon(icon: HugeIcons.strokeRoundedArrowLeft01),
+          icon: const HugeIcon(icon: HugeIcons.strokeRoundedArrowLeft02),
           onPressed: () => context.canPop() ? context.pop() : context.go('/settings'),
           tooltip: 'Back',
         ),

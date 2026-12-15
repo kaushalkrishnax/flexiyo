@@ -511,7 +511,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 if (context.canPop())
                   IconButton(
                     icon: HugeIcon(
-                      icon: HugeIcons.strokeRoundedArrowLeft01,
+                      icon: HugeIcons.strokeRoundedArrowLeft02,
                       color: fgColor,
                       size: 24,
                     ),

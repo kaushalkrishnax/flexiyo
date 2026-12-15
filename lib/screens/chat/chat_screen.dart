@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flexiyo/core/back_handler.dart';
 import 'package:flexiyo/core/image_picker/platform_image_picker.dart';
 import 'package:flexiyo/models/message.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
@@ -434,6 +435,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
 
   @override
   void dispose() {
+    BackDismissRegistry.instance.unregister(this);
     _chatsNotifier.clearActiveChat(widget.chatId);
     _messageController.dispose();
     _composerFocus.dispose();
@@ -855,19 +857,28 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
             ? 'Replying to yourself'
             : 'Replying to ${conv?.otherUsername ?? ''}';
 
-    return PopScope(
-      canPop: !_showMediaDrawer,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && _showMediaDrawer) {
+    final showDrawerOrSelection = _showMediaDrawer || chatState.isSelectionMode;
+    if (showDrawerOrSelection) {
+      BackDismissRegistry.instance.register(this, () {
+        if (!mounted) return;
+        if (_showMediaDrawer) {
           setState(() {
             _showMediaDrawer = false;
             _mediaDrawerExpanded = false;
           });
+          return;
         }
-      },
-      child: Stack(
-        children: [
-          Scaffold(
+        if (ref.read(chatProvider(widget.chatId)).isSelectionMode) {
+          ref.read(chatProvider(widget.chatId).notifier).exitSelectionMode();
+        }
+      });
+    } else {
+      BackDismissRegistry.instance.unregister(this);
+    }
+
+    return Stack(
+      children: [
+        Scaffold(
       resizeToAvoidBottomInset: !_showMediaDrawer,
       backgroundColor: colorScheme.surface,
       appBar: _buildAppBar(context, chatState, colorScheme),
@@ -1389,6 +1400,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
             Positioned(
               left: 0,
               right: 0,
+              top: _mediaDrawerExpanded
+                  ? MediaQuery.viewPaddingOf(context).top
+                  : null,
               bottom: 0,
               child: Material(
                 type: MaterialType.transparency,
@@ -1405,7 +1419,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
               ),
             ),
         ],
-      ),
     );
   }
 
@@ -1426,7 +1439,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
           ? null
           : IconButton(
               icon: const HugeIcon(
-                  icon: HugeIcons.strokeRoundedArrowLeft01, size: 20),
+                  icon: HugeIcons.strokeRoundedArrowLeft02, size: 24),
               onPressed: () {
                 if (_showMediaDrawer) {
                   setState(() => _showMediaDrawer = false);

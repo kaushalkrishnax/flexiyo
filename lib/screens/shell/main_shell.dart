@@ -1,3 +1,4 @@
+import 'package:flexiyo/core/back_handler.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/providers/chat/chat_provider.dart';
 import 'package:flexiyo/screens/chats/responsive_chats_shell.dart';
@@ -34,6 +35,17 @@ class _MainShellState extends ConsumerState<MainShell> {
   void initState() {
     super.initState();
     _currentIndex = widget.initialTab.clamp(0, 2);
+    BackDismissRegistry.instance.addListener(_onBackRegistryChanged);
+  }
+
+  @override
+  void dispose() {
+    BackDismissRegistry.instance.removeListener(_onBackRegistryChanged);
+    super.dispose();
+  }
+
+  void _onBackRegistryChanged() {
+    if (mounted) setState(() {});
   }
 
   void _selectTab(int index) {
@@ -66,14 +78,21 @@ class _MainShellState extends ConsumerState<MainShell> {
     final chats = ref.watch(chatsProvider).chats;
     final unreadCount = chats.fold<int>(0, (sum, c) => sum + (c.unreadCount > 0 ? 1 : 0));
 
-    final showBottomBar = widget.chatId == null || MediaQuery.sizeOf(context).width >= 740;
-    final canPopApp =
-        widget.chatId == null && _tabHistory.isEmpty && _currentIndex == 0;
+    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final showBottomBar = !keyboardOpen &&
+        (widget.chatId == null || MediaQuery.sizeOf(context).width >= 740);
+    final canPopApp = !BackDismissRegistry.instance.hasActive &&
+        widget.chatId == null &&
+        _tabHistory.isEmpty &&
+        _currentIndex == 0;
 
     return PopScope(
       canPop: canPopApp,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
+        if (BackDismissRegistry.instance.tryDismissTop()) {
+          return;
+        }
         if (widget.chatId != null) {
           if (mounted) {
             setState(() => _tabHistory.clear());

@@ -204,7 +204,7 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
                           IconButton(
                             onPressed: () => context.pop(),
                             icon: const HugeIcon(
-                                icon: HugeIcons.strokeRoundedArrowLeft01,
+                                icon: HugeIcons.strokeRoundedArrowLeft02,
                                 size: 24),
                             visualDensity: VisualDensity.compact,
                           ),

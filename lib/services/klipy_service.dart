@@ -290,10 +290,14 @@ class KlipyService {
       final type = item['type']?.toString().toLowerCase();
       if (type == 'ad') {
         if (!allowAds) continue;
+        final adObj = item['ad'] is Map ? item['ad'] as Map : null;
         final html = (item['content'] ??
                 item['html'] ??
+                item['html_snippet'] ??
                 item['ad_html'] ??
-                (item['ad'] is Map ? (item['ad'] as Map)['content'] : null))
+                adObj?['content'] ??
+                adObj?['html'] ??
+                adObj?['html_snippet'])
             ?.toString();
         if (html != null && html.trim().isNotEmpty) {
           out.add(KlipyAd(

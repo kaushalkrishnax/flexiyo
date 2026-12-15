@@ -539,7 +539,7 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
       appBar: AppBar(
         title: const Text('Flexiyo Accounts'),
         leading: IconButton(
-          icon: const HugeIcon(icon: HugeIcons.strokeRoundedArrowLeft01),
+          icon: const HugeIcon(icon: HugeIcons.strokeRoundedArrowLeft02),
           onPressed: () => context.pop(),
         ),
       ),

@@ -28,7 +28,7 @@ class VerifyEmailScreen extends ConsumerWidget {
           elevation: 0,
           title: Text(appBarTitle),
           leading: IconButton(
-            icon: const HugeIcon(icon: HugeIcons.strokeRoundedArrowLeft01),
+            icon: const HugeIcon(icon: HugeIcons.strokeRoundedArrowLeft02),
             onPressed: () {
               if (context.canPop()) {
                 context.pop();

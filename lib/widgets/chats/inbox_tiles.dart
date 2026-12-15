@@ -98,13 +98,16 @@ class InboxUserTile extends StatelessWidget {
 }
 
 class InboxNotesRail extends StatelessWidget {
-  const InboxNotesRail({super.key, 
+  const InboxNotesRail({
+    super.key,
     required this.myUsername,
+    this.myAvatarUrl,
     required this.chats,
     required this.onSelectChat,
   });
 
   final String myUsername;
+  final String? myAvatarUrl;
   final List<Chat> chats;
   final ValueChanged<Chat> onSelectChat;
 
@@ -130,7 +133,11 @@ class InboxNotesRail extends StatelessWidget {
                   Stack(
                     clipBehavior: Clip.none,
                     children: [
-                      UserAvatar(username: myUsername, radius: 34),
+                      UserAvatar(
+                        username: myUsername,
+                        avatarUrl: myAvatarUrl,
+                        radius: 34,
+                      ),
                       Positioned(
                         top: -2,
                         left: -2,
@@ -184,7 +191,11 @@ class InboxNotesRail extends StatelessWidget {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  UserAvatar(username: conv.otherUsername, radius: 34),
+                  UserAvatar(
+                    username: conv.otherUsername,
+                    avatarUrl: conv.otherAvatarUrl,
+                    radius: 34,
+                  ),
                   const SizedBox(height: 6),
                   Text(
                     conv.otherUsername,
@@ -262,6 +273,7 @@ class InboxChatTileState extends State<InboxChatTile> {
       if (row == null) return;
       final name = (row['name'] as String?)?.trim();
       final avatarUrl = row['avatar_url'] as String?;
+      AvatarUrlResolver.seed(widget.chat.otherUsername, avatarUrl);
       _profileCache[uid] = (
         name: (name != null && name.isNotEmpty) ? name : null,
         avatarUrl: avatarUrl,
@@ -356,7 +368,7 @@ class InboxChatTileState extends State<InboxChatTile> {
           children: [
             UserAvatar(
               username: chat.otherUsername,
-              avatarUrl: _avatarUrl,
+              avatarUrl: _avatarUrl ?? chat.otherAvatarUrl,
               radius: 25,
             ),
             const SizedBox(width: 13),

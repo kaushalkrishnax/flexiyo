@@ -185,10 +185,22 @@ class FlexiyoAccountsNotifier extends StateNotifier<FlexiyoAccountsState> {
           await _ref.read(authProvider.notifier).switchProfile(profileId);
           return;
         }
-        if (action == 'mount') {
-          await _api.mountProfileOnDevice(profileId);
-        } else if (action == 'unmount') {
+        if (action == 'unmount') {
+          final otherMounted = state.profiles.any(
+            (p) =>
+                p['id'] != profileId &&
+                p['is_mounted'] == true &&
+                p['deactivated_at'] == null,
+          );
+          final activeId = _ref.read(authProvider).activeProfile?.id;
+          if (activeId == profileId && !otherMounted) {
+            throw Exception(
+              'Log in to another profile first before logging out of this one',
+            );
+          }
           await _api.unmountProfileFromDevice(profileId);
+        } else if (action == 'mount') {
+          await _api.mountProfileOnDevice(profileId);
         } else if (action == 'deactivate') {
           await _api.deactivateProfile(profileId);
         } else if (action == 'reactivate') {
@@ -199,6 +211,25 @@ class FlexiyoAccountsNotifier extends StateNotifier<FlexiyoAccountsState> {
           await _api.cancelProfileDeletion(profileId);
         }
         await load();
+        await _ref.read(authProvider.notifier).refreshOwnProfiles();
+
+        final activeId = _ref.read(authProvider).activeProfile?.id;
+        if ((action == 'unmount' || action == 'deactivate') &&
+            activeId == profileId) {
+          final fallback = state.profiles.cast<Map<String, dynamic>?>().firstWhere(
+                (p) =>
+                    p != null &&
+                    p['id'] != profileId &&
+                    p['is_mounted'] == true &&
+                    p['deactivated_at'] == null,
+                orElse: () => null,
+              );
+          if (fallback != null) {
+            await _ref
+                .read(authProvider.notifier)
+                .switchProfile(fallback['id'] as String);
+          }
+        }
       });
 }
 

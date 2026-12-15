@@ -51,12 +51,9 @@ class _MainShellState extends ConsumerState<MainShell> {
   void _selectTab(int index) {
     if (index == _currentIndex) return;
     setState(() {
-      if (_tabHistory.isEmpty || _tabHistory.last != _currentIndex) {
-        _tabHistory.add(_currentIndex);
-        if (_tabHistory.length > 6) {
-          _tabHistory.removeAt(0);
-        }
-      }
+      _tabHistory.remove(index);
+      _tabHistory.remove(_currentIndex);
+      _tabHistory.add(_currentIndex);
       _currentIndex = index;
     });
   }

@@ -946,11 +946,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       BackDismissRegistry.instance.register(this, () {
         if (!mounted) return;
         if (_showMediaDrawer) {
-          final primaryFocus = FocusManager.instance.primaryFocus;
-          if (primaryFocus != null &&
-              primaryFocus.hasFocus &&
-              primaryFocus != _composerFocus) {
-            primaryFocus.unfocus();
+          if (MediaQuery.viewInsetsOf(context).bottom > 0) {
+            FocusManager.instance.primaryFocus?.unfocus();
             return;
           }
           _closeMediaDrawer();
@@ -1082,14 +1079,15 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
 
                         final isFirst = !consecutiveTextPrev;
                         final isLast = !consecutiveTextNext;
+                        final isLatestMessage = msgIndex == messages.length - 1;
                         final showAvatar = !isMine && !sameAsNext;
 
                         final topGap = consecutiveTextPrev
                             ? 1.0
-                            : (sameAsPrev ? 3.5 : 5.5);
+                            : (sameAsPrev ? 2.0 : 5.0);
                         final bottomGap = consecutiveTextNext
                             ? 1.0
-                            : (sameAsNext ? 3.5 : 5.5);
+                            : (sameAsNext ? 2.0 : 5.0);
 
                         final showSeparator = prev == null ||
                             !_isSameDay(prev.createdAt, message.createdAt);
@@ -1167,6 +1165,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                                   isMine: isMine,
                                   isFirst: isFirst,
                                   isLast: isLast,
+                                  isLatestMessage: isLatestMessage,
                                   topPad: topGap,
                                   bottomPad: bottomGap,
                                   showAvatar: showAvatar,

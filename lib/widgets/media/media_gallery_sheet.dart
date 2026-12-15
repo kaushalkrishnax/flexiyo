@@ -147,6 +147,8 @@ class _MediaGallerySheetState extends State<_MediaGallerySheet> {
   bool _denied = false;
   bool _hd = true;
   bool _preparing = false;
+  bool _expandedFull = false;
+  double _dragOffset = 0;
 
   @override
   void initState() {
@@ -379,22 +381,81 @@ class _MediaGallerySheetState extends State<_MediaGallerySheet> {
 
   @override
   Widget build(BuildContext context) {
-    final height = MediaQuery.sizeOf(context).height * 0.5;
+    final fullHeight = MediaQuery.sizeOf(context).height;
+    final halfHeight = fullHeight * 0.5;
+    final baseHeight = _expandedFull ? fullHeight : halfHeight;
+    final effectiveHeight = (baseHeight - _dragOffset).clamp(0.0, fullHeight);
 
-    return SizedBox(
-      height: height,
-      child: Column(
-        children: [
-          const SizedBox(height: 10),
-          Container(
-            width: 40,
-            height: 4,
-            decoration: BoxDecoration(
-              color: Colors.white24,
-              borderRadius: BorderRadius.circular(2),
+    return AnimatedContainer(
+      duration: _dragOffset == 0
+          ? const Duration(milliseconds: 220)
+          : Duration.zero,
+      curve: Curves.easeOutCubic,
+      height: effectiveHeight,
+      child: SafeArea(
+        top: _expandedFull,
+        bottom: false,
+        child: Column(
+          children: [
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onVerticalDragUpdate: (details) {
+                setState(() {
+                  final next = _dragOffset + details.delta.dy;
+                  final minDrag =
+                      _expandedFull ? 0.0 : -(fullHeight - halfHeight);
+                  _dragOffset = next.clamp(minDrag, baseHeight);
+                });
+              },
+              onVerticalDragEnd: (details) {
+                final vel = details.primaryVelocity ?? 0;
+                if (_expandedFull) {
+                  if (_dragOffset > 90 || vel > 320) {
+                    setState(() {
+                      _expandedFull = false;
+                      _dragOffset = 0;
+                    });
+                  } else {
+                    setState(() => _dragOffset = 0);
+                  }
+                } else {
+                  if (_dragOffset < -(fullHeight - halfHeight) * 0.25 ||
+                      vel < -320) {
+                    setState(() {
+                      _expandedFull = true;
+                      _dragOffset = 0;
+                    });
+                  } else if (_dragOffset > 90 || vel > 320) {
+                    Navigator.of(context).pop();
+                  } else {
+                    setState(() => _dragOffset = 0);
+                  }
+                }
+              },
+              onTap: () {
+                if (_expandedFull) {
+                  setState(() {
+                    _expandedFull = false;
+                    _dragOffset = 0;
+                  });
+                }
+              },
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const SizedBox(height: 10),
+                  Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: Colors.white24,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                ],
+              ),
             ),
-          ),
-          const SizedBox(height: 14),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Stack(
@@ -476,7 +537,21 @@ class _MediaGallerySheetState extends State<_MediaGallerySheet> {
           ),
           const SizedBox(height: 12),
           Expanded(
-            child: _view == _GalleryView.albums ? _buildAlbums() : _buildGrid(),
+            child: NotificationListener<ScrollNotification>(
+              onNotification: (n) {
+                if (!_expandedFull &&
+                    n is ScrollUpdateNotification &&
+                    ((n.scrollDelta ?? 0) > 2 || n.metrics.pixels > 8)) {
+                  setState(() {
+                    _expandedFull = true;
+                    _dragOffset = 0;
+                  });
+                }
+                return false;
+              },
+              child:
+                  _view == _GalleryView.albums ? _buildAlbums() : _buildGrid(),
+            ),
           ),
           if (!widget.pickDirectForEdit)
             Container(
@@ -543,6 +618,7 @@ class _MediaGallerySheetState extends State<_MediaGallerySheet> {
               ),
             ),
         ],
+      ),
       ),
     );
   }

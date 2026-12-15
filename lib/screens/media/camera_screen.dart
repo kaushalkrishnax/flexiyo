@@ -41,8 +41,9 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
   int _cameraIndex = 0;
   bool _initializing = true;
   bool _capturing = false;
+  bool _frontFlashActive = false;
   String? _initError;
-  FlashMode _flashMode = FlashMode.auto;
+  FlashMode _flashMode = FlashMode.off;
 
   Uint8List? _captured;
   ViewPolicy _policy = ViewPolicy.twice;
@@ -123,9 +124,11 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
       enableAudio: false,
     );
     await controller.initialize();
-    try {
-      await controller.setFlashMode(_flashMode);
-    } catch (_) {}
+    if (_cameras[index].lensDirection == CameraLensDirection.back) {
+      try {
+        await controller.setFlashMode(_flashMode);
+      } catch (_) {}
+    }
     if (!mounted) {
       await controller.dispose();
       return;
@@ -164,8 +167,21 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
     }
     setState(() => _capturing = true);
     final wasFrontCamera = _isFrontCamera;
+    final useFrontScreenFlash = wasFrontCamera && _flashMode != FlashMode.off;
     try {
+      if (useFrontScreenFlash) {
+        setState(() => _frontFlashActive = true);
+        await Future<void>.delayed(const Duration(milliseconds: 140));
+      } else {
+        try {
+          await controller.setFlashMode(_flashMode);
+        } catch (_) {}
+      }
+      unawaited(controller.pausePreview().catchError((_) {}));
       final shot = await controller.takePicture();
+      if (mounted && _frontFlashActive) {
+        setState(() => _frontFlashActive = false);
+      }
       var bytes = await shot.readAsBytes();
       unawaited(() async {
         try {
@@ -180,10 +196,17 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
         setState(() {
           _captured = bytes;
           _capturing = false;
+          _frontFlashActive = false;
         });
       }
     } catch (_) {
-      if (mounted) setState(() => _capturing = false);
+      unawaited(controller.resumePreview().catchError((_) {}));
+      if (mounted) {
+        setState(() {
+          _capturing = false;
+          _frontFlashActive = false;
+        });
+      }
     }
   }
 
@@ -197,11 +220,7 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
     }
   }
 
-  bool get _hasFlash {
-    final controller = _controller;
-    if (controller == null || _cameras.isEmpty) return false;
-    return _cameras[_cameraIndex].lensDirection == CameraLensDirection.back;
-  }
+  bool get _hasFlash => _controller != null && _cameras.isNotEmpty;
 
   bool get _isFrontCamera =>
       _cameras.isNotEmpty &&
@@ -235,15 +254,19 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
       };
 
   Future<void> _cycleFlash() async {
-    final next = switch (_flashMode) {
-      FlashMode.off => FlashMode.auto,
-      FlashMode.auto => FlashMode.always,
-      _ => FlashMode.off,
-    };
+    final next = _isFrontCamera
+        ? (_flashMode == FlashMode.off ? FlashMode.always : FlashMode.off)
+        : switch (_flashMode) {
+            FlashMode.off => FlashMode.always,
+            FlashMode.always => FlashMode.auto,
+            _ => FlashMode.off,
+          };
     setState(() => _flashMode = next);
-    try {
-      await _controller?.setFlashMode(next);
-    } catch (_) {}
+    if (!_isFrontCamera) {
+      try {
+        await _controller?.setFlashMode(next);
+      } catch (_) {}
+    }
   }
 
   void _showEffectsNotice() {
@@ -263,8 +286,12 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
     }
     final discard = await _showDiscardDialog();
     if (discard && mounted) {
+      if (widget.initialImage != null) {
+        Navigator.of(context).pop();
+        return;
+      }
       setState(() => _captured = null);
-      Navigator.of(context).pop();
+      unawaited(_controller?.resumePreview().catchError((_) {}));
     }
   }
 
@@ -371,7 +398,29 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
       },
       child: Scaffold(
         backgroundColor: Colors.black,
-        body: _captured != null ? _buildReview() : _buildCapture(),
+        body: Stack(
+          children: [
+            AnimatedSwitcher(
+              duration: const Duration(milliseconds: 180),
+              switchInCurve: Curves.easeOut,
+              child: _captured != null
+                  ? KeyedSubtree(
+                      key: const ValueKey('review'),
+                      child: _buildReview(),
+                    )
+                  : KeyedSubtree(
+                      key: const ValueKey('capture'),
+                      child: _buildCapture(),
+                    ),
+            ),
+            if (_frontFlashActive)
+              const Positioned.fill(
+                child: IgnorePointer(
+                  child: ColoredBox(color: Colors.white),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -417,10 +466,30 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
                   IconButton(
                     onPressed: _cycleFlash,
                     tooltip: 'Flash',
-                    icon: HugeIcon(
-                      icon: _flashIcon,
-                      color: Colors.white,
-                      size: 24,
+                    icon: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        HugeIcon(
+                          icon: _flashIcon,
+                          color: _flashMode == FlashMode.always
+                              ? Colors.amber
+                              : Colors.white,
+                          size: 24,
+                        ),
+                        if (_flashMode == FlashMode.auto)
+                          const Positioned(
+                            right: -3,
+                            bottom: -2,
+                            child: Text(
+                              'A',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 9,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
                   )
                 else
@@ -499,15 +568,6 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
                             color: Colors.white,
                             shape: BoxShape.circle,
                           ),
-                          child: _capturing
-                              ? const Center(
-                                  child: FlexiyoSpinner(
-                                    size: 22,
-                                    strokeWidth: 2.2,
-                                    color: Colors.black87,
-                                  ),
-                                )
-                              : null,
                         ),
                       ),
                     ),

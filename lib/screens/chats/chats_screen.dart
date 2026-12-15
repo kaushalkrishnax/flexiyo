@@ -289,6 +289,7 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
                     padding: const EdgeInsets.symmetric(vertical: 8),
                     child: InboxNotesRail(
                       myUsername: authState.activeProfile?.username ?? 'You',
+                      myAvatarUrl: authState.activeProfile?.avatarUrl,
                       chats: chatsState.chats,
                       onSelectChat: (conv) =>
                           context.go('/chats/${conv.id}'),

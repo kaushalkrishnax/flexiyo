@@ -147,6 +147,13 @@ class _ManageProfilesScreenState extends ConsumerState<ManageProfilesScreen> {
     required bool isDeactivated,
     required bool isDeleting,
   }) async {
+    final profiles = ref.read(accountsProvider).profiles;
+    final hasOtherMounted = profiles.any(
+      (p) =>
+          p['id'] != id &&
+          p['is_mounted'] == true &&
+          p['deactivated_at'] == null,
+    );
     final action = await showFlexiyoContextMenu(
       context: context,
       anchor: FlexiyoContextMenuAnchor.fromContext(anchorContext),
@@ -158,13 +165,14 @@ class _ManageProfilesScreenState extends ConsumerState<ManageProfilesScreen> {
             label: 'Switch to profile',
             icon: HugeIcons.strokeRoundedUserSwitch,
           ),
-        FlexiyoContextMenuItem(
-          id: isMounted ? 'unmount' : 'mount',
-          label: isMounted ? 'Unmount from device' : 'Mount on device',
-          icon: isMounted
-              ? HugeIcons.strokeRoundedLogout02
-              : HugeIcons.strokeRoundedSmartPhone01,
-        ),
+        if (!(isActive && isMounted && !hasOtherMounted))
+          FlexiyoContextMenuItem(
+            id: isMounted ? 'unmount' : 'mount',
+            label: isMounted ? 'Log out of this device' : 'Log in on this device',
+            icon: isMounted
+                ? HugeIcons.strokeRoundedLogout02
+                : HugeIcons.strokeRoundedSmartPhone01,
+          ),
         FlexiyoContextMenuItem(
           id: isDeactivated ? 'reactivate' : 'deactivate',
           label: isDeactivated ? 'Reactivate profile' : 'Deactivate profile',
@@ -175,7 +183,7 @@ class _ManageProfilesScreenState extends ConsumerState<ManageProfilesScreen> {
         const FlexiyoContextMenuItem(
           id: 'transfer',
           label: 'Transfer ownership',
-          icon: HugeIcons.strokeRoundedShare08,
+          icon: HugeIcons.strokeRoundedArrowDataTransferHorizontal,
         ),
         FlexiyoContextMenuItem(
           id: isDeleting ? 'cancel_delete' : 'schedule_delete',
@@ -256,7 +264,7 @@ class _ManageProfilesScreenState extends ConsumerState<ManageProfilesScreen> {
 
               final statusParts = <String>[
                 if (isActive) 'Active',
-                if (isMounted) 'Mounted',
+                if (isMounted) 'Logged in',
                 if (deactivatedAt != null) 'Deactivated',
                 if (profileDelAt != null)
                   'Deleting (${_formatRemainingDays(profileDelAt)})',
@@ -265,6 +273,7 @@ class _ManageProfilesScreenState extends ConsumerState<ManageProfilesScreen> {
               return Card(
                 margin: const EdgeInsets.symmetric(vertical: 5),
                 child: ListTile(
+                  contentPadding: const EdgeInsets.only(left: 16, right: 4),
                   leading: CachedAvatar(
                     url: avatarUrl,
                     size: 42,
@@ -281,7 +290,7 @@ class _ManageProfilesScreenState extends ConsumerState<ManageProfilesScreen> {
                     builder: (btnCtx) => IconButton(
                       icon: const HugeIcon(
                         icon: HugeIcons.strokeRoundedMoreVertical,
-                        size: 20,
+                        size: 24,
                       ),
                       onPressed: state.isBusy
                           ? null

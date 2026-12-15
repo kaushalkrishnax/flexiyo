@@ -33,6 +33,7 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
   String? _dob;
   bool _syncedControllers = false;
   bool _showPasswordResetBox = false;
+  bool _obscureNewPassword = true;
   int _passwordOtpSecondsLeft = 0;
   Timer? _passwordOtpTimer;
 
@@ -84,7 +85,7 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
     }
   }
 
-  Future<void> _pickDob() async {
+  Future<void> _pickDob(String currentEmail) async {
     final initial = DateTime.tryParse(_dob ?? '') ?? DateTime(2000, 1, 1);
     final picked = await showDatePicker(
       context: context,
@@ -96,6 +97,7 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
     final formatted =
         '${picked.year.toString().padLeft(4, '0')}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}';
     setState(() => _dob = formatted);
+    await _saveDetails(currentEmail);
   }
 
   void _startPasswordTimer(int seconds) {
@@ -239,19 +241,34 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
   }
 
   String _formatLastSeen(int? epochSeconds) {
-    if (epochSeconds == null || epochSeconds <= 0) return 'Unknown';
+    if (epochSeconds == null || epochSeconds <= 0) return 'Last seen unknown';
     final diff = DateTime.now().difference(
       DateTime.fromMillisecondsSinceEpoch(epochSeconds * 1000),
     );
-    if (diff.inMinutes < 2) return 'Active now';
-    if (diff.inMinutes < 60) return '${diff.inMinutes}m ago';
-    if (diff.inHours < 24) return '${diff.inHours}h ago';
-    return '${diff.inDays}d ago';
+    if (diff.inMinutes < 2) return 'Last seen just now';
+    if (diff.inMinutes < 60) {
+      final m = diff.inMinutes;
+      return 'Last seen $m ${m == 1 ? 'minute' : 'minutes'} ago';
+    }
+    if (diff.inHours < 24) {
+      final h = diff.inHours;
+      return 'Last seen $h ${h == 1 ? 'hour' : 'hours'} ago';
+    }
+    if (diff.inDays < 30) {
+      final d = diff.inDays;
+      return 'Last seen $d ${d == 1 ? 'day' : 'days'} ago';
+    }
+    if (diff.inDays < 365) {
+      final mo = (diff.inDays / 30).floor().clamp(1, 11);
+      return 'Last seen $mo ${mo == 1 ? 'month' : 'months'} ago';
+    }
+    final y = (diff.inDays / 365).floor().clamp(1, 99);
+    return 'Last seen $y ${y == 1 ? 'year' : 'years'} ago';
   }
 
   Widget _buildSectionHeader(BuildContext context, String title) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
       child: Text(
         title.toUpperCase(),
         style: Theme.of(context).textTheme.labelMedium?.copyWith(
@@ -357,16 +374,43 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            TextField(
-                              controller: _accountNameCtrl,
-                              decoration: const InputDecoration(
-                                labelText: 'Display Name',
-                                border: OutlineInputBorder(),
-                              ),
+                            Builder(
+                              builder: (context) {
+                                final savedName =
+                                    ((state.account['account_name'] as String?) ??
+                                            '')
+                                        .trim();
+                                final nameDirty =
+                                    _accountNameCtrl.text.trim() != savedName;
+                                return TextField(
+                                  controller: _accountNameCtrl,
+                                  onChanged: (_) => setState(() {}),
+                                  decoration: InputDecoration(
+                                    labelText: 'Display Name',
+                                    border: const OutlineInputBorder(),
+                                    suffixIcon: nameDirty
+                                        ? TextButton(
+                                            onPressed: state.isBusy
+                                                ? null
+                                                : () =>
+                                                    _saveDetails(primaryEmail),
+                                            child: const Text(
+                                              'SAVE',
+                                              style: TextStyle(
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                            ),
+                                          )
+                                        : null,
+                                  ),
+                                );
+                              },
                             ),
                             const SizedBox(height: 12),
                             InkWell(
-                              onTap: _pickDob,
+                              onTap: state.isBusy
+                                  ? null
+                                  : () => _pickDob(primaryEmail),
                               child: InputDecorator(
                                 decoration: const InputDecoration(
                                   labelText: 'Date of Birth',
@@ -379,25 +423,15 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
                                 child: Text(_dob ?? 'Select date'),
                               ),
                             ),
-                            const SizedBox(height: 10),
-                            Align(
-                              alignment: Alignment.centerRight,
-                              child: FilledButton.tonal(
-                                onPressed: state.isBusy
-                                    ? null
-                                    : () => _saveDetails(primaryEmail),
-                                child: const Text('Save Details'),
-                              ),
-                            ),
                           ],
                         ),
                       ),
-                      const Divider(height: 32),
+                      const SizedBox(height: 8),
                       _buildSectionHeader(context, 'Privacy & Security'),
                       ListTile(
                         leading: const HugeIcon(
                             icon: HugeIcons.strokeRoundedLockPassword),
-                        title: const Text('Change / Reset Password'),
+                        title: const Text('Change Password'),
                         subtitle: const Text('Requires 5 minute numeric OTP'),
                         trailing: TextButton(
                           onPressed:
@@ -436,10 +470,25 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
                               const SizedBox(height: 8),
                               TextField(
                                 controller: _newPasswordCtrl,
-                                obscureText: true,
-                                decoration: const InputDecoration(
+                                obscureText: _obscureNewPassword,
+                                decoration: InputDecoration(
                                   labelText: 'New Password (min 8 chars)',
-                                  border: OutlineInputBorder(),
+                                  border: const OutlineInputBorder(),
+                                  suffixIcon: IconButton(
+                                    onPressed: () => setState(
+                                      () => _obscureNewPassword =
+                                          !_obscureNewPassword,
+                                    ),
+                                    icon: HugeIcon(
+                                      icon: _obscureNewPassword
+                                          ? HugeIcons.strokeRoundedView
+                                          : HugeIcons.strokeRoundedViewOffSlash,
+                                      size: 20,
+                                    ),
+                                    tooltip: _obscureNewPassword
+                                        ? 'Show password'
+                                        : 'Hide password',
+                                  ),
                                 ),
                               ),
                               const SizedBox(height: 10),
@@ -546,7 +595,7 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
                               ? null
                               : () => _toggleAccountDeletion(false),
                         ),
-                      const Divider(height: 32),
+                      const SizedBox(height: 8),
                       _buildSectionHeader(context, "Where You're Logged In"),
                       Card(
                         margin: const EdgeInsets.symmetric(
@@ -568,9 +617,6 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
                                         final isCurrent =
                                             s['is_current'] == true;
                                         final id = s['id'] as int;
-                                        final installId =
-                                            (s['installation_id'] as String?) ??
-                                                'Device';
                                         final lastSeen =
                                             (s['last_seen_at'] as int?) ??
                                                 (s['created_at'] as int?);
@@ -582,10 +628,12 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
                                           title: Text(
                                             isCurrent
                                                 ? 'This device'
-                                                : 'Session #$id',
+                                                : 'Other device',
                                           ),
                                           subtitle: Text(
-                                            '$installId • Last seen: ${_formatLastSeen(lastSeen)}',
+                                            isCurrent
+                                                ? 'Last seen just now'
+                                                : _formatLastSeen(lastSeen),
                                           ),
                                           trailing: isCurrent
                                               ? const Chip(

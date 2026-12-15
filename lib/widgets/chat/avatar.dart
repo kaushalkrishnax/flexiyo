@@ -5,12 +5,13 @@ import 'package:flexiyo/storage/secure_keys.dart';
 import 'package:flexiyo/widgets/profile/cached_profile_media.dart';
 import 'package:flutter/material.dart';
 
-// Resolves and caches avatar URLs by username via LocalDb and ApiService.
 class AvatarUrlResolver {
   AvatarUrlResolver._();
 
-  static final Map<String, String?> _mem = {};
+  static const Duration _ttl = Duration(minutes: 15);
+  static final Map<String, ({String? url, DateTime fetchedAt})> _mem = {};
   static final Map<String, Future<String?>> _inFlight = {};
+  static final ValueNotifier<int> version = ValueNotifier<int>(0);
   static int _lastEpoch = 0;
 
   static void _syncEpoch() {
@@ -21,14 +22,20 @@ class AvatarUrlResolver {
     }
   }
 
+  static bool _isFresh(({String? url, DateTime fetchedAt}) entry) =>
+      DateTime.now().difference(entry.fetchedAt) < _ttl;
+
   static String? getCached(String username) {
     _syncEpoch();
-    return _mem[username.toLowerCase()];
+    final entry = _mem[username.trim().toLowerCase()];
+    if (entry == null || !_isFresh(entry)) return null;
+    return entry.url;
   }
 
   static bool hasCachedEntry(String username) {
     _syncEpoch();
-    return _mem.containsKey(username.toLowerCase());
+    final entry = _mem[username.trim().toLowerCase()];
+    return entry != null && _isFresh(entry);
   }
 
   static void seed(String username, String? avatarUrl) {
@@ -36,15 +43,21 @@ class AvatarUrlResolver {
     if (key.isEmpty || key == 'unknown') return;
     _syncEpoch();
     final trimmed = avatarUrl?.trim();
-    _mem[key] = (trimmed != null && trimmed.isNotEmpty) ? trimmed : null;
+    final normalized = (trimmed != null && trimmed.isNotEmpty) ? trimmed : null;
+    final prev = _mem[key];
+    if (normalized == null && prev?.url != null && _isFresh(prev!)) return;
+    final changed = prev == null || prev.url != normalized;
+    _mem[key] = (url: normalized, fetchedAt: DateTime.now());
+    if (changed) version.value++;
   }
 
   static Future<String?> resolve(String username, {bool forceRefresh = false}) {
     final key = username.trim().toLowerCase();
     if (key.isEmpty || key == 'unknown') return Future.value(null);
     _syncEpoch();
-    if (!forceRefresh && _mem.containsKey(key)) {
-      return Future.value(_mem[key]);
+    final cached = _mem[key];
+    if (!forceRefresh && cached != null && _isFresh(cached)) {
+      return Future.value(cached.url);
     }
     final existing = _inFlight[key];
     if (existing != null && !forceRefresh) return existing;
@@ -62,7 +75,7 @@ class AvatarUrlResolver {
         if (row != null) {
           final url = (row['avatar_url'] as String?)?.trim();
           final normalized = (url != null && url.isNotEmpty) ? url : null;
-          _mem[key] = normalized;
+          seed(key, normalized);
           return normalized;
         }
       } catch (_) {}
@@ -73,15 +86,14 @@ class AvatarUrlResolver {
       await LocalDb.instance.upsertUserProfile(profile.toDbRow());
       final url = profile.avatarUrl?.trim();
       final normalized = (url != null && url.isNotEmpty) ? url : null;
-      _mem[key] = normalized;
+      seed(key, normalized);
       return normalized;
     } catch (_) {
-      return _mem[key];
+      return _mem[key]?.url;
     }
   }
 }
 
-// Circular user avatar that shows the user's avatar image when available, falling back to the first letter of [username] over a deterministic color.
 class UserAvatar extends StatefulWidget {
   const UserAvatar({
     super.key,
@@ -107,6 +119,7 @@ class _UserAvatarState extends State<UserAvatar> {
     super.initState();
     _lastEpoch = NetworkMediaCache.instance.refreshEpoch.value;
     NetworkMediaCache.instance.refreshEpoch.addListener(_onEpochChanged);
+    AvatarUrlResolver.version.addListener(_onResolverUpdated);
     _initUrl();
   }
 
@@ -122,7 +135,17 @@ class _UserAvatarState extends State<UserAvatar> {
   @override
   void dispose() {
     NetworkMediaCache.instance.refreshEpoch.removeListener(_onEpochChanged);
+    AvatarUrlResolver.version.removeListener(_onResolverUpdated);
     super.dispose();
+  }
+
+  void _onResolverUpdated() {
+    final explicit = widget.avatarUrl?.trim();
+    if (explicit != null && explicit.isNotEmpty) return;
+    final cached = AvatarUrlResolver.getCached(widget.username);
+    if (mounted && cached != null && cached != _resolvedUrl) {
+      setState(() => _resolvedUrl = cached);
+    }
   }
 
   void _onEpochChanged() {
@@ -137,6 +160,7 @@ class _UserAvatarState extends State<UserAvatar> {
     final explicit = widget.avatarUrl?.trim();
     if (explicit != null && explicit.isNotEmpty) {
       _resolvedUrl = explicit;
+      AvatarUrlResolver.seed(widget.username, explicit);
       return;
     }
     if (AvatarUrlResolver.hasCachedEntry(widget.username)) {
@@ -160,7 +184,7 @@ class _UserAvatarState extends State<UserAvatar> {
     }
   }
 
-  Widget _buildInitialsFallback() {
+  Widget _buildDefaultAvatar() {
     final size = widget.radius * 2;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final assetPath = isDark
@@ -190,7 +214,7 @@ class _UserAvatarState extends State<UserAvatar> {
   Widget build(BuildContext context) {
     final url = _resolvedUrl;
     if (url == null || url.isEmpty) {
-      return _buildInitialsFallback();
+      return _buildDefaultAvatar();
     }
     return CachedAvatar(
       url: url,

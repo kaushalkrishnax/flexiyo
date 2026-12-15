@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flexiyo/core/constants.dart';
 import 'package:flexiyo/core/seen_status.dart';
 import 'package:flexiyo/models/message.dart';
 import 'package:flexiyo/services/cutout/local_sticker_store.dart';
@@ -9,7 +10,7 @@ import 'package:flexiyo/services/link_preview_service.dart';
 import 'package:flexiyo/widgets/chat/avatar.dart';
 import 'package:flexiyo/widgets/chat/link_preview_card.dart';
 import 'package:flexiyo/widgets/chat/message_effects.dart';
-import 'package:flexiyo/widgets/media/cached_network_image.dart';
+import 'package:flexiyo/widgets/chat/skeleton.dart';
 import 'package:flexiyo/widgets/media/media_image_bubble.dart';
 import 'package:flexiyo/widgets/media/media_voice_bubble.dart';
 import 'package:flexiyo/widgets/media/vinyl_music_card.dart';
@@ -26,6 +27,7 @@ class MessageBubble extends StatelessWidget {
     required this.isMine,
     required this.isFirst,
     required this.isLast,
+    this.isLatestMessage = false,
     this.topPad,
     this.bottomPad,
     required this.showAvatar,
@@ -58,6 +60,7 @@ class MessageBubble extends StatelessWidget {
   // First message in a consecutive group from the same sender.
   final bool isFirst;
   final bool isLast;
+  final bool isLatestMessage;
   final double? topPad;
   final double? bottomPad;
   final bool showAvatar;
@@ -199,6 +202,14 @@ class MessageBubble extends StatelessWidget {
   }
 
   // Vertical pipe hugging the quoted bubble on the side the reply came from: right for my replies, left for the other person's.
+  String _resolveMediaUrl(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.startsWith('/')) {
+      return '${AppConstants.apiBaseUrl}$trimmed';
+    }
+    return trimmed;
+  }
+
   Widget _replyPipe(bool isDark, {required bool quotedIsMine}) {
     return Container(
       key: const ValueKey('replyPipe'),
@@ -280,7 +291,7 @@ class MessageBubble extends StatelessWidget {
         children: [
           Padding(
             padding: EdgeInsets.only(
-              bottom: message.reactionMap.isNotEmpty ? 20.0 : 0.0,
+              bottom: message.reactionMap.isNotEmpty ? 16.0 : 0.0,
             ),
             child: MessageEffectDecorator(
               effectId: message.effectId,
@@ -307,17 +318,27 @@ class MessageBubble extends StatelessWidget {
                     child: SizedBox(
                       width: 160,
                       height: 160,
-                      child: CachedNetworkImageView(
-                        key: ValueKey('sticker_${stickerRef.url}'),
-                        url: stickerRef.url,
-                        width: 160,
-                        height: 160,
-                        fit: BoxFit.contain,
+                      child: ClipRRect(
                         borderRadius: BorderRadius.circular(14),
-                        errorWidget: const SizedBox(
-                          width: 120,
-                          height: 120,
-                          child: Icon(Icons.broken_image),
+                        child: Image.network(
+                          _resolveMediaUrl(stickerRef.url),
+                          key: ValueKey('sticker_${stickerRef.url}'),
+                          width: 160,
+                          height: 160,
+                          fit: BoxFit.contain,
+                          gaplessPlayback: true,
+                          loadingBuilder: (ctx, child, prog) => prog == null
+                              ? child
+                              : SkeletonBox(
+                                  width: 160,
+                                  height: 160,
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                          errorBuilder: (_, __, ___) => const SizedBox(
+                            width: 120,
+                            height: 120,
+                            child: Icon(Icons.broken_image),
+                          ),
                         ),
                       ),
                     ),
@@ -333,16 +354,24 @@ class MessageBubble extends StatelessWidget {
                           height: klipySize.height,
                           child: Stack(
                             children: [
-                              CachedNetworkImageView(
+                              Image.network(
+                                _resolveMediaUrl(gifRef.url),
                                 key: ValueKey('gif_${gifRef.url}'),
-                                url: gifRef.url,
                                 width: klipySize.width,
                                 height: klipySize.height,
                                 fit: gifRef.isSticker
                                     ? BoxFit.contain
                                     : BoxFit.cover,
-                                borderRadius: _bubbleRadius(),
-                                errorWidget: Container(
+                                gaplessPlayback: true,
+                                loadingBuilder: (ctx, child, prog) =>
+                                    prog == null
+                                        ? child
+                                        : SkeletonBox(
+                                            width: klipySize.width,
+                                            height: klipySize.height,
+                                            borderRadius: _bubbleRadius(),
+                                          ),
+                                errorBuilder: (_, __, ___) => Container(
                                   width: klipySize.width,
                                   height: klipySize.height,
                                   color: cs.surfaceContainerHighest,
@@ -426,7 +455,7 @@ class MessageBubble extends StatelessWidget {
             ),
           if (message.reactionMap.isNotEmpty)
             Positioned(
-              bottom: -2,
+              bottom: 0,
               left: 6,
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
@@ -564,7 +593,7 @@ class MessageBubble extends StatelessWidget {
 
     final showSendingIcon = isMine && message.status == MessageStatus.sending;
     final showSeenLabel =
-        isMine && isLast && message.status == MessageStatus.read;
+        isMine && isLatestMessage && message.status == MessageStatus.read;
 
     final bubbleWithSending = showSendingIcon
         ? Row(

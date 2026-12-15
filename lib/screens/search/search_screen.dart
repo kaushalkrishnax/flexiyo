@@ -160,23 +160,51 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
               child: trimmed.isEmpty
                   ? (_history.isEmpty
                       ? Center(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              HugeIcon(
-                                icon: HugeIcons.strokeRoundedSearch01,
-                                size: 40,
-                                color: cs.onSurfaceVariant.withValues(alpha: 0.6),
-                              ),
-                              const SizedBox(height: 12),
-                              Text(
-                                'Find people on Flexiyo',
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .bodyMedium
-                                    ?.copyWith(color: cs.onSurfaceVariant),
-                              ),
-                            ],
+                          child: Padding(
+                            padding: const EdgeInsets.all(32),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  width: 80,
+                                  height: 80,
+                                  decoration: BoxDecoration(
+                                    color: cs.primaryContainer,
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: HugeIcon(
+                                    icon: HugeIcons.strokeRoundedUserSearch01,
+                                    size: 32,
+                                    color: cs.onPrimaryContainer,
+                                  ),
+                                ),
+                                const SizedBox(height: 20),
+                                Text(
+                                  'Discover people',
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .titleLarge
+                                      ?.copyWith(fontWeight: FontWeight.w700),
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  'Search and explore profiles on Flexiyo.',
+                                  textAlign: TextAlign.center,
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .bodyMedium
+                                      ?.copyWith(color: cs.onSurfaceVariant),
+                                ),
+                                const SizedBox(height: 24),
+                                FilledButton.icon(
+                                  onPressed: () => _focusNode.requestFocus(),
+                                  icon: const HugeIcon(
+                                    icon: HugeIcons.strokeRoundedSearch01,
+                                  ),
+                                  label: const Text('Search profiles'),
+                                ),
+                              ],
+                            ),
                           ),
                         )
                       : ListView.builder(

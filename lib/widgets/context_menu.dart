@@ -228,7 +228,7 @@ class _FlexiyoContextMenuOverlayState extends State<_FlexiyoContextMenuOverlay>
         ? screen.width - insets.left - insets.right - margin * 2
         : math.max(0.0, panelRight! - panelLeft!);
     final maxWidth = math.min(_MenuMetrics.maxWidth, availableWidth);
-    final minWidth = math.min(180.0, maxWidth);
+    final minWidth = math.min(120.0, maxWidth);
     final menuWidth =
         widget.width ??
         _intrinsicWidth(context).clamp(minWidth, maxWidth).toDouble();

@@ -32,6 +32,5 @@ Remote deployment uses Turso migrations (`bun run db:migrate:remote` via `script
 
 ## Current notes
 
-- `bun run test` (Vitest) requires a D1 `DB` binding in `tests/apply-migrations.ts` that was removed from `worker/wrangler.toml` during the Turso migration.
 - Push notifications remain Android-only (FCM).
 - macOS native `flutter_onnxruntime` builds require Xcode with Swift 6.2 (SPM) or a working `onnxruntime-objc` CocoaPods binary mirror (`download.onnxruntime.ai` currently fails SSL verification).

@@ -7,8 +7,8 @@ const BOB = 'bbbbbbbb-bbbb-4bbb-9bbb-bbbbbbbbbbbb';
 
 beforeEach(async () => {
   await resetDatabase();
-  await seedUser(ALICE);
-  await seedUser(BOB);
+  await seedUser(ALICE, 'alice@example.com');
+  await seedUser(BOB, 'bob@example.com');
 });
 
 describe('profiles and followers API', () => {

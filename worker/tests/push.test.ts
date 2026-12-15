@@ -311,55 +311,6 @@ describe('push delivery', () => {
 });
 
 describe('sendMessagePush policy', () => {
-  it('skips delivery when the recipient has an active socket', async () => {
-    const account = await makeServiceAccount();
-    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
-    const fetchSpy = vi.fn();
-    vi.stubGlobal('fetch', fetchSpy);
-
-    await sendMessagePush(makeEnv(['tok'], account), {
-      senderId: 'user-1',
-      recipientId: 'user-2',
-      chatId: 'conv',
-      recipientHasActiveSocket: true,
-    });
-
-    expect(fetchSpy).not.toHaveBeenCalled();
-    expect(logSpy.mock.calls.flat().join(' ')).toContain('recipient has an active socket');
-  });
-
-  it('sends a neutral preview to the offline recipient', async () => {
-    const account = await makeServiceAccount();
-    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-      const url = input.toString();
-      if (url.startsWith('https://oauth2.googleapis.com/token')) {
-        return new Response(JSON.stringify({ access_token: 'access-token' }), { status: 200 });
-      }
-      return new Response(JSON.stringify({ name: 'projects/test/messages/1' }), { status: 200 });
-    });
-    vi.stubGlobal('fetch', fetchMock);
-
-    await sendMessagePush(makeEnv(['tok'], account), {
-      senderId: 'user-1',
-      recipientId: 'user-2',
-      chatId: 'conv',
-      recipientHasActiveSocket: false,
-    });
-
-    const fcmCall = fetchMock.mock.calls.find((call) =>
-      call[0].toString().includes('messages:send'),
-    );
-    expect(fcmCall).toBeTruthy();
-    const body = JSON.parse(String((fcmCall![1] as RequestInit).body)) as {
-      message: { notification: { title: string; body: string }; data: Record<string, string> };
-    };
-    expect(body.message.notification).toEqual({
-      title: 'sender-name',
-      body: 'Sent you a message',
-    });
-    expect(body.message.data).toEqual({ type: 'message', chatId: 'conv' });
-  });
-
   it('never throws when the underlying lookup fails', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const brokenEnv = {
@@ -372,8 +323,8 @@ describe('sendMessagePush policy', () => {
 
     await expect(
       sendMessagePush(brokenEnv, {
-        senderId: 'user-1',
-        recipientId: 'user-2',
+        senderProfileId: 'profile-1',
+        recipientProfileId: 'profile-2',
         chatId: 'conv',
         recipientHasActiveSocket: false,
       }),

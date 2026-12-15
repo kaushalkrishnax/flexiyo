@@ -280,7 +280,7 @@ class _ProfileAvatarOverlayState extends State<ProfileAvatarOverlay> {
                                 onTap: _openQr,
                               ),
                               const _OverlayActionButton(
-                                icon: HugeIcons.strokeRoundedUserAdd02,
+                                icon: HugeIcons.strokeRoundedCat,
                                 label: 'Add avatar',
                                 disabled: true,
                               ),

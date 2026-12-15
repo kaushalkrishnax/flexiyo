@@ -12,8 +12,25 @@ import 'package:flexiyo/models/user.dart';
 import 'package:flexiyo/models/user_profile.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/services/device_fingerprint_service.dart';
+import 'package:flexiyo/services/suggested_profiles_cache.dart';
 import 'package:flexiyo/storage/secure_keys.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+class ProfilePagePayload {
+  const ProfilePagePayload({
+    required this.profile,
+    required this.canViewFollowLists,
+    required this.initialFollowers,
+    required this.initialFollowing,
+    required this.suggestedProfiles,
+  });
+
+  final UserProfile profile;
+  final bool canViewFollowLists;
+  final List<UserProfile> initialFollowers;
+  final List<UserProfile> initialFollowing;
+  final List<SuggestedProfile> suggestedProfiles;
+}
 
 // Dio HTTP client for the Flexiyo backend; attaches the JWT to every request.
 class ApiService {
@@ -332,6 +349,30 @@ class ApiService {
     return UserProfile.fromJson(data);
   }
 
+  Future<ProfilePagePayload> getProfilePage(String profileId) async {
+    final data = await _get('/api/profiles/$profileId') as Map<String, dynamic>;
+    final profile = UserProfile.fromJson(data);
+    final rawFollowers = (data['initial_followers'] as List<dynamic>?) ?? const [];
+    final rawFollowing = (data['initial_following'] as List<dynamic>?) ?? const [];
+    final rawSuggested = (data['suggested_profiles'] as List<dynamic>?) ?? const [];
+    return ProfilePagePayload(
+      profile: profile,
+      canViewFollowLists: data['can_view_follow_lists'] as bool? ?? !profile.isPrivate,
+      initialFollowers: rawFollowers
+          .whereType<Map<String, dynamic>>()
+          .map(UserProfile.fromJson)
+          .toList(),
+      initialFollowing: rawFollowing
+          .whereType<Map<String, dynamic>>()
+          .map(UserProfile.fromJson)
+          .toList(),
+      suggestedProfiles: rawSuggested
+          .whereType<Map<String, dynamic>>()
+          .map(SuggestedProfile.fromJson)
+          .toList(),
+    );
+  }
+
   Future<UserProfile> updateProfile(
     String profileId,
     Map<String, dynamic> fields,
@@ -420,7 +461,7 @@ class ApiService {
     final data = await _get(
       path,
       params: {
-        'limit': 20,
+        'limit': 10,
         if (cursor != null && cursor.isNotEmpty) 'cursor': cursor,
       },
     ) as Map<String, dynamic>;

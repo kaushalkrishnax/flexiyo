@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui';
 
 import 'package:flexiyo/core/constants.dart';
 import 'package:flexiyo/core/seen_status.dart';
@@ -472,37 +473,53 @@ class MessageBubble extends StatelessWidget {
                     final topTwo = sorted.take(2).map((e) => e.key).join();
                     final total = rMap.length;
                     final label = total > 2 ? '$topTwo $total' : topTwo;
-                    final outerRing = Theme.of(context).scaffoldBackgroundColor;
+                    final glassBg = isDark
+                        ? Colors.white.withValues(alpha: 0.14)
+                        : Colors.white.withValues(alpha: 0.72);
+                    final glassBorder = isDark
+                        ? Colors.white.withValues(alpha: 0.22)
+                        : Colors.white.withValues(alpha: 0.85);
 
-                    return Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 2.5,
-                      ),
+                    return DecoratedBox(
                       decoration: BoxDecoration(
-                        color: isDark ? const Color(0xFF262626) : Colors.white,
                         borderRadius: BorderRadius.circular(14),
-                        border: Border.all(
-                          color: outerRing,
-                          width: 2.0,
-                        ),
                         boxShadow: [
                           BoxShadow(
                             color: Colors.black
-                                .withValues(alpha: isDark ? 0.35 : 0.12),
-                            blurRadius: 4,
+                                .withValues(alpha: isDark ? 0.30 : 0.10),
+                            blurRadius: 6,
                             offset: const Offset(0, 2),
                           ),
                         ],
                       ),
-                      child: IgnorePointer(
-                        child: Text(
-                          label,
-                          style: TextStyle(
-                            fontSize: 13.5,
-                            height: 1.1,
-                            color: isDark ? Colors.white : Colors.black,
-                            fontWeight: FontWeight.w600,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(14),
+                        child: BackdropFilter(
+                          filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: glassBg,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: glassBorder,
+                                width: 1.0,
+                              ),
+                            ),
+                            child: IgnorePointer(
+                              child: Text(
+                                label,
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  height: 1.1,
+                                  color: isDark ? Colors.white : Colors.black,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
                           ),
                         ),
                       ),

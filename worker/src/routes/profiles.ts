@@ -598,6 +598,7 @@ profilesRouter.get(
 
     const resolvedProfileId = row.id;
     const callerUserId = await callerUserIdPromise;
+    let callerProfileId: string | null = null;
     let isFollowing = false;
     let isFollowedBy = false;
     let isRequested = false;
@@ -606,7 +607,7 @@ profilesRouter.get(
       matesCount !== null ? Promise.resolve(matesCount) : getMatesCount(db, resolvedProfileId);
 
     if (callerUserId) {
-      const callerProfileId = await resolveCallerProfileId(
+      callerProfileId = await resolveCallerProfileId(
         db,
         callerUserId,
         request.headers.get('X-Profile-Id'),
@@ -649,13 +650,165 @@ profilesRouter.get(
       setCachedProfile(cacheKey, row, matesCount);
     }
 
+    const isOwn = callerProfileId === resolvedProfileId;
+    const canViewFollowLists = Boolean(callerProfileId) && (!Boolean(row.is_private) || isOwn || isFollowing);
+
+    type MiniProfileRow = {
+      id: string;
+      username: string;
+      name: string | null;
+      avatar_url: string | null;
+      is_following: number;
+    };
+    type SuggestedRow = {
+      id: string;
+      username: string;
+      name: string | null;
+      avatar_url: string | null;
+      mutual_count: number;
+    };
+
+    let initialFollowers: Record<string, unknown>[] = [];
+    let initialFollowing: Record<string, unknown>[] = [];
+    let suggestedProfiles: Record<string, unknown>[] = [];
+
+    if (canViewFollowLists && callerProfileId) {
+      const batchRs = await db.batch([
+        db
+          .prepare(
+            `SELECT p.id, p.username, p.name, p.avatar_url,
+                    EXISTS (SELECT 1 FROM followers cf WHERE cf.follower_profile_id = ? AND cf.following_profile_id = p.id) AS is_following
+             FROM user_profiles p
+             INNER JOIN followers f ON f.follower_profile_id = p.id
+             WHERE f.following_profile_id = ? AND p.deactivated_at IS NULL
+             ORDER BY f.created_at DESC, p.id DESC
+             LIMIT 5`,
+          )
+          .bind(callerProfileId, resolvedProfileId),
+        db
+          .prepare(
+            `SELECT p.id, p.username, p.name, p.avatar_url,
+                    EXISTS (SELECT 1 FROM followers cf WHERE cf.follower_profile_id = ? AND cf.following_profile_id = p.id) AS is_following
+             FROM user_profiles p
+             INNER JOIN followers f ON f.following_profile_id = p.id
+             WHERE f.follower_profile_id = ? AND p.deactivated_at IS NULL
+             ORDER BY f.created_at DESC, p.id DESC
+             LIMIT 5`,
+          )
+          .bind(callerProfileId, resolvedProfileId),
+        db
+          .prepare(
+            `SELECT p.id, p.username, p.name, p.avatar_url,
+                    (SELECT COUNT(*) FROM followers mf
+                     INNER JOIN followers cf ON cf.following_profile_id = mf.follower_profile_id AND cf.follower_profile_id = ?
+                     WHERE mf.following_profile_id = p.id) AS mutual_count
+             FROM user_profiles p
+             WHERE p.id <> ?
+               AND p.id <> ?
+               AND p.deactivated_at IS NULL
+               AND NOT EXISTS (SELECT 1 FROM followers ef WHERE ef.follower_profile_id = ? AND ef.following_profile_id = p.id)
+               AND NOT EXISTS (SELECT 1 FROM pending_requests pr WHERE pr.sender_id = ? AND pr.receiver_id = p.id AND pr.type = 'follow' AND pr.is_declined = 0)
+               AND (
+                 EXISTS (SELECT 1 FROM followers f1 WHERE f1.following_profile_id = ? AND f1.follower_profile_id = p.id)
+                 OR EXISTS (SELECT 1 FROM followers f2 WHERE f2.follower_profile_id = ? AND f2.following_profile_id = p.id)
+               )
+             ORDER BY mutual_count DESC, RANDOM()
+             LIMIT 10`,
+          )
+          .bind(
+            callerProfileId,
+            callerProfileId,
+            resolvedProfileId,
+            callerProfileId,
+            callerProfileId,
+            resolvedProfileId,
+            resolvedProfileId,
+          ),
+      ]);
+
+      initialFollowers = ((batchRs[0]?.results ?? []) as MiniProfileRow[]).map((r) => ({
+        id: r.id,
+        username: r.username,
+        name: r.name ?? null,
+        avatar_url: r.avatar_url ?? null,
+        is_following: r.is_following === 1,
+      }));
+      initialFollowing = ((batchRs[1]?.results ?? []) as MiniProfileRow[]).map((r) => ({
+        id: r.id,
+        username: r.username,
+        name: r.name ?? null,
+        avatar_url: r.avatar_url ?? null,
+        is_following: r.is_following === 1,
+      }));
+      const suggestedRows = (batchRs[2]?.results ?? []) as SuggestedRow[];
+      const seenSuggested = new Set<string>(suggestedRows.map((s) => s.id));
+      suggestedProfiles = suggestedRows.map((s) => ({
+        id: s.id,
+        username: s.username,
+        name: s.name ?? null,
+        avatar_url: s.avatar_url ?? null,
+        mutual_count: Number(s.mutual_count ?? 0),
+      }));
+
+      if (suggestedProfiles.length < 10) {
+        const remaining = 10 - suggestedProfiles.length;
+        const fallbackRs = await db
+          .prepare(
+            `SELECT p.id, p.username, p.name, p.avatar_url,
+                    (SELECT COUNT(*) FROM followers mf
+                     INNER JOIN followers cf ON cf.following_profile_id = mf.follower_profile_id AND cf.follower_profile_id = ?
+                     WHERE mf.following_profile_id = p.id) AS mutual_count
+             FROM user_profiles p
+             WHERE p.id <> ?
+               AND p.id <> ?
+               AND p.deactivated_at IS NULL
+               AND NOT EXISTS (SELECT 1 FROM followers ef WHERE ef.follower_profile_id = ? AND ef.following_profile_id = p.id)
+               AND NOT EXISTS (SELECT 1 FROM pending_requests pr WHERE pr.sender_id = ? AND pr.receiver_id = p.id AND pr.type = 'follow' AND pr.is_declined = 0)
+             ORDER BY mutual_count DESC, RANDOM()
+             LIMIT ?`,
+          )
+          .bind(
+            callerProfileId,
+            callerProfileId,
+            resolvedProfileId,
+            callerProfileId,
+            callerProfileId,
+            remaining + 10,
+          )
+          .all<SuggestedRow>();
+
+        for (const s of fallbackRs.results ?? []) {
+          if (suggestedProfiles.length >= 10) break;
+          if (seenSuggested.has(s.id)) continue;
+          seenSuggested.add(s.id);
+          suggestedProfiles.push({
+            id: s.id,
+            username: s.username,
+            name: s.name ?? null,
+            avatar_url: s.avatar_url ?? null,
+            mutual_count: Number(s.mutual_count ?? 0),
+          });
+        }
+      }
+    }
+
     return jsonResponse(
-      mapPublicProfile(row, {
-        is_following: isFollowing,
-        is_followed_by: isFollowedBy,
-        is_requested: isRequested,
-        mates_count: matesCount,
-      }),
+      {
+        ...mapPublicProfile(row, {
+          is_following: isFollowing,
+          is_followed_by: isFollowedBy,
+          is_requested: isRequested,
+          mates_count: matesCount,
+        }),
+        can_view_follow_lists: canViewFollowLists,
+        ...(canViewFollowLists
+          ? {
+              initial_followers: initialFollowers,
+              initial_following: initialFollowing,
+              suggested_profiles: suggestedProfiles,
+            }
+          : {}),
+      },
       200,
       callerUserId
         ? undefined
@@ -1047,8 +1200,8 @@ async function listFollowRelation(
 ): Promise<Response> {
   const { profileId } = request.params as { profileId: string };
   const url = new URL(request.url);
-  const rawLimit = parseInt(url.searchParams.get('limit') ?? '20', 10);
-  const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(rawLimit, 1), 50) : 20;
+  const rawLimit = parseInt(url.searchParams.get('limit') ?? '10', 10);
+  const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(rawLimit, 1), 50) : 10;
   const cursorRaw = url.searchParams.get('cursor');
 
   let cursorCreatedAt: number | null = null;
@@ -1067,6 +1220,27 @@ async function listFollowRelation(
   const callerProfileId = callerUserId
     ? await resolveCallerProfileId(db, callerUserId, request.headers.get('X-Profile-Id'))
     : null;
+
+  if (!callerProfileId) {
+    return jsonResponse({ error: 'Authentication required' }, 401);
+  }
+
+  const targetRow = await db
+    .prepare('SELECT is_private FROM user_profiles WHERE id = ? LIMIT 1')
+    .bind(profileId)
+    .first<{ is_private: number }>();
+  if (!targetRow) {
+    return jsonResponse({ error: 'Profile not found' }, 404);
+  }
+  if (targetRow.is_private === 1 && callerProfileId !== profileId) {
+    const followsTarget = await db
+      .prepare('SELECT 1 AS ok FROM followers WHERE follower_profile_id = ? AND following_profile_id = ? LIMIT 1')
+      .bind(callerProfileId, profileId)
+      .first();
+    if (!followsTarget) {
+      return jsonResponse({ error: 'Follow this private account to see their lists' }, 403);
+    }
+  }
 
   const isFollowingExpr = callerProfileId
     ? `EXISTS (SELECT 1 FROM followers cf WHERE cf.follower_profile_id = ? AND cf.following_profile_id = p.id)`

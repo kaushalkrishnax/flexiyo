@@ -27,7 +27,8 @@ class FlexiyoAppBar extends StatelessWidget implements PreferredSizeWidget {
   Widget build(BuildContext context) {
     return AppBar(
       toolbarHeight: 58,
-      leadingWidth: 52,
+      leadingWidth: 48,
+      titleSpacing: 4,
       backgroundColor: backgroundColor,
       centerTitle: centerTitle,
       title: Text(

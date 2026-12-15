@@ -819,36 +819,39 @@ class _SourceMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: width,
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      decoration: BoxDecoration(
-        color: const Color(0xFF2B2D31),
-        borderRadius: BorderRadius.circular(24),
-        boxShadow: const [
-          BoxShadow(
-            color: Colors.black45,
-            blurRadius: 26,
-            offset: Offset(0, 12),
-          ),
-        ],
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _item(
-            icon: HugeIcons.strokeRoundedImage01,
-            label: 'Recents',
-            selected: recentsSelected,
-            onTap: () => onSelected(_SourceAction.recents),
-          ),
-          _item(
-            icon: HugeIcons.strokeRoundedGridView,
-            label: 'All albums',
-            selected: allAlbumsSelected,
-            onTap: () => onSelected(_SourceAction.allAlbums),
-          ),
-        ],
+    return Material(
+      type: MaterialType.transparency,
+      child: Container(
+        width: width,
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        decoration: BoxDecoration(
+          color: const Color(0xFF2B2D31),
+          borderRadius: BorderRadius.circular(24),
+          boxShadow: const [
+            BoxShadow(
+              color: Colors.black45,
+              blurRadius: 26,
+              offset: Offset(0, 12),
+            ),
+          ],
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _item(
+              icon: HugeIcons.strokeRoundedImage01,
+              label: 'Recents',
+              selected: recentsSelected,
+              onTap: () => onSelected(_SourceAction.recents),
+            ),
+            _item(
+              icon: HugeIcons.strokeRoundedGridView,
+              label: 'All albums',
+              selected: allAlbumsSelected,
+              onTap: () => onSelected(_SourceAction.allAlbums),
+            ),
+          ],
+        ),
       ),
     );
   }

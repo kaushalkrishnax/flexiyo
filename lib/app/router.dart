@@ -53,6 +53,18 @@ class AppRouterNotifier extends ChangeNotifier {
     final isAuthRoute = location == '/login' || location == '/register';
     final isPublicSettingsRoute =
         location == '/settings' || location == '/settings/devices/scan';
+    final segments = Uri.parse(location).pathSegments;
+    const reservedRoots = {
+      'chats',
+      'search',
+      'notifications',
+      'settings',
+      'follow-requests',
+      'login',
+      'register',
+    };
+    final isPublicProfileRoute =
+        segments.length == 1 && !reservedRoots.contains(segments.first);
 
     // Normalize custom scheme deep links like flexiyo://chats/123
     if (state.uri.scheme == 'flexiyo' &&
@@ -77,7 +89,9 @@ class AppRouterNotifier extends ChangeNotifier {
       if (location != '/login' && location != '/register' && location != '/') {
         _pendingDeepLink = uri;
       }
-      return hasSession || isAuthRoute || isPublicSettingsRoute ? null : '/login';
+      return hasSession || isAuthRoute || isPublicSettingsRoute || isPublicProfileRoute
+          ? null
+          : '/login';
     }
 
     if (location == '/') {
@@ -92,7 +106,10 @@ class AppRouterNotifier extends ChangeNotifier {
       return '/login';
     }
 
-    if (!auth.isAuthenticated && !isAuthRoute && !isPublicSettingsRoute) {
+    if (!auth.isAuthenticated &&
+        !isAuthRoute &&
+        !isPublicSettingsRoute &&
+        !isPublicProfileRoute) {
       return '/login';
     }
     if (auth.isAuthenticated && isAuthRoute) {

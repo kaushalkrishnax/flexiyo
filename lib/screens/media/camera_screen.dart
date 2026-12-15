@@ -15,6 +15,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:image/image.dart' as img;
+import 'package:screen_brightness/screen_brightness.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class CameraScreen extends ConsumerStatefulWidget {
@@ -62,8 +63,24 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
 
   @override
   void dispose() {
+    if (_frontFlashActive) {
+      unawaited(_setScreenFlashBrightness(false));
+    }
     _controller?.dispose();
     super.dispose();
+  }
+
+  Future<void> _setScreenFlashBrightness(bool enabled) async {
+    try {
+      final brightness = ScreenBrightness.instance;
+      await brightness.setAnimate(false);
+      if (enabled) {
+        await brightness.setApplicationScreenBrightness(1.0);
+      } else {
+        await brightness.resetApplicationScreenBrightness();
+        await brightness.setAnimate(true);
+      }
+    } catch (_) {}
   }
 
   Future<void> _initCamera() async {
@@ -168,20 +185,30 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
     setState(() => _capturing = true);
     final wasFrontCamera = _isFrontCamera;
     final useFrontScreenFlash = wasFrontCamera && _flashMode != FlashMode.off;
+    var screenFlashOn = false;
+
+    Future<void> endScreenFlash() async {
+      if (!screenFlashOn) return;
+      screenFlashOn = false;
+      await _setScreenFlashBrightness(false);
+      if (mounted) {
+        setState(() => _frontFlashActive = false);
+      }
+    }
+
     try {
       if (useFrontScreenFlash) {
-        setState(() => _frontFlashActive = true);
-        await Future<void>.delayed(const Duration(milliseconds: 140));
-      } else {
+        screenFlashOn = true;
+        if (mounted) setState(() => _frontFlashActive = true);
+        await _setScreenFlashBrightness(true);
+        await Future<void>.delayed(const Duration(milliseconds: 240));
+      } else if (!wasFrontCamera) {
         try {
           await controller.setFlashMode(_flashMode);
         } catch (_) {}
       }
-      unawaited(controller.pausePreview().catchError((_) {}));
       final shot = await controller.takePicture();
-      if (mounted && _frontFlashActive) {
-        setState(() => _frontFlashActive = false);
-      }
+      await endScreenFlash();
       var bytes = await shot.readAsBytes();
       unawaited(() async {
         try {
@@ -196,11 +223,10 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
         setState(() {
           _captured = bytes;
           _capturing = false;
-          _frontFlashActive = false;
         });
       }
     } catch (_) {
-      unawaited(controller.resumePreview().catchError((_) {}));
+      await endScreenFlash();
       if (mounted) {
         setState(() {
           _capturing = false;
@@ -247,20 +273,14 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
     );
   }
 
-  List<List<dynamic>> get _flashIcon => switch (_flashMode) {
-        FlashMode.off => HugeIcons.strokeRoundedFlashOff,
-        FlashMode.auto => HugeIcons.strokeRoundedFlash,
-        _ => HugeIcons.strokeRoundedFlash,
-      };
+  List<List<dynamic>> get _flashIcon => _flashMode == FlashMode.off
+      ? HugeIcons.strokeRoundedFlashOff
+      : HugeIcons.strokeRoundedFlash;
 
   Future<void> _cycleFlash() async {
-    final next = _isFrontCamera
-        ? (_flashMode == FlashMode.off ? FlashMode.always : FlashMode.off)
-        : switch (_flashMode) {
-            FlashMode.off => FlashMode.always,
-            FlashMode.always => FlashMode.auto,
-            _ => FlashMode.off,
-          };
+    final next = _flashMode == FlashMode.off
+        ? FlashMode.always
+        : FlashMode.off;
     setState(() => _flashMode = next);
     if (!_isFrontCamera) {
       try {
@@ -291,7 +311,6 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
         return;
       }
       setState(() => _captured = null);
-      unawaited(_controller?.resumePreview().catchError((_) {}));
     }
   }
 
@@ -466,30 +485,12 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
                   IconButton(
                     onPressed: _cycleFlash,
                     tooltip: 'Flash',
-                    icon: Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        HugeIcon(
-                          icon: _flashIcon,
-                          color: _flashMode == FlashMode.always
-                              ? Colors.amber
-                              : Colors.white,
-                          size: 24,
-                        ),
-                        if (_flashMode == FlashMode.auto)
-                          const Positioned(
-                            right: -3,
-                            bottom: -2,
-                            child: Text(
-                              'A',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 9,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                          ),
-                      ],
+                    icon: HugeIcon(
+                      icon: _flashIcon,
+                      color: _flashMode == FlashMode.always
+                          ? Colors.amber
+                          : Colors.white,
+                      size: 24,
                     ),
                   )
                 else

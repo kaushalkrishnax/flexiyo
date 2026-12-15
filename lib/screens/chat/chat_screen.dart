@@ -1543,7 +1543,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       backgroundColor: colorScheme.surface,
       surfaceTintColor: Colors.transparent,
       automaticallyImplyLeading: !widget.embeddedInSplitPane,
-      leadingWidth: widget.embeddedInSplitPane ? null : 40,
+      leadingWidth: widget.embeddedInSplitPane ? null : 48,
+      titleSpacing: widget.embeddedInSplitPane ? null : 2,
       leading: widget.embeddedInSplitPane
           ? null
           : IconButton(
@@ -1563,7 +1564,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
           ? const Row(
               children: [
                 SkeletonCircle(size: 36),
-                SizedBox(width: 10),
+                SizedBox(width: 8),
                 Expanded(child: SkeletonBox(height: 14)),
               ],
             )
@@ -1573,7 +1574,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                   onTap: () => context.push('/${conv.otherUsername}'),
                   child: UserAvatar(username: conv.otherUsername, radius: 18),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: 8),
                 Expanded(
                   child: InkWell(
                     borderRadius: BorderRadius.circular(8),

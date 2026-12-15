@@ -16,12 +16,15 @@ import 'package:flexiyo/widgets/external_link_dialog.dart';
 import 'package:flexiyo/widgets/profile/cached_profile_media.dart';
 import 'package:flexiyo/widgets/profile/banner_network_painter.dart';
 import 'package:flexiyo/widgets/profile/follow_list_sheet.dart';
+import 'package:flexiyo/widgets/profile/image_cropper_dialog.dart';
+import 'package:flexiyo/widgets/profile/profile_avatar_overlay.dart';
 import 'package:flexiyo/widgets/profile/profile_switcher_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons/hugeicons.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:share_plus/share_plus.dart';
 
 class ProfileScreen extends ConsumerStatefulWidget {
@@ -206,6 +209,36 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     );
     if (updated != null && mounted) {
       setState(() => _profile = updated);
+    }
+  }
+
+  Future<void> _pickAndUploadAvatar(UserProfile p) async {
+    final picked = await ImagePicker().pickImage(source: ImageSource.gallery);
+    if (picked == null || !mounted) return;
+    final rawBytes = await picked.readAsBytes();
+    if (!mounted) return;
+    final croppedWebp = await ImageCropperDialog.show(
+      context,
+      imageBytes: rawBytes,
+      aspectRatio: 1.0,
+      title: 'Crop Avatar (1:1)',
+      maxOutputWidth: 512,
+    );
+    if (croppedWebp == null || !mounted) return;
+    try {
+      final updated =
+          await ref.read(apiServiceProvider).uploadProfileAvatar(p.id, croppedWebp);
+      if (!mounted) return;
+      setState(() => _profile = updated);
+      ref.read(authProvider.notifier).updateCachedProfile(updated);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Avatar updated')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Upload failed: $e')),
+      );
     }
   }
 
@@ -584,10 +617,20 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 padding: const EdgeInsets.all(cardVerticalPadding),
                 child: Row(
                   children: [
-                    ProfileAvatarImage(
-                      username: profile.username,
-                      avatarUrl: profile.avatarUrl,
-                      radius: avatarRadius,
+                    GestureDetector(
+                      onTap: () => ProfileAvatarOverlay.show(
+                        context,
+                        profile: profile,
+                        isOwnProfile: isOwn,
+                        onEditAvatar:
+                            isOwn ? () => _pickAndUploadAvatar(profile) : null,
+                        onToggleFollow: isOwn ? null : _toggleFollow,
+                      ),
+                      child: ProfileAvatarImage(
+                        username: profile.username,
+                        avatarUrl: profile.avatarUrl,
+                        radius: avatarRadius,
+                      ),
                     ),
                     const SizedBox(width: 16),
                     Expanded(

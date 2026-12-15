@@ -31,7 +31,7 @@ class _FlexiyoAppState extends ConsumerState<FlexiyoApp> {
     // Notification taps open the chat the message belongs to.
     PushService.onChatOpened = _openChatFromPush;
     PushService.onForegroundMessage = _showForegroundBanner;
-    // Fire the in-app update check once on launch (Android + iOS).
+    // Fire the in app update check once on launch (Android + iOS).
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.read(updateControllerProvider.notifier).checkForUpdates();
     });

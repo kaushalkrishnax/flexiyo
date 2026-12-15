@@ -1,5 +1,4 @@
-// Web stub for dart:io types. Only the shape needed by the app's mobile-only
-// code paths is provided; those paths are guarded by `kIsWeb` at runtime.
+// Web stub for dart:io types. Only the shape needed by the app's mobile only code paths is provided; those paths are guarded by `kIsWeb` at runtime.
 import 'dart:typed_data';
 
 class File {

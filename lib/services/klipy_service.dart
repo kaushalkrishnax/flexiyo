@@ -219,7 +219,7 @@ class KlipyService {
         },
       );
     } catch (_) {
-      // Share trigger is best-effort telemetry; never block sending.
+      // Share trigger is best effort telemetry; never block sending.
     }
   }
 

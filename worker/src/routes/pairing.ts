@@ -120,7 +120,7 @@ pairingRouter.post(
   '/claim',
   (req: IRequest, _env: Env) =>
     rateLimitMiddleware({ limit: 10, windowMs: 60_000 })(req as unknown as Request),
-  // @ts-ignore — itty-router v5 handler arity
+  // @ts-ignore
   async (request: IRequest, env: Env): Promise<Response> => {
     const bodyResult = await readJsonBody(request);
     if (!bodyResult.ok) return bodyResult.response;

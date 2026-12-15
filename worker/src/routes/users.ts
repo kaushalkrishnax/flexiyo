@@ -11,9 +11,9 @@ export const usersRouter = Router({ base: '/api/users' });
 
 usersRouter.get(
   '/me',
-  // @ts-ignore — itty-router v5 handler arity
+  // @ts-ignore
   (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
-  // @ts-ignore — itty-router v5 handler arity
+  // @ts-ignore
   async (request: IRequest, env: Env, _ctx: ExecutionContext): Promise<Response> => {
     const authReq = request as unknown as AuthenticatedRequest;
     const sqlDb = getSqlDb(env);
@@ -67,9 +67,9 @@ const VALID_NOTIF_MODES = new Set(['everyone', 'followers', 'disabled']);
 
 usersRouter.get(
   '/me/notifications',
-  // @ts-ignore — itty-router v5 handler arity
+  // @ts-ignore
   (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
-  // @ts-ignore — itty-router v5 handler arity
+  // @ts-ignore
   async (request: IRequest, env: Env): Promise<Response> => {
     const authReq = request as unknown as AuthenticatedRequest;
     const sqlDb = getSqlDb(env);
@@ -91,9 +91,9 @@ usersRouter.get(
 
 usersRouter.patch(
   '/me/notifications',
-  // @ts-ignore — itty-router v5 handler arity
+  // @ts-ignore
   (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
-  // @ts-ignore — itty-router v5 handler arity
+  // @ts-ignore
   async (request: IRequest, env: Env): Promise<Response> => {
     const authReq = request as unknown as AuthenticatedRequest;
     let body: { receiveMode?: string; showContentMode?: string };
@@ -139,9 +139,9 @@ usersRouter.patch(
 usersRouter.get(
   '/search',
   rateLimitMiddleware({ limit: 30, windowMs: 60_000 }),
-  // @ts-ignore — itty-router v5 handler arity
+  // @ts-ignore
   (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
-  // @ts-ignore — itty-router v5 handler arity
+  // @ts-ignore
   async (request: IRequest, env: Env, _ctx: ExecutionContext): Promise<Response> => {
     const authReq = request as unknown as AuthenticatedRequest;
     const url = new URL(request.url);

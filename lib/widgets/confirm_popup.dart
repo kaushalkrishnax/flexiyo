@@ -1,12 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// Shared two-action confirmation popup used across the app (logout,
-/// discarding a camera photo, etc.).
-///
-/// Layout: a title, a short explanation, then a destructive/confirm action on
-/// top and a safe action below, split by hairline dividers. It is a touch
-/// narrower than the 280px minimum of a plain [Dialog] so it reads as a
-/// compact warning rather than a full-width alert.
+// Shared two action confirmation popup used across the app (logout, discarding a camera photo, etc.). Layout: a title, a short explanation, then a destructive/confirm action on top and a safe action below, split by hairline dividers. It is a touch narrower than the 280px minimum of a plain [Dialog] so it reads as a compact warning rather than a full width alert.
 class ConfirmPopup extends StatelessWidget {
   const ConfirmPopup({
     super.key,
@@ -17,7 +11,7 @@ class ConfirmPopup extends StatelessWidget {
     this.destructive = true,
   });
 
-  /// Default width shared by every confirmation popup in the app.
+  // Default width shared by every confirmation popup in the app.
   static const double width = 260;
 
   final String title;
@@ -25,11 +19,10 @@ class ConfirmPopup extends StatelessWidget {
   final String confirmLabel;
   final String cancelLabel;
 
-  /// When true the confirm action is painted in the warning color.
+  // When true the confirm action is painted in the warning color.
   final bool destructive;
 
-  /// Shows the popup and resolves to true when the confirm action is picked
-  /// or false on cancel/dismiss.
+  // Shows the popup and resolves to true when the confirm action is picked or false on cancel/dismiss.
   static Future<bool> show(
     BuildContext context, {
     required String title,

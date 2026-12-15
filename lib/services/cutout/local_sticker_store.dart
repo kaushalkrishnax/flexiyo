@@ -19,7 +19,7 @@ class RecentCutoutSticker extends RecentStickerItem {
   final StickerCutoutRef cutout;
 }
 
-/// Stores only recent sticker IDs/refs in SharedPreferences (no PNG byte caching).
+// Stores only recent sticker IDs/refs in SharedPreferences (no PNG byte caching).
 class LocalStickerStore {
   LocalStickerStore._();
 
@@ -34,7 +34,7 @@ class LocalStickerStore {
   Future<List<RecentStickerItem>> loadRecents() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      // Drop any legacy base64-cached stickers from older builds.
+      // Drop any legacy base64 cached stickers from older builds.
       if (prefs.containsKey(_legacyLocalKey)) {
         await prefs.remove(_legacyLocalKey);
       }

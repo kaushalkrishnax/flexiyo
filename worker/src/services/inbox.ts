@@ -1,11 +1,7 @@
 import type { Env } from '../types.js';
 import { postChatRoomJson } from '../utils/durableObject.js';
 
-/**
- * Inbox fan-out: pushes lightweight "chat list changed" events to each user's
- * persistent inbox Durable Object (`inbox:<userId>`). Clients keep exactly one
- * inbox WebSocket open and stay in sync purely from these events — no polling.
- */
+// * Inbox fan out: pushes lightweight "chat list changed" events to each user's persistent inbox Durable Object (`inbox:<userId>`). Clients keep exactly one inbox WebSocket open and stay in sync purely from these events , no polling.
 
 export type InboxEvent =
   | {
@@ -17,7 +13,7 @@ export type InboxEvent =
       isIncoming?: boolean;
     }
   | {
-      /** Full upsert row for the chats list (creation, status flips, settings). */
+      // * Full upsert row for the chats list (creation, status flips, settings).
       type: 'chat_upsert';
       chat: Record<string, unknown>;
     }
@@ -34,15 +30,11 @@ export type InboxEvent =
       chatId: string;
     };
 
-/**
- * Fire-and-forget fan-out. Failures are swallowed on purpose — the chats list
- * stays repairable via the REST seed (pull-to-refresh / app-resume resync),
- * so a dropped inbox event must never fail the original request.
- */
+// * Fire and forget fan out. Failures are swallowed on purpose , the chats list stays repairable via the REST seed (pull to refresh / app resume resync), so a dropped inbox event must never fail the original request.
 export async function notifyInboxes(
   env: Env,
   userIds: string[],
-  /** Called per recipient so events can be personalised (e.g. isIncoming). */
+  // * Called per recipient so events can be personalised (e.g. isIncoming).
   buildEvents: (userId: string) => InboxEvent[],
 ): Promise<Set<string>> {
   const userEvents: Array<{ userId: string; events: InboxEvent[] }> = userIds

@@ -23,11 +23,7 @@ function decodeBase64(value: string): Uint8Array | null {
   }
 }
 
-/**
- * Validates the v2 wire envelope without inspecting plaintext. Nonce and tag
- * lengths are fixed by XChaCha20-Poly1305; a mismatch is a protocol error, not
- * something the server may paper over.
- */
+// * Validates the v2 wire envelope without inspecting plaintext. Nonce and tag lengths are fixed by XChaCha20 Poly1305; a mismatch is a protocol error, not something the server may paper over.
 export function validateChatEnvelope(input: Record<string, unknown>): EnvelopeValidation {
   const ciphertext = input.ciphertext;
   const nonce = input.nonce;
@@ -68,7 +64,7 @@ export function validateChatEnvelope(input: Record<string, unknown>): EnvelopeVa
   };
 }
 
-/** Wrapped-key envelope used for multi-device provisioning. */
+// * Wrapped key envelope used for multi device provisioning.
 export function validateKeyEnvelope(input: Record<string, unknown>): string | null {
   const fields = ['ephemeralPublicKey', 'nonce', 'ciphertext', 'mac'];
   for (const field of fields) {

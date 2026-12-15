@@ -11,7 +11,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons/hugeicons.dart';
 
-/// Chat image bubble; view-limited recipient media stays locked until tapped.
+// Chat image bubble; view limited recipient media stays locked until tapped.
 class MediaImageBubble extends ConsumerStatefulWidget {
   const MediaImageBubble({
     super.key,
@@ -115,7 +115,7 @@ class _MediaImageBubbleState extends ConsumerState<MediaImageBubble> {
   Future<void> _load({bool force = false}) async {
     if (_loading || (_loadStarted && !force)) return;
 
-    // View-limited recipient media stays locked until explicitly opened.
+    // View limited recipient media stays locked until explicitly opened.
     if (_locked && !force) return;
 
     _loadStarted = true;
@@ -238,7 +238,7 @@ class _MediaImageBubbleState extends ConsumerState<MediaImageBubble> {
       );
     }
 
-    // Auto-load failed — the tile offers a manual retry.
+    // Auto load failed , the tile offers a manual retry.
     return GestureDetector(
       onTap: () => _load(force: true),
       child: _tile(
@@ -283,7 +283,7 @@ class _MediaImageBubbleState extends ConsumerState<MediaImageBubble> {
   }
 }
 
-/// "View once / View twice / Unlimited views" pill (dotted-circle numeral + label).
+// "View once / View twice / Unlimited views" pill (dotted circle numeral + label).
 class ViewPolicyChip extends StatelessWidget {
   const ViewPolicyChip({
     super.key,
@@ -338,7 +338,7 @@ class ViewPolicyChip extends StatelessWidget {
   }
 }
 
-/// Dotted-circle numeral ("1", "2") or checked circle for unlimited views.
+// Dotted circle numeral ("1", "2") or checked circle for unlimited views.
 class ViewPolicyGlyph extends StatelessWidget {
   const ViewPolicyGlyph({
     super.key,

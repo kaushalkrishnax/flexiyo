@@ -36,12 +36,10 @@ class AppRouterNotifier extends ChangeNotifier {
   final Ref _ref;
   String? _pendingDeepLink;
 
-  /// Queued by a notification tap or an incoming link; consumed by the next
-  /// redirect once the session is ready.
+  // Queued by a notification tap or an incoming link; consumed by the next redirect once the session is ready.
   String? _queuedDeepLink;
 
-  /// Routes the next redirect to [location] — used when an external event
-  /// (like a notification tap) arrives before the app can navigate directly.
+  // Routes the next redirect to [location] , used when an external event (like a notification tap) arrives before the app can navigate directly.
   void queueDeepLink(String location) {
     _queuedDeepLink = location;
     notifyListeners();
@@ -66,8 +64,7 @@ class AppRouterNotifier extends ChangeNotifier {
       return '/$host$path$query';
     }
 
-    // A queued deep link (notification tap) wins over the requested location
-    // as soon as a session exists.
+    // A queued deep link (notification tap) wins over the requested location as soon as a session exists.
     if (auth.isAuthenticated) {
       final queued = _queuedDeepLink;
       if (queued != null) {

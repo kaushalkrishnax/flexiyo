@@ -9,21 +9,18 @@ import 'package:web/web.dart' as web;
 
 import 'google_sign_in_button_shell.dart';
 
-/// Height of the app-styled buttons this widget has to match.
+// Height of the app styled buttons this widget has to match.
 const double _buttonHeight = 46;
 
-/// The SDK renders a 40px-tall button; scaling by this factor brings it to
-/// [_buttonHeight]. Configured widths are divided by the same factor so the
-/// scaled button still fills the slot.
+// The SDK renders a 40px tall button; scaling by this factor brings it to [_buttonHeight]. Configured widths are divided by the same factor so the scaled button still fills the slot.
 const double _buttonScale = _buttonHeight / 40;
 
-/// The SDK caps rendered buttons at 400px.
+// The SDK caps rendered buttons at 400px.
 const double _maxButtonWidth = 400;
 
 bool _stylesInjected = false;
 
-/// One stylesheet for every rendered button: centres the SDK's button inside
-/// its host and scales it to the app's button height.
+// One stylesheet for every rendered button: centres the SDK's button inside its host and scales it to the app's button height.
 void _ensureStyles() {
   if (_stylesInjected) return;
   _stylesInjected = true;
@@ -45,14 +42,7 @@ void _ensureStyles() {
   );
 }
 
-/// Google sign-in button for web, rendered by the Google Identity Services
-/// SDK.
-///
-/// The SDK rejects app-triggered sign-in on web, so sign-in can only start
-/// from a button the SDK itself renders; the resulting account arrives on
-/// [GoogleAuthService.authenticationEvents]. The SDK button is rendered into a
-/// plain host element (instead of the plugin's widget) so its fixed 40px
-/// height can be scaled up to match the surrounding app buttons.
+// Google sign in button for web, rendered by the Google Identity Services SDK. The SDK rejects app triggered sign in on web, so sign in can only start from a button the SDK itself renders; the resulting account arrives on [GoogleAuthService.authenticationEvents]. The SDK button is rendered into a plain host element (instead of the plugin's widget) so its fixed 40px height can be scaled up to match the surrounding app buttons.
 class GoogleSignInButton extends StatefulWidget {
   const GoogleSignInButton({
     super.key,
@@ -62,18 +52,16 @@ class GoogleSignInButton extends StatefulWidget {
     this.signUp = false,
   });
 
-  /// Called with the authenticated Google account; the host screen performs
-  /// the server-side login with it.
+  // Called with the authenticated Google account; the host screen performs the server side login with it.
   final Future<void> Function(GoogleAuthResult result) onResult;
 
-  /// Called when Google authentication fails.
+  // Called when Google authentication fails.
   final ValueChanged<Object> onError;
 
-  /// Shows a progress state, e.g. while a login triggered by a previous
-  /// result is still in flight.
+  // Shows a progress state, e.g. while a login triggered by a previous result is still in flight.
   final bool busy;
 
-  /// Uses the sign-up label instead of the sign-in label.
+  // Uses the sign up label instead of the sign in label.
   final bool signUp;
 
   @override
@@ -104,9 +92,7 @@ class _GoogleSignInButtonState extends State<GoogleSignInButton> {
     super.dispose();
   }
 
-  /// (Re)renders the SDK button once the host element exists. Runs after the
-  /// frame so the host is attached to the DOM, and only when the rendered
-  /// shape (theme, label, width) actually changed.
+  // (Re)renders the SDK button once the host element exists. Runs after the frame so the host is attached to the DOM, and only when the rendered shape (theme, label, width) actually changed.
   void _scheduleRender({required bool isDark, required double width}) {
     final signature = '${widget.signUp}|$isDark|${width.toStringAsFixed(1)}';
     if (signature == _renderedSignature) return;

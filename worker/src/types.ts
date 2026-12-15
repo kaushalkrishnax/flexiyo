@@ -58,7 +58,7 @@ export interface JWTPayload {
 
 export interface AuthenticatedRequest extends Request {
   user: JWTPayload;
-  /** Active social identity; defaults to the account's primary profile. */
+  // * Active social identity; defaults to the account's primary profile.
   profileId: string;
 }
 

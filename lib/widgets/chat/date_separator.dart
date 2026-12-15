@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
-/// A centered date-chip divider shown between messages from different calendar
-/// days. Displays 'Today', 'Yesterday', or a formatted date string.
+// A centered date chip divider shown between messages from different calendar days. Displays 'Today', 'Yesterday', or a formatted date string.
 class DateSeparator extends StatelessWidget {
   const DateSeparator({super.key, required this.date});
 

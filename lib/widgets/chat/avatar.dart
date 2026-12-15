@@ -5,7 +5,7 @@ import 'package:flexiyo/storage/secure_keys.dart';
 import 'package:flexiyo/widgets/profile/cached_profile_media.dart';
 import 'package:flutter/material.dart';
 
-/// Resolves and caches avatar URLs by username via LocalDb and ApiService.
+// Resolves and caches avatar URLs by username via LocalDb and ApiService.
 class AvatarUrlResolver {
   AvatarUrlResolver._();
 
@@ -81,8 +81,7 @@ class AvatarUrlResolver {
   }
 }
 
-/// Circular user avatar that shows the user's avatar image when available,
-/// falling back to the first letter of [username] over a deterministic color.
+// Circular user avatar that shows the user's avatar image when available, falling back to the first letter of [username] over a deterministic color.
 class UserAvatar extends StatefulWidget {
   const UserAvatar({
     super.key,

@@ -19,7 +19,7 @@ const MethodChannel _appUpdateChannel = MethodChannel(
 const String _lastCheckedKey = 'flexiyo.update_last_checked';
 const String _seenVersionKey = 'flexiyo.update_seen_version';
 
-/// Minimum time between automatic update checks (24h).
+// Minimum time between automatic update checks (24h).
 const Duration _checkInterval = Duration(hours: 24);
 
 bool get _isAndroid =>
@@ -79,7 +79,7 @@ class UpdateService {
     await prefs.setString(_seenVersionKey, version);
   }
 
-  /// Downloads the APK, reports progress in `[0, 1]`, then opens the installer.
+  // Downloads the APK, reports progress in `[0, 1]`, then opens the installer.
   Future<String> downloadAndInstall({
     required String apkUrl,
     void Function(double progress)? onProgress,
@@ -156,9 +156,9 @@ class UpdateService {
     try {
       await _appUpdateChannel.invokeMethod<void>('openUrl', {'url': url});
     } on PlatformException {
-      // Best-effort.
+      // Best effort.
     } on MissingPluginException {
-      // No-op outside Android.
+      // No op outside Android.
     }
   }
 
@@ -198,7 +198,7 @@ class UpdateService {
   }
 }
 
-/// Thrown when the user has not granted "install unknown apps" permission.
+// Thrown when the user has not granted "install unknown apps" permission.
 class InstallPermissionRequiredException extends FlexiyoException {
   const InstallPermissionRequiredException()
       : super('Install permission required');

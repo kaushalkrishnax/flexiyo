@@ -1,8 +1,7 @@
 import 'package:flexiyo/widgets/chat/avatar.dart';
 import 'package:flutter/material.dart';
 
-/// Centered drop-shaped jump-to-latest control shown while the reader is
-/// scrolled away from the newest message.
+// Centered drop shaped jump to latest control shown while the reader is scrolled away from the newest message.
 class NewMessagesIndicator extends StatelessWidget {
   const NewMessagesIndicator({
     super.key,
@@ -79,7 +78,7 @@ class NewMessagesIndicator extends StatelessWidget {
   }
 }
 
-/// Teardrop with the rounded end at the bottom, pointing at the composer.
+// Teardrop with the rounded end at the bottom, pointing at the composer.
 class NewMessagesDropClipper extends CustomClipper<Path> {
   const NewMessagesDropClipper();
 

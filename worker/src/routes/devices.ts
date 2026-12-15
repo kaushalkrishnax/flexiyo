@@ -144,7 +144,7 @@ devicesRouter.post(
       return json({ error: 'installation_already_registered' }, 409);
     }
 
-    // Claim the pre-device placeholder row created at login/signup if present.
+    // Claim the pre device placeholder row created at login/signup if present.
     const claimed = await db.prepare(
       `UPDATE user_sessions
        SET installation_id = ?,

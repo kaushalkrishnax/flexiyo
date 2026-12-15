@@ -1,4 +1,4 @@
-/** JSON request bodies are small; media has its own binary upload limit. */
+// * JSON request bodies are small; media has its own binary upload limit.
 export const MAX_JSON_BODY_BYTES = 1024 * 1024;
 
 export type JsonBodyResult =
@@ -12,10 +12,7 @@ function errorResponse(error: string, status: number): Response {
   });
 }
 
-/**
- * Reads and parses a JSON body without trusting `Content-Length`.
- * Streaming the body keeps a chunked request from bypassing the cap.
- */
+// * Reads and parses a JSON body without trusting `Content Length`. Streaming the body keeps a chunked request from bypassing the cap.
 export async function readJsonBody(
   request: Request,
   maxBytes = MAX_JSON_BODY_BYTES,

@@ -276,8 +276,7 @@ Uint8List composeCutoutRgba(
   return dst;
 }
 
-/// Filters out disconnected foreground islands that do not contain any positive
-/// tap point in [positivePointsOrig].
+// Filters out disconnected foreground islands that do not contain any positive tap point in [positivePointsOrig].
 Uint8List filterDisconnectedIslands(
   Uint8List alpha,
   int width,
@@ -364,8 +363,7 @@ Uint8List filterDisconnectedIslands(
   return out;
 }
 
-/// Snaps interior pixels to 255 and exterior pixels to 0, preserving 1.0px
-/// anti-aliased smoothing strictly along the 1px boundary contour.
+// Snaps interior pixels to 255 and exterior pixels to 0, preserving 1.0px anti aliased smoothing strictly along the 1px boundary contour.
 Uint8List smoothBoundaryOnly(
   Uint8List binary,
   int width,
@@ -435,7 +433,7 @@ CutoutMaskOutput _runPostprocessSync({
     scaledW,
     scaledH,
   );
-  // Hard threshold at -1.00 for solid opaque interior + transparent exterior
+  // Hard threshold at 1.00 for solid opaque interior + transparent exterior
   var binary = Uint8List(upsampled.length);
   for (int i = 0; i < upsampled.length; i++) {
     binary[i] = upsampled[i] >= CutoutPostprocessConfig.threshold ? 255 : 0;

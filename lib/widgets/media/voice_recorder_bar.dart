@@ -8,8 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:record/record.dart';
 
-/// Composer replacement for recording a voice note: live waveform, timer,
-/// pause/resume, discard and send. Recording starts on mount.
+// Composer replacement for recording a voice note: live waveform, timer, pause/resume, discard and send. Recording starts on mount.
 class VoiceRecorderBar extends StatefulWidget {
   const VoiceRecorderBar({
     super.key,
@@ -19,7 +18,7 @@ class VoiceRecorderBar extends StatefulWidget {
 
   final VoidCallback onCancel;
 
-  /// Hands the finished recording to the parent for upload and sending.
+  // Hands the finished recording to the parent for upload and sending.
   final Future<void> Function(Uint8List bytes, int durationMs, String mimeType)
       onSend;
 
@@ -41,7 +40,7 @@ class _VoiceRecorderBarState extends State<VoiceRecorderBar>
   Timer? _ticker;
   StreamSubscription<void>? _previewCompleteSub;
 
-  /// Blinks the waveform between full and low opacity while paused.
+  // Blinks the waveform between full and low opacity while paused.
   late final AnimationController _pulse = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 650),
@@ -56,7 +55,7 @@ class _VoiceRecorderBarState extends State<VoiceRecorderBar>
   String _mimeType = 'audio/mp4';
   bool _sending = false;
 
-  /// True while the stopped take is being previewed through [_previewPlayer].
+  // True while the stopped take is being previewed through [_previewPlayer].
   bool _previewing = false;
 
   @override
@@ -89,8 +88,7 @@ class _VoiceRecorderBarState extends State<VoiceRecorderBar>
         }
       }
       final path = await newVoiceRecordingPath();
-      // Web records PCM/WAV so the container self-describes the sample rate;
-      // native stays on AAC-LC in MP4.
+      // Web records PCM/WAV so the container self describes the sample rate; native stays on AAC LC in MP4.
       final config = kIsWeb
           ? const RecordConfig(
               encoder: AudioEncoder.wav,
@@ -137,7 +135,7 @@ class _VoiceRecorderBarState extends State<VoiceRecorderBar>
     double level = 0.25;
     try {
       final amp = await _recorder.getAmplitude();
-      // dBFS ≈ -50 (silence) .. 0 (max) → 0..1
+      // dBFS ≈ 50 (silence) .. 0 (max) → 0..1
       if (amp.current < 0) {
         level = ((amp.current + 50) / 50).clamp(0.12, 1.0);
       }
@@ -177,7 +175,7 @@ class _VoiceRecorderBarState extends State<VoiceRecorderBar>
     }
   }
 
-  /// Play / pause the stopped take so it can be checked before sending.
+  // Play / pause the stopped take so it can be checked before sending.
   Future<void> _togglePreview() async {
     final path = _filePath;
     if (path == null) return;
@@ -200,7 +198,7 @@ class _VoiceRecorderBarState extends State<VoiceRecorderBar>
     } catch (_) {}
   }
 
-  /// Stop the take but keep the file for sending.
+  // Stop the take but keep the file for sending.
   Future<void> _stopTake() async {
     try {
       final path = await _recorder.stop();
@@ -471,8 +469,7 @@ class _CapsuleButton extends StatelessWidget {
   }
 }
 
-/// Metered mic amplitude; newest bars on the right. While paused the bars
-/// hold still and blink between full and low opacity instead.
+// Metered mic amplitude; newest bars on the right. While paused the bars hold still and blink between full and low opacity instead.
 class _Waveform extends StatelessWidget {
   const _Waveform({
     required this.levels,

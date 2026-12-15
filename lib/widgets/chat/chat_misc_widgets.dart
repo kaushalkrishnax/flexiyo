@@ -51,7 +51,7 @@ class ChatSelectionBar extends StatelessWidget {
   }
 }
 
-/// Empty-state prompt: other user's avatar and name with a first-message invite, shown at top center.
+// Empty state prompt: other user's avatar and name with a first message invite, shown at top center.
 class ChatFirstMessageState extends StatelessWidget {
   const ChatFirstMessageState({super.key, required this.otherUsername});
 

@@ -319,7 +319,7 @@ function extractR2KeyFromUrl(urlStr: string | null, expectedPrefix: string): str
 profilesRouter.get(
   '/profiles/username-available',
   rateLimitMiddleware({ limit: 60, windowMs: 60_000 }),
-  // @ts-ignore — itty-router v5 handler arity
+  // @ts-ignore
   async (request: IRequest, env: Env): Promise<Response> => {
     const url = new URL(request.url);
     const username = (url.searchParams.get('username') ?? '').trim();
@@ -428,9 +428,9 @@ profilesRouter.get(
 
 profilesRouter.get(
   '/users/me/profiles',
-  // @ts-ignore — itty-router v5 handler arity
+  // @ts-ignore
   (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
-  // @ts-ignore — itty-router v5 handler arity
+  // @ts-ignore
   async (request: IRequest, env: Env): Promise<Response> => {
     const authReq = request as unknown as AuthenticatedRequest;
     const db = getSqlDb(env, request as unknown as Request);
@@ -460,9 +460,9 @@ profilesRouter.get(
 profilesRouter.post(
   '/users/me/profiles',
   rateLimitMiddleware({ limit: 10, windowMs: 60_000 }),
-  // @ts-ignore — itty-router v5 handler arity
+  // @ts-ignore
   (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
-  // @ts-ignore — itty-router v5 handler arity
+  // @ts-ignore
   async (request: IRequest, env: Env): Promise<Response> => {
     const authReq = request as unknown as AuthenticatedRequest;
     const bodyResult = await readJsonBody(request as unknown as Request);
@@ -665,9 +665,9 @@ profilesRouter.get(
 
 profilesRouter.patch(
   '/profiles/:profileId',
-  // @ts-ignore — itty-router v5 handler arity
+  // @ts-ignore
   (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
-  // @ts-ignore — itty-router v5 handler arity
+  // @ts-ignore
   async (request: IRequest, env: Env): Promise<Response> => {
     const authReq = request as unknown as AuthenticatedRequest;
     const { profileId } = request.params as { profileId: string };
@@ -857,18 +857,18 @@ async function handleProfileImageUpload(
 profilesRouter.post(
   '/profiles/:profileId/avatar',
   rateLimitMiddleware({ limit: 10, windowMs: 60_000 }),
-  // @ts-ignore — itty-router v5 handler arity
+  // @ts-ignore
   (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
-  // @ts-ignore — itty-router v5 handler arity
+  // @ts-ignore
   (req: IRequest, env: Env, ctx: ExecutionContext) => handleProfileImageUpload(req, env, ctx, 'avatars'),
 );
 
 profilesRouter.post(
   '/profiles/:profileId/banner',
   rateLimitMiddleware({ limit: 10, windowMs: 60_000 }),
-  // @ts-ignore — itty-router v5 handler arity
+  // @ts-ignore
   (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
-  // @ts-ignore — itty-router v5 handler arity
+  // @ts-ignore
   (req: IRequest, env: Env, ctx: ExecutionContext) => handleProfileImageUpload(req, env, ctx, 'banners'),
 );
 
@@ -989,27 +989,27 @@ async function handleFollowChange(
 profilesRouter.post(
   '/profiles/:profileId/follow',
   rateLimitMiddleware({ limit: 60, windowMs: 60_000 }),
-  // @ts-ignore — itty-router v5 handler arity
+  // @ts-ignore
   (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
-  // @ts-ignore — itty-router v5 handler arity
+  // @ts-ignore
   (req: IRequest, env: Env) => handleFollowChange(req, env, true),
 );
 
 profilesRouter.delete(
   '/profiles/:profileId/follow',
   rateLimitMiddleware({ limit: 60, windowMs: 60_000 }),
-  // @ts-ignore — itty-router v5 handler arity
+  // @ts-ignore
   (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
-  // @ts-ignore — itty-router v5 handler arity
+  // @ts-ignore
   (req: IRequest, env: Env) => handleFollowChange(req, env, false),
 );
 
 profilesRouter.delete(
   '/profiles/:profileId/follower',
   rateLimitMiddleware({ limit: 60, windowMs: 60_000 }),
-  // @ts-ignore — itty-router v5 handler arity
+  // @ts-ignore
   (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
-  // @ts-ignore — itty-router v5 handler arity
+  // @ts-ignore
   async (request: IRequest, env: Env): Promise<Response> => {
     const authReq = request as unknown as AuthenticatedRequest;
     const { profileId: followerProfileId } = request.params as { profileId: string };

@@ -44,8 +44,7 @@ export function findMatchingApkAsset(
   );
 }
 
-/// True when `latest` is strictly newer than `current`, including prerelease
-/// precedence (`beta.2` > `beta.1` and stable > any prerelease).
+// True when `latest` is strictly newer than `current`, including prerelease precedence (`beta.2` > `beta.1` and stable > any prerelease).
 export function isNewerVersion(latest: string, current: string): boolean {
   const parse = (version: string) => {
     const [withoutBuild, build] = version.trim().replace(/^v/i, '').split('+', 2);
@@ -88,7 +87,7 @@ export function isNewerVersion(latest: string, current: string): boolean {
   return false;
 }
 
-/// Parses a release body into `{ section: [items] }` from bold headings and `*` bullets.
+// Parses a release body into `{ section: [items] }` from bold headings and `*` bullets.
 export function parseChangelog(body: string): Record<string, string[]> {
   const sections: Record<string, string[]> = {};
   let currentSection = '';
@@ -111,7 +110,7 @@ function formatBytes(bytes: number): string {
   return `${mb.toFixed(1)} MB`;
 }
 
-/// Stable releases (X.Y.Z) are 'high' severity; pre-releases (beta/rc) 'low'.
+// Stable releases (X.Y.Z) are 'high' severity; pre releases (beta/rc) 'low'.
 export function getSeverity(version: string): 'high' | 'low' {
   return /^\d+\.\d+\.\d+$/.test(version) ? 'high' : 'low';
 }
@@ -125,7 +124,7 @@ function json(data: unknown, status = 200): Response {
 
 updateRouter.post(
   '/check',
-  // @ts-ignore — itty-router middleware arity differs from the plain Request signature.
+  // @ts-ignore
   rateLimitMiddleware({ limit: 30, windowMs: 60_000 }),
   // @ts-ignore
   async (request: IRequest, env: Env, _ctx: ExecutionContext): Promise<Response> => {

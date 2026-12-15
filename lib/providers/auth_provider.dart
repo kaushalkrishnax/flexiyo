@@ -324,15 +324,13 @@ class AuthController extends StateNotifier<AuthState> {
   }
 
   Future<void> logout() async {
-    // Stop this device from receiving push for the account first — the device
-    // token call needs the JWT that is about to be revoked.
+    // Stop this device from receiving push for the account first , the device token call needs the JWT that is about to be revoked.
     try {
       await _unregisterFromPush();
     } catch (_) {
-      // Best-effort only.
+      // Best effort only.
     }
-    // Tell the server first while the JWT is still attached, so the session
-    // (and its revocation record) actually dies — not just the local copy.
+    // Tell the server first while the JWT is still attached, so the session (and its revocation record) actually dies , not just the local copy.
     try {
       await ApiService(_secureKeys).logout();
     } catch (_) {
@@ -349,9 +347,7 @@ class AuthController extends StateNotifier<AuthState> {
     state = const AuthState(isInitialized: true);
   }
 
-  /// Registers this device for background push notifications. Best-effort and
-  /// idempotent; silently no-ops when Firebase is unavailable or on platforms
-  /// where push is not wired up yet.
+  // Registers this device for background push notifications. Best effort and idempotent; silently no ops when Firebase is unavailable or on platforms where push is not wired up yet.
   Future<void> _registerForPush() async {
     await PushService.init(
       register: (token, platform) async {

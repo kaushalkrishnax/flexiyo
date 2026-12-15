@@ -2,11 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-/// Animated three-dot typing indicator, shown when the remote peer is typing.
-///
-/// The three dots animate in a sequential wave (each dot rises slightly after
-/// the previous one). Wrap visibility in an [AnimatedSwitcher] at the call
-/// site if a fade-in/out transition is desired.
+// Animated three dot typing indicator, shown when the remote peer is typing. The three dots animate in a sequential wave (each dot rises slightly after the previous one). Wrap visibility in an [AnimatedSwitcher] at the call site if a fade in/out transition is desired.
 class TypingIndicator extends StatefulWidget {
   const TypingIndicator({super.key});
 
@@ -36,9 +32,9 @@ class _TypingIndicatorState extends State<TypingIndicator>
     super.dispose();
   }
 
-  /// Returns a [0, 1] bounce value for the dot at [index] given animation [t].
+  // Returns a [0, 1] bounce value for the dot at [index] given animation [t].
   double _dotBounce(int index, double t) {
-    // Each dot is phase-shifted by 1/dotCount of the full cycle.
+    // Each dot is phase shifted by 1/dotCount of the full cycle.
     final shifted = (t - index / _dotCount + 1) % 1.0;
     // Only the first half of the shifted cycle produces the upward arch.
     if (shifted > 0.5) return 0.0;

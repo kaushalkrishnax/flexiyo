@@ -115,7 +115,7 @@ EdgeSamPreprocessed _preprocessSync(Uint8List rawBytes) {
   const stdG = 57.12;
   const stdB = 57.375;
 
-  // Fill letterbox padded region with normalized black (0 - mean) / std
+  // Fill letterbox padded region with normalized black (0, mean) / std
   final padR = (0.0 - meanR) / stdR;
   final padG = (0.0 - meanG) / stdG;
   final padB = (0.0 - meanB) / stdB;
@@ -354,8 +354,7 @@ class EdgeSamService {
           );
           final topScore = scores.reduce(math.max);
 
-          // Prefer whole-object foreground subject within 0.08 IoU of top score,
-          // while rejecting masks that cover >75% of the frame (background).
+          // Prefer whole object foreground subject within 0.08 IoU of top score, while rejecting masks that cover >75% of the frame (background).
           int bestArea = -1;
           int fallbackIdx = 0;
           double fallbackScore = double.negativeInfinity;

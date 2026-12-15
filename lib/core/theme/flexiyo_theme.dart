@@ -25,7 +25,7 @@ class AppTheme {
   static const Color borderLightSubtle = FlexiyoColors.borderLightSubtle;
   static const Color borderLightDefault = FlexiyoColors.borderLightDefault;
 
-  /// Reapplies Plus Jakarta Sans onto the Flutter SDK TextTheme.
+  // Reapplies Plus Jakarta Sans onto the Flutter SDK TextTheme.
   static TextTheme _plusJakartaSans(TextTheme base) {
     final themed = GoogleFonts.plusJakartaSansTextTheme();
     TextStyle? styled(TextStyle? baseStyle, TextStyle? googleStyle) =>

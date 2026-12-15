@@ -233,7 +233,7 @@ stickersRouter.post('/stickers/cutouts', authMiddleware, async (request: IReques
     );
   }
 
-  // Step 3: Single-pass safety & <=30-word title generation via Workers AI
+  // Step 3: Single pass safety & < is 30 word title generation via Workers AI
   let moderation: ModerationResult;
   try {
     moderation = await runSinglePassModeration(env.AI, resizedPng);

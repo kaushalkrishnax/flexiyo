@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// Pulsing skeleton blocks used instead of spinners everywhere a screen
-/// depends on async data. Skeletons communicate layout (what will appear
-/// where) instead of process (a spinner), so users see the final shape early.
+// Pulsing skeleton blocks used instead of spinners everywhere a screen depends on async data. Skeletons communicate layout (what will appear where) instead of process (a spinner), so users see the final shape early.
 class _Skeleton extends StatefulWidget {
   const _Skeleton({
     required this.child,
@@ -58,7 +56,7 @@ class _SkeletonState extends State<_Skeleton>
   }
 }
 
-// Public API — sized skeletons
+// Public API , sized skeletons
 
 class SkeletonBox extends StatelessWidget {
   const SkeletonBox({
@@ -101,7 +99,7 @@ class SkeletonCircle extends StatelessWidget {
   }
 }
 
-/// Full chats-list skeleton: avatar circle + two text lines, repeated.
+// Full chats list skeleton: avatar circle + two text lines, repeated.
 class ChatsSkeletonList extends StatelessWidget {
   const ChatsSkeletonList({super.key, this.itemCount = 8});
 
@@ -136,7 +134,7 @@ class ChatsSkeletonList extends StatelessWidget {
   }
 }
 
-/// Chat thread skeleton: bubbles rising from the bottom, composer bar.
+// Chat thread skeleton: bubbles rising from the bottom, composer bar.
 class ChatSkeleton extends StatelessWidget {
   const ChatSkeleton({super.key});
 

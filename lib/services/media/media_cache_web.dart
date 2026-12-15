@@ -2,8 +2,7 @@ import 'dart:typed_data';
 
 import 'media_cache.dart';
 
-/// In-memory cache for web. path_provider has no web implementation, so
-/// decrypted plaintext is kept in a process-lifetime map instead of files.
+// In memory cache for web. path_provider has no web implementation, so decrypted plaintext is kept in a process lifetime map instead of files.
 final Map<String, Uint8List> _store = {};
 
 class WebMediaCacheFile implements MediaCacheFile {

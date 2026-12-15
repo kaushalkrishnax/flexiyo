@@ -15,7 +15,7 @@ import 'package:flexiyo/services/device_fingerprint_service.dart';
 import 'package:flexiyo/storage/secure_keys.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-/// Dio HTTP client for the Flexiyo backend; attaches the JWT to every request.
+// Dio HTTP client for the Flexiyo backend; attaches the JWT to every request.
 class ApiService {
   ApiService(this._secureKeys, {this.onServerRejected}) {
     _dio = Dio(
@@ -118,13 +118,13 @@ class ApiService {
     return _post('/api/auth/email/verify', {'code': code});
   }
 
-  /// Registers this device's FCM token so background notifications reach it.
+  // Registers this device's FCM token so background notifications reach it.
   Future<void> registerPushToken(String token,
       {required String platform}) async {
     await _post('/api/push/register', {'token': token, 'platform': platform});
   }
 
-  /// Removes this device's token on sign-out.
+  // Removes this device's token on sign out.
   Future<void> unregisterPushToken(String token) async {
     await _post('/api/push/unregister', {'token': token});
   }
@@ -257,9 +257,7 @@ class ApiService {
     return User.fromJson(data as Map<String, dynamic>);
   }
 
-  /// Queries the Worker's update checker for the latest release.
-  ///
-  /// Returns the raw release payload; callers map it via [AppUpdateInfo].
+  // Queries the Worker's update checker for the latest release. Returns the raw release payload; callers map it via [AppUpdateInfo].
   Future<Map<String, dynamic>> checkForUpdate({
     required String version,
     required String arch,
@@ -470,8 +468,7 @@ class ApiService {
     return Chat.fromJson(data);
   }
 
-  /// One-seed REST payload: accepted chats + request queue in a single call.
-  /// Used once after login; after that the inbox WebSocket keeps state fresh.
+  // One seed REST payload: accepted chats + request queue in a single call. Used once after login; after that the inbox WebSocket keeps state fresh.
   Future<
       ({
         List<Chat> chats,
@@ -514,8 +511,7 @@ class ApiService {
     );
   }
 
-  /// Inboxes list and message requests are the same projection — one merged
-  /// endpoint. scope: 'inbox' (default) | 'requests' | 'all'.
+  // Inboxes list and message requests are the same projection , one merged endpoint. scope: 'inbox' (default) | 'requests' | 'all'.
   Future<List<Chat>> getChats({String scope = 'inbox'}) async {
     final data = await _get('/api/chats', params: {'scope': scope});
     final List<dynamic> rawList = data is List
@@ -536,8 +532,7 @@ class ApiService {
         .toList();
   }
 
-  /// Accepts or rejects an incoming message request.
-  /// Merged endpoint: PATCH /api/chats/:id/request
+  // Accepts or rejects an incoming message request. Merged endpoint: PATCH /api/chats/:id/request
   Future<void> respondToMessageRequest(
     String chatId, {
     required bool accept,
@@ -622,7 +617,7 @@ class ApiService {
     });
   }
 
-  /// Unsend (retract for everyone). Only the original sender may call this.
+  // Unsend (retract for everyone). Only the original sender may call this.
   Future<void> unsendMessage(
     String chatId,
     String messageId,
@@ -630,7 +625,7 @@ class ApiService {
     await _delete('/api/chats/$chatId/messages/$messageId');
   }
 
-  /// React to a message with an emoji (or toggles it off if same emoji is tapped).
+  // React to a message with an emoji (or toggles it off if same emoji is tapped).
   Future<Map<String, dynamic>> sendReaction(
     String chatId,
     String messageId,
@@ -774,7 +769,7 @@ class ApiService {
     });
   }
 
-  /// Builds the WebSocket URL for a given chat, appending the JWT token.
+  // Builds the WebSocket URL for a given chat, appending the JWT token.
   Future<String> buildWsUrl(String chatId, {String? profileId}) async {
     final token = await _secureKeys.getJwt();
     final deviceHash = await DeviceFingerprintService.getDeviceRateLimitHash();

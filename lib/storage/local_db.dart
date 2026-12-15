@@ -12,11 +12,11 @@ class LocalDb {
 
   Database? _db;
 
-  /// Overrides the on-disk path so tests can run against a temp database.
+  // Overrides the on disk path so tests can run against a temp database.
   @visibleForTesting
   String? debugDatabasePath;
 
-  /// Closes the cached handle so tests can reopen a different database.
+  // Closes the cached handle so tests can reopen a different database.
   @visibleForTesting
   Future<void> resetForTesting() async {
     final database = _db;
@@ -456,7 +456,7 @@ class LocalDb {
     await database.delete('messages', where: 'id = ?', whereArgs: [messageId]);
   }
 
-  /// Removes messages whose read-based disappearing timer has elapsed.
+  // Removes messages whose read based disappearing timer has elapsed.
   Future<void> purgeExpiredMessages(String chatId) async {
     final database = await db;
     await database.delete(
@@ -563,9 +563,7 @@ class LocalDb {
     });
   }
 
-  /// Removes every trace of a chat from the device and returns the
-  /// affected message ids so callers can also purge plaintext caches. The
-  /// re-seeds never resurrect the chat.
+  // Removes every trace of a chat from the device and returns the affected message ids so callers can also purge plaintext caches. The re seeds never resurrect the chat.
   Future<List<String>> deleteChatData(String chatId) async {
     final database = await db;
     final messageIds = (await database.query(
@@ -592,7 +590,7 @@ class LocalDb {
     return messageIds;
   }
 
-  /// Rows without any flag set are dropped so the table stays small.
+  // Rows without any flag set are dropped so the table stays small.
   Future<void> applyChatState(
     String chatId, {
     bool? isRestricted,
@@ -647,7 +645,7 @@ class LocalDb {
     };
   }
 
-  /// rows are filtered out.
+  // rows are filtered out.
   Future<Map<String, dynamic>?> getChat(String chatId) async {
     final database = await db;
     final rows = await database.query(

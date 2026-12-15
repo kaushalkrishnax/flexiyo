@@ -575,8 +575,7 @@ authRouter.post(
       });
     }
 
-    // Persist the (unverified) email, then email a single-use verification
-    // code via Brevo. The account stays unverified until the code round-trips.
+    // Persist the (unverified) email, then email a single use verification code via Brevo. The account stays unverified until the code round trips.
     await db.update(users).set({ email, primaryEmailVerified: 0 }).where(eq(users.id, authReq.user.sub)).run();
 
     const { sent, capped, error: emailError, reason } = await issueEmailVerificationCode(
@@ -586,8 +585,7 @@ authRouter.post(
     );
 
     if (capped) {
-      // Hitting the send budget twice in a row should never surprise the user,
-      // so the account keeps the just-saved address either way.
+      // Hitting the send budget twice in a row should never surprise the user, so the account keeps the just saved address either way.
       return new Response(
         JSON.stringify({
           error: 'Too many verification emails today. Try again tomorrow.',
@@ -640,8 +638,7 @@ authRouter.post(
       });
     }
 
-    // Verify the code server-side: hashed match, TTL, and a per-code attempt
-    // ceiling — guessing is impossible even with this endpoint rate-limited.
+    // Verify the code server side: hashed match, TTL, and a per code attempt ceiling , guessing is impossible even with this endpoint rate limited.
     const authReq = request as unknown as AuthenticatedRequest;
     const db = getDb(env);
     const valid = await verifyEmailCode(env, authReq.user.sub, code);

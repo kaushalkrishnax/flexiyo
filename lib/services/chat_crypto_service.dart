@@ -181,8 +181,7 @@ class ChatCryptoService {
             await _fetchAndUnwrapKey(myUserId, chatId, currentEpoch);
         return (key: key, epoch: currentEpoch);
       } on StateError {
-        // Current device lacks an envelope for currentEpoch (e.g. fresh login
-        // or reinstall); rotate to currentEpoch + 1 below.
+        // Current device lacks an envelope for currentEpoch (e.g. fresh login or reinstall); rotate to currentEpoch + 1 below.
       }
     }
 
@@ -300,8 +299,7 @@ class ChatCryptoService {
       ),
     );
 
-    // A fresh AEAD nonce is used once as the HKDF salt and once as the
-    // XChaCha20-Poly1305 nonce. These are separate algorithm domains.
+    // A fresh AEAD nonce is used once as the HKDF salt and once as the XChaCha20 Poly1305 nonce. These are separate algorithm domains.
     final nonce = _aead.newNonce();
     final aad = utf8.encode(jsonEncode([
       'flexiyo-key-envelope-v2',

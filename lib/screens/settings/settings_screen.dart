@@ -357,7 +357,7 @@ class SettingsScreen extends ConsumerWidget {
     );
   }
 
-  /// Confirmation prompt shown before signing out.
+  // Confirmation prompt shown before signing out.
   Future<bool> _showLogoutDialog(BuildContext context) {
     return ConfirmPopup.show(
       context,

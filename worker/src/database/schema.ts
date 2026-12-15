@@ -1,7 +1,6 @@
 import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
-// Drizzle is used only by the auth and user-search routes. All other Worker
-// routes use D1 prepared statements against worker/migrations/*.sql.
+// Drizzle is used only by the auth and user search routes. All other Worker routes use D1 prepared statements against worker/migrations/.
 export const users = sqliteTable(
   'users',
   {

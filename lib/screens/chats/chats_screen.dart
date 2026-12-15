@@ -357,7 +357,7 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
                   (!chatsState.hasLoaded &&
                       chatsState.chats.isEmpty &&
                       chatsState.restrictedChats.isEmpty))
-                // Skeleton mirrors the exact tile layout — no spinners.
+                // Skeleton mirrors the exact tile layout , no spinners.
                 const SliverFillRemaining(
                   hasScrollBody: false,
                   child: ChatsSkeletonList(),
@@ -540,4 +540,4 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
   }
 }
 
-/// Section label used while searching: "Friends" vs "Search Results".
+// Section label used while searching: "Friends" vs "Search Results".

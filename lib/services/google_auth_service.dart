@@ -21,25 +21,18 @@ class GoogleAuthService {
   GoogleAuthService._();
   static final GoogleAuthService instance = GoogleAuthService._();
 
-  // Web application OAuth client ID from Google Cloud Console → Credentials.
-  // - Android/iOS: pass it as `serverClientId` so Google returns an idToken.
-  // - Web: pass it as `clientId` (`serverClientId` is not supported on web).
-  // The deployed origin must be listed under the OAuth client's
-  // "Authorized JavaScript origins" in Google Cloud Console for browser
-  // sign-in to work.
+  // Web application OAuth client ID from Google Cloud Console → Credentials. Android/iOS: pass it as `serverClientId` so Google returns an idToken. Web: pass it as `clientId` (`serverClientId` is not supported on web). The deployed origin must be listed under the OAuth client's "Authorized JavaScript origins" in Google Cloud Console for browser sign in to work.
   static const String webClientId =
       '1053892601915-pv8md97j50fb70u72rrdkfkvlfabog25.apps.googleusercontent.com';
 
   Future<void>? _initialization;
 
-  /// Initializes the Google Sign-In SDK once per app run, with the client ID
-  /// type each platform requires.
+  // Initializes the Google Sign In SDK once per app run, with the client ID type each platform requires.
   Future<void> ensureInitialized() => _initialization ??= kIsWeb
       ? GoogleSignIn.instance.initialize(clientId: webClientId)
       : GoogleSignIn.instance.initialize(serverClientId: webClientId);
 
-  /// Whether sign-in can be triggered from an app-drawn button. False on web,
-  /// where Google only allows it via the SDK-rendered button widget.
+  // Whether sign in can be triggered from an app drawn button. False on web, where Google only allows it via the SDK rendered button widget.
   bool get supportsAppTriggeredSignIn =>
       GoogleSignIn.instance.supportsAuthenticate();
 
@@ -54,7 +47,7 @@ class GoogleAuthService {
       final account = await GoogleSignIn.instance.authenticate();
       return _toResult(account);
     } catch (e) {
-      // Re-throw with clean user-facing error message
+      // Re throw with clean user facing error message
       final msg = e.toString().toLowerCase();
       if (msg.contains('sign_in_canceled') ||
           msg.contains('canceled') ||
@@ -78,8 +71,7 @@ class GoogleAuthService {
     }
   }
 
-  /// Sign-in results emitted by the Google-rendered button widget, which is
-  /// the only way to sign in on web.
+  // Sign in results emitted by the Google rendered button widget, which is the only way to sign in on web.
   Stream<GoogleAuthResult> get authenticationEvents =>
       GoogleSignIn.instance.authenticationEvents
           .where((event) => event is GoogleSignInAuthenticationEventSignIn)

@@ -31,7 +31,7 @@ class NetworkMediaCache {
   final Map<String, int> _memExpiryMs = {};
   final Map<String, Future<Uint8List?>> _inFlight = {};
 
-  /// Bumped on manual reload so cached views re-query the server.
+  // Bumped on manual reload so cached views re query the server.
   final ValueNotifier<int> refreshEpoch = ValueNotifier<int>(0);
 
   String _keyFor(String url) =>

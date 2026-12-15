@@ -3,8 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-// On Android it offers an in-app APK install; on iOS (and as a fallback) the
-// primary action opens the release page in the browser.
+// On Android it offers an in app APK install; on iOS (and as a fallback) the primary action opens the release page in the browser.
 class AppUpdateDialog extends ConsumerStatefulWidget {
   const AppUpdateDialog({super.key});
 
@@ -21,7 +20,7 @@ class _AppUpdateDialogState extends ConsumerState<AppUpdateDialog> {
 
     if (!state.visible) return const SizedBox.shrink();
 
-    // Mark this version as seen so it is not auto-shown again.
+    // Mark this version as seen so it is not auto shown again.
     if (!state.isAlreadySeen) {
       controller.markSeen();
     }
@@ -64,7 +63,7 @@ class _AppUpdateDialogState extends ConsumerState<AppUpdateDialog> {
         type: MaterialType.transparency,
         child: Stack(
           children: [
-            // Tap-outside barrier (only dismissable for optional updates).
+            // Tap outside barrier (only dismissable for optional updates).
             Positioned.fill(
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,

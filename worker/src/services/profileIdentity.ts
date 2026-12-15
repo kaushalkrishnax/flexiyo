@@ -1,6 +1,6 @@
 import type { SqlDatabase } from '../database/turso.js';
 
-/** Maps profile ids to the account that owns them. Missing ids are omitted. */
+// * Maps profile ids to the account that owns them. Missing ids are omitted.
 export async function profileUserMap(
   db: SqlDatabase,
   profileIds: string[],

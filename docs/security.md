@@ -12,7 +12,7 @@ These are distinct, complementary protections:
 
 | Layer | What it protects |
 |---|---|
-| **E2EE (conversation keys + legacy Signal)** | Message plaintext from the server and network attackers |
+| **E2EE (conversation keys, v2)** | Message plaintext from the server and network attackers |
 | **HTTPS / TLS** | Message payloads in transit from passive eavesdroppers |
 | **Password hashing (PBKDF2)** | Passwords from database-level attackers |
 | **JWT authentication** | API endpoints from unauthorized access |

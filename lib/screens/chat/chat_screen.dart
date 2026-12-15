@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flexiyo/core/back_handler.dart';
 import 'package:flexiyo/core/image_picker/platform_image_picker.dart';
@@ -1544,9 +1545,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                 AnimatedSize(
                   duration: const Duration(milliseconds: 200),
                   curve: Curves.easeOutCubic,
-                  child: _showMediaDrawer && ref.read(authProvider).user != null
+                  child: _showMediaDrawer &&
+                          !_mediaDrawerExpanded &&
+                          ref.read(authProvider).user != null
                       ? SizedBox(
-                          height: MediaQuery.sizeOf(context).height * 0.50,
+                          height: (MediaQuery.sizeOf(context).height -
+                                  MediaQuery.paddingOf(context).top) *
+                              0.50,
                         )
                       : const SizedBox.shrink(),
                 ),
@@ -1558,6 +1563,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
           Positioned(
             left: 0,
             right: 0,
+            top: _mediaDrawerExpanded
+                ? math.max(
+                    MediaQuery.paddingOf(context).top,
+                    MediaQuery.viewPaddingOf(context).top,
+                  )
+                : null,
             bottom: 0,
             child: Material(
               type: MaterialType.transparency,

@@ -35,7 +35,7 @@
 ### Contents
 
 - [⬇ Download](#-download)
-- [🆕 What's New in v1.0.5-beta.4](#-whats-new-in-v105-beta4)
+- [🆕 What's New in v1.0.5](#-whats-new-in-v105)
 - [✨ Highlights](#-highlights)
 - [📋 Features](#-features)
 - [🏗 Architecture](#-architecture)
@@ -48,27 +48,68 @@
 
 ## ⬇ Download
 
-**Current Version:** `v1.0.5-beta.4` · Android 7.0+ · macOS & iOS build from source · Web
+**Current Version:** `v1.0.5` · Android 7.0+ · macOS, iOS, and Web
 
 | Build Variant | Device Compatibility         | Download                                                                                                                                                                                                                               |
 | ------------- | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **arm64-v8a** | Modern Android devices       | [![Download arm64-v8a](https://img.shields.io/badge/Download-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://github.com/kaushalkrishnax/flexiyo/releases/download/v1.0.5-beta.4/Flexiyo-1.0.5-beta.4-arm64-v8a-RELEASE.apk) |
-| **armeabi-v7a** | Older Android devices      | [![Download armeabi-v7a](https://img.shields.io/badge/Download-5C6BC0?style=for-the-badge&logo=android&logoColor=white)](https://github.com/kaushalkrishnax/flexiyo/releases/download/v1.0.5-beta.4/Flexiyo-1.0.5-beta.4-armeabi-v7a-RELEASE.apk) |
-| **x86_64**    | Emulators and x86_64 devices | [![Download x86_64](https://img.shields.io/badge/Download-0288D1?style=for-the-badge&logo=android&logoColor=white)](https://github.com/kaushalkrishnax/flexiyo/releases/download/v1.0.5-beta.4/Flexiyo-1.0.5-beta.4-x86_64-RELEASE.apk) |
+| **arm64-v8a** | Modern Android devices       | [![Download arm64-v8a](https://img.shields.io/badge/Download-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://github.com/kaushalkrishnax/flexiyo/releases/download/v1.0.5/Flexiyo-1.0.5-arm64-v8a-RELEASE.apk) |
+| **armeabi-v7a** | Older Android devices      | [![Download armeabi-v7a](https://img.shields.io/badge/Download-5C6BC0?style=for-the-badge&logo=android&logoColor=white)](https://github.com/kaushalkrishnax/flexiyo/releases/download/v1.0.5/Flexiyo-1.0.5-armeabi-v7a-RELEASE.apk) |
+| **x86_64**    | Emulators and x86_64 devices | [![Download x86_64](https://img.shields.io/badge/Download-0288D1?style=for-the-badge&logo=android&logoColor=white)](https://github.com/kaushalkrishnax/flexiyo/releases/download/v1.0.5/Flexiyo-1.0.5-x86_64-RELEASE.apk) |
 
 > **Quick Guide:** Not sure? Pick **arm64-v8a**, it covers virtually every phone made since 2017. Emulator users should pick **x86_64**. iOS and macOS users can build from source, see [Quick Start](#-quick-start).
 
 ---
 
-## 🆕 What's New in v1.0.5-beta.4
+## 🆕 What's New in v1.0.5
 
-An emergency fixture update over `v1.0.5-beta.3` resolving post-migration edge cases and chat UI polish:
+Flexiyo v1.0.5 is a major release focused on profile identity and privacy, richer
+chat and media features, and a faster, more cohesive experience across platforms.
 
-- **Automatic Chat Key Rotation & Send Recovery:** Registers new/re-logged-in sessions with `key_rotation_required = 1` and automatically rotates/re-encrypts on `chat_keys_not_provisioned`, eliminating send failures after re-login.
-- **Chat Spacing, Reaction Pill & Emoji Drawer Polish:** Tightened consecutive message gaps to match the `4px` quoted-reply gap, fixed reaction pill tap targets inside reserved bubble space, and upgraded `EmojiReactionsDrawer` with a fixed search bar, `50%` / `100%` clamps, virtualized category scrolling, and local emoji keyword search.
-- **Includes all `v1.0.5-beta.3` changes:** Multi-profile identity (`user_profiles`, `followers`, `pending_requests`), Profile Type & Private Account settings, Follow Requests (`Today` / `Yesterday` / `Earlier`), inline SQL `JOIN`s, `0024`–`0026` schema cleanup, modular theme tokens, and `AppPopup`.
+### Profiles, Accounts & Discovery
 
-See [Features](#-features) for the full capability list and [Download](#-download) for Android builds.
+- **Profile-based identity:** Manage multiple social profiles from one account,
+  with profile types, public/private visibility, profile switching, and a
+  dedicated Flexiyo Accounts screen.
+- **Follow and message requests:** Private profiles can require follow approval.
+  Review follow requests in one inbox, accept or decline requests, and discover
+  profiles with mutual-follow suggestions and paginated follower lists.
+- **Profile tools:** Edit and remove profile photos and banners, add profile
+  details and links, share a profile QR code, and manage account email addresses.
+- **Four-item navigation:** Chats, Search, Notifications, and Settings each have
+  a dedicated destination.
+
+### Chat & Shared Content
+
+- **Chat Info:** View profile details, shared photos, and shared links, including
+  link-preview cards.
+- **More reliable messaging:** Recover automatically from missing chat-key
+  provisioning and rotate keys when a device session is renewed.
+- **Conversation polish:** Improved message requests, replies, reaction details,
+  read status, chat search, media viewing, and keyboard and drawer behavior.
+
+### GIFs, Stickers & Music
+
+- **KLIPY GIFs and stickers:** Search, preview, and send GIFs or stickers from
+  the in-chat media drawer.
+- **Sticker creation:** Create cutouts on-device with EdgeSAM, refine them in the
+  sticker editor, and use moderated cloud cutouts stored in R2.
+- **Music cards:** Browse tracks with the in-chat music picker and share
+  interactive vinyl cards.
+- **Media loading:** Added skeleton states and caching for profile images,
+  banners, stickers, GIFs, and other shared media.
+
+### Improvements & Security
+
+- **Responsive UI:** Added split-pane layouts for wider screens and refined
+  navigation, inbox, profile, drawer, and scrolling behavior.
+- **Backend performance:** Improved Turso query batching, caching, and index
+  usage, and optimized media delivery through R2.
+- **Encryption and pairing:** Messaging uses conversation-key encryption
+  (XChaCha20-Poly1305). Add a device using QR or manual pairing from the login
+  flow.
+
+See [Features](#-features) for the capability overview and [Download](#-download)
+for the Android APKs.
 
 ---
 
@@ -100,7 +141,7 @@ See [Features](#-features) for the full capability list and [Download](#-downloa
       <td width="50%" align="center">
       <br/>🎨
       <h3>Modern design</h3>
-      <sub>Branded chat UI with adaptive themes, inline people search, read receipts, and fast media sharing.</sub>
+      <sub>Branded chat UI with adaptive themes, people search, read receipts, and fast media sharing.</sub>
       <br/><br/>
       </td>
     </tr>
@@ -115,9 +156,9 @@ See [Features](#-features) for the full capability list and [Download](#-downloa
 
 - **End-to-end encrypted by design:** Every message is encrypted on the sender's device with conversation-key encryption (XChaCha20-Poly1305) and decrypted only on the recipient's. The server stores ciphertext it has no way to read.
 - **Instant, with offline catch-up:** Each conversation gets its own WebSocket hub on a Durable Object, so delivery and typing indicators are real time. Anything sent while you were away syncs the moment you reconnect.
-- **Device-isolated accounts:** Sign up with a username and password. Session tokens live in the platform keychain and stay on the device.
-- **Message requests:** Messages from new people go to a request inbox, with controls to accept, restrict, or block conversations.
-- **Find people in the inbox:** Search existing chats locally and discover other users from the main chat search field.
+- **Accounts and profiles:** Sign up with a username and password, then manage multiple social profiles from one account. Session tokens live in the platform keychain.
+- **Requests and privacy:** Private profiles can require follow approval; follow and message requests have dedicated controls to accept or decline.
+- **Find people:** Search for profiles and existing chats from the dedicated Search area.
 
 ### Control over what you send
 
@@ -131,6 +172,7 @@ See [Features](#-features) for the full capability list and [Download](#-downloa
 
 - **Encrypted photos and voice notes:** Snap a photo, send a gallery pick directly, edit it before sending, or record a voice note. Media is encrypted on-device (AES-GCM) before upload.
 - **View limits:** Mark a photo as view-once or view-twice; the server enforces the limit and purges media when it expires or is unsent.
+- **GIFs, stickers, and music:** Search KLIPY media, create sticker cutouts, and share music cards from the in-chat media drawer.
 
 ### Experience
 
@@ -139,9 +181,10 @@ See [Features](#-features) for the full capability list and [Download](#-downloa
 - **Android notifications:** Firebase Cloud Messaging notifies about messages and requests while the app is closed. Tapping a notification opens its exact conversation; message content is never included.
 - **Google sign-in:** Sign in with Google on supported platforms, including the Google-rendered button on web.
 - **Branded interface:** Updated app and splash icons, a Flexiyo inbox header with version, and a larger composer with a direct camera action.
-- **One codebase, two platforms:** Flutter for Android and iOS, with Android as the primary test target.
+- **Profiles and discovery:** Public profile pages, private-account controls, follow requests, profile switching, QR sharing, and mutual suggestions.
+- **One codebase, multiple platforms:** Flutter clients for Android, iOS, macOS, and Web, with responsive split-pane layouts on wider screens.
 
-**Note:** Multi-device key synchronization is planned for a future release; single-device sessions are the current model.
+**Device pairing:** Add a device using QR or manual pairing from the login flow. If no existing device is available to pair, locally stored private keys cannot be recovered after reinstalling.
 
 ---
 
@@ -174,7 +217,7 @@ Flutter (Android / iOS)
         ▼
 Cloudflare Worker (worker/src/)
         │
-        ├── Cloudflare D1 (SQLite)    encrypted message storage
+        ├── Turso / libSQL            encrypted message storage
         └── Durable Objects           per-conversation WebSocket hub
 ```
 
@@ -216,6 +259,7 @@ Screenshots coming soon.
 | **Bun**                | ≥ 1.0.1  | [bun.sh](https://bun.sh/)                               |
 | **Wrangler**           | ≥ 4.0.0  | Installed via `bun install`                             |
 | **Cloudflare account** | Free tier works | [cloudflare.com](https://www.cloudflare.com/)   |
+| **Turso account**      | —        | [turso.tech](https://turso.tech/)                       |
 | **Android Studio**     | Latest   | [developer.android.com](https://developer.android.com/studio) |
 | **Xcode** *(iOS only)* | Latest   | Mac App Store                                           |
 
@@ -383,7 +427,7 @@ flutter build apk --dart-define=API_BASE_URL=https://your-worker.workers.dev
 <details>
 <summary><b>🔐 Messages fail to decrypt after reinstalling</b></summary>
 
-Private keys live only on the device. Reinstalling or clearing app data removes them, so old sessions cannot be restored. Register the device again to generate fresh keys. Single-device key sync is the current model; multi-device key synchronization is planned for a future release.
+Private keys live on the device. Before reinstalling or clearing app data, pair the new installation from an existing device using the login screen's QR or manual pairing flow. Without an existing device to pair, the old local keys cannot be restored.
 
 </details>
 
@@ -411,7 +455,6 @@ flutter run
 - [x] Encrypted photos and voice notes with view limits
 - [x] Android push notifications (FCM, content scope configurable)
 - [ ] iOS and web push notifications
-- [ ] Multi-device key synchronization
 - [ ] File attachments
 - [ ] Expanded platform specific testing
 - [ ] Independent security audit

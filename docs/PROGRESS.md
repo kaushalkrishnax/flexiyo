@@ -2,21 +2,24 @@
 
 ## Project status
 
-Flexiyo (`v1.0.5-beta.4`) is a working end-to-end encrypted messenger across Flutter (Android, macOS, iOS, Web) and Cloudflare Workers / Durable Objects / Turso (libSQL). New messages use conversation-key encryption (XChaCha20-Poly1305) with per-device key envelopes.
+Flexiyo (`v1.0.5`) is a working end-to-end encrypted messenger across Flutter (Android, macOS, iOS, Web) and Cloudflare Workers / Durable Objects / Turso (libSQL). New messages use conversation-key encryption (XChaCha20-Poly1305) with per-device key envelopes.
 
 ## Verified project state
 
-Last verified locally:
+Last recorded validation baseline (beta.4):
 
 - `flutter analyze --no-pub` — no issues (as of beta.4).
 - `bun run type-check` — clean (`tsc --noEmit`).
-- `bun run build:android` — builds `dist/release-apks/Flexiyo-1.0.5-beta.4-*-RELEASE.apk`.
+- `bun run build:android` — built the beta.4 split release APKs.
 - `worker/npm test` — 11 files, 70 tests passed.
 - `worker/npm run type-check` — passed.
 
-Remote deployment uses Turso migrations (`bun run db:migrate:remote` via `scripts/migrate-turso.js`), `bun run worker:deploy`, and `bun run build:web && bun run pages:deploy`.
+The v1.0.5 split Android APKs are generated in `dist/release-apks/`.
+Remote deployment uses Turso migrations (`bun run db:migrate:remote` via
+`scripts/migrate-turso.js`), `bun run worker:deploy`, and
+`bun run build:web && bun run pages:deploy`.
 
-## Implemented areas (`v1.0.5-beta.2` – `v1.0.5-beta.4`)
+## Implemented areas in v1.0.5
 
 - **Multi-Profile, Privacy & Requests System (`0021`–`0028`):** `user_profiles` (`profile_number`, `profile_type`, `is_private`, `username`, `bio_work`, `based_in`, JSON `pronouns` & `bio_links`), `followers` with atomic counter triggers, and `pending_requests` (`follow` / `message` requests with `is_approved`, `is_declined`, and push notifications). `user_blocks` is scoped by `user_id`, notification preferences (`push_recieve`, `push_show_content`) live on `push_tokens`, and `messages` / `chats` / `message_reactions` were cleaned up (dropping `message_effects`, `local_deletions`, `chats.request_status`, and redundant `messages` columns). Migration `0027` adds `device_profile_mounts`, account fields (`account_name`, `dob`, `recovery_email`, `primary_email_verified` dropped via `0028`), and `user_limits` scope columns. Migration `0028` drops `primary_email_verified` from `users` and adds `user_sessions.last_seen_at`.
 - **Theme Modularization, `AppPopup` & Follow Requests UI:** Modularized `lib/core/theme/` (`flexiyo_tokens.dart`, `flexiyo_theme.dart`), standardized `AppPopup` / `showAppPopup` dialogs, added `FollowRequestsScreen` (`Today` / `Yesterday` / `Earlier` with `Accept` / `Decline`), Settings `Profile` section (`Profile type` & `Private Account`), inbox top-right avatar `FlexiyoContextMenu`, and `>= 320px` sidebar with subtle grey divider (`docs/DESIGN_CONVENTIONS.md` & `docs/UI_PATTERNS.md`).
@@ -28,6 +31,7 @@ Remote deployment uses Turso migrations (`bun run db:migrate:remote` via `script
 - **Unified Limits & Sessions (`0018`–`0020`):** Consolidated `user_limits` (`media_up`, `media_down`, `ai_neurons`, `rate_limit`) and `user_sessions` tables, R2-backed AI-moderated `sticker_cutouts`, `FLAG_SECURE` media viewer with explicit view-ping, and 3-state email verification.
 - **Carried forward from `v1.0.5-beta.1` / `v1.0.4`:** KLIPY Stickers & GIFs, on-device `edge_sam_3x` cutout studio, 60fps message effects, responsive split-pane layout, conversation-key encryption (v2), and pre-login QR/manual pairing.
 - **Profile media disk cache & versioning:** `flutter_cache_manager` 7-day/500 objects cache for avatars/banners; per-profile media versioning to support deactivate/reactivate flows.
+- **Stable-release profile, account & navigation polish:** Added the four-item bottom navigation, Search, Notifications, Settings and Flexiyo Accounts screens; expanded profile discovery and follow-list pagination; added avatar/banner removal and improved profile, chat-drawer, and media-picker behavior.
 
 ## Deferred to future releases
 

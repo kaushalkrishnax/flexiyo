@@ -110,7 +110,11 @@ bun run test
 bun run test:watch
 ```
 
-The Vitest config lives in `worker/vitest.config.mts` with `@cloudflare/vitest-plugin` for D1 test bindings. Test-only D1 schema is in `worker/migrations/`. Fixed test secrets are in the config.
+The Vitest config lives in `worker/vitest.config.mts` and uses
+`@cloudflare/vitest-plugin` with a local D1 binding for integration tests.
+Production uses Turso/libSQL; the D1 test database is not production data.
+Test migrations are read from `worker/migrations/`, and fixed test secrets are
+defined in the config.
 
 ### TypeScript type check
 
@@ -144,11 +148,10 @@ bun run loadtest --reuse # repeat without creating new accounts
 bun run loadtest --help  # all options
 ```
 
-The report prints per-user-day traffic, the modeled Durable Object and D1 costs,
-and the daily user count at which each cap is reached. See
-`scripts/loadtest/README.md` for the scenario definition, what is measured vs.
-modeled, and the caveats (local D1 storage granularity, unenforced CPU limits,
-excluded push traffic).
+The report prints per-user-day traffic and modeled Durable Object costs.
+Its database row and storage projections still model the pre-migration D1
+backend and must not be used to estimate production Turso usage. See
+`scripts/loadtest/README.md` for the scenario definition and other caveats.
 
 ---
 
@@ -216,11 +219,11 @@ applies them to the Turso database configured by `TURSO_DB_URL` and `TURSO_DB_TO
 in `worker/wrangler.toml` or environment variables. Migrations are tracked in the
 `_turso_migrations` table; only unapplied migrations run.
 
-### Inspect Turso database
+### Inspect the Turso database
 
-```bash
-bunx wrangler d1 execute <database-name> --remote --command "SELECT * FROM users LIMIT 10"
-```
+Use the Turso CLI or the Turso dashboard to inspect the production database.
+Wrangler database commands target Cloudflare D1, not the production Turso
+database.
 
 ### Create a new migration
 

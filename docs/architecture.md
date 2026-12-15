@@ -87,7 +87,7 @@ Sender device                   Worker (ChatRoom DO)          Recipient device
     │                             │    ciphertext to authorized │
     │                             │    v2 devices               │
     │◄──────── 6. ack {ok,id}     │─────────────────────────────►│
-    │    (only after D1 persist) │    {type: new_message,       │
+    │  (only after Turso persist) │    {type: new_message,       │
     │                             │     ciphertext, nonce, ...}  │
     │                             │                              │
     │ 7. Mark optimistic message │              8. Receive event│

@@ -7,6 +7,7 @@ import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/services/cutout/cutout_model_manager.dart';
 import 'package:flexiyo/services/cutout/edge_sam_service.dart';
 import 'package:flexiyo/widgets/app_popup.dart';
+import 'package:flexiyo/widgets/common/flexiyo_top_bar.dart';
 import 'package:flexiyo/widgets/confirm_popup.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -23,61 +24,41 @@ class SettingsScreen extends ConsumerWidget {
     final isAuthenticated = authState.isAuthenticated;
     final user = authState.user;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Settings'),
-        leading: IconButton(
-          icon: const HugeIcon(icon: HugeIcons.strokeRoundedArrowLeft01),
-          onPressed: () {
-            if (context.canPop()) {
-              context.pop();
-            } else {
-              context.go(isAuthenticated ? '/chats' : '/login');
-            }
-          },
-          tooltip: 'Back',
-        ),
+    return PopScope(
+      canPop: context.canPop(),
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) {
+          context.go(isAuthenticated ? '/chats' : '/login');
+        }
+      },
+      child: Scaffold(
+      appBar: FlexiyoAppBar(
+        title: 'Settings',
+        fallbackRoute: isAuthenticated ? '/chats' : '/login',
       ),
       body: SafeArea(
         child: ListView(
           children: [
             if (isAuthenticated && user != null) ...[
-              ListTile(
-                leading: const HugeIcon(icon: HugeIcons.strokeRoundedUserCircle),
-                title: const Text('Account'),
-                subtitle: Text(
-                  () {
-                    final handle =
-                        ref.watch(authProvider).activeProfile?.username ?? 'User';
-                    return user.emailVerified
-                        ? (user.email != null ? '$handle • ${user.email}' : handle)
-                        : '$handle • Tap to verify email';
-                  }(),
+              Material(
+                color: Theme.of(context).scaffoldBackgroundColor,
+                child: ListTile(
+                  leading: const HugeIcon(icon: HugeIcons.strokeRoundedUserAccount),
+                  title: const Text(
+                    'Flexiyo Accounts',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: const Text('Account details, security, and profiles'),
+                  trailing: Icon(
+                    Icons.chevron_right_rounded,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                  onTap: () => context.push('/settings/accounts'),
                 ),
-                onTap: () => context.push('/settings/verify-email'),
-                trailing: user.emailVerified
-                    ? null
-                    : Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: Theme.of(context)
-                              .colorScheme
-                              .surfaceContainerHigh,
-                          borderRadius: BorderRadius.circular(12),
-                          border: Border.all(
-                            color: Theme.of(context).colorScheme.outlineVariant,
-                          ),
-                        ),
-                        child: Text(
-                          'User not verified',
-                          style:
-                              Theme.of(context).textTheme.labelSmall?.copyWith(
-                                    color: Theme.of(context).colorScheme.error,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                        ),
-                      ),
+              ),
+              Divider(
+                height: 1,
+                color: Theme.of(context).colorScheme.outlineVariant.withValues(alpha: 0.4),
               ),
               const ListTile(
                 leading: HugeIcon(icon: HugeIcons.strokeRoundedLock),
@@ -323,6 +304,7 @@ class SettingsScreen extends ConsumerWidget {
           ],
         ),
       ),
+      ),
     );
   }
 
@@ -375,7 +357,7 @@ class SettingsScreen extends ConsumerWidget {
     );
   }
 
-  /// Confirmation prompt shown before signing out.
+  // Confirmation prompt shown before signing out.
   Future<bool> _showLogoutDialog(BuildContext context) {
     return ConfirmPopup.show(
       context,

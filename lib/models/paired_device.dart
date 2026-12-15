@@ -1,8 +1,6 @@
 import 'package:flutter/foundation.dart';
 
-/// An installation registered to the signed-in account.
-///
-/// Timestamps are Unix seconds, matching the Worker response.
+// An installation registered to the signed in account. Timestamps are Unix seconds, matching the Worker response.
 @immutable
 class PairedDevice {
   const PairedDevice({

@@ -1,4 +1,4 @@
-/// Application-wide constants for Flexiyo.
+// Application wide constants for Flexiyo.
 class AppConstants {
   AppConstants._();
 
@@ -10,7 +10,7 @@ class AppConstants {
     defaultValue: 'https://flexiyo.pages.dev',
   );
 
-  /// Override via --dart-define=API_BASE_URL=http://localhost:8787 for local dev.
+  // Override via dart define is API_BASE_URL is http://localhost:8787 for local dev.
   static const String apiBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
     defaultValue: productionApiUrl,
@@ -22,7 +22,7 @@ class AppConstants {
 
   static const int maxMessageLength = 4000;
 
-  /// Disappearing timer options in seconds. -1 means immediately after read.
+  // Disappearing timer options in seconds. 1 means immediately after read.
   static const List<int> disappearingTimerOptions = [
     0,
     3600,
@@ -33,7 +33,7 @@ class AppConstants {
 
   static const int defaultDeviceId = 1;
 
-  /// SQLite DB name.
+  // SQLite DB name.
   static const String dbName = 'flexiyo.db';
   static const int dbVersion = 1;
 }

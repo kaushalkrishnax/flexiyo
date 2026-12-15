@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:typed_data';
+import 'dart:ui';
 
 import 'package:dio/dio.dart';
 import 'package:flexiyo/services/music/itunes_music_service.dart';
 import 'package:flexiyo/widgets/chat/skeleton.dart';
 import 'package:flexiyo/widgets/media/compact_search_bar.dart';
 import 'package:flutter/material.dart';
+import 'package:hugeicons/hugeicons.dart';
 import 'package:image/image.dart' as img;
 
 class MusicBrowserView extends StatefulWidget {
@@ -186,7 +188,6 @@ class _MusicBrowserViewState extends State<MusicBrowserView> {
 
     return Column(
       children: [
-        // Top header: < Back + centered "Music" without overlap
         SizedBox(
           height: 44,
           child: Row(
@@ -266,71 +267,88 @@ class _MusicBrowserViewState extends State<MusicBrowserView> {
           const SizedBox(height: 8),
         ],
         Expanded(
-          child: _loading
-              ? const _MusicSkeletonList()
-              : _error != null
-                  ? Center(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 20),
-                        child: Text(
-                          _error!,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(color: cs.error, fontSize: 13),
-                        ),
-                      ),
-                    )
-                  : _tracks.isEmpty
+          child: Stack(
+            children: [
+              _loading
+                  ? const _MusicSkeletonList()
+                  : _error != null
                       ? Center(
-                          child: Text(
-                            _selectedCategory == 'Recents' && !isTyping
-                                ? 'No recent songs yet'
-                                : 'No songs found',
-                            style: TextStyle(color: cs.onSurfaceVariant),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 20),
+                            child: Text(
+                              _error!,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: cs.error, fontSize: 13),
+                            ),
                           ),
                         )
-                      : ValueListenableBuilder<MusicPlaybackState>(
-                          valueListenable: _playback.state,
-                          builder: (context, pb, _) {
-                            return ListView.builder(
-                              padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
-                              itemCount: _tracks.length,
-                              itemBuilder: (context, index) {
-                                final track = _tracks[index];
-                                final isSelected =
-                                    _selectedTrack?.trackId == track.trackId;
-                                final isCurrent = pb.trackId == track.trackId;
-                                final isActive = isCurrent && pb.isActive;
-                                return _TrackRow(
-                                  track: track,
-                                  isSelected: isSelected,
-                                  isCurrent: isCurrent,
-                                  isPlaying: isActive,
-                                  onTap: () => _onTrackTap(track),
+                      : _tracks.isEmpty
+                          ? Center(
+                              child: Text(
+                                _selectedCategory == 'Recents' && !isTyping
+                                    ? 'No recent songs yet'
+                                    : 'No songs found',
+                                style: TextStyle(color: cs.onSurfaceVariant),
+                              ),
+                            )
+                          : ValueListenableBuilder<MusicPlaybackState>(
+                              valueListenable: _playback.state,
+                              builder: (context, pb, _) {
+                                return ListView.builder(
+                                  padding: EdgeInsets.fromLTRB(
+                                    14,
+                                    0,
+                                    14,
+                                    _selectedTrack != null ? 86 : 12,
+                                  ),
+                                  itemCount: _tracks.length,
+                                  itemBuilder: (context, index) {
+                                    final track = _tracks[index];
+                                    final isSelected =
+                                        _selectedTrack?.trackId == track.trackId;
+                                    final isCurrent = pb.trackId == track.trackId;
+                                    final isActive = isCurrent && pb.isActive;
+                                    return _TrackRow(
+                                      track: track,
+                                      isSelected: isSelected,
+                                      isCurrent: isCurrent,
+                                      isPlaying: isActive,
+                                      onTap: () => _onTrackTap(track),
+                                    );
+                                  },
                                 );
                               },
-                            );
-                          },
-                        ),
-        ),
-        if (_selectedTrack != null)
-          ValueListenableBuilder<MusicPlaybackState>(
-            valueListenable: _playback.state,
-            builder: (context, pb, _) {
-              final track = _selectedTrack!;
-              final isActive = pb.trackId == track.trackId && pb.isActive;
-              return _MiniPlayerBar(
-                track: track,
-                tint: _miniPlayerTint,
-                isPlaying: isActive,
-                onTogglePlay: () => _playback.togglePlay(track),
-                onSend: () {
-                  _playback.stop();
-                  unawaited(_service.recordRecent(track));
-                  widget.onSend(track);
-                },
-              );
-            },
+                            ),
+              if (_selectedTrack != null)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: ValueListenableBuilder<MusicPlaybackState>(
+                    valueListenable: _playback.state,
+                    builder: (context, pb, _) {
+                      final track = _selectedTrack!;
+                      final isActive = pb.trackId == track.trackId && pb.isActive;
+                      return _MiniPlayerBar(
+                        track: track,
+                        tint: _miniPlayerTint,
+                        isPlaying: isActive,
+                        onTogglePlay: () => _playback.togglePlay(track),
+                        onSend: () {
+                          _playback.stop();
+                          _searchFocus.unfocus();
+                          FocusScope.of(context).unfocus();
+                          setState(() => _selectedTrack = null);
+                          unawaited(_service.recordRecent(track));
+                          widget.onSend(track);
+                        },
+                      );
+                    },
+                  ),
+                ),
+            ],
           ),
+        ),
       ],
     );
   }
@@ -401,15 +419,16 @@ class _TrackRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     const activeBlue = Color(0xFF38BDF8);
-    const highlightAccent = Color(0xFFE1306C);
+    final selectedBg = isDark
+        ? Colors.white.withValues(alpha: 0.12)
+        : Colors.black.withValues(alpha: 0.08);
 
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 1.5),
       decoration: BoxDecoration(
-        color: isSelected
-            ? highlightAccent.withValues(alpha: 0.14)
-            : Colors.transparent,
+        color: isSelected ? selectedBg : Colors.transparent,
         borderRadius: BorderRadius.circular(10),
       ),
       child: InkWell(
@@ -478,7 +497,6 @@ class _TrackRow extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
-            // Bookmark / Save icon rendered in disabled muted state
             Opacity(
               opacity: 0.42,
               child: Padding(
@@ -610,98 +628,146 @@ class _MiniPlayerBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 260),
-      margin: const EdgeInsets.fromLTRB(10, 4, 10, 8),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final glassColor = isDark
+        ? const Color(0xFF1C1C1E).withValues(alpha: 0.54)
+        : const Color(0xFFF7F7FA).withValues(alpha: 0.62);
+    final borderColor = isDark
+        ? Colors.white.withValues(alpha: 0.14)
+        : Colors.white.withValues(alpha: 0.85);
+    final outerStroke = isDark
+        ? Colors.black.withValues(alpha: 0.35)
+        : Colors.black.withValues(alpha: 0.06);
+    final titleColor = isDark ? Colors.white : Colors.black;
+    final subtitleColor = isDark
+        ? Colors.white.withValues(alpha: 0.65)
+        : Colors.black.withValues(alpha: 0.60);
+
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 4, 12, 10),
       decoration: BoxDecoration(
-        color: tint,
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: Row(
-        children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: Image.network(
-              track.coverUrl,
-              width: 40,
-              height: 40,
-              fit: BoxFit.cover,
-              errorBuilder: (_, __, ___) => Container(
-                width: 40,
-                height: 40,
-                color: Colors.black26,
-                child: const Icon(Icons.music_note_rounded, color: Colors.white),
-              ),
-            ),
+        borderRadius: BorderRadius.circular(28),
+        border: Border.all(color: outerStroke, width: 0.5),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: isDark ? 0.42 : 0.10),
+            blurRadius: 20,
+            offset: const Offset(0, 6),
           ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(28),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
+          child: Container(
+            padding: const EdgeInsets.all(6),
+            decoration: BoxDecoration(
+              color: glassColor,
+              borderRadius: BorderRadius.circular(28),
+              border: Border.all(color: borderColor, width: 1),
+            ),
+            child: Row(
               children: [
-                Row(
-                  children: [
-                    Flexible(
-                      child: Text(
-                        track.title,
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(20),
+                  child: Image.network(
+                    track.coverUrl,
+                    width: 40,
+                    height: 40,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => Container(
+                      width: 40,
+                      height: 40,
+                      color: isDark ? Colors.white12 : Colors.black12,
+                      child: Icon(Icons.music_note_rounded, color: titleColor),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              track.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                color: titleColor,
+                              ),
+                            ),
+                          ),
+                          if (track.isExplicit) ...[
+                            const SizedBox(width: 5),
+                            const _ExplicitBadge(),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 1),
+                      Text(
+                        track.artist,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w700,
-                          color: Colors.white,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: subtitleColor,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Tooltip(
+                  message: isPlaying ? 'Pause' : 'Play',
+                  child: InkResponse(
+                    onTap: onTogglePlay,
+                    radius: 22,
+                    child: Padding(
+                      padding: const EdgeInsets.all(4),
+                      child: Icon(
+                        isPlaying
+                            ? Icons.pause_rounded
+                            : Icons.play_arrow_rounded,
+                        color: titleColor,
+                        size: 32,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Tooltip(
+                  message: 'Send track',
+                  child: InkWell(
+                    onTap: onSend,
+                    customBorder: const CircleBorder(),
+                    child: Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        color: titleColor,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Center(
+                        child: HugeIcon(
+                          icon: HugeIcons.strokeRoundedArrowRight02,
+                          color: isDark ? Colors.black : Colors.white,
+                          size: 20,
                         ),
                       ),
                     ),
-                    if (track.isExplicit) ...[
-                      const SizedBox(width: 5),
-                      const _ExplicitBadge(),
-                    ],
-                  ],
-                ),
-                const SizedBox(height: 1),
-                Text(
-                  track.artist,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: Colors.white.withValues(alpha: 0.78),
                   ),
                 ),
               ],
             ),
           ),
-          IconButton(
-            onPressed: onTogglePlay,
-            icon: Icon(
-              isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-              color: Colors.white,
-              size: 28,
-            ),
-            tooltip: isPlaying ? 'Pause' : 'Play',
-          ),
-          const SizedBox(width: 4),
-          InkWell(
-            onTap: onSend,
-            customBorder: const CircleBorder(),
-            child: Container(
-              width: 34,
-              height: 34,
-              decoration: const BoxDecoration(
-                color: Colors.white,
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                Icons.arrow_forward_rounded,
-                color: Colors.black,
-                size: 20,
-              ),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }

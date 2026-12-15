@@ -68,14 +68,16 @@ class _VinylMusicCardState extends State<VinylMusicCard>
 
         return GestureDetector(
           onTap: widget.onTapOverride ??
-              () => _playback.togglePlay(widget.track),
+              () => _playback.togglePlay(
+                    widget.track,
+                    showSystemNotification: true,
+                  ),
           child: SizedBox(
             width: coverSize + 56,
             height: coverSize,
             child: Stack(
               alignment: Alignment.centerLeft,
               children: [
-                // Vinyl record peeking out to the right
                 Positioned(
                   left: coverSize - (discSize * 0.62),
                   child: RotationTransition(
@@ -130,7 +132,6 @@ class _VinylMusicCardState extends State<VinylMusicCard>
                   ),
                 ),
 
-                // Square 190x190 album cover card
                 Container(
                   width: coverSize,
                   height: coverSize,
@@ -169,7 +170,6 @@ class _VinylMusicCardState extends State<VinylMusicCard>
                         ),
                       ),
 
-                      // Subtle bottom dark gradient overlay
                       Positioned(
                         left: 0,
                         right: 0,
@@ -189,7 +189,6 @@ class _VinylMusicCardState extends State<VinylMusicCard>
                         ),
                       ),
 
-                      // Top-left white Play/Pause icon (2 states only)
                       Positioned(
                         top: 10,
                         left: 10,
@@ -208,7 +207,6 @@ class _VinylMusicCardState extends State<VinylMusicCard>
                         ),
                       ),
 
-                      // Top-right subtle Apple Music link badge
                       if (widget.track.storeUrl.isNotEmpty)
                         Positioned(
                           top: 10,
@@ -248,7 +246,6 @@ class _VinylMusicCardState extends State<VinylMusicCard>
                           ),
                         ),
 
-                      // Bottom title + artist
                       Positioned(
                         left: 12,
                         right: 12,
@@ -324,7 +321,6 @@ class _VinylDiscPainter extends CustomPainter {
       canvas.drawCircle(center, r, groovePaint);
     }
 
-    // Diagonal specular sheen band across the dark vinyl surface
     canvas.save();
     canvas.clipPath(Path()..addOval(Rect.fromCircle(center: center, radius: radius)));
     canvas.drawCircle(

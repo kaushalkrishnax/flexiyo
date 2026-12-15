@@ -81,10 +81,7 @@ function makeChunk(type: string, data: Uint8Array): Uint8Array {
   return out;
 }
 
-/**
- * Resizes a PNG preserving aspect ratio so max(width, height) <= maxDim.
- * Returns original bytes untouched if already within bounds.
- */
+// * Resizes a PNG preserving aspect ratio so max(width, height) < is maxDim. Returns original bytes untouched if already within bounds.
 export async function resizePngIfNeeded(bytes: Uint8Array, maxDim = 512): Promise<Uint8Array> {
   const { width, height, bitDepth, colorType } = readPngDimensions(bytes);
   if (width <= 0 || height <= 0) throw new Error('Invalid PNG dimensions');

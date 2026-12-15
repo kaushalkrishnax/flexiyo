@@ -31,10 +31,10 @@ interface ModerationResult {
   neurons: number;
 }
 
-function jsonResponse(body: unknown, status = 200): Response {
+function jsonResponse(body: unknown, status = 200, extraHeaders?: Record<string, string>): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...extraHeaders },
   });
 }
 
@@ -197,11 +197,15 @@ stickersRouter.post('/stickers/cutouts', authMiddleware, async (request: IReques
   const userId = authed.user.sub;
   const db = getSqlDb(env, request);
 
-  if (!(await isEmailVerified(db, userId))) {
+  const day = utcDayString();
+  const [verified, usedBefore] = await Promise.all([
+    isEmailVerified(db, userId),
+    getLimitUsed(db, 'ai_neurons', userId, day),
+  ]);
+  if (!verified) {
     return emailVerificationRequiredResponse('sticker cutouts');
   }
 
-  // Step 1: Validate & aspect-preserving resize to <= 512 px before spending AI neurons
   const rawBytes = await extractUploadedPng(request);
   if (!rawBytes || !isPng(rawBytes)) {
     return jsonResponse({ error: 'Valid PNG file (<= 5 MB) is required' }, 400);
@@ -221,10 +225,7 @@ stickersRouter.post('/stickers/cutouts', authMiddleware, async (request: IReques
     return jsonResponse({ error: 'Workers AI binding is not configured' }, 503);
   }
 
-  // Step 2: Enforce per-user daily Workers AI neuron quota (default 50 neurons/day)
-  const day = utcDayString();
   const neuronCap = dailyNeuronLimit(env);
-  const usedBefore = await getLimitUsed(db, 'ai_neurons', userId, day);
   if (usedBefore >= neuronCap) {
     return jsonResponse(
       { error: `Daily AI limit reached (${neuronCap} neurons/day). Come back tomorrow!` },
@@ -232,7 +233,7 @@ stickersRouter.post('/stickers/cutouts', authMiddleware, async (request: IReques
     );
   }
 
-  // Step 3: Single-pass safety & <=30-word title generation via Workers AI
+  // Step 3: Single pass safety & < is 30 word title generation via Workers AI
   let moderation: ModerationResult;
   try {
     moderation = await runSinglePassModeration(env.AI, resizedPng);
@@ -259,24 +260,24 @@ stickersRouter.post('/stickers/cutouts', authMiddleware, async (request: IReques
     );
   }
 
-  // Step 4: Store resized PNG in R2 and persist metadata in Turso
   const id = generateId();
   const r2Key = `stickers/${userId}/${id}.png`;
-  await env.MEDIA.put(r2Key, resizedPng, {
-    httpMetadata: { contentType: 'image/png' },
-  });
-
   const url = new URL(request.url);
   const cutoutUrl = `${url.origin}/api/stickers/cutouts/${id}`;
   const createdAt = Math.floor(Date.now() / 1000);
 
-  await db
-    .prepare(
-      `INSERT INTO sticker_cutouts (id, creator_id, title, cutout_url, created_at)
-       VALUES (?, ?, ?, ?, ?)`,
-    )
-    .bind(id, userId, moderation.title, cutoutUrl, createdAt)
-    .run();
+  await Promise.all([
+    env.MEDIA.put(r2Key, resizedPng, {
+      httpMetadata: { contentType: 'image/png' },
+    }),
+    db
+      .prepare(
+        `INSERT INTO sticker_cutouts (id, creator_id, title, cutout_url, created_at)
+         VALUES (?, ?, ?, ?, ?)`,
+      )
+      .bind(id, userId, moderation.title, cutoutUrl, createdAt)
+      .run(),
+  ]);
 
   return jsonResponse(
     {
@@ -332,7 +333,11 @@ stickersRouter.get('/stickers/cutouts', authMiddleware, async (request: IRequest
     const ordered = ids
       .map((id) => byId.get(id))
       .filter((r): r is NonNullable<typeof r> => r != null);
-    return jsonResponse({ cutouts: ordered });
+    return jsonResponse(
+      { cutouts: ordered },
+      200,
+      { 'Cache-Control': 'public, max-age=30, stale-while-revalidate=60' },
+    );
   }
 
   const { results } = await db
@@ -349,9 +354,28 @@ stickersRouter.get('/stickers/cutouts', authMiddleware, async (request: IRequest
   return jsonResponse({ cutouts: results ?? [] });
 });
 
-stickersRouter.get('/stickers/cutouts/:id', async (request: IRequest, env: Env) => {
+stickersRouter.get('/stickers/cutouts/:id', async (request: IRequest, env: Env, ctx: ExecutionContext) => {
   const id = request.params?.id;
   if (!id) return jsonResponse({ error: 'Missing sticker id' }, 400);
+
+  const cache = (caches as unknown as { default: Cache }).default;
+  const cacheKey = new Request(request.url, { method: 'GET' });
+  const ifNoneMatch = request.headers.get('If-None-Match');
+  const cached = await cache.match(cacheKey);
+  if (cached) {
+    const cachedEtag = cached.headers.get('ETag');
+    if (ifNoneMatch && cachedEtag && ifNoneMatch === cachedEtag) {
+      return new Response(null, {
+        status: 304,
+        headers: {
+          ETag: cachedEtag,
+          'Cache-Control': 'public, max-age=31536000, immutable',
+        },
+      });
+    }
+    return cached;
+  }
+
   const db = getSqlDb(env, request);
   const row = await db
     .prepare('SELECT creator_id FROM sticker_cutouts WHERE id = ?')
@@ -359,14 +383,33 @@ stickersRouter.get('/stickers/cutouts/:id', async (request: IRequest, env: Env) 
     .first<{ creator_id: string }>();
   if (!row) return jsonResponse({ error: 'Sticker not found' }, 404);
 
-  const obj = await env.MEDIA.get(`stickers/${row.creator_id}/${id}.png`);
+  const obj = await env.MEDIA.get(
+    `stickers/${row.creator_id}/${id}.png`,
+    ifNoneMatch ? { onlyIf: { etagDoesNotMatch: ifNoneMatch } } : undefined,
+  );
   if (!obj) return jsonResponse({ error: 'Sticker asset missing' }, 404);
 
-  return new Response(obj.body, {
+  const etag = obj.httpEtag;
+  const cacheControl = 'public, max-age=31536000, immutable';
+  if (!('body' in obj) || !obj.body) {
+    return new Response(null, {
+      status: 304,
+      headers: {
+        ETag: etag,
+        'Cache-Control': cacheControl,
+      },
+    });
+  }
+
+  const response = new Response(obj.body, {
     status: 200,
     headers: {
-      'Content-Type': 'image/png',
-      'Cache-Control': 'public, max-age=31536000, immutable',
+      'Content-Type': obj.httpMetadata?.contentType ?? 'image/png',
+      'Content-Length': String(obj.size),
+      ETag: etag,
+      'Cache-Control': cacheControl,
     },
   });
+  ctx.waitUntil(cache.put(cacheKey, response.clone()));
+  return response;
 });

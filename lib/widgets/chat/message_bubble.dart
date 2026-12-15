@@ -1,5 +1,7 @@
 import 'dart:math' as math;
+import 'dart:ui';
 
+import 'package:flexiyo/core/constants.dart';
 import 'package:flexiyo/core/seen_status.dart';
 import 'package:flexiyo/models/message.dart';
 import 'package:flexiyo/services/cutout/local_sticker_store.dart';
@@ -10,14 +12,13 @@ import 'package:flexiyo/widgets/chat/avatar.dart';
 import 'package:flexiyo/widgets/chat/link_preview_card.dart';
 import 'package:flexiyo/widgets/chat/message_effects.dart';
 import 'package:flexiyo/widgets/chat/skeleton.dart';
-import 'package:flexiyo/widgets/media/cached_network_image.dart';
 import 'package:flexiyo/widgets/media/media_image_bubble.dart';
 import 'package:flexiyo/widgets/media/media_voice_bubble.dart';
 import 'package:flexiyo/widgets/media/vinyl_music_card.dart';
 import 'package:flutter/material.dart';
 import 'package:hugeicons/hugeicons.dart';
 
-/// Distance (logical px) a bubble slides when fully swiped for a reply.
+// Distance (logical px) a bubble slides when fully swiped for a reply.
 const double kMessageSwipeMaxOffset = 96;
 
 class MessageBubble extends StatelessWidget {
@@ -27,6 +28,9 @@ class MessageBubble extends StatelessWidget {
     required this.isMine,
     required this.isFirst,
     required this.isLast,
+    this.isLatestMessage = false,
+    this.topPad,
+    this.bottomPad,
     required this.showAvatar,
     required this.otherUsername,
     this.onLongPress,
@@ -42,59 +46,55 @@ class MessageBubble extends StatelessWidget {
     this.timesReveal,
   });
 
-  /// The message to display.
+  // The message to display.
   final Message message;
 
-  /// Optional callback when reaction pill is tapped.
+  // Optional callback when reaction pill is tapped.
   final VoidCallback? onReactionTap;
 
-  /// Optional callback when the incoming user avatar is tapped.
+  // Optional callback when the incoming user avatar is tapped.
   final VoidCallback? onAvatarTap;
 
-  /// Whether this message was sent by the current user.
+  // Whether this message was sent by the current user.
   final bool isMine;
 
-  /// First message in a consecutive group from the same sender.
+  // First message in a consecutive group from the same sender.
   final bool isFirst;
-
-  /// Last message in a consecutive group from the same sender.
   final bool isLast;
-
-  /// Show the sender's avatar (incoming only, on the last message in a group).
+  final bool isLatestMessage;
+  final double? topPad;
+  final double? bottomPad;
   final bool showAvatar;
 
-  /// Username of the other participant (used for avatar + reply labels).
+  // Username of the other participant (used for avatar + reply labels).
   final String otherUsername;
 
   final VoidCallback? onLongPress;
   final ValueChanged<LongPressStartDetails>? onLongPressStart;
   final VoidCallback? onTap;
 
-  /// Whether this bubble is currently selected (multi-select mode).
+  // Whether this bubble is currently selected (multi select mode).
   final bool isSelected;
 
-  /// If non-null, a quote of the replied-to message is shown above the content.
+  // If non null, a quote of the replied to message is shown above the content.
   final Message? replyToMessage;
 
   final VoidCallback? onReplyTap;
 
-  /// Drives the per-message reply swipe: the bubble (not the avatar) slides
-  /// with it. Null disables the offset entirely.
+  // Drives the per message reply swipe: the bubble (not the avatar) slides with it. Null disables the offset entirely.
   final Animation<double>? swipeAnimation;
 
-  /// Whether this bubble is the one currently under the reply swipe.
+  // Whether this bubble is the one currently under the reply swipe.
   final bool swiping;
 
-  /// Drives the chat-wide timestamp peek: message rows slide left and their
-  /// timestamps appear in a shared right-aligned lane. Null disables it.
+  // Drives the chat wide timestamp peek: message rows slide left and their timestamps appear in a shared right aligned lane. Null disables it.
   final Animation<double>? timesReveal;
 
   BorderRadius _bubbleRadius() {
     const r = Radius.circular(24);
     const tail = Radius.circular(8);
 
-    // Fiyonv chat styling: a lone message is a full pill; inside a run of
-    // consecutive sends only the shared edges get the small tail radius.
+    // Lone message uses full pill radius; grouped messages use smaller inner tail radius.
     if (isFirst && isLast) {
       return BorderRadius.circular(24);
     }
@@ -116,10 +116,9 @@ class MessageBubble extends StatelessWidget {
     }
   }
 
-  /// Caption above the quoted bubble, e.g. "You replied to aadha".
+  // Caption above the quoted bubble, e.g. "You replied to aadha".
   String _replyLabel(Message replied) {
-    // Was the replied-to message sent by the current user? If the quoted
-    // message shares this bubble's sender it comes from the same party.
+    // Quoted message shares sender identity when sent by the same party.
     final quotedIsMine =
         replied.senderId == message.senderId ? isMine : !isMine;
 
@@ -133,8 +132,7 @@ class MessageBubble extends StatelessWidget {
         : '$otherUsername replied to themselves';
   }
 
-  /// Faded copy of the quoted message, sized like a regular bubble so the
-  /// reply visibly answers the real thing.
+  // Faded copy of the quoted message, sized like a regular bubble so the reply visibly answers the real thing.
   Widget _replyParentBubble(
     BuildContext context,
     Message replied, {
@@ -153,22 +151,25 @@ class MessageBubble extends StatelessWidget {
       quoteIcon = null;
     }
 
-    final quoteBg = isMine
+    final quotedIsMine =
+        replied.senderId == message.senderId ? isMine : !isMine;
+
+    final quoteBg = quotedIsMine
         ? const Color(0xFF1572DB).withValues(alpha: 0.38)
         : (isDark
-            ? Colors.white.withValues(alpha: 0.06)
+            ? Colors.white.withValues(alpha: 0.08)
             : const Color(0xFFEDEEF1));
-    final quoteTextColor = isMine
-        ? Colors.white.withValues(alpha: 0.82)
+    final quoteTextColor = quotedIsMine
+        ? Colors.white.withValues(alpha: 0.85)
         : (isDark ? Colors.white : const Color(0xFF000B13))
-            .withValues(alpha: 0.62);
+            .withValues(alpha: 0.65);
 
     return Container(
       constraints: BoxConstraints(maxWidth: maxWidth),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
         color: quoteBg,
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(20),
       ),
       child: quoteIcon != null
           ? Row(
@@ -201,14 +202,23 @@ class MessageBubble extends StatelessWidget {
     );
   }
 
-  /// Vertical pipe hugging the quoted bubble on the side the reply came from:
-  /// right for my replies, left for the other person's.
-  Widget _replyPipe(bool isDark) {
+  // Vertical pipe hugging the quoted bubble on the side the reply came from: right for my replies, left for the other person's.
+  String _resolveMediaUrl(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.startsWith('/')) {
+      return '${AppConstants.apiBaseUrl}$trimmed';
+    }
+    return trimmed;
+  }
+
+  Widget _replyPipe(bool isDark, {required bool quotedIsMine}) {
     return Container(
       key: const ValueKey('replyPipe'),
       width: 3,
       decoration: BoxDecoration(
-        color: isDark ? Colors.white30 : Colors.black26,
+        color: quotedIsMine
+            ? const Color(0xFF1572DB).withValues(alpha: 0.68)
+            : (isDark ? Colors.white30 : Colors.black26),
         borderRadius: BorderRadius.circular(2),
       ),
     );
@@ -220,8 +230,8 @@ class MessageBubble extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final screenWidth = MediaQuery.sizeOf(context).width;
 
-    final topPad = isFirst ? 5.0 : 2.0;
-    final bottomPad = isLast ? 5.0 : 2.0;
+    final effectiveTopPad = topPad ?? (isFirst ? 5.5 : 1.0);
+    final effectiveBottomPad = bottomPad ?? (isLast ? 5.5 : 1.0);
 
     final isMediaMessage = message.isMedia;
     final gifRef = message.gifRef;
@@ -262,8 +272,7 @@ class MessageBubble extends StatelessWidget {
         ? Colors.white
         : (isDark ? Colors.white : const Color(0xFF000B13));
 
-    // Per-message times and delivery ticks are intentionally not shown in the
-    // bubble; times surface via the slide-to-reveal gesture instead.
+    // Per message times and delivery ticks are intentionally not shown in the bubble; times surface via the slide to reveal gesture instead.
     final showFailed =
         isMine && isLast && message.status == MessageStatus.failed;
 
@@ -291,7 +300,7 @@ class MessageBubble extends StatelessWidget {
                 constraints: BoxConstraints(maxWidth: maxBubbleWidth),
             padding: isTransparentVisual
                 ? EdgeInsets.zero
-                : const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                : const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: bubbleDecoration,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -310,16 +319,27 @@ class MessageBubble extends StatelessWidget {
                     child: SizedBox(
                       width: 160,
                       height: 160,
-                      child: CachedNetworkImageView(
-                        url: stickerRef.url,
-                        width: 160,
-                        height: 160,
-                        fit: BoxFit.contain,
+                      child: ClipRRect(
                         borderRadius: BorderRadius.circular(14),
-                        errorWidget: const SizedBox(
-                          width: 120,
-                          height: 120,
-                          child: Icon(Icons.broken_image),
+                        child: Image.network(
+                          _resolveMediaUrl(stickerRef.url),
+                          key: ValueKey('sticker_${stickerRef.url}'),
+                          width: 160,
+                          height: 160,
+                          fit: BoxFit.contain,
+                          gaplessPlayback: true,
+                          loadingBuilder: (ctx, child, prog) => prog == null
+                              ? child
+                              : SkeletonBox(
+                                  width: 160,
+                                  height: 160,
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                          errorBuilder: (_, __, ___) => const SizedBox(
+                            width: 120,
+                            height: 120,
+                            child: Icon(Icons.broken_image),
+                          ),
                         ),
                       ),
                     ),
@@ -336,14 +356,16 @@ class MessageBubble extends StatelessWidget {
                           child: Stack(
                             children: [
                               Image.network(
-                                gifRef.url,
+                                _resolveMediaUrl(gifRef.url),
+                                key: ValueKey('gif_${gifRef.url}'),
                                 width: klipySize.width,
                                 height: klipySize.height,
                                 fit: gifRef.isSticker
                                     ? BoxFit.contain
                                     : BoxFit.cover,
-                                loadingBuilder: (ctx, child, progress) =>
-                                    progress == null
+                                gaplessPlayback: true,
+                                loadingBuilder: (ctx, child, prog) =>
+                                    prog == null
                                         ? child
                                         : SkeletonBox(
                                             width: klipySize.width,
@@ -382,6 +404,8 @@ class MessageBubble extends StatelessWidget {
                     text: bodyText,
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                           color: textColor,
+                          fontSize: 15.2,
+                          height: 1.3,
                         ),
                   ),
                 if (message.isEdited || showFailed) ...[
@@ -449,37 +473,53 @@ class MessageBubble extends StatelessWidget {
                     final topTwo = sorted.take(2).map((e) => e.key).join();
                     final total = rMap.length;
                     final label = total > 2 ? '$topTwo $total' : topTwo;
-                    final outerRing = Theme.of(context).scaffoldBackgroundColor;
+                    final glassBg = isDark
+                        ? Colors.white.withValues(alpha: 0.14)
+                        : Colors.white.withValues(alpha: 0.72);
+                    final glassBorder = isDark
+                        ? Colors.white.withValues(alpha: 0.22)
+                        : Colors.white.withValues(alpha: 0.85);
 
-                    return Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 9,
-                        vertical: 4,
-                      ),
+                    return DecoratedBox(
                       decoration: BoxDecoration(
-                        color: isDark ? const Color(0xFF262626) : Colors.white,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(
-                          color: outerRing,
-                          width: 2.5,
-                        ),
+                        borderRadius: BorderRadius.circular(14),
                         boxShadow: [
                           BoxShadow(
                             color: Colors.black
-                                .withValues(alpha: isDark ? 0.35 : 0.12),
-                            blurRadius: 4,
+                                .withValues(alpha: isDark ? 0.30 : 0.10),
+                            blurRadius: 6,
                             offset: const Offset(0, 2),
                           ),
                         ],
                       ),
-                      child: IgnorePointer(
-                        child: Text(
-                          label,
-                          style: TextStyle(
-                            fontSize: 15,
-                            height: 1.1,
-                            color: isDark ? Colors.white : Colors.black,
-                            fontWeight: FontWeight.w600,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(14),
+                        child: BackdropFilter(
+                          filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: glassBg,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: glassBorder,
+                                width: 1.0,
+                              ),
+                            ),
+                            child: IgnorePointer(
+                              child: Text(
+                                label,
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  height: 1.1,
+                                  color: isDark ? Colors.white : Colors.black,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
                           ),
                         ),
                       ),
@@ -508,8 +548,7 @@ class MessageBubble extends StatelessWidget {
           )
         : bubbleCore;
 
-    // A reply is drawn as a grey caption naming the reply, the faded parent
-    // bubble with a pipe on the reply's side, then the answer itself.
+    // Reply header renders caption, faded parent quote, and reply body.
     final bubble = replyToMessage == null
         ? bubbleWithPreview
         : Column(
@@ -555,7 +594,12 @@ class MessageBubble extends StatelessWidget {
                     bottom: 3,
                     right: isMine ? 0 : null,
                     left: isMine ? null : 0,
-                    child: _replyPipe(isDark),
+                    child: _replyPipe(
+                      isDark,
+                      quotedIsMine: replyToMessage!.senderId == message.senderId
+                          ? isMine
+                          : !isMine,
+                    ),
                   ),
                 ],
               ),
@@ -564,16 +608,35 @@ class MessageBubble extends StatelessWidget {
             ],
           );
 
-    // Read receipt, rendered under my last bubble only.
+    final showSendingIcon = isMine && message.status == MessageStatus.sending;
     final showSeenLabel =
-        isMine && isLast && message.status == MessageStatus.read;
+        isMine && isLatestMessage && message.status == MessageStatus.read;
+
+    final bubbleWithSending = showSendingIcon
+        ? Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              bubble,
+              const SizedBox(width: 5),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 2),
+                child: HugeIcon(
+                  icon: HugeIcons.strokeRoundedSend,
+                  size: 14,
+                  color: isDark ? Colors.white60 : Colors.black45,
+                ),
+              ),
+            ],
+          )
+        : bubble;
 
     final rowChild = showSeenLabel
         ? Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              bubble,
+              bubbleWithSending,
               Padding(
                 padding: const EdgeInsets.only(top: 3),
                 child: Text(
@@ -585,14 +648,14 @@ class MessageBubble extends StatelessWidget {
               ),
             ],
           )
-        : bubble;
+        : bubbleWithSending;
 
     return _BubbleRow(
       isMine: isMine,
       showAvatar: showAvatar,
       otherUsername: otherUsername,
-      topPad: topPad,
-      bottomPad: bottomPad,
+      topPad: effectiveTopPad,
+      bottomPad: effectiveBottomPad,
       isSelected: isSelected,
       onAvatarTap: onAvatarTap,
       swipeAnimation: swipeAnimation,
@@ -627,8 +690,7 @@ class MessageBubble extends StatelessWidget {
   }
 }
 
-/// Lays out a bubble in a row, optionally with avatar on the left for
-/// incoming messages.
+// Lays out a bubble in a row, optionally with avatar on the left for incoming messages.
 class _BubbleRow extends StatelessWidget {
   const _BubbleRow({
     required this.isMine,
@@ -662,8 +724,7 @@ class _BubbleRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
 
-    // Only the bubble slides during a reply swipe: incoming avatars stay
-    // anchored while the bubble travels away from them.
+    // Only the bubble slides during reply swipe so incoming avatars stay anchored.
     Widget bubble = child;
     final swipe = swipeAnimation;
     if (swipe != null) {
@@ -759,7 +820,7 @@ class _BubbleRow extends StatelessWidget {
   }
 }
 
-/// Compact "5:33 pm" label shown in the right-side timestamp lane.
+// Compact "5:33 pm" label shown in the right side timestamp lane.
 String _compactTime(DateTime when) {
   final local = when.toLocal();
   final hour = local.hour % 12 == 0 ? 12 : local.hour % 12;

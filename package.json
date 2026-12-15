@@ -1,6 +1,6 @@
 {
   "name": "flexiyo",
-  "version": "1.0.5-beta.4",
+  "version": "1.0.5",
   "private": true,
   "type": "module",
   "scripts": {
@@ -23,11 +23,11 @@
     "bump:release": "node scripts/bump.js --release"
   },
   "devDependencies": {
-    "wrangler": "^4.0.0"
+    "wrangler": "^4.173.1"
   },
   "dependencies": {
     "drizzle-orm": "^0.45.4",
     "itty-router": "^5.0.18",
-    "zod": "^3.23.8"
+    "zod": "^4.6.7"
   }
 }

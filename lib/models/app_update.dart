@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart';
 
-/// Payload returned by `POST /api/update/check`.
+// Payload returned by `POST /api/update/check`.
 @immutable
 class AppUpdateInfo {
   const AppUpdateInfo({
@@ -22,7 +22,7 @@ class AppUpdateInfo {
   final String? releaseUrl;
   final bool forceUpdate;
 
-  /// 'high' for stable releases, 'low' for pre-releases (beta/rc).
+  // 'high' for stable releases, 'low' for pre releases (beta/rc).
   final String severity;
   final DateTime? publishedAt;
   final Map<String, List<String>> changelog;
@@ -31,7 +31,7 @@ class AppUpdateInfo {
 
   bool get isHighSeverity => severity == 'high';
 
-  /// Changelog rendered as a single markdown-ish string for display.
+  // Changelog rendered as a single markdown ish string for display.
   String get releaseNotes {
     if (changelog.isEmpty) return '';
     final buffer = StringBuffer();

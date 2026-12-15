@@ -83,6 +83,8 @@ if (platform === 'android') {
     'apk',
     '--release',
     '--split-per-abi',
+    '--obfuscate',
+    '--split-debug-info=dist/symbols/android',
     ...dartDefines(version),
   ]);
 

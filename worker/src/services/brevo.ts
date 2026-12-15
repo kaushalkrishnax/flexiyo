@@ -211,6 +211,15 @@ export async function verifyEmailCode(
   userId: string,
   code: string,
 ): Promise<boolean> {
+  const result = await verifyEmailCodeWithEmail(env, userId, code);
+  return result.ok;
+}
+
+export async function verifyEmailCodeWithEmail(
+  env: Env,
+  userId: string,
+  code: string,
+): Promise<{ ok: boolean; email?: string }> {
   const db = getSqlDb(env);
   const row = await db.prepare(
     `SELECT code_hash, email, expires_at, attempts
@@ -227,7 +236,7 @@ export async function verifyEmailCode(
         .bind(userId)
         .run();
     }
-    return false;
+    return { ok: false };
   }
 
   const matches = constantTimeEqual(await hashCode(env, code), row.code_hash);
@@ -236,7 +245,7 @@ export async function verifyEmailCode(
     await db.prepare('DELETE FROM email_verification_codes WHERE user_id = ?')
       .bind(userId)
       .run();
-    return true;
+    return { ok: true, email: row.email };
   }
 
   await db.prepare(
@@ -244,5 +253,5 @@ export async function verifyEmailCode(
   )
     .bind(userId)
     .run();
-  return false;
+  return { ok: false };
 }

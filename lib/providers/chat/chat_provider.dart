@@ -1,11 +1,15 @@
 import 'dart:async';
 
 import 'package:flexiyo/models/chat.dart';
+import 'package:flexiyo/models/message.dart';
+import 'package:flexiyo/providers/auth_provider.dart';
+import 'package:flexiyo/providers/chat_crypto_provider.dart';
 import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/services/push_service.dart';
 import 'package:flexiyo/services/ws_service.dart';
 import 'package:flexiyo/storage/local_db.dart';
 import 'package:flexiyo/widgets/chat/avatar.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 
 class ChatsState {
@@ -15,6 +19,8 @@ class ChatsState {
     this.blockedChats = const [],
     this.requestCount = 0,
     this.isLoading = false,
+    this.isLoadingMore = false,
+    this.hasMore = false,
     this.error,
     this.hasLoaded = false,
   });
@@ -24,10 +30,11 @@ class ChatsState {
   final List<Chat> blockedChats;
   final int requestCount;
   final bool isLoading;
+  final bool isLoadingMore;
+  final bool hasMore;
   final String? error;
 
-  /// True once the first server seed (or a failed attempt) has been applied,
-  /// so empty states are not flashed while the initial load is in flight.
+  // True once the first server seed (or a failed attempt) has been applied, so empty states are not flashed while the initial load is in flight.
   final bool hasLoaded;
 
   ChatsState copyWith({
@@ -36,6 +43,8 @@ class ChatsState {
     List<Chat>? blockedChats,
     int? requestCount,
     bool? isLoading,
+    bool? isLoadingMore,
+    bool? hasMore,
     String? error,
     bool clearError = false,
     bool? hasLoaded,
@@ -46,6 +55,8 @@ class ChatsState {
       blockedChats: blockedChats ?? this.blockedChats,
       requestCount: requestCount ?? this.requestCount,
       isLoading: isLoading ?? this.isLoading,
+      isLoadingMore: isLoadingMore ?? this.isLoadingMore,
+      hasMore: hasMore ?? this.hasMore,
       error: clearError ? null : (error ?? this.error),
       hasLoaded: hasLoaded ?? this.hasLoaded,
     );
@@ -53,16 +64,16 @@ class ChatsState {
 }
 
 class ChatsNotifier extends StateNotifier<ChatsState> {
-  ChatsNotifier(this._api) : super(const ChatsState());
+  ChatsNotifier(this._api, this._ref) : super(const ChatsState());
 
   final ApiService _api;
+  final Ref _ref;
   bool _initialized = false;
   DateTime? _lastSyncAt;
   WsService? _inboxWs;
   StreamSubscription<Map<String, dynamic>>? _inboxWsSub;
 
-  /// Chat currently on screen; incoming messages for it must not bump
-  /// the unread badge the user is already looking at.
+  // Chat currently on screen; incoming messages for it must not bump the unread badge the user is already looking at.
   String? _activeChatId;
 
   static DateTime? _laterOf(DateTime? a, DateTime? b) {
@@ -99,8 +110,83 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
     return result;
   }
 
-  Future<void> _applySeed(List<Chat> inbox, List<Chat> requests,
-      List<Chat> blockedServer) async {
+  Future<void> _cachePreloadedMessages(
+      Map<String, List<Message>> initialMessages) async {
+    final allMessages = [
+      for (final list in initialMessages.values) ...list,
+    ];
+    if (allMessages.isEmpty) return;
+
+    final alreadyDecrypted = await LocalDb.instance.getDecryptedMessageIds(
+      allMessages.map((m) => m.id).toList(),
+    );
+    final userId = _ref.read(authProvider).user?.id;
+    final crypto = _ref.read(chatCryptoProvider);
+
+    for (final m in allMessages) {
+      if (alreadyDecrypted.contains(m.id)) continue;
+
+      String? plaintext = m.decryptedText;
+      if (plaintext == null &&
+          !m.isUnsent &&
+          userId != null &&
+          m.encryptedPayload != null &&
+          m.nonce != null &&
+          m.authTag != null &&
+          m.keyEpoch != null) {
+        try {
+          plaintext = await crypto.decryptMessage(
+            userId: userId,
+            chatId: m.chatId,
+            messageId: m.id,
+            keyEpoch: m.keyEpoch!,
+            ciphertext: m.encryptedPayload!,
+            nonce: m.nonce!,
+            authTag: m.authTag!,
+          );
+        } catch (_) {}
+      }
+
+      if (plaintext == null && !m.isUnsent && m.encryptedPayload != null) {
+        continue;
+      }
+
+      await LocalDb.instance.upsertMessage({
+        'id': m.id,
+        'chat_id': m.chatId,
+        'sender_id': m.senderId,
+        'sender_device_id': m.senderDeviceId,
+        'encrypted_payload': m.encryptedPayload ?? '',
+        'encryption_version': 2,
+        'nonce': m.nonce,
+        'auth_tag': m.authTag,
+        'key_epoch': m.keyEpoch,
+        'decrypted_text': plaintext,
+        'message_type': m.messageType.name,
+        'version': 1,
+        'is_unsent': m.isUnsent ? 1 : 0,
+        'is_locally_deleted': m.isLocallyDeleted ? 1 : 0,
+        'is_edited': m.isEdited ? 1 : 0,
+        'created_at': m.createdAt.millisecondsSinceEpoch,
+        'expires_at': m.expiresAt?.millisecondsSinceEpoch,
+        'edited_at': m.editedAt?.millisecondsSinceEpoch,
+        'status': m.status.name,
+        'reply_to_id': m.replyToId,
+        'reaction': m.reaction,
+        'read_at': m.readAt?.millisecondsSinceEpoch,
+        'effect_id': m.effectId,
+      });
+    }
+  }
+
+  Future<void> _applySeed(
+    List<Chat> inbox,
+    List<Chat> requests,
+    List<Chat> blockedServer, {
+    bool hasMore = false,
+    bool append = false,
+    Map<String, List<Message>> initialMessages = const {},
+  }) async {
     final cached = [
       ...state.chats,
       ...state.restrictedChats,
@@ -130,12 +216,13 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
           : chat.copyWith(peerSeenAt: peerSeenAt);
     }
 
-    final hydrated = await _hydrate(
+    final incomingHydrated = await _hydrate(
       [...inbox, ...requests, ...blockedServer].map(merge).toList(),
     );
+    final mergedSource = append ? [...cached, ...incomingHydrated] : incomingHydrated;
 
     final byId = <String, Chat>{};
-    for (final conv in hydrated) {
+    for (final conv in mergedSource) {
       byId[conv.id] = conv;
     }
     final deduped = byId.values.toList();
@@ -178,12 +265,20 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
       blockedChats: sortedBlocked,
       requestCount: pendingCount,
       isLoading: false,
+      isLoadingMore: false,
+      hasMore: hasMore,
       hasLoaded: true,
       clearError: true,
     );
     _lastSyncAt = DateTime.now();
 
-    // Persist rows + local flags.
+    if (!append && !hasMore) {
+      await LocalDb.instance.deleteStaleChats({for (final conv in deduped) conv.id});
+    }
+    if (initialMessages.isNotEmpty) {
+      await _cachePreloadedMessages(initialMessages);
+    }
+    final profileRows = <Map<String, dynamic>>[];
     for (final conv in deduped) {
       AvatarUrlResolver.seed(conv.otherUsername, conv.otherAvatarUrl);
       await LocalDb.instance.upsertChat(_chatToDbRow(conv));
@@ -193,6 +288,17 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
         isMuted: conv.isMuted,
         isRestricted: conv.isRestricted,
       );
+      if (conv.otherProfileId.isNotEmpty) {
+        profileRows.add({
+          'id': conv.otherProfileId,
+          'username': conv.otherUsername,
+          'name': conv.otherName,
+          'avatar_url': conv.otherAvatarUrl,
+        });
+      }
+    }
+    if (profileRows.isNotEmpty) {
+      await LocalDb.instance.upsertUserProfiles(profileRows);
     }
   }
 
@@ -200,6 +306,7 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
     if (state.isLoading) return;
 
     await _connectInboxWs();
+    unawaited(PushService.dismissAllNotifications());
 
     if (!_initialized || forceRefresh) {
       state = state.copyWith(isLoading: true, clearError: true);
@@ -225,9 +332,15 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
       }
 
       try {
-        final seed = await _api.getChatSeed();
+        final seed = await _api.getChatSeed(limit: 10, offset: 0, includeMessages: true);
         final blockedServer = await _api.getChats(scope: 'blocked');
-        await _applySeed(seed.chats, seed.requests, blockedServer);
+        await _applySeed(
+          seed.chats,
+          seed.requests,
+          blockedServer,
+          hasMore: seed.hasMore,
+          initialMessages: seed.initialMessages,
+        );
       } catch (e) {
         if (mounted) {
           state = state.copyWith(
@@ -236,6 +349,31 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
             hasLoaded: true,
           );
         }
+      }
+    }
+  }
+
+  Future<void> loadMoreChats() async {
+    if (state.isLoading || state.isLoadingMore || !state.hasMore) return;
+    state = state.copyWith(isLoadingMore: true);
+    try {
+      final offset = state.chats.length;
+      final seed = await _api.getChatSeed(
+        limit: 10,
+        offset: offset,
+        includeMessages: true,
+      );
+      await _applySeed(
+        seed.chats,
+        seed.requests,
+        state.blockedChats,
+        hasMore: seed.hasMore,
+        append: true,
+        initialMessages: seed.initialMessages,
+      );
+    } catch (_) {
+      if (mounted) {
+        state = state.copyWith(isLoadingMore: false);
       }
     }
   }
@@ -344,8 +482,7 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
       isRestricted: row != null && (row['is_restricted'] as int? ?? 0) == 1,
     );
 
-    // Upsert payloads do not carry preview/read-receipt state; keep the local
-    // values while the latest message is unchanged.
+    // Preserve local preview and receipt state while latest message is unchanged.
     final local = _findChat(chat.id);
     final sameLatestMessage = local != null &&
         local.lastMessageAt != null &&
@@ -453,7 +590,7 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
         .upsertChat(_chatToDbRow(chat));
   }
 
-  /// resurrecting it.
+  // resurrecting it.
   Future<void> removeChat(String chatId) async {
     final messageIds =
         await LocalDb.instance.deleteChatData(chatId);
@@ -643,8 +780,7 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
     return null;
   }
 
-  /// Marks [chatId] as on screen so incoming messages are counted as
-  /// already read, and clears any pending badge for it.
+  // Marks [chatId] as on screen so incoming messages are counted as already read, and clears any pending badge for it.
   void setActiveChat(String chatId) {
     _activeChatId = chatId;
     markRead(chatId);
@@ -679,7 +815,7 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
     LocalDb.instance.clearUnreadCount(chatId);
   }
 
-  /// Records that the other user saw my messages up to [seenAt].
+  // Records that the other user saw my messages up to [seenAt].
   void markPeerSeen(String chatId, DateTime seenAt) {
     bool touched = false;
     List<Chat> update(List<Chat> list) {
@@ -730,7 +866,7 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
 
 final chatsProvider = StateNotifierProvider<ChatsNotifier, ChatsState>((ref) {
   final api = ref.watch(apiServiceProvider);
-  final notifier = ChatsNotifier(api);
+  final notifier = ChatsNotifier(api, ref);
   ref.onDispose(notifier.dispose);
   return notifier;
 });

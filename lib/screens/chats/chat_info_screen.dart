@@ -155,8 +155,18 @@ class _ChatInfoScreenState extends ConsumerState<ChatInfoScreen> {
     final sharedLinks = <String>[];
     final seenLinks = <String>{};
     for (final m in _messages) {
+      if (m.isLocallyDeleted || m.isExpired || m.isUnsent) continue;
+      if (m.isMedia || m.isGifOrSticker || m.musicRef != null) continue;
+      final linkRef = m.linkRef;
+      if (linkRef != null) {
+        final normalized = LinkPreviewService.normalizeUrl(linkRef.url);
+        if (seenLinks.add(normalized)) {
+          sharedLinks.add(normalized);
+        }
+        continue;
+      }
       final text = m.decryptedText;
-      if (text == null || text.isEmpty) continue;
+      if (text == null || text.isEmpty || text.startsWith('FY')) continue;
       for (final raw in LinkPreviewService.extractLinks(text)) {
         final normalized = LinkPreviewService.normalizeUrl(raw);
         if (seenLinks.add(normalized)) {

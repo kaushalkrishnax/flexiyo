@@ -8,7 +8,7 @@ export interface WindowBudgetResult extends WindowBudget {
   retryAfterMs: number;
 }
 
-/** Pure fixed-window counter used by hibernation-safe socket attachments. */
+// * Pure fixed window counter used by hibernation safe socket attachments.
 export function consumeWindowBudget(
   current: WindowBudget,
   now: number,

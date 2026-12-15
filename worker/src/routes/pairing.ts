@@ -120,7 +120,7 @@ pairingRouter.post(
   '/claim',
   (req: IRequest, _env: Env) =>
     rateLimitMiddleware({ limit: 10, windowMs: 60_000 })(req as unknown as Request),
-  // @ts-ignore — itty-router v5 handler arity
+  // @ts-ignore
   async (request: IRequest, env: Env): Promise<Response> => {
     const bodyResult = await readJsonBody(request);
     if (!bodyResult.ok) return bodyResult.response;
@@ -170,7 +170,7 @@ pairingRouter.post(
 
     const user = await db
       .prepare(
-        `SELECT u.id, COALESCE(up.username, 'user') AS username, u.email, u.email_verified, u.created_at
+        `SELECT u.id, COALESCE(up.username, 'user') AS username, u.email, u.created_at
          FROM users u
          LEFT JOIN user_profiles up ON up.user_id = u.id AND up.profile_number = 1
          WHERE u.id = ? LIMIT 1`,
@@ -180,7 +180,6 @@ pairingRouter.post(
         id: string;
         username: string;
         email: string | null;
-        email_verified: number;
         created_at: number;
       }>();
 
@@ -234,7 +233,7 @@ pairingRouter.post(
         id: user.id,
         username: user.username,
         email: user.email,
-        emailVerified: user.email_verified === 1,
+        emailVerified: Boolean(user.email && user.email.trim().length > 0),
         createdAt: user.created_at,
       },
       deviceId: deviceRow.id,

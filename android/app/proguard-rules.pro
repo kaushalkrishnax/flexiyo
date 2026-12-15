@@ -1,2 +1,4 @@
 -keep class ai.onnxruntime.** { *; }
 -dontwarn ai.onnxruntime.**
+-keep class com.dexterous.** { *; }
+-keep class com.flexiyo.flexiyo.** { *; }

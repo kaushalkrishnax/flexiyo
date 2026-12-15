@@ -1,17 +1,52 @@
 import { SELF } from 'cloudflare:test';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { resetDatabase, seedUser, tokenFor } from './support.js';
+import { db, resetDatabase, seedUser, tokenFor } from './support.js';
 
 const ALICE = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const BOB = 'bbbbbbbb-bbbb-4bbb-9bbb-bbbbbbbbbbbb';
 
 beforeEach(async () => {
   await resetDatabase();
-  await seedUser(ALICE);
-  await seedUser(BOB);
+  await seedUser(ALICE, 'alice@example.com');
+  await seedUser(BOB, 'bob@example.com');
 });
 
 describe('profiles and followers API', () => {
+  it('removes profile images only for the owning user', async () => {
+    const aliceToken = await tokenFor(ALICE);
+    const bobToken = await tokenFor(BOB);
+    const profileId = `profile-${ALICE}`;
+    await db
+      .prepare('UPDATE user_profiles SET avatar_url = ?, banner_url = ? WHERE id = ?')
+      .bind(
+        'https://cdn.example.com/avatars/alice.webp',
+        'https://cdn.example.com/banners/alice.webp',
+        profileId,
+      )
+      .run();
+
+    const forbiddenRes = await SELF.fetch(
+      new Request(`https://example.com/api/profiles/${profileId}/avatar`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${bobToken}` },
+      }),
+    );
+    expect(forbiddenRes.status).toBe(403);
+
+    const deleteRes = await SELF.fetch(
+      new Request(`https://example.com/api/profiles/${profileId}/avatar`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${aliceToken}` },
+      }),
+    );
+    expect(deleteRes.status).toBe(200);
+    const body = (await deleteRes.json()) as {
+      profile: { avatar_url: string | null; banner_url: string | null };
+    };
+    expect(body.profile.avatar_url).toBeNull();
+    expect(body.profile.banner_url).toBe('https://cdn.example.com/banners/alice.webp');
+  });
+
   it('validates username availability with strict handle regex', async () => {
     const bad = await SELF.fetch(
       new Request('https://example.com/api/profiles/username-available?username=BadUser!'),

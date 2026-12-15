@@ -366,8 +366,7 @@ class DevicePairingService {
       throw StateError('Joining device identity is missing');
     }
 
-    // Provision every currently available chat. On retry this is
-    // idempotent and repairs a partial pass after the server approved pairing.
+    // Provision every currently available chat. On retry this is idempotent and repairs a partial pass after the server approved pairing.
     final chats = await _api.getChats(scope: 'all');
     for (final chat in chats) {
       await _crypto.provisionCurrentEpochForDevice(
@@ -419,7 +418,7 @@ class DevicePairingService {
   Future<void> clearPendingPairingSession(String userId) =>
       _store.clearPendingPairingSession(userId);
 
-  /// Reuses an existing unexpired pending session instead of reissuing
+  // Reuses an existing unexpired pending session instead of reissuing
   Future<PairingQrCode?> reusableSession({required String userId}) async {
     final sessionId = await readPendingPairingSession(userId);
     if (sessionId == null) return null;

@@ -1,7 +1,6 @@
 import 'dart:convert';
 
-/// The payload is only ever exchanged between two devices the user controls.
-/// It carries the one-time pairing secret, which the API must never receive.
+// The payload is only ever exchanged between two devices the user controls. It carries the one time pairing secret, which the API must never receive.
 class PairingQrCode {
   const PairingQrCode({
     required this.sessionId,
@@ -17,7 +16,7 @@ class PairingQrCode {
   final String pairingSecret;
   final int? expiresAt;
 
-  /// 6-character alphanumeric display code (`XXX-XXX`) derived from [sessionId]
+  // 6 character alphanumeric display code (`XXX XXX`) derived from [sessionId]
   String get shortCode {
     const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
     int hash = 0x811C9DC5;

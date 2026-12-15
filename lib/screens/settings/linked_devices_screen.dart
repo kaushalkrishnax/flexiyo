@@ -9,9 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons/hugeicons.dart';
 
-/// Lists every installation registered to the account and exposes the
-/// pairing entry points. Keys are provisioned per device, so a device that is
-/// not listed here cannot read chat-key messages.
+// Lists every installation registered to the account and exposes the pairing entry points. Keys are provisioned per device, so a device that is not listed here cannot read chat key messages.
 class LinkedDevicesScreen extends ConsumerStatefulWidget {
   const LinkedDevicesScreen({super.key});
 
@@ -50,8 +48,7 @@ class _LinkedDevicesScreenState extends ConsumerState<LinkedDevicesScreen> {
 
     try {
       final store = ref.read(localChatKeyStoreProvider);
-      // Resolve/register this installation so its row can be labelled. On an
-      // unpaired installation this throws pairing_required, which is expected.
+      // Resolve/register this installation so its row can be labelled. On an unpaired installation this throws pairing_required, which is expected.
       try {
         await ref
             .read(chatCryptoProvider)
@@ -132,7 +129,7 @@ class _LinkedDevicesScreenState extends ConsumerState<LinkedDevicesScreen> {
       appBar: AppBar(
         title: const Text('Linked devices'),
         leading: IconButton(
-          icon: const HugeIcon(icon: HugeIcons.strokeRoundedArrowLeft01),
+          icon: const HugeIcon(icon: HugeIcons.strokeRoundedArrowLeft02),
           onPressed: () => context.canPop() ? context.pop() : context.go('/settings'),
           tooltip: 'Back',
         ),

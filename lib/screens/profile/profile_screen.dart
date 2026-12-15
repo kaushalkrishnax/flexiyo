@@ -6,22 +6,27 @@ import 'package:flexiyo/models/user_profile.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/providers/chat/chat_provider.dart';
 import 'package:flexiyo/screens/profile/edit_profile_screen.dart';
+import 'package:flexiyo/screens/profile/suggested_for_you_screen.dart';
 import 'package:flexiyo/services/api_service.dart';
-import 'package:flexiyo/services/media/network_media_cache.dart';
+import 'package:flexiyo/services/profile_media_cache.dart';
+import 'package:flexiyo/services/suggested_profiles_cache.dart';
 import 'package:flexiyo/storage/local_db.dart';
 import 'package:flexiyo/widgets/app_popup.dart';
 import 'package:flexiyo/widgets/context_menu.dart';
 import 'package:flexiyo/widgets/chat/skeleton.dart';
 import 'package:flexiyo/widgets/external_link_dialog.dart';
-import 'package:flexiyo/widgets/media/cached_network_image.dart';
+import 'package:flexiyo/widgets/profile/cached_profile_media.dart';
 import 'package:flexiyo/widgets/profile/banner_network_painter.dart';
 import 'package:flexiyo/widgets/profile/follow_list_sheet.dart';
+import 'package:flexiyo/widgets/profile/image_cropper_dialog.dart';
+import 'package:flexiyo/widgets/profile/profile_avatar_overlay.dart';
 import 'package:flexiyo/widgets/profile/profile_switcher_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons/hugeicons.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:share_plus/share_plus.dart';
 
 class ProfileScreen extends ConsumerStatefulWidget {
@@ -38,6 +43,13 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   bool _loading = true;
   bool _followBusy = false;
   bool _messageBusy = false;
+  bool _canViewFollowLists = true;
+  List<UserProfile> _initialFollowers = const [];
+  List<UserProfile> _initialFollowing = const [];
+  List<SuggestedProfile> _suggestedProfiles = const [];
+  final Set<String> _followedSuggestionIds = <String>{};
+  final Set<String> _requestedSuggestionIds = <String>{};
+  final Set<String> _busySuggestionIds = <String>{};
   String? _error;
 
   final GlobalKey _menuButtonKey = GlobalKey();
@@ -110,19 +122,44 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     }
 
     try {
-      final fetched = await ref.read(apiServiceProvider).getProfile(id);
-      final ownIds = ref.read(authProvider).ownProfiles.map((p) => p.id);
+      final payload = await ref.read(apiServiceProvider).getProfilePage(id);
+      final fetched = payload.profile;
+      final auth = ref.read(authProvider);
+      final ownIds = auth.ownProfiles.map((p) => p.id);
       final isOwn = ownIds.contains(fetched.id);
       final withOwnership = isOwn
-          ? fetched.copyWith(userId: ref.read(authProvider).user?.id)
+          ? fetched.copyWith(userId: auth.user?.id)
           : fetched;
       await LocalDb.instance.upsertUserProfile(withOwnership.toDbRow());
       if (isOwn) {
         ref.read(authProvider.notifier).updateCachedProfile(withOwnership);
       }
+
+      final ownerId = auth.activeProfile?.id ?? '';
+      List<SuggestedProfile> picked = const [];
+      if (auth.isAuthenticated && ownerId.isNotEmpty) {
+        if (payload.suggestedProfiles.isNotEmpty) {
+          await SuggestedProfilesCache.instance.mergeFromServer(
+            ownerId,
+            payload.suggestedProfiles,
+          );
+        }
+        if (payload.canViewFollowLists) {
+          picked = await SuggestedProfilesCache.instance.pickUpToFive(
+            ownerId,
+            payload.suggestedProfiles,
+            excludeProfileId: fetched.id,
+          );
+        }
+      }
+
       if (!mounted) return;
       setState(() {
         _profile = withOwnership;
+        _canViewFollowLists = payload.canViewFollowLists;
+        _initialFollowers = payload.initialFollowers;
+        _initialFollowing = payload.initialFollowing;
+        _suggestedProfiles = picked;
         _loading = false;
         _error = null;
       });
@@ -135,7 +172,117 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     }
   }
 
+  void _showAuthRequiredDialog() {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Log in to Flexiyo'),
+        content: const Text(
+          'Log in or sign up to follow profiles, send messages, and see more.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Navigator.of(dialogContext).pop();
+              context.go('/register');
+            },
+            child: const Text('Sign up'),
+          ),
+          FilledButton(
+            onPressed: () {
+              Navigator.of(dialogContext).pop();
+              context.go('/login');
+            },
+            child: const Text('Log in'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _openFollowSheet(UserProfile profile, FollowListKind kind) {
+    if (!ref.read(authProvider).isAuthenticated) {
+      _showAuthRequiredDialog();
+      return;
+    }
+    if (!_canViewFollowLists && !_isOwnProfile) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'This account is private. Follow to see their followers and following.',
+          ),
+        ),
+      );
+      return;
+    }
+    FollowListSheet.show(
+      context,
+      profileId: profile.id,
+      kind: kind,
+      initialProfiles: kind == FollowListKind.followers
+          ? _initialFollowers
+          : _initialFollowing,
+    );
+  }
+
+  void _openSuggestedForYou() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => const SuggestedForYouScreen(),
+      ),
+    );
+  }
+
+  Future<void> _toggleSuggestionFollow(SuggestedProfile s) async {
+    if (!ref.read(authProvider).isAuthenticated) {
+      _showAuthRequiredDialog();
+      return;
+    }
+    if (_busySuggestionIds.contains(s.id)) return;
+    final ownerId = ref.read(authProvider).activeProfile?.id ?? '';
+    final isFollowing = _followedSuggestionIds.contains(s.id);
+    final isRequested = _requestedSuggestionIds.contains(s.id);
+    setState(() => _busySuggestionIds.add(s.id));
+    try {
+      final api = ref.read(apiServiceProvider);
+      if (isFollowing || isRequested) {
+        await api.unfollowProfile(s.id);
+        if (!mounted) return;
+        setState(() {
+          _followedSuggestionIds.remove(s.id);
+          _requestedSuggestionIds.remove(s.id);
+        });
+      } else {
+        final res = await api.followProfile(s.id);
+        if (ownerId.isNotEmpty) {
+          await SuggestedProfilesCache.instance.removeFollowed(ownerId, s.id);
+        }
+        if (!mounted) return;
+        setState(() {
+          if (res['is_requested'] == true) {
+            _requestedSuggestionIds.add(s.id);
+          } else {
+            _followedSuggestionIds.add(s.id);
+          }
+        });
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to update follow: $e')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _busySuggestionIds.remove(s.id));
+      }
+    }
+  }
+
   Future<void> _toggleFollow() async {
+    if (!ref.read(authProvider).isAuthenticated) {
+      _showAuthRequiredDialog();
+      return;
+    }
     final p = _profile;
     if (p == null || _followBusy) return;
     _followBusy = true;
@@ -157,6 +304,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       final res = !wasActive
           ? await api.followProfile(p.id)
           : await api.unfollowProfile(p.id);
+      if (!wasActive) {
+        final ownerId = ref.read(authProvider).activeProfile?.id ?? '';
+        if (ownerId.isNotEmpty) {
+          await SuggestedProfilesCache.instance.removeFollowed(ownerId, p.id);
+        }
+      }
       if (!mounted) return;
       setState(() {
         _profile = _profile?.copyWith(
@@ -179,6 +332,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   }
 
   Future<void> _openMessage() async {
+    if (!ref.read(authProvider).isAuthenticated) {
+      _showAuthRequiredDialog();
+      return;
+    }
     final p = _profile;
     if (p == null || _messageBusy) return;
     setState(() => _messageBusy = true);
@@ -206,6 +363,36 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     );
     if (updated != null && mounted) {
       setState(() => _profile = updated);
+    }
+  }
+
+  Future<void> _pickAndUploadAvatar(UserProfile p) async {
+    final picked = await ImagePicker().pickImage(source: ImageSource.gallery);
+    if (picked == null || !mounted) return;
+    final rawBytes = await picked.readAsBytes();
+    if (!mounted) return;
+    final croppedWebp = await ImageCropperDialog.show(
+      context,
+      imageBytes: rawBytes,
+      aspectRatio: 1.0,
+      title: 'Crop Avatar (1:1)',
+      maxOutputWidth: 512,
+    );
+    if (croppedWebp == null || !mounted) return;
+    try {
+      final updated =
+          await ref.read(apiServiceProvider).uploadProfileAvatar(p.id, croppedWebp);
+      if (!mounted) return;
+      setState(() => _profile = updated);
+      ref.read(authProvider.notifier).updateCachedProfile(updated);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Avatar updated')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Upload failed: $e')),
+      );
     }
   }
 
@@ -369,6 +556,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     return Scaffold(
       backgroundColor: bgColor,
       body: SafeArea(
+        bottom: false,
         child: Column(
           children: [
             _buildTopBar(context, profile, auth, isDark, bgColor),
@@ -395,11 +583,15 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                               ),
                             )
                           : RefreshIndicator(
-                              onRefresh: () {
-                                NetworkMediaCache.instance.triggerManualReload();
-                                return _fetchById(profile.id);
+                              onRefresh: () async {
+                                await ProfileMediaCacheManager.evictUrls([
+                                  profile.avatarUrl,
+                                  profile.bannerUrl,
+                                ]);
+                                await _fetchById(profile.id);
                               },
                               child: SingleChildScrollView(
+                                padding: const EdgeInsets.only(bottom: 96),
                                 physics:
                                     const AlwaysScrollableScrollPhysics(),
                                 child: Center(
@@ -433,71 +625,102 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     final isOwn = _isOwnProfile;
     final fgColor = isDark ? Colors.white : const Color(0xFF0F172A);
 
+    final usernameTitle = displayUsername != null
+        ? InkWell(
+            borderRadius: BorderRadius.circular(20),
+            onTap: isOwn
+                ? () => ProfileSwitcherSheet.show(
+                      context,
+                      onProfileSelected: (selected) {
+                        if (widget.profileId == null) {
+                          _fetchById(selected.id);
+                        } else {
+                          context.go('/${selected.username}');
+                        }
+                      },
+                    )
+                : null,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    displayUsername,
+                    style: TextStyle(
+                      color: fgColor,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  if (isOwn) ...[
+                    const SizedBox(width: 4),
+                    Icon(
+                      Icons.keyboard_arrow_down_rounded,
+                      color: fgColor.withValues(alpha: 0.75),
+                      size: 20,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          )
+        : const SizedBox.shrink();
+
     return Container(
-      height: 54,
+      height: 60,
       color: bgColor,
       padding: const EdgeInsets.symmetric(horizontal: 12),
-      child: Row(
-        children: [
-          if (context.canPop())
-            IconButton(
-              icon: Icon(Icons.arrow_back, color: fgColor, size: 22),
-              onPressed: () => context.pop(),
-            ),
-          if (displayUsername != null)
-            InkWell(
-              borderRadius: BorderRadius.circular(20),
-              onTap: isOwn
-                  ? () => ProfileSwitcherSheet.show(
-                        context,
-                        onProfileSelected: (selected) {
-                          if (widget.profileId == null) {
-                            _fetchById(selected.id);
-                          } else {
-                            context.go('/${selected.username}');
-                          }
-                        },
-                      )
-                  : null,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      displayUsername,
-                      style: TextStyle(
-                        color: fgColor,
-                        fontSize: 16,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    if (isOwn) ...[
-                      const SizedBox(width: 4),
-                      Icon(
-                        Icons.keyboard_arrow_down_rounded,
-                        color: fgColor.withValues(alpha: 0.7),
-                        size: 18,
-                      ),
-                    ],
-                  ],
+      child: isOwn
+          ? Row(
+              children: [
+                IconButton(
+                  onPressed: null,
+                  tooltip: 'Create',
+                  icon: HugeIcon(
+                    icon: HugeIcons.strokeRoundedPlus,
+                    color: fgColor.withValues(alpha: 0.38),
+                    size: 25,
+                  ),
                 ),
-              ),
+                Expanded(child: Center(child: usernameTitle)),
+                IconButton(
+                  onPressed: () => context.push('/settings'),
+                  tooltip: 'Settings',
+                  icon: HugeIcon(
+                    icon: HugeIcons.strokeRoundedMenu01,
+                    color: fgColor,
+                    size: 25,
+                  ),
+                ),
+              ],
+            )
+          : Row(
+              children: [
+                if (context.canPop())
+                  IconButton(
+                    icon: HugeIcon(
+                      icon: HugeIcons.strokeRoundedArrowLeft02,
+                      color: fgColor,
+                      size: 24,
+                    ),
+                    onPressed: () => context.pop(),
+                  ),
+                usernameTitle,
+                const Spacer(),
+                if (profile != null)
+                  IconButton(
+                    key: _menuButtonKey,
+                    onPressed: () => _openProfileMenu(profile),
+                    tooltip: 'Profile options',
+                    icon: HugeIcon(
+                      icon: HugeIcons.strokeRoundedMoreVertical,
+                      color: fgColor,
+                      size: 24,
+                    ),
+                  ),
+              ],
             ),
-          const Spacer(),
-          if (profile != null)
-            IconButton(
-              key: _menuButtonKey,
-              onPressed: () => _openProfileMenu(profile),
-              tooltip: 'Profile options',
-              icon: HugeIcon(
-                icon: HugeIcons.strokeRoundedMoreVertical,
-                color: fgColor,
-                size: 22,
-              ),
-            ),
-        ],
-      ),
     );
   }
 
@@ -528,18 +751,13 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             SizedBox(
               height: bannerHeight,
               width: double.infinity,
-              child: profile.bannerUrl != null && profile.bannerUrl!.isNotEmpty
-                  ? CachedNetworkImageView(
-                      url: profile.bannerUrl!,
-                      width: double.infinity,
-                      height: bannerHeight,
-                      fit: BoxFit.cover,
-                      ttl: NetworkMediaCache.profileTtl,
-                      refreshOnManualReload: true,
-                      placeholder: const BannerNetworkFallback(),
-                      errorWidget: const BannerNetworkFallback(),
-                    )
-                  : const BannerNetworkFallback(),
+              child: CachedBanner(
+                url: profile.bannerUrl,
+                width: double.infinity,
+                height: bannerHeight,
+                fit: BoxFit.cover,
+                placeholder: const BannerNetworkFallback(),
+              ),
             ),
             Padding(
               padding: EdgeInsets.fromLTRB(
@@ -553,10 +771,20 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 padding: const EdgeInsets.all(cardVerticalPadding),
                 child: Row(
                   children: [
-                    ProfileAvatarImage(
-                      username: profile.username,
-                      avatarUrl: profile.avatarUrl,
-                      radius: avatarRadius,
+                    GestureDetector(
+                      onTap: () => ProfileAvatarOverlay.show(
+                        context,
+                        profile: profile,
+                        isOwnProfile: isOwn,
+                        onEditAvatar:
+                            isOwn ? () => _pickAndUploadAvatar(profile) : null,
+                        onToggleFollow: isOwn ? null : _toggleFollow,
+                      ),
+                      child: ProfileAvatarImage(
+                        username: profile.username,
+                        avatarUrl: profile.avatarUrl,
+                        radius: avatarRadius,
+                      ),
                     ),
                     const SizedBox(width: 16),
                     Expanded(
@@ -566,29 +794,21 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                           Row(
                             children: [
                               _StatColumn(
-                                count: profile.postsCount,
-                                label: 'Posts',
-                                primaryText: primaryText,
-                                onTap: () {},
-                              ),
-                              _StatColumn(
                                 count: profile.followersCount,
                                 label: 'Followers',
                                 primaryText: primaryText,
-                                onTap: () => FollowListSheet.show(
-                                  context,
-                                  profileId: profile.id,
-                                  kind: FollowListKind.followers,
+                                onTap: () => _openFollowSheet(
+                                  profile,
+                                  FollowListKind.followers,
                                 ),
                               ),
                               _StatColumn(
                                 count: profile.followingCount,
                                 label: 'Following',
                                 primaryText: primaryText,
-                                onTap: () => FollowListSheet.show(
-                                  context,
-                                  profileId: profile.id,
-                                  kind: FollowListKind.following,
+                                onTap: () => _openFollowSheet(
+                                  profile,
+                                  FollowListKind.following,
                                 ),
                               ),
                             ],
@@ -768,58 +988,355 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           ),
         ),
         const SizedBox(height: 22),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Text(
-            'Posts (${profile.postsCount})',
-            style: TextStyle(
-              color: primaryText,
-              fontSize: 17,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
-        if (profile.postsCount == 0)
+        if (!ref.watch(authProvider).isAuthenticated)
           Padding(
-            padding: const EdgeInsets.symmetric(vertical: 40, horizontal: 24),
-            child: Center(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+            child: _GlassProfileCard(
+              isDark: isDark,
+              padding: const EdgeInsets.all(20),
               child: Column(
                 children: [
                   Icon(
-                    Icons.grid_on_rounded,
-                    size: 40,
-                    color: primaryText.withValues(alpha: 0.25),
+                    Icons.lock_outline_rounded,
+                    size: 32,
+                    color: primaryText.withValues(alpha: 0.65),
                   ),
                   const SizedBox(height: 10),
-                  const Text(
-                    'No posts yet',
+                  Text(
+                    'Log in or sign up to see more',
                     style: TextStyle(
-                      color: _mutedColor,
-                      fontSize: 14,
+                      color: primaryText,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
                     ),
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Follow @${profile.username} and explore suggested profiles on Flexiyo.',
+                    style: const TextStyle(
+                      color: _mutedColor,
+                      fontSize: 13,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: FilledButton(
+                          onPressed: () => context.go('/login'),
+                          child: const Text('Log in'),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: TextButton(
+                          onPressed: () => context.go('/register'),
+                          child: const Text('Sign up'),
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
             ),
           )
-        else
-          GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 3,
-              crossAxisSpacing: 2,
-              mainAxisSpacing: 2,
+        else if (!_canViewFollowLists && !isOwn)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 24),
+            child: Center(
+              child: Icon(
+                Icons.lock_outline_rounded,
+                size: 52,
+                color: primaryText.withValues(alpha: 0.6),
+              ),
             ),
-            itemCount: profile.postsCount.clamp(0, 15),
-            itemBuilder: (_, __) => Container(
-              color: isDark ? const Color(0xFF28303B) : const Color(0xFFE2E8F0),
+          )
+        else if (_suggestedProfiles.isNotEmpty) ...[
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              children: [
+                Text(
+                  'Suggested for you',
+                  style: TextStyle(
+                    color: primaryText,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const Spacer(),
+                TextButton(
+                  onPressed: _openSuggestedForYou,
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  child: const Text(
+                    'See more',
+                    style: TextStyle(
+                      color: _followBlue,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
+          const SizedBox(height: 10),
+          SizedBox(
+            height: 224,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              itemCount: _suggestedProfiles.length + 1,
+              separatorBuilder: (_, __) => const SizedBox(width: 10),
+              itemBuilder: (context, index) {
+                if (index == _suggestedProfiles.length) {
+                  return _SeeMoreSuggestionsCard(
+                    isDark: isDark,
+                    primaryText: primaryText,
+                    onTap: _openSuggestedForYou,
+                  );
+                }
+                final s = _suggestedProfiles[index];
+                final isFollowing = _followedSuggestionIds.contains(s.id);
+                final isRequested = _requestedSuggestionIds.contains(s.id);
+                return _SuggestedProfileCard(
+                  profile: s,
+                  isDark: isDark,
+                  primaryText: primaryText,
+                  isFollowing: isFollowing,
+                  isRequested: isRequested,
+                  onTap: () => context.push('/${s.username}'),
+                  onDismiss: () {
+                    setState(() {
+                      _suggestedProfiles = _suggestedProfiles
+                          .where((item) => item.id != s.id)
+                          .toList();
+                    });
+                  },
+                  onFollowTap: () => _toggleSuggestionFollow(s),
+                );
+              },
+            ),
+          ),
+        ],
         const SizedBox(height: 24),
       ],
+    );
+  }
+}
+
+class _SuggestedProfileCard extends StatelessWidget {
+  const _SuggestedProfileCard({
+    required this.profile,
+    required this.isDark,
+    required this.primaryText,
+    required this.isFollowing,
+    required this.isRequested,
+    required this.onTap,
+    required this.onDismiss,
+    required this.onFollowTap,
+  });
+
+  final SuggestedProfile profile;
+  final bool isDark;
+  final Color primaryText;
+  final bool isFollowing;
+  final bool isRequested;
+  final VoidCallback onTap;
+  final VoidCallback onDismiss;
+  final VoidCallback onFollowTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final displayName =
+        (profile.name != null && profile.name!.isNotEmpty)
+            ? profile.name!
+            : profile.username;
+    final subtitle = profile.mutualCount > 0
+        ? '${profile.mutualCount} mutual${profile.mutualCount == 1 ? '' : 's'}'
+        : '@${profile.username}';
+    final isOutlined = isFollowing || isRequested;
+    final followText = isFollowing
+        ? 'Following'
+        : isRequested
+            ? 'Requested'
+            : 'Follow';
+
+    return Container(
+      width: 164,
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0xFF151C24) : cs.surface,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: isDark
+              ? Colors.white.withValues(alpha: 0.1)
+              : Colors.black.withValues(alpha: 0.08),
+        ),
+      ),
+      child: Stack(
+        children: [
+          InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(14),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 16, 12, 12),
+              child: Column(
+                children: [
+                  ProfileAvatarImage(
+                    username: profile.username,
+                    avatarUrl: profile.avatarUrl,
+                    radius: 40,
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    displayName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: primaryText,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Color(0xFF8B98A5),
+                      fontSize: 12,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                  const Spacer(),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 34,
+                    child: OutlinedButton(
+                      onPressed: onFollowTap,
+                      style: OutlinedButton.styleFrom(
+                        backgroundColor: isOutlined
+                            ? Colors.transparent
+                            : const Color(0xFF1D9BF0),
+                        foregroundColor:
+                            isOutlined ? primaryText : Colors.white,
+                        side: BorderSide(
+                          color: isOutlined
+                              ? (isDark ? Colors.white24 : Colors.black26)
+                              : const Color(0xFF1D9BF0),
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        padding: EdgeInsets.zero,
+                      ),
+                      child: Text(
+                        followText,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Positioned(
+            top: 4,
+            right: 4,
+            child: InkResponse(
+              onTap: onDismiss,
+              radius: 16,
+              child: Padding(
+                padding: const EdgeInsets.all(6),
+                child: Icon(
+                  Icons.close_rounded,
+                  size: 16,
+                  color: primaryText.withValues(alpha: 0.65),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SeeMoreSuggestionsCard extends StatelessWidget {
+  const _SeeMoreSuggestionsCard({
+    required this.isDark,
+    required this.primaryText,
+    required this.onTap,
+  });
+
+  final bool isDark;
+  final Color primaryText;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return SizedBox(
+      width: 108,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          decoration: BoxDecoration(
+            color: isDark ? const Color(0xFF151C24) : cs.surface,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: isDark
+                  ? Colors.white.withValues(alpha: 0.1)
+                  : Colors.black.withValues(alpha: 0.08),
+            ),
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: primaryText.withValues(alpha: 0.25),
+                  ),
+                ),
+                child: Icon(
+                  Icons.arrow_forward_rounded,
+                  size: 20,
+                  color: primaryText,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                'See more',
+                style: TextStyle(
+                  color: primaryText,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

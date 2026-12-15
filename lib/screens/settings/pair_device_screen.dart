@@ -120,7 +120,7 @@ class _PairDeviceScreenState extends ConsumerState<PairDeviceScreen> {
       appBar: AppBar(
         title: const Text('Link a device'),
         leading: IconButton(
-          icon: const HugeIcon(icon: HugeIcons.strokeRoundedArrowLeft01),
+          icon: const HugeIcon(icon: HugeIcons.strokeRoundedArrowLeft02),
           onPressed: () {
             if (context.canPop()) {
               context.pop();

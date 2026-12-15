@@ -12,10 +12,27 @@ import 'package:flexiyo/models/user.dart';
 import 'package:flexiyo/models/user_profile.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/services/device_fingerprint_service.dart';
+import 'package:flexiyo/services/suggested_profiles_cache.dart';
 import 'package:flexiyo/storage/secure_keys.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-/// Dio HTTP client for the Flexiyo backend; attaches the JWT to every request.
+class ProfilePagePayload {
+  const ProfilePagePayload({
+    required this.profile,
+    required this.canViewFollowLists,
+    required this.initialFollowers,
+    required this.initialFollowing,
+    required this.suggestedProfiles,
+  });
+
+  final UserProfile profile;
+  final bool canViewFollowLists;
+  final List<UserProfile> initialFollowers;
+  final List<UserProfile> initialFollowing;
+  final List<SuggestedProfile> suggestedProfiles;
+}
+
+// Dio HTTP client for the Flexiyo backend; attaches the JWT to every request.
 class ApiService {
   ApiService(this._secureKeys, {this.onServerRejected}) {
     _dio = Dio(
@@ -118,13 +135,13 @@ class ApiService {
     return _post('/api/auth/email/verify', {'code': code});
   }
 
-  /// Registers this device's FCM token so background notifications reach it.
+  // Registers this device's FCM token so background notifications reach it.
   Future<void> registerPushToken(String token,
       {required String platform}) async {
     await _post('/api/push/register', {'token': token, 'platform': platform});
   }
 
-  /// Removes this device's token on sign-out.
+  // Removes this device's token on sign out.
   Future<void> unregisterPushToken(String token) async {
     await _post('/api/push/unregister', {'token': token});
   }
@@ -257,9 +274,7 @@ class ApiService {
     return User.fromJson(data as Map<String, dynamic>);
   }
 
-  /// Queries the Worker's update checker for the latest release.
-  ///
-  /// Returns the raw release payload; callers map it via [AppUpdateInfo].
+  // Queries the Worker's update checker for the latest release. Returns the raw release payload; callers map it via [AppUpdateInfo].
   Future<Map<String, dynamic>> checkForUpdate({
     required String version,
     required String arch,
@@ -334,6 +349,30 @@ class ApiService {
     return UserProfile.fromJson(data);
   }
 
+  Future<ProfilePagePayload> getProfilePage(String profileId) async {
+    final data = await _get('/api/profiles/$profileId') as Map<String, dynamic>;
+    final profile = UserProfile.fromJson(data);
+    final rawFollowers = (data['initial_followers'] as List<dynamic>?) ?? const [];
+    final rawFollowing = (data['initial_following'] as List<dynamic>?) ?? const [];
+    final rawSuggested = (data['suggested_profiles'] as List<dynamic>?) ?? const [];
+    return ProfilePagePayload(
+      profile: profile,
+      canViewFollowLists: data['can_view_follow_lists'] as bool? ?? !profile.isPrivate,
+      initialFollowers: rawFollowers
+          .whereType<Map<String, dynamic>>()
+          .map(UserProfile.fromJson)
+          .toList(),
+      initialFollowing: rawFollowing
+          .whereType<Map<String, dynamic>>()
+          .map(UserProfile.fromJson)
+          .toList(),
+      suggestedProfiles: rawSuggested
+          .whereType<Map<String, dynamic>>()
+          .map(SuggestedProfile.fromJson)
+          .toList(),
+    );
+  }
+
   Future<UserProfile> updateProfile(
     String profileId,
     Map<String, dynamic> fields,
@@ -354,6 +393,23 @@ class ApiService {
     Uint8List webpBytes,
   ) async {
     return _uploadProfileImage('/api/profiles/$profileId/banner', webpBytes);
+  }
+
+  Future<UserProfile> deleteProfileAvatar(String profileId) =>
+      _deleteProfileImage('/api/profiles/$profileId/avatar');
+
+  Future<UserProfile> deleteProfileBanner(String profileId) =>
+      _deleteProfileImage('/api/profiles/$profileId/banner');
+
+  Future<UserProfile> _deleteProfileImage(String path) async {
+    try {
+      final resp = await _dio.delete<dynamic>(path);
+      final map = _unwrap(resp);
+      final profileMap = (map['profile'] as Map<String, dynamic>?) ?? map;
+      return UserProfile.fromJson(profileMap);
+    } on DioException catch (e) {
+      throw _mapDioError(e);
+    }
   }
 
   Future<UserProfile> _uploadProfileImage(
@@ -422,7 +478,7 @@ class ApiService {
     final data = await _get(
       path,
       params: {
-        'limit': 20,
+        'limit': 10,
         if (cursor != null && cursor.isNotEmpty) 'cursor': cursor,
       },
     ) as Map<String, dynamic>;
@@ -470,11 +526,24 @@ class ApiService {
     return Chat.fromJson(data);
   }
 
-  /// One-seed REST payload: accepted chats + request queue in a single call.
-  /// Used once after login; after that the inbox WebSocket keeps state fresh.
-  Future<({List<Chat> chats, List<Chat> requests})>
-      getChatSeed() async {
-    final data = await _get('/api/chats', params: {'scope': 'all'});
+  // One seed REST payload: accepted chats + request queue in a single call. Used once after login; after that the inbox WebSocket keeps state fresh.
+  Future<
+      ({
+        List<Chat> chats,
+        List<Chat> requests,
+        bool hasMore,
+        Map<String, List<Message>> initialMessages,
+      })> getChatSeed({
+    int limit = 10,
+    int offset = 0,
+    bool includeMessages = true,
+  }) async {
+    final data = await _get('/api/chats', params: {
+      'scope': 'all',
+      'limit': limit,
+      'offset': offset,
+      if (includeMessages) 'includeMessages': '1',
+    });
     final map = data as Map<String, dynamic>;
     final chats = ((map['chats'] as List<dynamic>?) ?? const [])
         .map((c) => Chat.fromJson(c as Map<String, dynamic>))
@@ -482,11 +551,25 @@ class ApiService {
     final requests = ((map['requests'] as List<dynamic>?) ?? const [])
         .map((r) => Chat.fromJson(r as Map<String, dynamic>))
         .toList();
-    return (chats: chats, requests: requests);
+    final hasMore = map['hasMore'] == true;
+    final rawInitial = map['initialMessages'] as Map<String, dynamic>? ?? const {};
+    final initialMessages = <String, List<Message>>{};
+    rawInitial.forEach((chatId, rawList) {
+      if (rawList is List) {
+        initialMessages[chatId] = rawList
+            .map((m) => Message.fromJson(m as Map<String, dynamic>))
+            .toList();
+      }
+    });
+    return (
+      chats: chats,
+      requests: requests,
+      hasMore: hasMore,
+      initialMessages: initialMessages,
+    );
   }
 
-  /// Inboxes list and message requests are the same projection — one merged
-  /// endpoint. scope: 'inbox' (default) | 'requests' | 'all'.
+  // Inboxes list and message requests are the same projection , one merged endpoint. scope: 'inbox' (default) | 'requests' | 'all'.
   Future<List<Chat>> getChats({String scope = 'inbox'}) async {
     final data = await _get('/api/chats', params: {'scope': scope});
     final List<dynamic> rawList = data is List
@@ -507,8 +590,7 @@ class ApiService {
         .toList();
   }
 
-  /// Accepts or rejects an incoming message request.
-  /// Merged endpoint: PATCH /api/chats/:id/request
+  // Accepts or rejects an incoming message request. Merged endpoint: PATCH /api/chats/:id/request
   Future<void> respondToMessageRequest(
     String chatId, {
     required bool accept,
@@ -560,8 +642,7 @@ class ApiService {
     if (after != null) params['after'] = after;
     if (before != null) params['before'] = before;
     if (beforeCreatedAt != null) {
-      // Lets the Worker paginate when the cursor row has since expired or been
-      // deleted server-side.
+      // Enables pagination even if the cursor row was deleted remotely.
       params['beforeCreatedAt'] = beforeCreatedAt.millisecondsSinceEpoch ~/ 1000;
     }
     final data = await _get(
@@ -594,7 +675,7 @@ class ApiService {
     });
   }
 
-  /// Unsend (retract for everyone). Only the original sender may call this.
+  // Unsend (retract for everyone). Only the original sender may call this.
   Future<void> unsendMessage(
     String chatId,
     String messageId,
@@ -602,7 +683,7 @@ class ApiService {
     await _delete('/api/chats/$chatId/messages/$messageId');
   }
 
-  /// React to a message with an emoji (or toggles it off if same emoji is tapped).
+  // React to a message with an emoji (or toggles it off if same emoji is tapped).
   Future<Map<String, dynamic>> sendReaction(
     String chatId,
     String messageId,
@@ -624,7 +705,129 @@ class ApiService {
     );
   }
 
-  /// Builds the WebSocket URL for a given chat, appending the JWT token.
+  Future<Map<String, dynamic>> getAccountSummary() async {
+    final data = await _get('/api/account');
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> updateAccountDetails({
+    String? accountName,
+    String? dob,
+    String? email,
+  }) async {
+    return _patch('/api/account/details', {
+      if (accountName != null) 'account_name': accountName,
+      if (dob != null) 'dob': dob,
+      if (email != null) 'email': email,
+    });
+  }
+
+  Future<Map<String, dynamic>> updateRecoveryEmail(String? recoveryEmail) async {
+    return _patch('/api/account/recovery-email', {
+      'recovery_email': recoveryEmail,
+    });
+  }
+
+  Future<Map<String, dynamic>> requestAccountEmailVerification({
+    required String target,
+    String? email,
+  }) async {
+    return _post('/api/account/verify-email/request', {
+      'target': target,
+      if (email != null) 'email': email,
+    });
+  }
+
+  Future<Map<String, dynamic>> confirmAccountEmailVerification({
+    required String target,
+    required String code,
+  }) async {
+    return _post('/api/account/verify-email/confirm', {
+      'target': target,
+      'code': code,
+    });
+  }
+
+  Future<Map<String, dynamic>> requestPasswordChangeOtp({String? target}) async {
+    return _post('/api/account/password/request-otp', {
+      if (target != null) 'target': target,
+    });
+  }
+
+  Future<Map<String, dynamic>> changePasswordWithOtp({
+    required String otp,
+    required String newPassword,
+  }) async {
+    return _post('/api/account/password/change', {
+      'otp': otp,
+      'new_password': newPassword,
+    });
+  }
+
+  Future<Map<String, dynamic>> exportAccountData() async {
+    final data = await _get('/api/account/export');
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> scheduleAccountReset() async {
+    return _post('/api/account/schedule-reset', {});
+  }
+
+  Future<Map<String, dynamic>> cancelAccountReset() async {
+    return _post('/api/account/cancel-reset', {});
+  }
+
+  Future<Map<String, dynamic>> scheduleAccountDeletion() async {
+    return _post('/api/account/schedule-deletion', {});
+  }
+
+  Future<Map<String, dynamic>> cancelAccountDeletion() async {
+    return _post('/api/account/cancel-deletion', {});
+  }
+
+  Future<void> revokeAccountSession(int sessionId) async {
+    await _delete('/api/account/sessions/$sessionId');
+  }
+
+  Future<void> mountProfileOnDevice(String profileId, {int? sessionId}) async {
+    await _post('/api/profiles/$profileId/mount', {
+      if (sessionId != null) 'session_id': sessionId,
+    });
+  }
+
+  Future<void> unmountProfileFromDevice(String profileId, {int? sessionId}) async {
+    final query = sessionId != null ? '?session_id=$sessionId' : '';
+    await _delete('/api/profiles/$profileId/mount$query');
+  }
+
+  Future<void> deactivateProfile(String profileId) async {
+    await _post('/api/profiles/$profileId/deactivate', {});
+  }
+
+  Future<void> reactivateProfile(String profileId) async {
+    await _post('/api/profiles/$profileId/reactivate', {});
+  }
+
+  Future<void> scheduleProfileDeletion(String profileId) async {
+    await _post('/api/profiles/$profileId/schedule-deletion', {});
+  }
+
+  Future<void> cancelProfileDeletion(String profileId) async {
+    await _post('/api/profiles/$profileId/cancel-deletion', {});
+  }
+
+  Future<void> transferProfileOwnership(
+    String profileId, {
+    required String targetEmail,
+    required String password,
+  }) async {
+    await _post('/api/profiles/$profileId/transfer', {
+      'target_email': targetEmail,
+      'password': password,
+    });
+  }
+
+  // Builds the WebSocket URL for a given chat, appending the JWT token.
   Future<String> buildWsUrl(String chatId, {String? profileId}) async {
     final token = await _secureKeys.getJwt();
     final deviceHash = await DeviceFingerprintService.getDeviceRateLimitHash();

@@ -1,6 +1,8 @@
 import 'dart:typed_data';
 
+import 'package:flexiyo/core/constants.dart';
 import 'package:flexiyo/services/media/network_media_cache.dart';
+import 'package:flexiyo/services/profile_media_cache.dart';
 import 'package:flexiyo/widgets/chat/skeleton.dart';
 import 'package:flutter/material.dart';
 
@@ -44,7 +46,7 @@ class _CachedNetworkImageViewState extends State<CachedNetworkImageView> {
     if (widget.refreshOnManualReload) {
       NetworkMediaCache.instance.refreshEpoch.addListener(_onEpochChanged);
     }
-    final mem = NetworkMediaCache.instance.getMemoryCached(widget.url);
+    final mem = NetworkMediaCache.instance.getMemoryCached(_resolvedUrl);
     if (mem != null) {
       _bytes = mem;
     } else {
@@ -64,7 +66,7 @@ class _CachedNetworkImageViewState extends State<CachedNetworkImageView> {
     }
     if (oldWidget.url != widget.url) {
       _failed = false;
-      final mem = NetworkMediaCache.instance.getMemoryCached(widget.url);
+      final mem = NetworkMediaCache.instance.getMemoryCached(_resolvedUrl);
       if (mem != null) {
         _bytes = mem;
       } else {
@@ -90,12 +92,29 @@ class _CachedNetworkImageViewState extends State<CachedNetworkImageView> {
     }
   }
 
+  String get _resolvedUrl {
+    final raw = widget.url.trim();
+    if (raw.startsWith('/')) {
+      return '${AppConstants.apiBaseUrl}$raw';
+    }
+    return raw;
+  }
+
   Future<void> _load({bool forceRefresh = false}) async {
-    final bytes = await NetworkMediaCache.instance.getOrFetch(
-      widget.url,
+    final targetUrl = _resolvedUrl;
+    var bytes = await NetworkMediaCache.instance.getOrFetch(
+      targetUrl,
       ttl: widget.ttl,
       forceRefresh: forceRefresh,
     );
+    if ((bytes == null || bytes.isEmpty) && mounted) {
+      final file = await ProfileMediaCacheManager.resolveFile(targetUrl);
+      if (file != null) {
+        try {
+          bytes = await file.readAsBytes();
+        } catch (_) {}
+      }
+    }
     if (!mounted) return;
     setState(() {
       if (bytes != null && bytes.isNotEmpty) {

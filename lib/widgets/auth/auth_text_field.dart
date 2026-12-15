@@ -6,11 +6,7 @@ enum AuthTextFieldLabelType {
   none,
 }
 
-/// Unified clean text field with flexible flavors:
-/// - `labelType: AuthTextFieldLabelType.floating`: smoothly animated floating label (used in auth/profile).
-/// - `labelType: AuthTextFieldLabelType.none`: clean inline input with hint and optional leading/trailing (used in search/inputs).
-/// - `leading`: Left-aligned icon or action.
-/// - `trailing`: Right-aligned icon or action (password visibility, clear icon, checkmark, etc.).
+// Unified clean text field with flexible flavors: `labelType: AuthTextFieldLabelType.floating`: smoothly animated floating label (used in auth/profile). `labelType: AuthTextFieldLabelType.none`: clean inline input with hint and optional leading/trailing (used in search/inputs). `leading`: Left aligned icon or action. `trailing`: Right aligned icon or action (password visibility, clear icon, checkmark, etc.).
 class AuthTextField extends StatefulWidget {
   const AuthTextField({
     super.key,
@@ -59,7 +55,7 @@ class AuthTextField extends StatefulWidget {
   State<AuthTextField> createState() => _AuthTextFieldState();
 }
 
-/// Alias for general app usage outside auth
+// Alias for general app usage outside auth
 typedef AppTextField = AuthTextField;
 
 class _AuthTextFieldState extends State<AuthTextField> {

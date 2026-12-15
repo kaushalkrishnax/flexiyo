@@ -11,7 +11,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons/hugeicons.dart';
 
-/// Chat image bubble; view-limited recipient media stays locked until tapped.
+// Chat image bubble; view limited recipient media stays locked until tapped.
 class MediaImageBubble extends ConsumerStatefulWidget {
   const MediaImageBubble({
     super.key,
@@ -37,11 +37,16 @@ class _MediaImageBubbleState extends ConsumerState<MediaImageBubble> {
   bool get _locked => !widget.isMine && _ref.policy != ViewPolicy.unlimited;
 
   @override
+  void initState() {
+    super.initState();
+    _bytes = ref.read(mediaServiceProvider).getMemoryCachedBytes(_ref);
+  }
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final nextPosition = Scrollable.maybeOf(context)?.position;
-    // A null position means there is no enclosing scrollable; still schedule a
-    // visibility check so the bubble loads instead of waiting forever.
+    // Schedule visibility check even without an enclosing scrollable.
     if (nextPosition != null && identical(nextPosition, _scrollPosition)) {
       return;
     }
@@ -57,13 +62,15 @@ class _MediaImageBubbleState extends ConsumerState<MediaImageBubble> {
   void didUpdateWidget(covariant MediaImageBubble oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.message.id == widget.message.id) return;
-    _bytes = null;
+    _bytes = ref.read(mediaServiceProvider).getMemoryCachedBytes(_ref);
     _loading = false;
     _expired = false;
-    _loadStarted = false;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _maybeLoadWhenVisible();
-    });
+    _loadStarted = _bytes != null;
+    if (_bytes == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _maybeLoadWhenVisible();
+      });
+    }
   }
 
   @override
@@ -108,7 +115,7 @@ class _MediaImageBubbleState extends ConsumerState<MediaImageBubble> {
   Future<void> _load({bool force = false}) async {
     if (_loading || (_loadStarted && !force)) return;
 
-    // View-limited recipient media stays locked until explicitly opened.
+    // View limited recipient media stays locked until explicitly opened.
     if (_locked && !force) return;
 
     _loadStarted = true;
@@ -231,7 +238,7 @@ class _MediaImageBubbleState extends ConsumerState<MediaImageBubble> {
       );
     }
 
-    // Auto-load failed — the tile offers a manual retry.
+    // Auto load failed , the tile offers a manual retry.
     return GestureDetector(
       onTap: () => _load(force: true),
       child: _tile(
@@ -276,7 +283,7 @@ class _MediaImageBubbleState extends ConsumerState<MediaImageBubble> {
   }
 }
 
-/// "View once / View twice / Unlimited views" pill (dotted-circle numeral + label).
+// "View once / View twice / Unlimited views" pill (dotted circle numeral + label).
 class ViewPolicyChip extends StatelessWidget {
   const ViewPolicyChip({
     super.key,
@@ -331,7 +338,7 @@ class ViewPolicyChip extends StatelessWidget {
   }
 }
 
-/// Dotted-circle numeral ("1", "2") or checked circle for unlimited views.
+// Dotted circle numeral ("1", "2") or checked circle for unlimited views.
 class ViewPolicyGlyph extends StatelessWidget {
   const ViewPolicyGlyph({
     super.key,

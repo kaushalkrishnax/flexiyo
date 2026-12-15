@@ -1,7 +1,4 @@
-/// Relative label for a read receipt, e.g. "Seen just now" / "Seen 12m ago".
-///
-/// Falls back to plain "Seen" when the timestamp is unknown or older than
-/// 10 weeks, where a relative age stops being useful.
+// Relative label for a read receipt, e.g. "Seen just now" / "Seen 12m ago". Falls back to plain "Seen" when the timestamp is unknown or older than 10 weeks, where a relative age stops being useful.
 String seenStatusLabel(DateTime? seenAt) {
   if (seenAt == null) return 'Seen';
   final elapsed = DateTime.now().difference(seenAt);
@@ -13,7 +10,7 @@ String seenStatusLabel(DateTime? seenAt) {
   return 'Seen';
 }
 
-/// Relative label for a sent message, e.g. "Sent 12m ago", or "Sent" > 10 weeks.
+// Relative label for a sent message, e.g. "Sent 12m ago", or "Sent" > 10 weeks.
 String sentStatusLabel(DateTime? sentAt) {
   if (sentAt == null) return 'Sent';
   final elapsed = DateTime.now().difference(sentAt);

@@ -5,7 +5,7 @@ import { authMiddleware } from '../middleware/auth.js';
 import { isActiveV2Device, resolveRequestDevice } from '../middleware/device.js';
 import { generateId } from '../utils/crypto.js';
 import { readJsonBody } from '../utils/http.js';
-import { getChatForMember } from './conversations.js';
+import { getChatForMember } from './chats.js';
 import { validateKeyEnvelope } from '../services/conversationKeys.js';
 import { profileUserMap } from '../services/profileIdentity.js';
 import { getSqlDb, type SqlDatabase } from '../database/turso.js';

@@ -11,8 +11,7 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 
-// MethodChannel `com.flexiyo.flexiyo/app_update` exposing version, ABI, install
-// permission, URL opening and APK install for the in-app updater.
+// MethodChannel for app version, ABI, URL opening and APK install.
 class MainActivity : FlutterActivity() {
     private val channelName = "com.flexiyo.flexiyo/app_update"
 

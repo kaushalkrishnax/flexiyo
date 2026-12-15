@@ -18,7 +18,7 @@ class ProfileSwitcherSheet extends ConsumerWidget {
   }) {
     return showModalBottomSheet<void>(
       context: context,
-      backgroundColor: const Color(0xFF151B24),
+      backgroundColor: Theme.of(context).colorScheme.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
@@ -136,6 +136,7 @@ class ProfileSwitcherSheet extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final cs = Theme.of(context).colorScheme;
     final auth = ref.watch(authProvider);
     final profiles = auth.ownProfiles;
     final activeId = auth.activeProfile?.id;
@@ -147,14 +148,14 @@ class ProfileSwitcherSheet extends ConsumerWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 4),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
               child: Text(
                 'Switch Profile',
                 style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.w700,
-                  color: Colors.white,
+                  color: cs.onSurface,
                 ),
               ),
             ),
@@ -170,17 +171,17 @@ class ProfileSwitcherSheet extends ConsumerWidget {
                 ),
                 title: Text(
                   p.name?.isNotEmpty == true ? p.name! : p.username,
-                  style: const TextStyle(
-                    color: Colors.white,
+                  style: TextStyle(
+                    color: cs.onSurface,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
                 subtitle: Text(
                   'Profile #${p.profileNumber} · @${p.username}',
-                  style: const TextStyle(color: Colors.white54, fontSize: 12),
+                  style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12),
                 ),
                 trailing: isSelected
-                    ? const Icon(Icons.check_circle, color: Color(0xFF1D9BF0))
+                    ? Icon(Icons.check_circle, color: cs.primary)
                     : null,
                 onTap: () async {
                   await ref.read(authProvider.notifier).switchProfile(p.id);
@@ -192,15 +193,15 @@ class ProfileSwitcherSheet extends ConsumerWidget {
             const SizedBox(height: 4),
             ListTile(
               contentPadding: const EdgeInsets.symmetric(horizontal: 6),
-              leading: const CircleAvatar(
+              leading: CircleAvatar(
                 radius: 22,
-                backgroundColor: Color(0xFF1E242E),
-                child: Icon(Icons.add, color: Colors.white),
+                backgroundColor: cs.surfaceContainerHighest,
+                child: Icon(Icons.add, color: cs.onSurface),
               ),
-              title: const Text(
+              title: Text(
                 'Create Profile',
                 style: TextStyle(
-                  color: Colors.white,
+                  color: cs.onSurface,
                   fontWeight: FontWeight.w600,
                 ),
               ),

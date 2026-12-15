@@ -1,16 +1,14 @@
 import 'package:flexiyo/core/image_picker/platform_image_picker.dart';
+import 'package:flexiyo/widgets/common/flexiyo_spinner.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:photo_manager/photo_manager.dart';
 
-/// Gallery picker popup; resolves with the selected image bytes and whether
-/// the user picked "Edit" (open the preview/crop flow) or a direct send.
 Future<({Uint8List bytes, bool edit})?> showMediaGallerySheet(
-  BuildContext context,
-) {
-  // Web has no device photo library; show upload instructions and hand the
-  // chosen file to the preview/crop screen.
+  BuildContext context, {
+  bool pickDirectForEdit = false,
+}) {
   if (kIsWeb) {
     return showModalBottomSheet<({Uint8List bytes, bool edit})>(
       context: context,
@@ -32,12 +30,10 @@ Future<({Uint8List bytes, bool edit})?> showMediaGallerySheet(
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
     ),
-    builder: (_) => const _MediaGallerySheet(),
+    builder: (_) => _MediaGallerySheet(pickDirectForEdit: pickDirectForEdit),
   );
 }
 
-/// Web-only picker: the browser has no photo library to browse, so explain the
-/// flow and open the file chooser from a single action.
 class _WebUploadSheet extends StatefulWidget {
   const _WebUploadSheet();
 
@@ -126,7 +122,9 @@ enum _GalleryView { recents, albums, album }
 enum _SourceAction { recents, allAlbums }
 
 class _MediaGallerySheet extends StatefulWidget {
-  const _MediaGallerySheet();
+  const _MediaGallerySheet({this.pickDirectForEdit = false});
+
+  final bool pickDirectForEdit;
 
   @override
   State<_MediaGallerySheet> createState() => _MediaGallerySheetState();
@@ -149,6 +147,8 @@ class _MediaGallerySheetState extends State<_MediaGallerySheet> {
   bool _denied = false;
   bool _hd = true;
   bool _preparing = false;
+  bool _expandedFull = false;
+  double _dragOffset = 0;
 
   @override
   void initState() {
@@ -158,10 +158,7 @@ class _MediaGallerySheetState extends State<_MediaGallerySheet> {
 
   Future<void> _load() async {
     try {
-      // Only images are picked here: the default RequestType.common also
-      // requests READ_MEDIA_VIDEO, which this app does not declare. On
-      // Android 13+ that makes the whole request report denied even after
-      // the user allows photos, so scope the grant to images.
+      // Scope to images so Android 13+ does not deny when READ_MEDIA_VIDEO is undeclared.
       final permission = await PhotoManager.requestPermissionExtend(
         requestOption: const PermissionRequestOption(
           androidPermission: AndroidPermission(
@@ -358,8 +355,16 @@ class _MediaGallerySheetState extends State<_MediaGallerySheet> {
 
   Future<void> _confirm({required bool edit}) async {
     final asset = _selected;
-    if (asset == null || _preparing) return;
-    setState(() => _preparing = true);
+    if (asset == null) return;
+    await _resolveAndPop(asset, edit: edit);
+  }
+
+  Future<void> _resolveAndPop(AssetEntity asset, {required bool edit}) async {
+    if (_preparing) return;
+    setState(() {
+      _selected = asset;
+      _preparing = true;
+    });
     try {
       Uint8List? bytes = await asset.originBytes;
       if (bytes == null) {
@@ -376,22 +381,81 @@ class _MediaGallerySheetState extends State<_MediaGallerySheet> {
 
   @override
   Widget build(BuildContext context) {
-    final height = MediaQuery.sizeOf(context).height * 0.5;
+    final fullHeight = MediaQuery.sizeOf(context).height;
+    final halfHeight = fullHeight * 0.5;
+    final baseHeight = _expandedFull ? fullHeight : halfHeight;
+    final effectiveHeight = (baseHeight - _dragOffset).clamp(0.0, fullHeight);
 
-    return SizedBox(
-      height: height,
-      child: Column(
-        children: [
-          const SizedBox(height: 10),
-          Container(
-            width: 40,
-            height: 4,
-            decoration: BoxDecoration(
-              color: Colors.white24,
-              borderRadius: BorderRadius.circular(2),
+    return AnimatedContainer(
+      duration: _dragOffset == 0
+          ? const Duration(milliseconds: 220)
+          : Duration.zero,
+      curve: Curves.easeOutCubic,
+      height: effectiveHeight,
+      child: SafeArea(
+        top: _expandedFull,
+        bottom: false,
+        child: Column(
+          children: [
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onVerticalDragUpdate: (details) {
+                setState(() {
+                  final next = _dragOffset + details.delta.dy;
+                  final minDrag =
+                      _expandedFull ? 0.0 : -(fullHeight - halfHeight);
+                  _dragOffset = next.clamp(minDrag, baseHeight);
+                });
+              },
+              onVerticalDragEnd: (details) {
+                final vel = details.primaryVelocity ?? 0;
+                if (_expandedFull) {
+                  if (_dragOffset > 90 || vel > 320) {
+                    setState(() {
+                      _expandedFull = false;
+                      _dragOffset = 0;
+                    });
+                  } else {
+                    setState(() => _dragOffset = 0);
+                  }
+                } else {
+                  if (_dragOffset < -(fullHeight - halfHeight) * 0.25 ||
+                      vel < -320) {
+                    setState(() {
+                      _expandedFull = true;
+                      _dragOffset = 0;
+                    });
+                  } else if (_dragOffset > 90 || vel > 320) {
+                    Navigator.of(context).pop();
+                  } else {
+                    setState(() => _dragOffset = 0);
+                  }
+                }
+              },
+              onTap: () {
+                if (_expandedFull) {
+                  setState(() {
+                    _expandedFull = false;
+                    _dragOffset = 0;
+                  });
+                }
+              },
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const SizedBox(height: 10),
+                  Container(
+                    width: 40,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: Colors.white24,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                ],
+              ),
             ),
-          ),
-          const SizedBox(height: 14),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Stack(
@@ -414,7 +478,6 @@ class _MediaGallerySheetState extends State<_MediaGallerySheet> {
                       ),
                     ),
                   ),
-                // Tapping the title opens the source menu.
                 GestureDetector(
                   key: _titleKey,
                   behavior: HitTestBehavior.opaque,
@@ -474,84 +537,96 @@ class _MediaGallerySheetState extends State<_MediaGallerySheet> {
           ),
           const SizedBox(height: 12),
           Expanded(
-            child: _view == _GalleryView.albums ? _buildAlbums() : _buildGrid(),
+            child: NotificationListener<ScrollNotification>(
+              onNotification: (n) {
+                if (!_expandedFull &&
+                    n is ScrollUpdateNotification &&
+                    ((n.scrollDelta ?? 0) > 2 || n.metrics.pixels > 8)) {
+                  setState(() {
+                    _expandedFull = true;
+                    _dragOffset = 0;
+                  });
+                }
+                return false;
+              },
+              child:
+                  _view == _GalleryView.albums ? _buildAlbums() : _buildGrid(),
+            ),
           ),
-          Container(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-            color: const Color(0xFF161618),
-            child: SafeArea(
-              top: false,
-              child: Row(
-                children: [
-                  const Spacer(),
-                  GestureDetector(
-                    onTap: _selected == null || _preparing
-                        ? null
-                        : () => _confirm(edit: true),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 18, vertical: 10),
-                      decoration: BoxDecoration(
-                        color: Colors.white12,
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Text(
-                        'Edit',
-                        style: TextStyle(
-                          color: _selected == null
-                              ? Colors.white38
-                              : Colors.white70,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
+          if (!widget.pickDirectForEdit)
+            Container(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+              color: const Color(0xFF161618),
+              child: SafeArea(
+                top: false,
+                child: Row(
+                  children: [
+                    const Spacer(),
+                    GestureDetector(
+                      onTap: _selected == null || _preparing
+                          ? null
+                          : () => _confirm(edit: true),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 18, vertical: 10),
+                        decoration: BoxDecoration(
+                          color: Colors.white12,
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Text(
+                          'Edit',
+                          style: TextStyle(
+                            color: _selected == null
+                                ? Colors.white38
+                                : Colors.white70,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  GestureDetector(
-                    onTap: _selected == null || _preparing
-                        ? null
-                        : () => _confirm(edit: false),
-                    child: Container(
-                      width: 74,
-                      height: 42,
-                      decoration: BoxDecoration(
-                        color:
-                            _selected == null ? Colors.white38 : Colors.white,
-                        borderRadius: BorderRadius.circular(21),
-                      ),
-                      child: Center(
-                        child: _preparing
-                            ? const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
+                    const SizedBox(width: 12),
+                    GestureDetector(
+                      onTap: _selected == null || _preparing
+                          ? null
+                          : () => _confirm(edit: false),
+                      child: Container(
+                        width: 74,
+                        height: 42,
+                        decoration: BoxDecoration(
+                          color:
+                              _selected == null ? Colors.white38 : Colors.white,
+                          borderRadius: BorderRadius.circular(21),
+                        ),
+                        child: Center(
+                          child: _preparing
+                              ? const FlexiyoSpinner(
+                                  size: 18,
                                   strokeWidth: 2,
                                   color: Colors.black,
+                                )
+                              : const HugeIcon(
+                                  icon: HugeIcons.strokeRoundedSend,
+                                  color: Colors.black,
+                                  size: 20,
                                 ),
-                              )
-                            : const HugeIcon(
-                                icon: HugeIcons.strokeRoundedSend,
-                                color: Colors.black,
-                                size: 20,
-                              ),
+                        ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
-          ),
         ],
+      ),
       ),
     );
   }
 
-  /// Albums laid out as two horizontally scrollable rows.
   Widget _buildAlbums() {
     if (_albumsLoading) {
       return const Center(
-        child: CircularProgressIndicator(color: Colors.white54),
+        child: FlexiyoSpinner(size: 26, color: Colors.white54),
       );
     }
     if (_albums.isEmpty) {
@@ -631,7 +706,7 @@ class _MediaGallerySheetState extends State<_MediaGallerySheet> {
                 style: TextStyle(color: Colors.white70, fontSize: 13.5),
               ),
               const SizedBox(height: 12),
-              // Re-checks access as soon as the user is back from Settings.
+              // Re checks access as soon as the user is back from Settings.
               TextButton(
                 onPressed: () async {
                   await PhotoManager.openSetting();
@@ -651,7 +726,7 @@ class _MediaGallerySheetState extends State<_MediaGallerySheet> {
     }
     if (_loading) {
       return const Center(
-        child: CircularProgressIndicator(color: Colors.white54),
+        child: FlexiyoSpinner(size: 26, color: Colors.white54),
       );
     }
     if (_assets.isEmpty) {
@@ -676,37 +751,51 @@ class _MediaGallerySheetState extends State<_MediaGallerySheet> {
         final asset = _assets[index];
         final isSelected = identical(asset, _selected);
         return GestureDetector(
-          onTap: () => setState(
-            () => _selected = isSelected ? null : asset,
-          ),
+          onTap: widget.pickDirectForEdit
+              ? () => _resolveAndPop(asset, edit: true)
+              : () => setState(
+                    () => _selected = isSelected ? null : asset,
+                  ),
           child: Stack(
             fit: StackFit.expand,
             children: [
               _AssetThumb(asset: asset),
-              Positioned(
-                top: 6,
-                right: 6,
-                child: Container(
-                  width: 22,
-                  height: 22,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color:
-                        isSelected ? const Color(0xFF2D6BFF) : Colors.black26,
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.9),
-                      width: 1.6,
+              if (widget.pickDirectForEdit && isSelected && _preparing)
+                Container(
+                  color: Colors.black45,
+                  child: const Center(
+                    child: FlexiyoSpinner(
+                      size: 22,
+                      strokeWidth: 2,
+                      color: Colors.white,
                     ),
                   ),
-                  child: isSelected
-                      ? const HugeIcon(
-                          icon: HugeIcons.strokeRoundedCheck,
-                          size: 13,
-                          color: Colors.white,
-                        )
-                      : null,
+                )
+              else if (!widget.pickDirectForEdit)
+                Positioned(
+                  top: 6,
+                  right: 6,
+                  child: Container(
+                    width: 22,
+                    height: 22,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color:
+                          isSelected ? const Color(0xFF2D6BFF) : Colors.black26,
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.9),
+                        width: 1.6,
+                      ),
+                    ),
+                    child: isSelected
+                        ? const HugeIcon(
+                            icon: HugeIcons.strokeRoundedCheck,
+                            size: 13,
+                            color: Colors.white,
+                          )
+                        : null,
+                  ),
                 ),
-              ),
             ],
           ),
         );
@@ -715,7 +804,6 @@ class _MediaGallerySheetState extends State<_MediaGallerySheet> {
   }
 }
 
-/// Dropdown with the available image sources.
 class _SourceMenu extends StatelessWidget {
   const _SourceMenu({
     required this.width,
@@ -731,36 +819,39 @@ class _SourceMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: width,
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      decoration: BoxDecoration(
-        color: const Color(0xFF2B2D31),
-        borderRadius: BorderRadius.circular(24),
-        boxShadow: const [
-          BoxShadow(
-            color: Colors.black45,
-            blurRadius: 26,
-            offset: Offset(0, 12),
-          ),
-        ],
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _item(
-            icon: HugeIcons.strokeRoundedImage01,
-            label: 'Recents',
-            selected: recentsSelected,
-            onTap: () => onSelected(_SourceAction.recents),
-          ),
-          _item(
-            icon: HugeIcons.strokeRoundedGridView,
-            label: 'All albums',
-            selected: allAlbumsSelected,
-            onTap: () => onSelected(_SourceAction.allAlbums),
-          ),
-        ],
+    return Material(
+      type: MaterialType.transparency,
+      child: Container(
+        width: width,
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        decoration: BoxDecoration(
+          color: const Color(0xFF2B2D31),
+          borderRadius: BorderRadius.circular(24),
+          boxShadow: const [
+            BoxShadow(
+              color: Colors.black45,
+              blurRadius: 26,
+              offset: Offset(0, 12),
+            ),
+          ],
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _item(
+              icon: HugeIcons.strokeRoundedImage01,
+              label: 'Recents',
+              selected: recentsSelected,
+              onTap: () => onSelected(_SourceAction.recents),
+            ),
+            _item(
+              icon: HugeIcons.strokeRoundedGridView,
+              label: 'All albums',
+              selected: allAlbumsSelected,
+              onTap: () => onSelected(_SourceAction.allAlbums),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -802,18 +893,41 @@ class _SourceMenu extends StatelessWidget {
   }
 }
 
-class _AssetThumb extends StatelessWidget {
+class _AssetThumb extends StatefulWidget {
   const _AssetThumb({required this.asset});
 
   final AssetEntity asset;
 
   @override
-  Widget build(BuildContext context) {
-    return FutureBuilder<Uint8List?>(
-      future: asset.thumbnailDataWithSize(
+  State<_AssetThumb> createState() => _AssetThumbState();
+}
+
+class _AssetThumbState extends State<_AssetThumb> {
+  late Future<Uint8List?> _thumbFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _thumbFuture = _loadThumb();
+  }
+
+  @override
+  void didUpdateWidget(covariant _AssetThumb oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.asset.id != widget.asset.id) {
+      _thumbFuture = _loadThumb();
+    }
+  }
+
+  Future<Uint8List?> _loadThumb() => widget.asset.thumbnailDataWithSize(
         const ThumbnailSize.square(300),
         quality: 82,
-      ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<Uint8List?>(
+      future: _thumbFuture,
       builder: (context, snapshot) {
         final bytes = snapshot.data;
         if (bytes == null) {
@@ -822,6 +936,7 @@ class _AssetThumb extends StatelessWidget {
         return Image.memory(
           bytes,
           fit: BoxFit.cover,
+          cacheWidth: 300,
           gaplessPlayback: true,
         );
       },

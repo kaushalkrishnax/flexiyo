@@ -11,7 +11,7 @@ import {
 import { notifyInboxes } from '../services/inbox.js';
 import { deleteMessages } from '../services/message_deletion.js';
 import { sendMessagePush } from '../services/push.js';
-import { getChatAccess, getChatForMember } from './conversations.js';
+import { getChatAccess, getChatForMember } from './chats.js';
 import { readJsonBody } from '../utils/http.js';
 import { postChatRoomJson } from '../utils/durableObject.js';
 import { validateChatEnvelope } from '../services/conversationKeys.js';
@@ -322,7 +322,10 @@ messagesRouter.post(
       );
     }
 
-    const device = await resolveRequestDevice(request, env, userId);
+    const [device, owners] = await Promise.all([
+      resolveRequestDevice(request, env, userId),
+      profileUserMap(db, [profileId, expectedRecipient]),
+    ]);
     if (!isActiveV2Device(device)) {
       return new Response(JSON.stringify({ error: 'Active chat-key device required' }), {
         status: 403,
@@ -330,7 +333,6 @@ messagesRouter.post(
       });
     }
 
-    const owners = await profileUserMap(db, [profileId, expectedRecipient]);
     const senderUserId = owners.get(profileId) ?? userId;
     const recipientUserId = owners.get(expectedRecipient);
     if (!recipientUserId) {
@@ -729,19 +731,20 @@ messagesRouter.patch(
     };
     const db = getSqlDb(env, request as unknown as Request);
 
-    const conv = await getChatForMember(chatId, profileId, db);
+    const [conv, message] = await Promise.all([
+      getChatForMember(chatId, profileId, db),
+      db
+        .prepare(`SELECT * FROM messages WHERE id = ? AND chat_id = ?`)
+        .bind(messageId, chatId)
+        .first<MessageRow>(),
+    ]);
+
     if (!conv) {
       return new Response(JSON.stringify({ error: 'Chat not found' }), {
         status: 404,
         headers: { 'Content-Type': 'application/json' },
       });
     }
-
-    const message = await db.prepare(
-      `SELECT * FROM messages WHERE id = ? AND chat_id = ?`,
-    )
-      .bind(messageId, chatId)
-      .first<MessageRow>();
 
     if (!message) {
       return new Response(JSON.stringify({ error: 'Message not found' }), {
@@ -880,19 +883,20 @@ messagesRouter.delete(
     const url = new URL(request.url);
     const localOnly = url.searchParams.get('local') === 'true';
 
-    const conv = await getChatForMember(chatId, profileId, db);
+    const [conv, message] = await Promise.all([
+      getChatForMember(chatId, profileId, db),
+      db
+        .prepare(`SELECT * FROM messages WHERE id = ? AND chat_id = ?`)
+        .bind(messageId, chatId)
+        .first<MessageRow>(),
+    ]);
+
     if (!conv) {
       return new Response(JSON.stringify({ error: 'Chat not found' }), {
         status: 404,
         headers: { 'Content-Type': 'application/json' },
       });
     }
-
-    const message = await db.prepare(
-      `SELECT * FROM messages WHERE id = ? AND chat_id = ?`,
-    )
-      .bind(messageId, chatId)
-      .first<MessageRow>();
 
     if (!message) {
       return new Response(JSON.stringify({ error: 'Message not found' }), {
@@ -936,19 +940,20 @@ messagesRouter.post(
     };
     const db = getSqlDb(env, request as unknown as Request);
 
-    const conv = await getChatForMember(chatId, profileId, db);
+    const [conv, message] = await Promise.all([
+      getChatForMember(chatId, profileId, db),
+      db
+        .prepare(`SELECT * FROM messages WHERE id = ? AND chat_id = ?`)
+        .bind(messageId, chatId)
+        .first<MessageRow>(),
+    ]);
+
     if (!conv) {
       return new Response(JSON.stringify({ error: 'Chat not found' }), {
         status: 404,
         headers: { 'Content-Type': 'application/json' },
       });
     }
-
-    const message = await db.prepare(
-      `SELECT * FROM messages WHERE id = ? AND chat_id = ?`,
-    )
-      .bind(messageId, chatId)
-      .first<MessageRow>();
 
     if (!message) {
       return new Response(JSON.stringify({ error: 'Message not found' }), {

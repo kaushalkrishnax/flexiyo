@@ -1,7 +1,6 @@
 import { index, integer, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
-// Drizzle is used only by the auth and user-search routes. All other Worker
-// routes use D1 prepared statements against worker/migrations/*.sql.
+// Drizzle is used only by the auth and user search routes. All other Worker routes use D1 prepared statements against worker/migrations/.
 export const users = sqliteTable(
   'users',
   {
@@ -9,7 +8,14 @@ export const users = sqliteTable(
     passwordHash: text('password_hash').notNull(),
     email: text('email'),
     googleId: text('google_id'),
-    emailVerified: integer('email_verified').notNull().default(0),
+    recoveryEmail: text('recovery_email'),
+    accountName: text('account_name'),
+    dob: text('dob'),
+    recoveryEmailVerified: integer('recovery_email_verified').notNull().default(0),
+    passwordResetTokenHash: text('password_reset_token_hash'),
+    passwordResetExpiresAt: integer('password_reset_expires_at'),
+    dataResetScheduledAt: integer('data_reset_scheduled_at'),
+    deletionScheduledAt: integer('deletion_scheduled_at'),
     createdAt: integer('created_at').notNull().default(0),
   },
   (table) => ({

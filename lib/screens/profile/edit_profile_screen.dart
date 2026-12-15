@@ -394,6 +394,74 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     }
   }
 
+  Future<void> _removeProfileImage({required bool isAvatar}) async {
+    final imageUrl = isAvatar ? _profile.avatarUrl : _profile.bannerUrl;
+    if (imageUrl == null || imageUrl.isEmpty) return;
+
+    final confirmed = await showAppPopup<bool>(
+      context: context,
+      maxWidth: 400,
+      builder: (ctx) => AppPopup(
+        title: isAvatar ? 'Remove profile picture?' : 'Remove banner?',
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Remove'),
+          ),
+        ],
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: FlexiyoSpacing.s20),
+          child: Text(
+            isAvatar
+                ? 'Your profile picture will be replaced with the default avatar.'
+                : 'Your profile banner will be removed.',
+          ),
+        ),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() {
+      if (isAvatar) {
+        _uploadingAvatar = true;
+      } else {
+        _uploadingBanner = true;
+      }
+    });
+
+    try {
+      final api = ref.read(apiServiceProvider);
+      final updated = isAvatar
+          ? await api.deleteProfileAvatar(_profile.id)
+          : await api.deleteProfileBanner(_profile.id);
+      if (!mounted) return;
+      setState(() => _profile = updated);
+      ref.read(authProvider.notifier).updateCachedProfile(updated);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content:
+              Text(isAvatar ? 'Profile picture removed' : 'Banner removed'),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Removal failed: $e')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _uploadingAvatar = false;
+          _uploadingBanner = false;
+        });
+      }
+    }
+  }
+
   bool get _hasUnsavedChanges {
     if (_usernameCtrl.text.trim() != widget.profile.username) return true;
     if (_nameCtrl.text.trim() != (widget.profile.name ?? '')) return true;
@@ -573,6 +641,39 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                         else
                           const BannerNetworkFallback(),
                         Container(color: Colors.black38),
+                        if (_profile.bannerUrl != null &&
+                            _profile.bannerUrl!.isNotEmpty)
+                          Positioned(
+                            top: 8,
+                            right: 8,
+                            child: DecoratedBox(
+                              decoration: const BoxDecoration(
+                                color: Colors.black54,
+                                shape: BoxShape.circle,
+                              ),
+                              child: IconButton(
+                                tooltip: 'Remove banner',
+                                onPressed: _uploadingBanner
+                                    ? null
+                                    : () => _removeProfileImage(
+                                          isAvatar: false,
+                                        ),
+                                icon: _uploadingBanner
+                                    ? const SizedBox(
+                                        width: 18,
+                                        height: 18,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                          color: Colors.white,
+                                        ),
+                                      )
+                                    : const Icon(
+                                        Icons.delete_outline,
+                                        color: Colors.white,
+                                      ),
+                              ),
+                            ),
+                          ),
                         Center(
                           child: OutlinedButton.icon(
                             onPressed: _uploadingBanner
@@ -601,10 +702,57 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                 const SizedBox(height: 16),
                 Row(
                   children: [
-                    ProfileAvatarImage(
-                      username: _profile.username,
-                      avatarUrl: _profile.avatarUrl,
-                      radius: 36,
+                    SizedBox(
+                      width: 76,
+                      height: 76,
+                      child: Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          ProfileAvatarImage(
+                            username: _profile.username,
+                            avatarUrl: _profile.avatarUrl,
+                            radius: 36,
+                          ),
+                          if (_profile.avatarUrl != null &&
+                              _profile.avatarUrl!.isNotEmpty)
+                            Positioned(
+                              right: -2,
+                              bottom: -2,
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: Theme.of(context).colorScheme.surface,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: IconButton(
+                                  tooltip: 'Remove profile picture',
+                                  onPressed: _uploadingAvatar
+                                      ? null
+                                      : () => _removeProfileImage(
+                                            isAvatar: true,
+                                          ),
+                                  icon: _uploadingAvatar
+                                      ? const SizedBox(
+                                          width: 16,
+                                          height: 16,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        )
+                                      : const Icon(
+                                          Icons.delete_outline,
+                                          size: 18,
+                                        ),
+                                  iconSize: 18,
+                                  padding: EdgeInsets.zero,
+                                  constraints: const BoxConstraints.tightFor(
+                                    width: 30,
+                                    height: 30,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
                     const SizedBox(width: 16),
                     OutlinedButton.icon(

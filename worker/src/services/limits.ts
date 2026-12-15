@@ -6,10 +6,7 @@ export function utcDayString(now = new Date()): string {
   return now.toISOString().slice(0, 10);
 }
 
-/**
- * Atomically reserves `amount` units against `(scope, subject, period)` if
- * `used + amount <= cap`. Returns the new `used` total, or `null` if capped.
- */
+// * Atomically reserves `amount` units against `(scope, subject, period)` if `used + amount < is cap`. Returns the new `used` total, or `null` if capped.
 export async function reserveLimit(
   db: SqlDatabase,
   scope: LimitScope,
@@ -35,7 +32,7 @@ export async function reserveLimit(
   return row ? Number(row.used) : null;
 }
 
-/** Reads current `used` count for `(scope, userId, period)` (0 if absent). */
+// * Reads current `used` count for `(scope, userId, period)` (0 if absent).
 export async function getLimitUsed(
   db: SqlDatabase,
   scope: LimitScope,
@@ -51,7 +48,7 @@ export async function getLimitUsed(
   return row ? Number(row.used) : 0;
 }
 
-/** Increments `used` by `amount` and returns the updated total. */
+// * Increments `used` by `amount` and returns the updated total.
 export async function addLimitUsage(
   db: SqlDatabase,
   scope: LimitScope,
@@ -75,7 +72,7 @@ export async function addLimitUsage(
   return row ? Number(row.used) : amount;
 }
 
-/** Best-effort refund when an operation fails after reserving quota. */
+// * Best effort refund when an operation fails after reserving quota.
 export async function releaseLimit(
   db: SqlDatabase,
   scope: LimitScope,

@@ -8,7 +8,7 @@ enum UpdateDownloadState { idle, downloading, downloadFailed, installing }
 
 enum UpdatePrompt { none, installPermission, installPermissionReturn }
 
-/// Immutable state for the in-app updater
+// Immutable state for the in app updater
 class UpdateState {
   const UpdateState({
     this.visible = false,
@@ -31,7 +31,7 @@ class UpdateState {
   final bool updateAvailable;
   final bool forceUpdate;
 
-  /// 'high' for stable releases, 'low' for pre-releases.
+  // 'high' for stable releases, 'low' for pre releases.
   final String severity;
   final UpdatePrompt prompt;
   final String? latestVersion;
@@ -39,10 +39,10 @@ class UpdateState {
   final String? releaseName;
   final String? releaseUrl;
 
-  /// Formatted release notes for display.
+  // Formatted release notes for display.
   final String releaseNotes;
 
-  /// Last version the user has already been shown.
+  // Last version the user has already been shown.
   final String? seenVersion;
   final UpdateDownloadState downloadState;
   final double progress;
@@ -56,7 +56,7 @@ class UpdateState {
       prompt == UpdatePrompt.installPermission ||
       prompt == UpdatePrompt.installPermissionReturn;
 
-  /// Whether this version has already been shown to the user.
+  // Whether this version has already been shown to the user.
   bool get isAlreadySeen =>
       latestVersion != null && latestVersion == seenVersion;
 
@@ -96,28 +96,28 @@ class UpdateState {
   }
 }
 
-/// Owns the updater flow and exposes it to the UI via Riverpod.
+// Owns the updater flow and exposes it to the UI via Riverpod.
 class UpdateController extends StateNotifier<UpdateState> {
   UpdateController(this._service) : super(const UpdateState());
 
   final UpdateService _service;
   String? _seenVersion;
 
-  /// Performs the (throttled) launch check and routes the result.
+  // Performs the (throttled) launch check and routes the result.
   Future<void> checkForUpdates() async {
     final info = await _service.checkForUpdates();
     if (info == null) return;
     _handleCheckResponse(info);
   }
 
-  /// Manual check (e.g. from Settings); ignores the 24h throttle.
+  // Manual check (e.g. from Settings); ignores the 24h throttle.
   Future<void> checkManually() async {
     final info = await _service.checkForUpdates(ignoreThrottle: true);
     if (info == null) return;
     _handleCheckResponse(info);
   }
 
-  /// Loads the persisted seen-version so the dialog never re-nags.
+  // Loads the persisted seen version so the dialog never re nags.
   Future<void> loadSeenVersion() async {
     _seenVersion = await _service.getSeenVersion();
     state = state.copyWith(seenVersion: _seenVersion);
@@ -128,7 +128,7 @@ class UpdateController extends StateNotifier<UpdateState> {
 
     setUpdateAvailable(info);
 
-    // Show every unseen release, including beta and release-candidate builds.
+    // Show every unseen release, including beta and release candidate builds.
     final unseen =
         info.latestVersion != null && info.latestVersion != _seenVersion;
     if (info.isHighSeverity && unseen) {
@@ -153,14 +153,14 @@ class UpdateController extends StateNotifier<UpdateState> {
     );
   }
 
-  /// Opens the dialog when an update is available.
+  // Opens the dialog when an update is available.
   void openUpdateDialog() {
     if (state.updateAvailable) {
       state = state.copyWith(visible: true);
     }
   }
 
-  /// Marks the current version as seen so it is not auto-shown again.
+  // Marks the current version as seen so it is not auto shown again.
   Future<void> markSeen() async {
     final version = state.latestVersion;
     if (version == null) return;
@@ -173,7 +173,7 @@ class UpdateController extends StateNotifier<UpdateState> {
     state = const UpdateState();
   }
 
-  /// Dismisses the dialog unless it is a forced update.
+  // Dismisses the dialog unless it is a forced update.
   void hideUpdate() {
     if (state.forceUpdate) return;
     state = state.copyWith(
@@ -213,7 +213,7 @@ class UpdateController extends StateNotifier<UpdateState> {
 
   Future<void> openReleaseUrl(String url) => _service.openUrl(url);
 
-  /// Runs the permission-gated download/install flow.
+  // Runs the permission gated download/install flow.
   Future<void> startDownloadAndInstall() async {
     final apkUrl = state.apkUrl;
     if (apkUrl == null || apkUrl.isEmpty) return;

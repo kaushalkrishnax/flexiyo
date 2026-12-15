@@ -4,7 +4,7 @@ Flexiyo uses conversation-key encryption for all messages. It uses
 per-conversation keys, XChaCha20-Poly1305 authenticated encryption, and
 X25519-wrapped key distribution to each authorized device.
 
-The Worker never sees plaintext; D1 stores one ciphertext per v2 message
+The Worker never sees plaintext; Turso/libSQL stores one ciphertext per v2 message
 rather than one copy per device.
 
 ---
@@ -26,8 +26,8 @@ rather than one copy per device.
 | Key | Lifetime | Stored where |
 |---|---|---|
 | Conversation key (32 bytes) | One key epoch | Client secure storage, once per epoch |
-| Identity private seed (32 bytes) | Installation lifetime | Client secure storage |
-| Identity public key | Installation lifetime | D1 `devices.identity_public_key` |
+| Identity private seed (32 bytes) | Installation lifetime | Client secure storage (Keychain/Keystore) |
+| Identity public key | Installation lifetime | Turso `user_profiles` + sent to Worker per-chat |
 | Wrapping key | One envelope | Derived on demand, never stored |
 | Pairing secret (32 bytes) | One pairing session | Initiator secure storage only |
 | Pairing ephemeral private key | One pairing session | Initiator secure storage only |
@@ -78,8 +78,8 @@ returned to the device they address.
 
 ### Epoch lifecycle
 
-- `conversations.key_epoch` is the highest published epoch (0 = none).
-- `conversation_key_epochs` records each published epoch.
+- `chats.key_epoch` is the highest published epoch (0 = none).
+- `chat_key_epochs` records each published epoch.
 - Publishing an epoch is a compare-and-swap: `epoch = current + 1`, and the
   conversation row is updated only when its `key_epoch` still matches. Two
   concurrent creators therefore cannot fork an epoch; the loser re-reads and
@@ -116,22 +116,6 @@ envelopes omit the revoked device. A revoked device cannot receive new
 envelopes or messages. It may still hold keys for earlier epochs and therefore
 can read messages it already had access to.
 
-### What the server can and cannot do
-
-The Worker can:
-
-- refuse to store or deliver messages (availability),
-- observe message timing, sizes, participants, and epoch numbers,
-- relay opaque envelopes and pairing proofs.
-
-The Worker cannot:
-
-- derive conversation or wrapping keys,
-- decrypt message ciphertext,
-- forge a message that authenticates under a conversation key,
-- silently substitute pairing keys: the initiator verifies an AEAD proof bound
-  to the session, installation id, and joined identity key before approval.
-
 ---
 
 ## Known limitations
@@ -153,6 +137,8 @@ The Worker cannot:
 - **Metadata is visible.** The server sees participants, timestamps, message
   sizes, and epoch numbers. Message content, keys, and pairing secrets are not
   sent to the server.
+
+---
 
 ## Related documents
 

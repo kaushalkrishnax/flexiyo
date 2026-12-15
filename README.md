@@ -141,7 +141,7 @@ See [Features](#-features) for the full capability list and [Download](#-downloa
 - **Branded interface:** Updated app and splash icons, a Flexiyo inbox header with version, and a larger composer with a direct camera action.
 - **One codebase, two platforms:** Flutter for Android and iOS, with Android as the primary test target.
 
-**Note:** Multi-device sync is on the [Roadmap](#-roadmap).
+**Note:** Multi-device key synchronization is planned for a future release; single-device sessions are the current model.
 
 ---
 
@@ -155,7 +155,7 @@ See [Features](#-features) for the full capability list and [Download](#-downloa
 | Local storage  | SQLite (`sqflite`) · `flutter_secure_storage`       |
 | Cryptography   | `cryptography` (XChaCha20-Poly1305)             |
 | Backend        | Cloudflare Workers · TypeScript · `itty-router`     |
-| Database       | Cloudflare D1 (SQLite) · Drizzle ORM                |
+| Database       | Turso / libSQL (`@libsql/client`) · Cloudflare R2    |
 | Media storage  | Cloudflare R2                                       |
 | Real-time      | Cloudflare Durable Objects · WebSockets             |
 | Push           | Firebase Cloud Messaging (Android)                   |
@@ -193,7 +193,7 @@ Flexiyo is built around zero-knowledge message transport.
 | **Server visibility**   | Public identity keys, ciphertexts, and operational metadata (delivery timestamps, user IDs). |
 | **Server blind spots**  | Message contents. The server cannot decrypt or inspect them.                                              |
 
-> **⚠️ Security boundaries:** E2EE protects content in transit and at rest on the server, but security still depends on device integrity. Compromised devices, screen recordings, and external backups sit outside the protocol. Flexiyo has **not** undergone an independent third-party security audit.
+> **⚠️ Security boundaries:** E2EE protects content in transit and at rest on the Turso/libSQL server, but security still depends on device integrity. Compromised devices, screen recordings, and external backups sit outside the protocol. Flexiyo has **not** undergone an independent third-party security audit.
 
 Deeper reading: [`docs/encryption.md`](docs/encryption.md) · [`docs/security.md`](docs/security.md)
 
@@ -228,22 +228,26 @@ cd flexiyo
 bun install
 ```
 
-Create the D1 database, then copy the `database_id` from the output into `worker/wrangler.toml` under `[[d1_databases]]`:
+Configure Turso libSQL, then copy the database URL from the output into `worker/wrangler.toml` under `[vars]`:
 
 ```bash
-bunx wrangler d1 create flexiyo-db
+TURSO_DB_URL=libsql://flexiyo-db-kaushalkrishnax.aws-ap-south-1.turso.io
+TURSO_DB_TOKEN=...
 ```
 
-Apply migrations locally:
+Apply Turso migrations:
 
 ```bash
-bun run db:migrate:local
+bun run db:migrate:remote
 ```
 
-Create a `.dev.vars` file (not committed) with your local secret:
+Create a `.dev.vars` file (not committed) with your local secrets:
 
 ```
 JWT_SECRET=your-local-dev-secret-at-least-32-chars
+CORS_ORIGIN=http://localhost:8787
+TURSO_DB_TOKEN=...
+BREVO_API_KEY=...
 ```
 
 Start the Worker:
@@ -280,8 +284,7 @@ Point the app at your Worker with `API_BASE_URL`, using the right address for yo
 | `bun run dev`               | Start local Worker (Wrangler)                 |
 | `bun run test`              | Run backend tests (Vitest)                    |
 | `bun run type-check`        | TypeScript type checking                      |
-| `bun run db:migrate:local`  | Apply D1 migrations locally                   |
-| `bun run db:migrate:remote` | Apply D1 migrations to remote (requires auth) |
+| `bun run db:migrate:remote` | Apply Turso SQL migrations to remote          |
 | `flutter pub get`           | Install Flutter dependencies                  |
 | `flutter test`              | Run Flutter tests                             |
 | `flutter analyze`           | Static analysis                               |
@@ -302,7 +305,7 @@ See [`.env.example`](.env.example) for the full template.
 | ---------------- | ----------------------- | ---------------------------- |
 | `JWT_SECRET`     | Wrangler secret         | HS256 signing key for JWTs   |
 | `FCM_SERVICE_ACCOUNT` | Wrangler secret    | Firebase service-account JSON for Android push (optional) |
-| `D1_DATABASE_ID` | `worker/wrangler.toml`  | Cloudflare D1 database ID    |
+| `TURSO_DB_URL` | `worker/wrangler.toml` (`[vars]`) / `.env` | Turso libSQL database URL   |
 | `CORS_ORIGIN`    | `worker/wrangler.toml` vars | Allowed CORS origin      |
 | `API_BASE_URL`   | Flutter `--dart-define` | Override API URL for dev     |
 
@@ -310,24 +313,23 @@ See [`.env.example`](.env.example) for the full template.
 
 ## ☁ Deployment
 
-> **⚠️ Warning:** Do not deploy without setting all required secrets, and do not run `wrangler deploy` without explicit intent.
+> **⚠️ Warning:** Do not deploy without setting all required secrets (TURSO_DB_URL, TURSO_DB_TOKEN, JWT_SECRET, BREVO_SENDER_EMAIL, BREVO_SENDER_NAME, CORS_ORIGIN), and do not run `worker:deploy` without explicit intent.
 
 ```bash
-# 1. Set the production secret (from worker/)
+# 1. Set production secrets (from worker/)
 cd worker
 bunx wrangler secret put JWT_SECRET
-
 # Optional — Android push notifications (Firebase Cloud Messaging):
 # paste the service-account JSON when prompted
 bunx wrangler secret put FCM_SERVICE_ACCOUNT
 
 # 2. Apply remote migrations and deploy the Worker
 bun run db:migrate:remote
-bun run deploy
+bun run worker:deploy
 
 # 3. Build and deploy the web app (from the repo root)
 cd ..
-bun run build:web && bun run deploy:pages
+bun run build:web && bun run pages:deploy
 ```
 
 After deploying, build the app against your production URL:
@@ -372,16 +374,16 @@ flutter build apk --dart-define=API_BASE_URL=https://your-worker.workers.dev
 <details>
 <summary><b>🗄️ Database errors or missing tables</b></summary>
 
-- Run `bun run db:migrate:local` for local dev
-- Confirm `database_id` in `worker/wrangler.toml` matches the one from `wrangler d1 create`
-- For production, run `bun run db:migrate:remote`
+- Run `bun run db:migrate:remote` for remote Turso migrations
+- Confirm `TURSO_DB_URL` in `worker/wrangler.toml` matches your Turso database
+- For local development, ensure `TURSO_DB_TOKEN` is set in `worker/.dev.vars`
 
 </details>
 
 <details>
 <summary><b>🔐 Messages fail to decrypt after reinstalling</b></summary>
 
-Private keys live only on the device. Reinstalling or clearing app data removes them, so old sessions cannot be restored. Register the device again to generate fresh keys. Multi-device key sync is on the [Roadmap](#-roadmap).
+Private keys live only on the device. Reinstalling or clearing app data removes them, so old sessions cannot be restored. Register the device again to generate fresh keys. Single-device key sync is the current model; multi-device key synchronization is planned for a future release.
 
 </details>
 
@@ -407,7 +409,7 @@ flutter run
 - [x] Disappearing messages that purge after the read receipt
 - [x] Offline delivery synchronization
 - [x] Encrypted photos and voice notes with view limits
-- [x] Android push notifications (FCM)
+- [x] Android push notifications (FCM, content scope configurable)
 - [ ] iOS and web push notifications
 - [ ] Multi-device key synchronization
 - [ ] File attachments

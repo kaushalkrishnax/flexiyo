@@ -135,7 +135,7 @@ class _ScanPairingScreenState extends ConsumerState<ScanPairingScreen> {
       appBar: AppBar(
         title: const Text('Pair device'),
         leading: IconButton(
-          icon: const HugeIcon(icon: HugeIcons.strokeRoundedArrowLeft01),
+          icon: const HugeIcon(icon: HugeIcons.strokeRoundedArrowLeft02),
           onPressed: () {
             if (context.canPop()) {
               context.pop();

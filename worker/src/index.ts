@@ -1,6 +1,6 @@
 import { Router } from 'itty-router';
 import { authRouter } from './routes/auth.js';
-import { chatsRouter } from './routes/conversations.js';
+import { chatsRouter } from './routes/chats.js';
 import { devicesRouter } from './routes/devices.js';
 import { messagesRouter } from './routes/messages.js';
 import { keysRouter } from './routes/keys.js';
@@ -8,6 +8,7 @@ import { pairingRouter } from './routes/pairing.js';
 import { mediaRouter } from './routes/media.js';
 import { stickersRouter } from './routes/stickers.js';
 import { usersRouter } from './routes/users.js';
+import { accountsRouter } from './routes/accounts.js';
 import { profilesRouter } from './routes/profiles.js';
 import { requestsRouter } from './routes/requests.js';
 import { updateRouter } from './routes/update.js';
@@ -20,7 +21,7 @@ import { ChatRoom } from './sockets/chatRoom.js';
 import type { Env } from './types.js';
 import { verifyJWT } from './utils/jwt.js';
 import { getSqlDb } from './database/turso.js';
-import { primaryProfileId } from './services/profileIdentity.js';
+import { ensureTursoIndexes } from './database/indexes.js';
 
 const router = Router();
 
@@ -34,7 +35,7 @@ router.get('/api/health', () => new Response(JSON.stringify({ ok: true }), {
   headers: { 'Content-Type': 'application/json' },
 }));
 
-const routers = [authRouter, usersRouter, profilesRouter, requestsRouter, chatsRouter, messagesRouter, keysRouter, pairingRouter, mediaRouter, stickersRouter, devicesRouter, updateRouter, pushRouter];
+const routers = [authRouter, usersRouter, accountsRouter, profilesRouter, requestsRouter, chatsRouter, messagesRouter, keysRouter, pairingRouter, mediaRouter, stickersRouter, devicesRouter, updateRouter, pushRouter];
 
 export default {
   async fetch(request: Request, env: Env, _ctx: ExecutionContext): Promise<Response> {
@@ -43,6 +44,7 @@ export default {
     }
 
     const db = getSqlDb(env, request);
+    _ctx.waitUntil(ensureTursoIndexes(db));
     const url = new URL(request.url);
     const inboxMatch = url.pathname === '/api/ws/inbox';
     const wsMatch = url.pathname.match(/^\/api\/ws\/([^/]+)$/);
@@ -86,35 +88,40 @@ export default {
       const chatId = wsMatch![1];
       const requestedProfileId =
         url.searchParams.get('profileId') ?? request.headers.get('X-Profile-Id');
-      let profileId: string | null = null;
-      if (requestedProfileId) {
-        const owned = await db
-          .prepare('SELECT id FROM user_profiles WHERE id = ? AND user_id = ? LIMIT 1')
-          .bind(requestedProfileId, userId)
-          .first<{ id: string }>();
-        if (!owned) {
-          return new Response(JSON.stringify({ error: 'Invalid profile' }), {
+      const wsAccess = requestedProfileId
+        ? await db
+            .prepare(
+              `SELECT up.id AS profile_id, c.id AS chat_id
+               FROM user_profiles up
+               LEFT JOIN chats c ON c.id = ? AND (c.profile_a_id = up.id OR c.profile_b_id = up.id)
+               WHERE up.id = ? AND up.user_id = ?
+               LIMIT 1`,
+            )
+            .bind(chatId, requestedProfileId, userId)
+            .first<{ profile_id: string; chat_id: string | null }>()
+        : await db
+            .prepare(
+              `SELECT up.id AS profile_id, c.id AS chat_id
+               FROM user_profiles up
+               LEFT JOIN chats c ON c.id = ? AND (c.profile_a_id = up.id OR c.profile_b_id = up.id)
+               WHERE up.user_id = ?
+               ORDER BY up.profile_number ASC
+               LIMIT 1`,
+            )
+            .bind(chatId, userId)
+            .first<{ profile_id: string; chat_id: string | null }>();
+
+      if (!wsAccess) {
+        return new Response(
+          JSON.stringify({ error: requestedProfileId ? 'Invalid profile' : 'Profile not found' }),
+          {
             status: 403,
             headers: { 'Content-Type': 'application/json' },
-          });
-        }
-        profileId = owned.id;
-      } else {
-        profileId = await primaryProfileId(db, userId);
+          },
+        );
       }
-      if (!profileId) {
-        return new Response(JSON.stringify({ error: 'Profile not found' }), {
-          status: 403,
-          headers: { 'Content-Type': 'application/json' },
-        });
-      }
-
-      const conv = await db.prepare(
-        `SELECT id FROM chats
-         WHERE id = ? AND (profile_a_id = ? OR profile_b_id = ?)`,
-      ).bind(chatId, profileId, profileId).first<{ id: string }>();
-
-      if (!conv) {
+      const profileId = wsAccess.profile_id;
+      if (!wsAccess.chat_id) {
         return new Response(JSON.stringify({ error: 'Chat not found' }), {
           status: 403,
           headers: { 'Content-Type': 'application/json' },
@@ -178,6 +185,7 @@ export default {
 
   async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
     const db = getSqlDb(env);
+    await ensureTursoIndexes(db);
     const tasks: Array<() => Promise<void>> = [
       () => cleanExpiredMessages(env),
       () => purgeExpiredMedia(db, env),

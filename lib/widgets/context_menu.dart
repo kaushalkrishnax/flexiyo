@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flexiyo/core/back_handler.dart';
 import 'package:flutter/material.dart';
 import 'package:hugeicons/hugeicons.dart';
 
@@ -95,18 +96,18 @@ Future<String?> showFlexiyoContextMenu({
 
 class _MenuMetrics {
   static const double maxWidth = 320.0;
-  static const double itemHeight = 48.0;
+  static const double itemHeight = 50.0;
   static const double edgeInset = 8.0;
   static const double verticalGap = 8.0;
   static const double defaultHeaderHeight = 55.0;
   static const double screenMargin = 12.0;
   static const double safeTop = 16.0;
-  static const double iconSize = 18.0;
-  static const double iconColumn = 24.0;
+  static const double iconSize = 21.0;
+  static const double iconColumn = 26.0;
   static const double iconGap = 16.0;
   static const double horizontalPadding = 20.0;
   static const double radius = 24.0;
-  static const double fontSize = 16.0;
+  static const double fontSize = 16.5;
 }
 
 class _FlexiyoContextMenuOverlay extends StatefulWidget {
@@ -153,7 +154,18 @@ class _FlexiyoContextMenuOverlayState extends State<_FlexiyoContextMenuOverlay>
   ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeOutBack));
 
   @override
+  void initState() {
+    super.initState();
+    BackDismissRegistry.instance.register(this, () {
+      if (mounted) {
+        Navigator.of(context, rootNavigator: true).maybePop();
+      }
+    });
+  }
+
+  @override
   void dispose() {
+    BackDismissRegistry.instance.unregister(this);
     _controller.dispose();
     super.dispose();
   }
@@ -216,7 +228,7 @@ class _FlexiyoContextMenuOverlayState extends State<_FlexiyoContextMenuOverlay>
         ? screen.width - insets.left - insets.right - margin * 2
         : math.max(0.0, panelRight! - panelLeft!);
     final maxWidth = math.min(_MenuMetrics.maxWidth, availableWidth);
-    final minWidth = math.min(180.0, maxWidth);
+    final minWidth = math.min(120.0, maxWidth);
     final menuWidth =
         widget.width ??
         _intrinsicWidth(context).clamp(minWidth, maxWidth).toDouble();

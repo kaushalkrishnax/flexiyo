@@ -82,13 +82,12 @@ class _KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
 
   ({int minW, int maxW, int minH, int maxH}) _tileAdBounds() {
     final screenW = mounted ? MediaQuery.sizeOf(context).width : 400.0;
-    final tileW = ((screenW - 40) / 2).clamp(120.0, 260.0);
-    final tileH = (tileW / 1.35).clamp(90.0, 200.0);
+    final maxW = (screenW - 28).round().clamp(280, 420);
     return (
-      minW: (tileW * 0.8).round(),
-      maxW: tileW.round(),
-      minH: (tileH * 0.8).round(),
-      maxH: tileH.round(),
+      minW: 50,
+      maxW: maxW,
+      minH: 50,
+      maxH: 250,
     );
   }
 
@@ -279,7 +278,7 @@ class _KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
     final createdPng = created;
     if (!mounted) return;
     if (createdPng != null && createdPng.isNotEmpty) {
-      widget.onPicked(
+      _emitPicked(
         KlipyPickerCutoutBytesResult(pngBytes: createdPng),
       );
     }
@@ -287,7 +286,7 @@ class _KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
 
   Future<void> _pickKlipySticker(KlipyGif sticker) async {
     unawaited(LocalStickerStore.instance.recordKlipySticker(sticker));
-    widget.onPicked(
+    _emitPicked(
       KlipyPickerGifResult(
         gif: sticker,
         query: _searchController.text.trim(),
@@ -297,9 +296,20 @@ class _KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
 
   Future<void> _pickCutoutSticker(StickerCutoutRef cutout) async {
     unawaited(LocalStickerStore.instance.recordCutoutRecent(cutout.id));
-    widget.onPicked(
+    _emitPicked(
       KlipyPickerCutoutRefResult(cutout: cutout),
     );
+  }
+
+  void _emitPicked(KlipyPickerResult result) {
+    _searchFocus.unfocus();
+    if (_expandedFull && mounted) {
+      setState(() {
+        _setExpandedFull(false);
+        _dragOffset = 0;
+      });
+    }
+    widget.onPicked(result);
   }
 
   void _setExpandedFull(bool expanded) {
@@ -389,7 +399,7 @@ class _KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
                     },
                     child: SizedBox(
                       width: double.infinity,
-                      height: 24,
+                      height: 20,
                       child: Center(
                         child: Container(
                           width: 36,
@@ -404,7 +414,7 @@ class _KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
                   ),
                   if (!_inMusicView)
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(14, 4, 14, 14),
+                      padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
                       child: CompactSearchBar(
                         controller: _searchController,
                         focusNode: _searchFocus,
@@ -438,7 +448,7 @@ class _KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
                           MusicPlaybackController.instance.stop();
                           setState(() => _inMusicView = false);
                         },
-                        onSend: (track) => widget.onPicked(
+                        onSend: (track) => _emitPicked(
                           KlipyPickerMusicResult(track: track),
                         ),
                       )
@@ -706,48 +716,88 @@ class _KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
     if (_gifItems.isEmpty) {
       return const Center(child: Text('No GIFs found'));
     }
-    return GridView.builder(
-      padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2,
-        mainAxisSpacing: 8,
-        crossAxisSpacing: 8,
-        childAspectRatio: 1.35,
-      ),
-      itemCount: _gifItems.length,
-      itemBuilder: (context, index) {
-        final item = _gifItems[index];
-        if (item is KlipyAd) {
-          return ClipRRect(
-            borderRadius: BorderRadius.circular(12),
-            child: KlipyAdView(ad: item),
-          );
-        }
-        final gif = item as KlipyGif;
-        return InkWell(
-          borderRadius: BorderRadius.circular(12),
-          onTap: () => widget.onPicked(
-            KlipyPickerGifResult(
-              gif: gif,
-              query: _searchController.text.trim(),
+    final slivers = <Widget>[];
+    final gifBatch = <KlipyGif>[];
+
+    void flushGifBatch() {
+      if (gifBatch.isEmpty) return;
+      final batch = List<KlipyGif>.from(gifBatch);
+      gifBatch.clear();
+      slivers.add(
+        SliverPadding(
+          padding: const EdgeInsets.only(bottom: 8),
+          sliver: SliverGrid(
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 2,
+              mainAxisSpacing: 8,
+              crossAxisSpacing: 8,
+              childAspectRatio: 1.35,
+            ),
+            delegate: SliverChildBuilderDelegate(
+              (context, idx) {
+                final gif = batch[idx];
+                return InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: () => _emitPicked(
+                    KlipyPickerGifResult(
+                      gif: gif,
+                      query: _searchController.text.trim(),
+                    ),
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: Image.network(
+                      gif.previewUrl,
+                      fit: BoxFit.cover,
+                      loadingBuilder: (ctx, child, prog) => prog == null
+                          ? child
+                          : Container(color: cs.surfaceContainerHighest),
+                      errorBuilder: (_, __, ___) => Container(
+                        color: cs.surfaceContainerHighest,
+                        child: const Icon(Icons.broken_image),
+                      ),
+                    ),
+                  ),
+                );
+              },
+              childCount: batch.length,
             ),
           ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(12),
-            child: Image.network(
-              gif.previewUrl,
-              fit: BoxFit.cover,
-              loadingBuilder: (ctx, child, prog) => prog == null
-                  ? child
-                  : Container(color: cs.surfaceContainerHighest),
-              errorBuilder: (_, __, ___) => Container(
-                color: cs.surfaceContainerHighest,
-                child: const Icon(Icons.broken_image),
+        ),
+      );
+    }
+
+    for (final item in _gifItems) {
+      if (item is KlipyAd) {
+        flushGifBatch();
+        final adH = (item.height ?? 120).clamp(60.0, 250.0);
+        slivers.add(
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: SizedBox(
+                  height: adH,
+                  width: double.infinity,
+                  child: KlipyAdView(ad: item),
+                ),
               ),
             ),
           ),
         );
-      },
+      } else if (item is KlipyGif) {
+        gifBatch.add(item);
+      }
+    }
+    flushGifBatch();
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+      child: CustomScrollView(
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.manual,
+        slivers: slivers,
+      ),
     );
   }
 
@@ -760,7 +810,6 @@ class _KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
       height: 50,
       child: Row(
         children: [
-          // Left: Avatars (disabled)
           Expanded(
             child: Center(
               child: HugeIcon(
@@ -770,7 +819,6 @@ class _KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
               ),
             ),
           ),
-          // Center: Stickers
           Expanded(
             child: InkWell(
               onTap: () => _switchTab(KlipyDrawerTab.stickers),
@@ -785,7 +833,6 @@ class _KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
               ),
             ),
           ),
-          // Right: GIF
           Expanded(
             child: InkWell(
               onTap: () => _switchTab(KlipyDrawerTab.gifs),

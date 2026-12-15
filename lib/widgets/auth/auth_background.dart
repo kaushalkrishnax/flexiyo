@@ -2,7 +2,7 @@ import 'package:flexiyo/core/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:hugeicons/hugeicons.dart';
 
-/// Renders the Flexiyo Music-inspired ambient background with glowing orbs.
+// Renders the Flexiyo Music inspired ambient background with glowing orbs.
 class AuthBackground extends StatelessWidget {
   const AuthBackground({
     super.key,
@@ -26,7 +26,7 @@ class AuthBackground extends StatelessWidget {
       backgroundColor: bgColor,
       body: Stack(
         children: [
-          // Ambient Orb 1 (Top-Left: Blue/Purple)
+          // Ambient Orb 1 (Top Left: Blue/Purple)
           Positioned(
             top: -size.width * 0.35,
             left: -size.width * 0.35,
@@ -55,7 +55,7 @@ class AuthBackground extends StatelessWidget {
             ),
           ),
 
-          // Ambient Orb 2 (Bottom-Right: Magenta/Violet)
+          // Ambient Orb 2 (Bottom Right: Magenta/Violet)
           Positioned(
             bottom: -size.width * 0.35,
             right: -size.width * 0.35,
@@ -114,7 +114,7 @@ class AuthBackground extends StatelessWidget {
   }
 }
 
-/// App logo with a subtle ambient glow beneath it
+// App logo with a subtle ambient glow beneath it
 class FlexiyoLogo extends StatelessWidget {
   const FlexiyoLogo({super.key, this.size = 80});
 

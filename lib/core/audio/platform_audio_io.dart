@@ -4,7 +4,7 @@ import 'dart:typed_data';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
-/// Path for a new voice recording. Native writes to a temp file.
+// Path for a new voice recording. Native writes to a temp file.
 Future<String> newVoiceRecordingPath() async {
   final dir = await getTemporaryDirectory();
   return p.join(dir.path, 'voice_${DateTime.now().millisecondsSinceEpoch}.m4a');

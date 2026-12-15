@@ -26,92 +26,74 @@
 │  ┌────────────┐  ┌──────────────┐  ┌─────────────────────────┐  │
 │  │  itty-     │  │  Middleware  │  │   Route Handlers        │  │
 │  │  router    │─►│  auth/cors/  │─►│  auth / users /         │  │
-│  │            │  │  rateLimit   │  │  conversations /        │  │
-│  └────────────┘  └──────────────┘  │  messages / devices     │  │
-│                                     └────────────┬────────────┘  │
-│                                                  │               │
-│  ┌────────────────────────────────┐  ┌──────────▼────────────┐  │
-│  │   Durable Object: ChatRoom     │  │   Cloudflare D1       │  │
-│  │   (per-conversation WebSocket  │  │   (SQLite)            │  │
-│  │    hub for real-time delivery) │  │                       │  │
-│  └────────────────────────────────┘  │  users                │  │
-│                                      │  devices                  │  │
-│                                      │  conversations            │  │
-│                                      │  messages (ciphertext)    │  │
-│                                      │  local_deletions          │  │
-│                                      │  token_revocations        │  │
-│                                      └───────────────────────┘  │
+│  │            │  │  rateLimit   │  │  accounts / profiles    │  │
+│  └────────────┘  └──────────────┘  │  requests / chats /     │  │
+│                                     │  messages / devices     │  │
+│  ┌────────────────────────────────┐│  └──────────┬────────────┘  │
+│  │   Durable Object: ChatRoom      ││                       │  │
+│  │   (per-conversation WebSocket   ││                       │  │
+│  │    hub for real-time delivery) ││                       │  │
+│  └────────────────────────────────┘│                       │  │
+│                                     │   Cloudflare Turso       │  │
+│                                     │   (libSQL)               │  │
+│                                     │  tables: users,          │  │
+│                                     │  user_profiles,          │  │
+│                                     │  followers,              │  │
+│                                     │  pending_requests,       │  │
+│                                     │  chats,                  │  │
+│                                     │  chat_user_state,        │  │
+│                                     │  messages,               │  │
+│                                     │  message_reactions,      │  │
+│                                     │  media,                  │  │
+│                                     │  media_views,            │  │
+│                                     │  chat_key_epochs,        │  │
+│                                     │  device_key_envelopes,   │  │
+│                                     │  user_sessions,          │  │
+│                                     │  device_profile_mounts,  │  │
+│                                     │  pairing_tokens,         │  │
+│                                     │  push_tokens,            │  │
+│                                     │  sticker_cutouts,        │  │
+│                                     │  user_limits,            │  │
+│                                     │  token_revocations,      │  │
+│                                     │  worker_meta             │  │
+                                     │                       │  │
 └─────────────────────────────────────────────────────────────────┘
 ```
-
----
-
-## Repository Structure
-
-```
-flexiyo/
-├── lib/                      # Flutter app source
-│   ├── app/                  # App widget and router
-│   ├── core/                 # Constants, theme, exceptions
-│   ├── models/               # Data models
-│   ├── services/             # API, WebSocket, conversation-key and ConversationKey services
-│   ├── providers/            # Riverpod state
-│   ├── screens/              # UI screens (auth, chats, chat info, conversation, profile, settings, media)
-│   ├── widgets/              # Reusable widgets
-│   ├── storage/              # Local DB, secure storage, conversation-key store
-│   └── main.dart
-├── worker/                   # Cloudflare Worker backend
-│   ├── src/
-│   │   ├── index.ts          # Worker entry point
-│   │   ├── routes/           # API route handlers
-│   │   ├── middleware/       # Auth, CORS, rate limiting
-│   │   ├── services/         # Business logic
-│   │   ├── sockets/          # Durable Object (ChatRoom)
-│   │   └── utils/            # JWT, crypto helpers
-│   ├── migrations/           # Turso/libSQL SQL migrations
-│   └── tests/                # Backend tests (Vitest)
-├── test/                     # Flutter tests
-├── docs/                     # Documentation
-├── wrangler.toml             # Cloudflare Worker config
-├── .env.example              # Required secrets template
-└── pubspec.yaml              # Flutter dependencies
-```
-
----
 
 ## Data Flow: Sending a Conversation-Key (v2) Message
 
 ```
 Sender device                   Worker (ChatRoom DO)          Recipient device
-     │                             │                              │
-     │ 1. Ensure current epoch     │                              │
-     │    (unwrap key envelope)    │                              │
-     │    Encrypt once with        │                              │
-     │    XChaCha20-Poly1305       │                              │
-     │    AAD = conversation/message/epoch                         │
-     │                             │                              │
-     │ 2. WSS send_message         │                              │
-     │    {requestId, id,          │                              │
-     │     encryptionVersion: 2,   │                              │
-     │     ciphertext, nonce,      │                              │
-     │     authTag, keyEpoch}      │                              │
-     │────────────────────────────►│                              │
-     │                             │ 3. Validate auth/device/     │
-     │                             │    membership/epoch/rotation │
-     │                             │    Idempotent retry check    │
-     │                             │ 4. Persist ONE message row   │
-     │                             │    to D1; no per-device rows │
-     │                             │ 5. Broadcast the SAME        │
-     │                             │    ciphertext to authorized  │
-     │                             │    v2 devices                │
-     │◄──────── 6. ack {ok,id}     │─────────────────────────────►│
-     │    (only after D1 persist)  │    {type: new_message,       │
-     │                             │     ciphertext, nonce, ...}  │
-     │                             │                              │
-     │ 7. Mark optimistic message  │              8. Receive event│
-     │    sent                     │                 Resolve epoch│
-     │                             │                 key, decrypt │
-     │                             │                 Display      │
+    │                             │                              │
+    │ 1. Ensure current epoch     │                              │
+    │    (unwrap key envelope)    │                              │
+    │    Encrypt once with        │                              │
+    │    XChaCha20-Poly1305       │                              │
+    │    AAD = conversation/message/epoch                         │
+    │                             │                              │
+    │ 2. WSS send_message         │                              │
+    │    {requestId, id,          │                              │
+    │     encryptionVersion: 2,   │                              │
+    │     ciphertext, nonce,      │                              │
+    │     authTag, keyEpoch}      │                              │
+    │────────────────────────────►│                              │
+    │                             │ 3. Validate auth/device/     │
+    │                             │    membership/epoch/rotation │
+    │                             │    Idempotent retry check   │
+    │                             │ 4. Persist ONE message row │
+    │                             │    to Turso (libSQL); no   │
+    │                             │    per-device rows         │
+    │                             │ 5. Broadcast the SAME      │
+    │                             │    ciphertext to authorized │
+    │                             │    v2 devices               │
+    │◄──────── 6. ack {ok,id}     │─────────────────────────────►│
+    │    (only after D1 persist) │    {type: new_message,       │
+    │                             │     ciphertext, nonce, ...}  │
+    │                             │                              │
+    │ 7. Mark optimistic message │              8. Receive event│
+    │    sent                     │                 Resolve epoch│
+    │                             │                 key, decrypt │
+    │                             │                 Display      │
 ```
 
 The Worker never sees plaintext or conversation keys. It stores and forwards
@@ -123,7 +105,8 @@ the ciphertext verbatim; each device obtains the conversation key from its own
 
 ## Real-Time Delivery: Durable Objects
 
-Each conversation has one **Durable Object** instance (named by conversation ID). It maintains active WebSocket connections for that conversation's participants.
+Each conversation has one **Durable Object** instance (named by conversation ID). It
+maintains active WebSocket connections for that conversation's participants.
 
 ```
 HTTP request to Worker
@@ -142,7 +125,7 @@ HTTP request to Worker
   On new message (HTTP route handler):
     Worker calls Durable Object:
       /broadcast endpoint with event JSON
-    Durable Object delivers to all connected sessions
+  Durable Object delivers to all connected sessions
 ```
 
 ---
@@ -177,7 +160,6 @@ Existing device (A)             Worker                       New device (B)
   │───────────────────────────────►│ device_key_envelopes         │
   │                                │   10. GET .../:id (poll)     │
   │                                │◄─────────────────────────────│
-  │                                │─────────────────────────────►│
   │                                │      11. accept device id    │
 ```
 
@@ -189,16 +171,20 @@ installation id, and joining identity key.
 
 ## Local Storage (Flutter)
 
-### sqflite tables
+### sqflite tables (schema version 18)
 
 | Table | Purpose |
 |---|---|
 | `messages` | Cached message records (encrypted + decrypted, with `nonce`, `auth_tag`, `key_epoch`) |
-| `conversations` | Cached conversation metadata |
+| `chats` | Cached conversation metadata (profile_a_id, profile_b_id, key_epoch, key_rotation_required) |
+| `chat_settings` | Per-chat restricted/muted/pinned/deleted flags |
+| `user_profiles` | Cached profile data (username, banner, bio, avatar, is_private, profile_type) |
+| `chat_user_state` | Per-chat unread_count, last_message_sender_profile_id |
+| `media` | Cached media metadata (path, view policy, TTL) |
+| `message_reactions` | Cached reaction emoji per message+profile |
 
 ### flutter_secure_storage
 
-Stores:
 - JWT access token
 - Installation id
 - v2 X25519 identity key seed and public key (per account)
@@ -211,20 +197,19 @@ Stores:
 ## Authentication Flow
 
 ```
-Client                        Worker (D1)
+Client                        Worker (Turso)
   │                               │
   │  POST /api/auth/register      │
   │  {username, password}         │
-  │──────────────────────────────►│
-  │                               │ Hash password (PBKDF2)
-  │                               │ INSERT user
+│──────────────────────────────►│
+  │                               │ Hash password (PBKDF2-SHA256, 100k iterations)
+  │                               │ INSERT user + user_profiles
   │◄──────────────────────────────│
   │  {token, user}                │
   │                               │
-  │  POST /api/devices/register   │
+  │  POST /api/devices/v2/register│
   │  {installationId, identityPublicKey}  │ ← Flutter generates keys locally first
-  │──────────────────────────────►│
-  │                               │ Store public keys only
+  │──────────────────────────────►│ Store public keys only
   │◄──────────────────────────────│
   │  {ok}                         │
 ```
@@ -236,10 +221,9 @@ Client                        Worker (D1)
 Disappearing timers start on read, never on send:
 
 ```
-Worker receives POST /conversations/:id/read
+Worker receives POST /api/chats/:id/read
   │
   ├── Marks deliveries read and broadcasts the read receipt
-  │
   ├── Timer = "disappear immediately"
   │     DELETE messages rows, recompute last_message_at,
   │     broadcast message_deleted, refresh both inboxes
@@ -247,7 +231,7 @@ Worker receives POST /conversations/:id/read
   └── Timer > 0
         SET expires_at = now + timer on the newly read messages
 
-Worker receives GET /conversations/:id/messages
+Worker receives GET /api/chats/:id/messages
   └── WHERE expires_at IS NULL OR expires_at > unixepoch()
       (never return expired messages, even before cleanup)
 
@@ -264,35 +248,44 @@ Flutter client:
 
 ---
 
-## D1 Schema Summary
+## Table Summary (Turso / libSQL)
 
 ```sql
 users                  (id, username, password_hash, email, google_id,
-                        email_verified, created_at)
+                         email_verified, created_at)
 token_revocations      (jti, user_id, expires_at)
-devices                (id, user_id, installation_id, status,
-                        created_at, last_seen_at, revoked_at,
-                        identity_public_key)
-conversations          (id, user_a_id, user_b_id, initiated_by_id,
-                        request_status, disappearing_timer, created_at,
-                        last_message_at, key_epoch, key_rotation_required)
-messages               (id, conversation_id, sender_id, sender_device_id,
-                        ciphertext, nonce, auth_tag, key_epoch,
-                        message_type, reply_to_id, version,
-                        is_unsent, created_at, expires_at, edited_at,
-                        system_data, reaction, delivered_at, read_at)
+user_profiles          (id, user_id, username, name, pronouns, bio_work,
+                         bio_based_in, avatar_url, banner_url,
+                         profile_type, is_private, created_at, updated_at)
+followers              (follower_profile_id, following_profile_id, created_at,
+                        is_followed_by, is_following)
+pending_requests       (id, sender_id, receiver_id, type, content,
+                        is_approved, is_declined, created_at)
+chats                  (id, profile_a_id, profile_b_id, initiated_by_profile_id,
+                       disappearing_timer, created_at, last_message_at,
+                       last_message_sender_profile_id, key_epoch,
+                       key_rotation_required)
+messages               (id, chat_id, sender_profile_id, type, reply_to_id,
+                        created_at, expires_at, effect_id, media_id,
+                        sender_device_id, ciphertext, nonce, auth_tag,
+                        key_epoch, delivered_at, read_at)
 conversation_key_epochs(conversation_id, epoch, created_by_device_id,
                         created_at)
 device_key_envelopes   (id, conversation_id, epoch, recipient_device_id,
                         sender_device_id, ephemeral_public_key, nonce,
                         ciphertext, mac, created_at)
-pairing_sessions       (id, user_id, initiator_device_id,
-                        initiator_ephemeral_public, status,
-                        joined_installation_id, joined_identity_public,
-                        joined_ephemeral_public, joined_nonce,
-                        joined_ciphertext, joined_mac, approved_device_id,
-                        created_at, expires_at, approved_at)
-local_deletions        (id, user_id, message_id, deleted_at)
+user_sessions          (id, user_id, installation_id, status,
+                        identity_public_key, created_at, last_seen_at,
+                        jti, revoked_at)
+device_profile_mounts  (session_id, profile_id, mounted_at, PRIMARY KEY (session_id, profile_id))
+pairing_tokens         (id, user_id, pairing_secret_encrypted, pairing_id,
+                        manual_code, created_at, expires_at)
+push_tokens            (user_id, push_recieve, push_show_content, created_at, updated_at)
+sticker_cutouts        (id, creator_id, image_data, created_at)
+user_limits            (user_id, scope, limit_value, period_start, period_end)
+chat_key_epochs        (chat_id, epoch, created_by_device_id, created_at)
+device_key_envelopes   (id, chat_id, epoch, recipient_device_id, sender_device_id,
+                        ephemeral_public_key, nonce, ciphertext, mac, created_at)
 ```
 
 ---
@@ -301,8 +294,101 @@ local_deletions        (id, user_id, message_id, deleted_at)
 
 When a client reconnects after being offline:
 
-1. Client calls `GET /conversations` to refresh the conversation list.
-2. For each conversation, `GET /conversations/:id/messages?before=lastKnownMessageId` to paginate new messages.
+1. Client calls `GET /api/chats` to refresh the conversation list.
+2. For each conversation, `GET /api/chats/:id/messages?before=lastKnownMessageId` to paginate new messages.
 3. Server returns only live (non-expired, non-unsent) messages; the client's local state is reconciled.
-4. Local tombstones (is_locally_deleted) are preserved; deleted messages are excluded from display regardless of what the server returns.
+4. Local tombstones (`is_locally_deleted`) are preserved; deleted messages are excluded from display regardless of what the server returns.
 5. Messages whose `expires_at` is in the past are filtered out both server-side and client-side.
+
+---
+
+## Cron Jobs (Worker scheduled, `0 * * * *`)
+
+| Job | Throttle | Description |
+|---|---|---|
+| `cleanExpiredMessages` | 60s, 500/run | Deletes messages with `expires_at <= unixepoch()`, recomputes `last_message_at`, broadcasts `message_deleted` |
+| `purgeExpiredMedia` | 200/run | Prunes R2 objects past `MEDIA_TTL_DAYS` (14), removes consumed/unviewed media rows, prunes usage rows |
+| `pruneOperationalData` | N/A | Prunes token revocations, rate-limit buckets, email verification codes, expired pairing sessions; executes account data reset (deletes chats mentioning profiles, clears reset schedule at due time) and scheduled profile/account deletions at due time |
+
+---
+
+## Index Summary (Turso)
+
+Current 24 indexes created by `worker/src/database/indexes.ts`; 16 redundant/old indexes dropped idempotently by `TURSO_DROP_INDEX_STATEMENTS`. Key indexes include:
+
+- `idx_users_email`, `idx_users_google_id`
+- `idx_user_profiles_user_id` on `user_profiles(user_id, profile_number)`
+- `idx_user_sessions_user_status` on `user_sessions(user_id, status)`
+- `idx_token_revocations_user` on `token_revocations(user_id)`
+- `idx_chats_profile_a_last_msg` on `chats(profile_a_id, last_message_at DESC, created_at DESC)`
+- `idx_chats_profile_b_last_msg` on `chats(profile_b_id, last_message_at DESC, created_at DESC)`
+- `idx_messages_chat_active_latest` on `messages(chat_id, created_at DESC, id DESC)`
+- `idx_messages_chat_sender_read` on `messages(chat_id, sender_profile_id, read_at)`
+- `idx_message_reactions_message` on `message_reactions(message_id)`
+- `idx_media_chat_id` on `media(chat_id)`
+- `idx_media_views_media` on `media_views(media_id)`
+- `idx_chat_user_state_profile` on `chat_user_state(profile_id, chat_id)`
+- `idx_device_key_envelopes_chat_epoch_recipient` on `device_key_envelopes(chat_id, epoch, recipient_device_id)`
+- `idx_followers_follower_profile` on `followers(follower_profile_id, created_at DESC)`
+- `idx_followers_following_profile` on `followers(following_profile_id, created_at DESC)`
+- `idx_pending_requests_receiver` on `pending_requests(receiver_id, type, is_declined, created_at DESC)`
+- `idx_pending_requests_sender` on `pending_requests(sender_id, type)`
+- `idx_push_tokens_user_id` on `push_tokens(user_id)`
+- `idx_sticker_cutouts_creator_created` on `sticker_cutouts(creator_id, created_at DESC)`
+- `idx_user_blocks_blocker` on `user_blocks(blocker_id, blocked_id)`
+- `idx_user_blocks_blocked` on `user_blocks(blocked_id, blocker_id)`
+
+Dropped indexes (idempotent): `idx_token_revocations_expires`, `idx_chats_profile_a`, `idx_chats_profile_b`, `idx_chats_last_message`, `idx_messages_chat_created`, `idx_messages_sender_created`, `idx_messages_reply_to`, `idx_messages_expires`, `idx_messages_media`, `idx_messages_sender_device`, `idx_message_reactions_profile`, `idx_media_sender_profile_id`, `idx_media_expires_consumed`, `idx_media_attached`, `idx_media_views_profile`, `idx_limits_scope_period`.
+
+---
+
+## API Route Base Paths
+
+| Route | Base | Key Handlers |
+|---|---|---|
+| `/api/account` | accounts | details, recovery-email, verify-email, password, export, schedule-reset, cancel-deletion, cancel-reset, delete-sessions |
+| `/api/auth` | auth | register, login, logout, me, check-username, google, oauth-callback, email, email/verify |
+| `/api/users` | users | me, notifications, search |
+| `/api/profiles` | profiles | username-available, media, users/me/profiles, :profileId (get/patch), avatar/banner/follow/mount/deactivate/reactivate/schedule-deletion/cancel-deletion/transfer, :profileId/follow/follower/mount, :profileId/followers/following/mates |
+| `/api/requests` | requests | , message, :id/respond |
+| `/api/chats` | chats | (post/create, patch/request, get, get/:id, patch/disappearing, post/block/:id), :id/messages (get/post, post/delete-for-me, post/read, patch/:messageId, post/reaction, get/post/key-epochs, get/post/key-envelopes) |
+| `/api/devices` | devices | (get, v2/register, get/identity-keys/:userId, post/:id/disable/enable, delete/:id) |
+| `/api/devices/pairing` | pairing | (post/init/claim/create/:id/join/:id/approve/:id/cancel, get/:id) |
+| `/api/media` | media | (post/media, get/media/:id, post/media/:id/viewed, delete/media/:id) |
+| `/api/stickers/cutouts` | stickers | (post, get, get/:id) |
+| `/api/update/check` | update | post |
+| `/api/push` | push | register/unregister |
+
+---
+
+## Key Management & E2EE
+
+- **Conversation keys** (XChaCha20-Poly1305): One per epoch, wrapped per device via `device_key_envelopes` with AAD `["flexiyo-key-envelope-v2", chatId, epoch, recipientDeviceId]`.
+- **Key epochs**: `chats.key_epoch` is the highest published epoch; `chat_key_epochs` records each published epoch. Publish is a compare-and-swap: `epoch = current + 1`, updated only when `key_epoch` still matches.
+- **Auto key rotation**: On `key_rotation_required = 1` or `chat_keys_not_provisioned`, a new epoch is published without the revoked device's envelope; sends fail until rotation.
+- **Device revocation**: `DELETE /api/devices/:id` closes sockets, deletes the device row (and its envelopes via foreign keys), and sets `key_rotation_required = 1` on all conversations of that account.
+- **New/re-activated devices**: Chats are marked `key_rotation_required = 1`; the next publish wraps keys to all active v2 devices.
+- **Pairing**: Pre-login token flow (`POST /init` with encrypted key bundle, 3-min TTL, 8-char manual code, max 5 active tokens) and authenticated QR session flow (`create`/`join`/`approve`, 180s TTL, max 3 active sessions, proof `flexiyo-pairing-proof-v2`).
+
+---
+
+## Distributed Limits
+
+| Scope | Default | Enforced by |
+|---|---|---|
+| `media_up` | 52MB/day (`MEDIA_DAILY_UPLOAD_BYTES`) | `reserveLimit` atomic |
+| `media_down` | 200MB/day (`MEDIA_DAILY_DOWNLOAD_BYTES`) | `reserveLimit` atomic |
+| `ai_neurons` | 100/day (`USER_WORKERS_AI_PER_DAY_LIMIT`) | Workers AI budget |
+| `rate_limit` | Configurable per endpoint | In-memory + distributed helpers |
+| Register | 10/min | `reserveLimit` |
+| Login | 15/min | `reserveLimit` |
+| Pairing claim | 10/min | `reserveLimit` |
+| Check-username | 60/min | `reserveLimit` |
+
+---
+
+## Observability
+
+- Worker: logs enabled (`head_sampling_rate = 0.1`), traces enabled (`head_sampling_rate = 0.1`, `persist = true`)
+- Cloudflare Pages: logs/traces configured via wrangler.toml
+- Durable Object: per-conversation metrics available via ChatRoom stats

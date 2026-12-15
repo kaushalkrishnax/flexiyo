@@ -16,7 +16,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:share_plus/share_plus.dart';
 
-/// Full-screen image viewer; view-limited media consumes a client view here.
+// Full screen image viewer; view limited media consumes a client view here.
 class MediaViewerScreen extends ConsumerStatefulWidget {
   const MediaViewerScreen({super.key, required this.message});
 

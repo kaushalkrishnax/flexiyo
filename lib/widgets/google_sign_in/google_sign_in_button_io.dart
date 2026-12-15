@@ -3,8 +3,7 @@ import 'package:flutter/material.dart';
 
 import 'google_sign_in_button_shell.dart';
 
-/// Google sign-in button for platforms where sign-in can be started from an
-/// app-drawn button.
+// Google sign in button for platforms where sign in can be started from an app drawn button.
 class GoogleSignInButton extends StatefulWidget {
   const GoogleSignInButton({
     super.key,
@@ -14,18 +13,16 @@ class GoogleSignInButton extends StatefulWidget {
     this.signUp = false,
   });
 
-  /// Called with the authenticated Google account; the host screen performs
-  /// the server-side login with it.
+  // Called with the authenticated Google account; the host screen performs the server side login with it.
   final Future<void> Function(GoogleAuthResult result) onResult;
 
-  /// Called when Google authentication fails.
+  // Called when Google authentication fails.
   final ValueChanged<Object> onError;
 
-  /// Shows a progress state, e.g. while a login triggered by a previous
-  /// result is still in flight.
+  // Shows a progress state, e.g. while a login triggered by a previous result is still in flight.
   final bool busy;
 
-  /// Uses the sign-up label instead of the sign-in label.
+  // Uses the sign up label instead of the sign in label.
   final bool signUp;
 
   @override

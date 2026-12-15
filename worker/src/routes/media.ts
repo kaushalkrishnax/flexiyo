@@ -3,7 +3,7 @@ import type { Env, AuthenticatedRequest, MediaDto, MediaRow, ViewPolicy } from '
 import { authMiddleware } from '../middleware/auth.js';
 import { decideView, viewLimit } from '../services/mediaViews.js';
 import { generateId } from '../utils/crypto.js';
-import { getChatForMember } from './conversations.js';
+import { getChatForMember } from './chats.js';
 import { getSqlDb, type SqlDatabase } from '../database/turso.js';
 import { releaseLimit, reserveLimit } from '../services/limits.js';
 import {
@@ -118,10 +118,6 @@ mediaRouter.post(
     const profileId = authReq.profileId;
     const db = getSqlDb(env, request as unknown as Request);
 
-    if (!(await isEmailVerified(db, userId))) {
-      return emailVerificationRequiredResponse('media');
-    }
-
     const url = new URL(request.url);
     const chatId = url.searchParams.get('chatId');
     const kindRaw = (url.searchParams.get('kind') ?? 'image');
@@ -142,7 +138,13 @@ mediaRouter.post(
       });
     }
 
-    const conv = await getChatForMember(chatId, profileId, db);
+    const [verified, conv] = await Promise.all([
+      isEmailVerified(db, userId),
+      getChatForMember(chatId, profileId, db),
+    ]);
+    if (!verified) {
+      return emailVerificationRequiredResponse('media');
+    }
     if (!conv) {
       return new Response(JSON.stringify({ error: 'Chat not found' }), {
         status: 404,
@@ -151,17 +153,33 @@ mediaRouter.post(
     }
 
     const maxUpload = envNum(env, MAX_UPLOAD_VAR, DEFAULT_MAX_UPLOAD_BYTES);
-    const body = await readBoundedBody(request, maxUpload);
-    if (!body) {
-      return new Response(JSON.stringify({ error: 'File is empty or too large' }), {
-        status: 413,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    }
-    const size = body.byteLength;
-
     const uploadCap = envNum(env, UPLOAD_CAP_VAR, 50 * 1024 * 1024);
     const today = utcDayKey();
+
+    const declaredRaw = request.headers.get('content-length');
+    const declaredLen = declaredRaw != null ? Number(declaredRaw) : NaN;
+    const canStream =
+      Number.isInteger(declaredLen) &&
+      declaredLen > 0 &&
+      declaredLen <= maxUpload &&
+      request.body != null;
+
+    let size: number;
+    let bufferedBody: ArrayBuffer | null = null;
+
+    if (canStream) {
+      size = declaredLen;
+    } else {
+      bufferedBody = await readBoundedBody(request as unknown as Request, maxUpload);
+      if (!bufferedBody) {
+        return new Response(JSON.stringify({ error: 'File is empty or too large' }), {
+          status: 413,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      size = bufferedBody.byteLength;
+    }
+
     const reserved = await reserveDailyBytes(db, userId, today, 'bytes_up', size, uploadCap);
     if (!reserved) {
       return new Response(JSON.stringify({ error: 'Daily upload quota reached' }), {
@@ -179,17 +197,28 @@ mediaRouter.post(
       ? plaintextMime
       : 'application/octet-stream';
 
+    const putOptions: R2PutOptions = {
+      httpMetadata: { contentType: 'application/octet-stream' },
+      customMetadata: {
+        chatId,
+        senderId: profileId,
+        kind,
+        viewPolicy,
+        size: String(size),
+      },
+    };
+
     try {
-      await env.MEDIA.put(r2Key, body, {
-        httpMetadata: { contentType: 'application/octet-stream' },
-        customMetadata: {
-          chatId,
-          senderId: profileId,
-          kind,
-          viewPolicy,
-          size: String(size),
-        },
-      });
+      if (canStream && request.body) {
+        const fixedStream = new FixedLengthStream(size);
+        const pipePromise = request.body.pipeTo(fixedStream.writable);
+        await Promise.all([
+          pipePromise,
+          env.MEDIA.put(r2Key, fixedStream.readable, putOptions),
+        ]);
+      } else {
+        await env.MEDIA.put(r2Key, bufferedBody, putOptions);
+      }
     } catch (error) {
       console.error('R2 media put failed', error);
       await releaseDailyBytes(db, userId, today, 'bytes_up', size).catch(() => {});
@@ -231,8 +260,8 @@ mediaRouter.post(
 
 mediaRouter.get(
   '/media/:id',
-  (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
-  async (request: IRequest, env: Env): Promise<Response> => {
+  (req: IRequest, env: Env, _ctx: ExecutionContext) => authMiddleware(req as unknown as Request, env),
+  async (request: IRequest, env: Env, ctx: ExecutionContext): Promise<Response> => {
     const authReq = request as unknown as AuthenticatedRequest;
     const userId = authReq.user.sub;
     const profileId = authReq.profileId;
@@ -255,7 +284,18 @@ mediaRouter.get(
       });
     }
 
-    const conv = await getChatForMember(media.chat_id, profileId, db);
+    const isSender = media.sender_profile_id === profileId;
+    const limit = viewLimit(media.view_policy);
+    const [conv, viewRow] = await Promise.all([
+      getChatForMember(media.chat_id, profileId, db),
+      !isSender && limit !== null
+        ? db
+            .prepare(`SELECT count FROM media_views WHERE media_id = ? AND profile_id = ?`)
+            .bind(mediaId, profileId)
+            .first<{ count: number }>()
+        : Promise.resolve(null),
+    ]);
+
     if (!conv) {
       return new Response(JSON.stringify({ error: 'Not a chat participant' }), {
         status: 403,
@@ -263,37 +303,8 @@ mediaRouter.get(
       });
     }
 
-    const today = utcDayKey();
-    const isSender = media.sender_profile_id === profileId;
-    const limit = viewLimit(media.view_policy);
-
-    const downloadCap = envNum(env, DOWNLOAD_CAP_VAR, 200 * 1024 * 1024);
-
-    let object: R2Object | null;
-    try {
-      object = await env.MEDIA.get(media.r2_key);
-    } catch {
-      return new Response(JSON.stringify({ error: 'Media object unavailable' }), {
-        status: 503,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    }
-    if (!object) {
-      // The object is gone for good; leave a tombstone so retries answer 410.
-      await consume(env, db, mediaId, media.r2_key);
-      return new Response(JSON.stringify({ error: 'Media has expired' }), {
-        status: 410,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    }
-
     let viewsRemaining: number | null = null;
     if (!isSender && limit !== null) {
-      const viewRow = await db.prepare(
-        `SELECT count FROM media_views WHERE media_id = ? AND profile_id = ?`,
-      )
-        .bind(mediaId, profileId)
-        .first<{ count: number }>();
       const prior = viewRow?.count ?? 0;
       if (prior >= limit) {
         return new Response(JSON.stringify({ error: 'View limit reached' }), {
@@ -302,6 +313,69 @@ mediaRouter.get(
         });
       }
       viewsRemaining = limit - prior;
+    }
+
+    const today = utcDayKey();
+    const downloadCap = envNum(env, DOWNLOAD_CAP_VAR, 200 * 1024 * 1024);
+    const isImmutable = media.view_policy === 'unlimited';
+    const ifNoneMatch = request.headers.get('If-None-Match');
+    const cache = (caches as unknown as { default: Cache }).default;
+    const cacheKey = new Request(request.url, { method: 'GET' });
+
+    if (isImmutable) {
+      const cached = await cache.match(cacheKey);
+      if (cached) {
+        const cachedEtag = cached.headers.get('ETag');
+        if (ifNoneMatch && cachedEtag && ifNoneMatch === cachedEtag) {
+          return new Response(null, {
+            status: 304,
+            headers: {
+              ETag: cachedEtag,
+              'Cache-Control': 'public, max-age=31536000, immutable',
+            },
+          });
+        }
+        const reservedDownload = await reserveDailyBytes(
+          db, userId, today, 'bytes_down', media.size, downloadCap,
+        );
+        if (!reservedDownload) {
+          return new Response(JSON.stringify({ error: 'Daily download quota reached' }), {
+            status: 429,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return cached;
+      }
+    }
+
+    let object: R2Object | null;
+    try {
+      object = await env.MEDIA.get(
+        media.r2_key,
+        isImmutable && ifNoneMatch ? { onlyIf: { etagDoesNotMatch: ifNoneMatch } } : undefined,
+      );
+    } catch {
+      return new Response(JSON.stringify({ error: 'Media object unavailable' }), {
+        status: 503,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    if (!object) {
+      await consume(env, db, mediaId, media.r2_key);
+      return new Response(JSON.stringify({ error: 'Media has expired' }), {
+        status: 410,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
+    if (isImmutable && (!('body' in object) || !object.body)) {
+      return new Response(null, {
+        status: 304,
+        headers: {
+          ETag: object.httpEtag,
+          'Cache-Control': 'public, max-age=31536000, immutable',
+        },
+      });
     }
 
     const reservedDownload = await reserveDailyBytes(
@@ -315,28 +389,22 @@ mediaRouter.get(
     }
 
     const r2Body = object as R2ObjectBody;
-    let payload: ArrayBuffer;
-    try {
-      payload = await r2Body.arrayBuffer();
-    } catch {
-      await releaseDailyBytes(db, userId, today, 'bytes_down', media.size).catch(() => {});
-      return new Response(JSON.stringify({ error: 'Media object unavailable' }), {
-        status: 503,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    }
-
     const headers: Record<string, string> = {
       'Content-Type': r2Body.httpMetadata?.contentType ?? 'application/octet-stream',
       'Content-Length': String(r2Body.size ?? 0),
-      'Cache-Control': media.view_policy === 'unlimited'
-        ? 'private, max-age=60'
+      ETag: r2Body.httpEtag,
+      'Cache-Control': isImmutable
+        ? 'public, max-age=31536000, immutable'
         : 'private, no-store',
     };
     if (viewsRemaining !== null) {
       headers['X-Media-Views-Remaining'] = String(viewsRemaining);
     }
-    return new Response(payload, { status: 200, headers });
+    const response = new Response(r2Body.body, { status: 200, headers });
+    if (isImmutable) {
+      ctx.waitUntil(cache.put(cacheKey, response.clone()));
+    }
+    return response;
   },
 );
 

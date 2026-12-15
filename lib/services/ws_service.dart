@@ -5,17 +5,14 @@ import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
-/// Minimal subset of [WebSocketChannel] used by [WsService].
-///
-/// Kept separate so the request/ack protocol can be tested with an in-memory
-/// fake instead of a real socket.
+// Minimal subset of [WebSocketChannel] used by [WsService]. Kept separate so the request/ack protocol can be tested with an in memory fake instead of a real socket.
 abstract class ChannelLike {
   Stream<dynamic> get stream;
   Sink<dynamic> get sink;
   Future<void> get ready;
 }
 
-/// Wraps a real [WebSocketChannel] as a [ChannelLike].
+// Wraps a real [WebSocketChannel] as a [ChannelLike].
 class RealChannel implements ChannelLike {
   RealChannel(this._channel);
   final WebSocketChannel _channel;
@@ -30,7 +27,7 @@ class RealChannel implements ChannelLike {
   Future<void> get ready => _channel.ready;
 }
 
-/// WebSocket connection for a single chat with automatic reconnection.
+// WebSocket connection for a single chat with automatic reconnection.
 class WsService {
   WsService({
     this.chatId,
@@ -50,9 +47,7 @@ class WsService {
   int _retryCount = 0;
   static const int _maxRetries = 25;
 
-  /// Client-side heartbeat: detects half-dead sockets where the TCP
-  /// connection is silently gone (e.g. DNS/network flaps) so the retry
-  /// loop starts instead of sends hanging for the full request timeout.
+  // Client side heartbeat: detects half dead sockets where the TCP connection is silently gone (e.g. DNS/network flaps) so the retry loop starts instead of sends hanging for the full request timeout.
   Timer? _pingTimer;
   DateTime _lastPong = DateTime.now();
   static const _pingInterval = Duration(seconds: 30);
@@ -60,7 +55,7 @@ class WsService {
 
   final _eventController = StreamController<Map<String, dynamic>>.broadcast();
 
-  /// Stream of decoded JSON events from the server.
+  // Stream of decoded JSON events from the server.
   Stream<Map<String, dynamic>> get events => _eventController.stream;
 
   final Map<String, Completer<Map<String, dynamic>>> _pending = {};

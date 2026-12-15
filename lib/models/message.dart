@@ -7,13 +7,13 @@ import 'package:flexiyo/services/media/media_service.dart';
 import 'package:flexiyo/services/music/itunes_music_service.dart';
 import 'package:flutter/foundation.dart';
 
-/// Status of a message in the send pipeline.
+// Status of a message in the send pipeline.
 enum MessageStatus { sending, sent, delivered, read, failed }
 
-/// Type of encrypted message envelope.
+// Type of encrypted message envelope.
 enum MessageType { signal, system }
 
-/// An end-to-end encrypted message in a chat.
+// An end to end encrypted message in a chat.
 @immutable
 class Message {
   const Message({
@@ -67,11 +67,11 @@ class Message {
   final String? replyToId;
   final String? reaction;
 
-  /// When the recipient read one of my messages; null until read.
+  // When the recipient read one of my messages; null until read.
   final DateTime? readAt;
   final String? effectId;
 
-  /// Parses the inline media envelope (`FYMEDIA:...`) from the decrypted text.
+  // Parses the inline media envelope (`FYMEDIA:...`) from the decrypted text.
   MediaRef? get mediaRef {
     if (decryptedText == null ||
         !decryptedText!.startsWith(MediaRef.mediaPrefix)) {
@@ -86,14 +86,14 @@ class Message {
   MusicTrackRef? get musicRef => MusicTrackRef.tryParsePayload(decryptedText);
   LinkMessageRef? get linkRef => LinkMessageRef.tryParsePayload(decryptedText);
 
-  /// True when this message carries a camera/gallery image or voice note.
+  // True when this message carries a camera/gallery image or voice note.
   bool get isMedia => mediaRef != null;
   bool get isVoiceMedia => mediaRef?.kind == MediaKind.voice;
   bool get isGifOrSticker =>
       gifRef != null || stickerRef != null || musicRef != null;
   bool get isSpecialMessage => isMedia || isGifOrSticker || linkRef != null;
 
-  /// Plaintext that can be copied via the context menu (only text & links).
+  // Plaintext that can be copied via the context menu (only text & links).
   String? get copyableText {
     if (isUnsent || isMedia || isGifOrSticker) return null;
     final link = linkRef;
@@ -109,7 +109,7 @@ class Message {
     return text;
   }
 
-  /// Human-readable preview for quoted reply banners (never leaks raw payloads).
+  // Human readable preview for quoted reply banners (never leaks raw payloads).
   String get replyPreviewLabel {
     final media = mediaRef;
     if (media != null) return media.label;
@@ -149,7 +149,7 @@ class Message {
     return text;
   }
 
-  /// Returns true if the message is past its expiry time.
+  // Returns true if the message is past its expiry time.
   bool get isExpired => expiresAt != null && DateTime.now().isAfter(expiresAt!);
 
   Map<String, String> get reactionMap {
@@ -168,8 +168,7 @@ class Message {
     return {senderId: raw};
   }
 
-  /// Returns true if the message can still be edited (within 15-minute window).
-  /// Uses the original [createdAt] timestamp, not [editedAt].
+  // Returns true if the message can still be edited (within 15 minute window). Uses the original [createdAt] timestamp, not [editedAt].
   bool get isEditEligible {
     final deadline = createdAt.add(const Duration(minutes: 15));
     return DateTime.now().isBefore(deadline);

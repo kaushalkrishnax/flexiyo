@@ -9,10 +9,10 @@
 
 ## References
 
-- `docs/architecture.md` — system components and repository layout
-- `docs/development.md` — setup, build, and test commands
-- `docs/security.md` — security model and threat assumptions
-- `docs/encryption.md` — Signal Protocol integration details
-- `docs/PROGRESS.md` — current project status and open work
-- `README.md` — project overview
-- `worker/migrations/` — D1 schema history
+- `docs/architecture.md` — system components and repository layout; Turso/libSQL production DB, D1 fallback for tests/local, profile-based chat identity
+- `docs/development.md` — setup, build, and test commands; Turso migration workflow (`scripts/migrate-turso.js`), env vars, Vitest config (`worker/vitest.config.mts`)
+- `docs/security.md` — security model and threat assumptions; Turso/libSQL, distributed limits, rate limiting
+- `docs/encryption.md` — conversation-key encryption, key epochs, device_key_envelopes, auto key rotation
+- `docs/PROGRESS.md` — current project status and open work; verified state, post-beta.4 features
+- `README.md` — project overview; current version, 3-tab nav, Turso architecture, push content scope
+- `worker/migrations/` — Turso/libSQL schema history through `0028_drop_primary_email_verified.sql`

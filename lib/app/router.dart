@@ -4,14 +4,16 @@ import 'package:flexiyo/screens/auth/register_screen.dart';
 import 'package:flexiyo/screens/chats/chat_info_screen.dart';
 import 'package:flexiyo/screens/chats/chat_state_lists_screen.dart';
 import 'package:flexiyo/screens/chats/message_requests_screen.dart';
-import 'package:flexiyo/screens/chats/responsive_chats_shell.dart';
+import 'package:flexiyo/screens/notifications/notifications_screen.dart';
 import 'package:flexiyo/screens/profile/follow_requests_screen.dart';
 import 'package:flexiyo/screens/profile/profile_screen.dart';
+import 'package:flexiyo/screens/settings/flexiyo_accounts_screen.dart';
 import 'package:flexiyo/screens/settings/linked_devices_screen.dart';
 import 'package:flexiyo/screens/settings/pair_device_screen.dart';
 import 'package:flexiyo/screens/settings/scan_pairing_screen.dart';
 import 'package:flexiyo/screens/settings/settings_screen.dart';
 import 'package:flexiyo/screens/settings/verify_email_screen.dart';
+import 'package:flexiyo/screens/shell/main_shell.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -34,12 +36,10 @@ class AppRouterNotifier extends ChangeNotifier {
   final Ref _ref;
   String? _pendingDeepLink;
 
-  /// Queued by a notification tap or an incoming link; consumed by the next
-  /// redirect once the session is ready.
+  // Queued by a notification tap or an incoming link; consumed by the next redirect once the session is ready.
   String? _queuedDeepLink;
 
-  /// Routes the next redirect to [location] — used when an external event
-  /// (like a notification tap) arrives before the app can navigate directly.
+  // Routes the next redirect to [location] , used when an external event (like a notification tap) arrives before the app can navigate directly.
   void queueDeepLink(String location) {
     _queuedDeepLink = location;
     notifyListeners();
@@ -53,6 +53,18 @@ class AppRouterNotifier extends ChangeNotifier {
     final isAuthRoute = location == '/login' || location == '/register';
     final isPublicSettingsRoute =
         location == '/settings' || location == '/settings/devices/scan';
+    final segments = Uri.parse(location).pathSegments;
+    const reservedRoots = {
+      'chats',
+      'search',
+      'notifications',
+      'settings',
+      'follow-requests',
+      'login',
+      'register',
+    };
+    final isPublicProfileRoute =
+        segments.length == 1 && !reservedRoots.contains(segments.first);
 
     // Normalize custom scheme deep links like flexiyo://chats/123
     if (state.uri.scheme == 'flexiyo' &&
@@ -64,8 +76,7 @@ class AppRouterNotifier extends ChangeNotifier {
       return '/$host$path$query';
     }
 
-    // A queued deep link (notification tap) wins over the requested location
-    // as soon as a session exists.
+    // A queued deep link (notification tap) wins over the requested location as soon as a session exists.
     if (auth.isAuthenticated) {
       final queued = _queuedDeepLink;
       if (queued != null) {
@@ -78,7 +89,9 @@ class AppRouterNotifier extends ChangeNotifier {
       if (location != '/login' && location != '/register' && location != '/') {
         _pendingDeepLink = uri;
       }
-      return hasSession || isAuthRoute || isPublicSettingsRoute ? null : '/login';
+      return hasSession || isAuthRoute || isPublicSettingsRoute || isPublicProfileRoute
+          ? null
+          : '/login';
     }
 
     if (location == '/') {
@@ -93,7 +106,10 @@ class AppRouterNotifier extends ChangeNotifier {
       return '/login';
     }
 
-    if (!auth.isAuthenticated && !isAuthRoute && !isPublicSettingsRoute) {
+    if (!auth.isAuthenticated &&
+        !isAuthRoute &&
+        !isPublicSettingsRoute &&
+        !isPublicProfileRoute) {
       return '/login';
     }
     if (auth.isAuthenticated && isAuthRoute) {
@@ -154,7 +170,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/chats',
         name: 'chats',
-        builder: (context, state) => const ResponsiveChatsShell(),
+        builder: (context, state) => const MainShell(initialTab: 0),
         routes: [
           GoRoute(
             path: 'requests',
@@ -178,7 +194,8 @@ final routerProvider = Provider<GoRouter>((ref) {
             name: 'chat',
             builder: (context, state) {
               final chatId = state.pathParameters['chatId']!;
-              return ResponsiveChatsShell(
+              return MainShell(
+                initialTab: 0,
                 chatId: chatId,
                 isMessageRequest:
                     state.uri.queryParameters['request'] == 'true',
@@ -198,10 +215,25 @@ final routerProvider = Provider<GoRouter>((ref) {
         ],
       ),
       GoRoute(
+        path: '/search',
+        name: 'search',
+        builder: (context, state) => const MainShell(initialTab: 1),
+      ),
+      GoRoute(
+        path: '/notifications',
+        name: 'notifications',
+        builder: (context, state) => const NotificationsScreen(),
+      ),
+      GoRoute(
         path: '/settings',
         name: 'settings',
         builder: (context, state) => const SettingsScreen(),
         routes: [
+          GoRoute(
+            path: 'accounts',
+            name: 'flexiyo-accounts',
+            builder: (context, state) => const FlexiyoAccountsScreen(),
+          ),
           GoRoute(
             path: 'verify-email',
             name: 'verify-email',

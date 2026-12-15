@@ -13,6 +13,7 @@ import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/services/chat_crypto_service.dart';
 import 'package:flexiyo/services/link_preview_service.dart';
 import 'package:flexiyo/services/media/media_service.dart';
+import 'package:flexiyo/services/push_service.dart';
 import 'package:flexiyo/services/ws_service.dart';
 import 'package:flexiyo/storage/local_db.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -117,58 +118,111 @@ class ChatNotifier extends StateNotifier<ChatState> {
   Timer? _typingTimer;
   Timer? _expiryTimer;
   bool _peerIsTyping = false;
+  bool _initializing = false;
 
   static const _uuid = Uuid();
 
   // Initialization
 
   Future<void> initialize() async {
+    if (_initializing) return;
+    _initializing = true;
+    try {
+      await _initializeInternal();
+    } finally {
+      _initializing = false;
+    }
+  }
+
+  Future<void> _initializeInternal() async {
     state = state.copyWith(clearError: true);
 
-    // Clearing the badge as soon as the chat opens keeps the inbox in sync
-    // without waiting for the server round-trip below.
-    _ref.read(chatsProvider.notifier).setActiveChat(chatId);
-
-    final cachedChat = _ref
-        .read(chatsProvider)
-        .chats
+    final chatsState = _ref.read(chatsProvider);
+    Chat? cachedChat = chatsState.chats
         .where((chat) => chat.id == chatId)
         .firstOrNull;
+    cachedChat ??= chatsState.restrictedChats
+        .where((chat) => chat.id == chatId)
+        .firstOrNull;
+    cachedChat ??= chatsState.blockedChats
+        .where((chat) => chat.id == chatId)
+        .firstOrNull;
+    if (cachedChat == null) {
+      try {
+        final row = await LocalDb.instance.getChat(chatId);
+        if (row != null) cachedChat = Chat.fromDbJson(row);
+      } catch (_) {}
+    }
+
     if (cachedChat != null) {
       state = state.copyWith(chat: cachedChat);
       if (cachedChat.disappearingTimer == 0) {
-        try {
-          await LocalDb.instance.clearMessageExpiries(chatId);
-        } catch (_) {}
+        unawaited(LocalDb.instance.clearMessageExpiries(chatId));
       }
     }
 
-    // Drop stale local rows before they are rendered; the server has either
-    // deleted them or marked them expired.
-    try {
-      await LocalDb.instance.purgeExpiredMessages(chatId);
-    } catch (_) {}
+    unawaited(LocalDb.instance.purgeExpiredMessages(chatId));
 
     var hasMoreMessages = false;
+    var hasLocalMessages = false;
 
-    // Load from local cache first for instant display (drop skeleton immediately if cached)
     try {
-      final cachedRows = await LocalDb.instance.getMessages(chatId, limit: 10);
-      final cached = cachedRows.reversed.map(Message.fromDbJson).toList();
+      final cachedRows = await LocalDb.instance.getMessages(chatId, limit: 20);
+      final cached = cachedRows.reversed
+          .map(Message.fromDbJson)
+          .where((m) =>
+              m.decryptedText != null ||
+              m.isUnsent ||
+              m.encryptedPayload == null)
+          .toList();
       if (cached.isNotEmpty) {
-        state = state.copyWith(messages: cached, isLoading: false);
+        hasLocalMessages = true;
         hasMoreMessages = hasOlderPage(fetched: cachedRows.length);
+        state = state.copyWith(
+          messages: cached,
+          isLoading: false,
+          hasMoreMessages: hasMoreMessages,
+        );
       }
     } catch (_) {}
 
-    // Then load from server
+    if (!hasLocalMessages) {
+      state = state.copyWith(isLoading: true);
+    }
+
+    final auth = _ref.read(authProvider);
+    if (!auth.isInitialized || !auth.isAuthenticated) {
+      if (hasLocalMessages || cachedChat != null) {
+        state = state.copyWith(isLoading: false);
+      }
+      return;
+    }
+
+    unawaited(_ref.read(chatsProvider.notifier).load());
+    _ref.read(chatsProvider.notifier).setActiveChat(chatId);
+    unawaited(PushService.dismissChatNotifications(chatId));
+    unawaited(_connectWs());
+
     try {
+      final chatFuture = _api.getChat(chatId);
+      final messagesFuture = _api.getMessages(chatId, limit: 20);
+
       Chat? conv;
-      conv = state.chat;
-      if (conv == null) {
-        try {
-          conv = await _api.getChat(chatId);
-        } catch (_) {
+      try {
+        conv = await chatFuture;
+      } catch (e) {
+        if (e is ApiException && e.statusCode == 404) {
+          await LocalDb.instance.deleteChatData(chatId);
+          if (mounted) {
+            state = state.copyWith(
+              isLoading: false,
+              error: 'Chat not found',
+            );
+          }
+          return;
+        }
+        conv = state.chat;
+        if (conv == null) {
           final chats = await _api.getChats();
           conv = chats.where((c) => c.id == chatId).firstOrNull;
         }
@@ -176,11 +230,10 @@ class ChatNotifier extends StateNotifier<ChatState> {
       if (conv == null) {
         throw Exception('Chat not found');
       }
+      unawaited(_ref.read(chatsProvider.notifier).upsertChat(conv));
 
-      final messages = await _api.getMessages(
-        chatId,
-        limit: 10,
-      )..sort(_compareMessages);
+      final messages = await messagesFuture
+        ..sort(_compareMessages);
       hasMoreMessages = hasMoreMessages || hasOlderPage(fetched: messages.length);
       final crypto = _ref.read(chatCryptoProvider);
       final cachedById = {
@@ -196,8 +249,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
               .reduce((a, b) => a.isBefore(b) ? a : b);
       final serverExhaustedHistory = messages.length < 10;
 
-      // Remove locally cached messages that were unsent/deleted on the server
-      // while offline so the local DB stays consistent with backend state.
+      // Purge locally cached messages deleted or unsent remotely.
       final staleMessages = <Message>[];
       hydratedMessages.removeWhere((cached) {
         if (cached.status == MessageStatus.sending ||
@@ -263,9 +315,6 @@ class ChatNotifier extends StateNotifier<ChatState> {
         state = state.copyWith(isLoading: false, error: e.toString());
       }
     }
-
-    // Connect WebSocket
-    await _connectWs();
   }
 
   Future<void> loadOlderMessages() async {
@@ -384,16 +433,14 @@ class ChatNotifier extends StateNotifier<ChatState> {
     return row != null && (row['is_restricted'] as int? ?? 0) == 1;
   }
 
-  /// Best-effort local write; a failed cache row must never block rendering,
-  /// delivery acks, or read receipts.
+  // Best effort local write; a failed cache row must never block rendering, delivery acks, or read receipts.
   Future<void> _cacheMessage(Message message) async {
     try {
       await LocalDb.instance.upsertMessage(message.toJson());
     } catch (_) {}
   }
 
-  /// Resolves the renderable copy of a server row: locally cached plaintext
-  /// when available, otherwise a fresh V2 decrypt.
+  // Resolves the renderable copy of a server row: locally cached plaintext when available, otherwise a fresh V2 decrypt.
   Future<Message> _hydrateFromServer(
     Message msg,
     ChatCryptoService crypto,
@@ -684,8 +731,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
     } catch (_) {}
   }
 
-  /// Schedules a local purge for the next message expiry so the chat stays
-  /// clean without waiting for the server's cron pass.
+  // Schedules a local purge for the next message expiry so the chat stays clean without waiting for the server's cron pass.
   void _scheduleExpiryPurge() {
     _expiryTimer?.cancel();
     final now = DateTime.now();
@@ -848,7 +894,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
       _peerIsTyping = true;
       if (mounted) state = state.copyWith(isTyping: true);
     }
-    // Auto-clear after 4 s in case typing_stop is missed
+    // Auto clear after 4 s in case typing_stop is missed
     _typingTimer = Timer(const Duration(seconds: 4), _onPeerTypingStop);
   }
 
@@ -873,7 +919,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
         if (mounted) state = state.copyWith(chat: conv);
       } catch (_) {}
     }
-    if (text.isEmpty || conv == null || state.isSending) return;
+    if (text.isEmpty || conv == null) return;
     if (await _isRestricted()) {
       if (mounted) state = state.copyWith(error: 'Unrestrict this chat to send messages');
       return;
@@ -1045,13 +1091,12 @@ class ChatNotifier extends StateNotifier<ChatState> {
     final text = msg.decryptedText;
     if (text == null || text.isEmpty) return;
 
-    // Remove the failed optimistic message and re-send
+    // Remove the failed optimistic message and re send
     state = state.copyWith(
       messages: state.messages.where((m) => m.id != messageId).toList(),
       clearError: true,
     );
-    // Retry with the same message UUID so the server treats it as an
-    // idempotent retry rather than a new message.
+    // Retry with the same message UUID so the server treats it as an idempotent retry rather than a new message.
     await sendMessage(text, messageId: messageId);
   }
 
@@ -1125,8 +1170,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
 
     if (msg.senderId != _myProfileId) return;
 
-    // Capture the media reference before the optimistic wipe clears it, so
-    // the server can purge the file from storage along with the unsend.
+    // Capture media ref before optimistic wipe so storage cleanup can run.
     final mediaId = msg.mediaRef?.id;
 
     try {
@@ -1269,7 +1313,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
     state = state.copyWith(clearEditDraft: true);
   }
 
-  // Multi-select mode
+  // Multi select mode
 
   void enterSelectionMode(String firstMessageId) {
     state = state.copyWith(
@@ -1342,9 +1386,13 @@ final chatProvider = StateNotifierProvider.autoDispose
     .family<ChatNotifier, ChatState, String>(
   (ref, chatId) {
     final api = ref.watch(apiServiceProvider);
-    final auth = ref.watch(authProvider);
-    final myUserId = auth.user?.id ?? '';
-    final myProfileId = auth.activeProfileId ?? '';
+    final identity = ref.watch(
+      authProvider.select(
+        (auth) => (auth.user?.id ?? '', auth.activeProfileId ?? ''),
+      ),
+    );
+    final myUserId = identity.$1;
+    final myProfileId = identity.$2;
 
     return ChatNotifier(
       chatId: chatId,

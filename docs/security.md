@@ -35,6 +35,7 @@ Even with E2EE, the Cloudflare Worker has visibility into:
 - Public cryptographic key material (identity public keys, conversation-key envelope metadata)
 - Delivery state (whether a message was delivered or read)
 - Device registration times, device status, and key-epoch numbers
+- Push notification content scope (`push_recieve`, `push_show_content`)
 
 The Worker cannot see:
 - Message plaintext
@@ -47,12 +48,13 @@ The Worker cannot see:
 
 ## What the Server Cannot Do
 
-- Decrypt any message — it only stores ciphertext
+- Decrypt any message — it only stores ciphertext in Turso/libSQL
 - Read message content in transit (HTTPS + E2EE)
 - Impersonate a user's private key
 - Inject messages that pass decryption verification (authenticated encryption)
 - Substitute pairing keys without failing the client-side AEAD proof check
 - Deliver conversation keys to revoked devices (revocation forces a new epoch)
+- Access user_profiles data beyond what is explicitly requested
 
 ---
 
@@ -63,10 +65,10 @@ The Worker cannot see:
 | Threat | Mitigation |
 |---|---|
 | Passive network eavesdropping | TLS + E2EE |
-| Server-side data breach | E2EE: only ciphertext in D1 |
-| Password database leak | PBKDF2 with per-user salt |
+| Server-side data breach | E2EE: only ciphertext in Turso/libSQL |
+| Password database leak | PBKDF2 with per-user salt (100k iterations, SHA256) |
 | Unauthorized API access | JWT + conversation membership validation |
-| Token theft | Short-lived JWTs, revocation on logout |
+| Token theft | Short-lived JWTs (7-day expiry), revocation on logout |
 | SQL injection | Prepared statements only |
 | Replay attacks | JWT expiry; message version concurrency checks |
 | Unauthorized edits | Server validates sender_id from JWT |
@@ -98,8 +100,9 @@ The Worker cannot see:
 - PBKDF2-SHA256 with 100,000 iterations, 16-byte random salt, 32-byte output.
 - JWTs are HS256, signed with a secret stored as a Wrangler secret (not in source control).
 - JWT expiry: 7 days. Longer sessions require re-authentication.
-- Logout revokes the token by storing the `jti` in D1 (token_revocations table).
+- Logout revokes the token by storing the `jti` in Turso/libSQL (`token_revocations` table).
 - Revoked tokens are rejected on all subsequent requests.
+- `enforceSingleSessionOnLogin` revokes other sessions and disconnects WS on normal login.
 
 ---
 
@@ -118,12 +121,12 @@ The server stores only public key material required for conversation-key envelop
 ## Input Validation and Injection Prevention
 
 - All API request bodies are validated with Zod schemas.
-- All D1 queries use prepared statements with bound parameters.
+- All Turso/libSQL queries use prepared statements with bound parameters.
 - Untrusted input is never interpolated into SQL strings.
 - Username allowed characters: `[a-zA-Z0-9_]`, 3–30 characters.
 - Password length: 8–128 characters.
 - Message payload size: validated at API layer.
-- Integer overflow: D1 integer columns bounded by SQLite limits.
+- Integer overflow: Turso integer columns bounded by SQLite limits.
 
 ---
 

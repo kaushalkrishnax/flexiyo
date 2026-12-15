@@ -61,7 +61,7 @@ export async function verifyPassword(password: string, storedHash: string): Prom
 
   const derivedHash = new Uint8Array(derivedBits);
 
-  // Constant-time comparison to prevent timing attacks
+  // Constant time comparison to prevent timing attacks
   if (derivedHash.length !== expectedHash.length) return false;
   let diff = 0;
   for (let i = 0; i < derivedHash.length; i++) {

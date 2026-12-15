@@ -482,7 +482,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
 
         const SizedBox(height: 28),
 
-        // Divider: --- OR ---
+        // Divider:, OR
         Row(
           children: [
             Expanded(

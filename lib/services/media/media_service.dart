@@ -46,8 +46,7 @@ extension MediaKindExt on MediaKind {
       v == 'voice' ? MediaKind.voice : MediaKind.image;
 }
 
-/// E2EE envelope embedded in the message text: `FYMEDIA:{"v":1,"k":..,"n":..,"mac":..,"id":..}`.
-/// Carries only AES-256-GCM key material and metadata — the ciphertext lives in R2.
+// E2EE envelope embedded in the message text: `FYMEDIA:{"v":1,"k":..,"n":..,"mac":..,"id":..}`. Carries only AES 256 GCM key material and metadata , the ciphertext lives in R2.
 class MediaRef {
   MediaRef({
     required this.id,
@@ -73,8 +72,7 @@ class MediaRef {
   final int? durationMs;
   final int? size;
 
-  /// Container mime of the plaintext (e.g. `audio/webm` for web recordings),
-  /// so the player always gets the right hint regardless of platform.
+  // Container mime of the plaintext (e.g. `audio/webm` for web recordings), so the player always gets the right hint regardless of platform.
   final String mimeType;
 
   String get label => kind == MediaKind.voice ? '🎤 Voice note' : '📷 Photo';
@@ -122,18 +120,16 @@ class MediaRef {
   }
 }
 
-/// AES-256-GCM media encryption + upload/download through the Worker; the
-/// server stores and serves only ciphertext.
+// AES 256 GCM media encryption + upload/download through the Worker; the server stores and serves only ciphertext.
 class MediaService {
   MediaService(this._secureKeys);
 
-  /// Matches the Worker-side cap in functions/src/routes/media.ts.
+  // Matches the Worker side cap in functions/src/routes/media.ts.
   static const int maxUploadBytes = 25 * 1024 * 1024;
 
   final SecureKeys _secureKeys;
 
-  /// Detects the plaintext container from magic bytes. Voice notes pass an
-  /// explicit mime from the recorder; images fall back to this.
+  // Detects the plaintext container from magic bytes. Voice notes pass an explicit mime from the recorder; images fall back to this.
   static String sniffMime(Uint8List b) {
     if (b.length >= 3 && b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF) {
       return 'image/jpeg';
@@ -179,8 +175,7 @@ class MediaService {
     return 'application/octet-stream';
   }
 
-  /// Encrypts [plaintext] with a fresh random AES-256 key; returns the key,
-  /// nonce and the ciphertext‖tag blob (nonce travels in the envelope).
+  // Encrypts [plaintext] with a fresh random AES 256 key; returns the key, nonce and the ciphertext‖tag blob (nonce travels in the envelope).
   static Future<({Uint8List key, Uint8List nonce, Uint8List ctMac})>
       encryptBytes(Uint8List plaintext) async {
     final algorithm = AesGcm.with256bits();
@@ -260,8 +255,7 @@ class MediaService {
       if (serverId is! String || serverId.isEmpty) {
         throw Exception('Media upload failed');
       }
-      // The Worker allocates the id that fetches and unsends look media up
-      // by; carrying a client-side id in the envelope would 404 on receipt.
+      // Worker allocates the media id used for subsequent fetches and unsends.
       mediaId = serverId;
     } on DioException catch (e) {
       final status = e.response?.statusCode;
@@ -287,8 +281,7 @@ class MediaService {
       mimeType: mimeType ?? sniffMime(bytes),
     );
 
-    // Pre-seed the sender cache so their own bubble renders without a fetch.
-    // View-limited media is never persisted locally.
+    // Seed sender cache for instant render; skip disk persistence for view limited media.
     if (policy == ViewPolicy.unlimited) {
       try {
         final cache = await getCacheFile(
@@ -299,9 +292,7 @@ class MediaService {
     return ref;
   }
 
-  /// Fetches, decrypts and (optionally) caches media. View-limited media is
-  /// never persisted: a stored plaintext would let the recipient reopen it
-  /// beyond the allowed count.
+  // Fetches, decrypts and (optionally) caches media. View limited media is never persisted: a stored plaintext would let the recipient reopen it beyond the allowed count.
   Future<Uint8List> fetchAndDecrypt(
     MediaRef ref, {
     bool useCache = true,
@@ -360,7 +351,6 @@ class MediaService {
       if (status == 429) throw Exception('Daily download limit reached');
       rethrow;
     } catch (e) {
-      // Surface the real cause in the console for web debugging.
       // ignore: avoid_print
       print('media fetch failed: $e');
       rethrow;
@@ -375,6 +365,7 @@ class MediaService {
 
     try {
       if (persist && storeCache) {
+        _rememberBytes(ref.id, plaintext);
         await cache.writeAsBytes(plaintext, flush: true);
         final prefs = await SharedPreferences.getInstance();
         await prefs.setInt(ttlKey, DateTime.now().millisecondsSinceEpoch);
@@ -385,7 +376,7 @@ class MediaService {
     return plaintext;
   }
 
-  /// Registers that the recipient opened and focused a view-limited media item.
+  // Registers that the recipient opened and focused a view limited media item.
   Future<void> markViewed(String mediaId) async {
     final token = await _secureKeys.getJwt();
     if (token == null || token.isEmpty) return;
@@ -398,19 +389,38 @@ class MediaService {
     } catch (_) {}
   }
 
-  /// Cached plaintext bytes, if any; never touches the network. Always null for
-  /// view-limited media, which must not be replayed from disk.
+  static const int _maxMemoryCache = 80;
+  final Map<String, Uint8List> _memCache = {};
+
+  Uint8List? getMemoryCachedBytes(MediaRef ref) {
+    if (ref.policy != ViewPolicy.unlimited) return null;
+    return _memCache[ref.id];
+  }
+
+  void _rememberBytes(String mediaId, Uint8List bytes) {
+    if (_memCache.length >= _maxMemoryCache && !_memCache.containsKey(mediaId)) {
+      _memCache.remove(_memCache.keys.first);
+    }
+    _memCache[mediaId] = bytes;
+  }
+
+  // Cached plaintext bytes, if any; never touches the network. Always null for view limited media, which must not be replayed from disk.
   Future<Uint8List?> cachedBytes(MediaRef ref) async {
     if (ref.policy != ViewPolicy.unlimited) return null;
+    final mem = _memCache[ref.id];
+    if (mem != null && mem.isNotEmpty) return mem;
     final suffix = ref.kind == MediaKind.voice ? 'm4a' : 'img';
     final cache = await getCacheFile(ref.id, suffix);
     if (!await cache.exists()) return null;
     final bytes = await cache.readAsBytes();
-    return bytes.isEmpty ? null : bytes;
+    if (bytes.isEmpty) return null;
+    _rememberBytes(ref.id, bytes);
+    return bytes;
   }
 
-  /// Drops any local plaintext for [mediaId]; used when a message is unsent.
+  // Drops any local plaintext for [mediaId]; used when a message is unsent.
   Future<void> purgeLocal(String mediaId) async {
+    _memCache.remove(mediaId);
     for (final suffix in const ['img', 'm4a']) {
       try {
         final cache = await getCacheFile(mediaId, suffix);
@@ -419,9 +429,7 @@ class MediaService {
     }
   }
 
-  /// Decrypted media for players that consume a path; fetches if missing.
-  /// View-limited media is written to a throwaway file so the player can read
-  /// it, then purged by the caller after playback.
+  // Decrypted media for players that consume a path; fetches if missing. View limited media is written to a throwaway file so the player can read it, then purged by the caller after playback.
   Future<MediaCacheFile> ensureCachedFile(MediaRef ref) async {
     final suffix = ref.kind == MediaKind.voice ? 'm4a' : 'img';
     final cache = await getCacheFile(ref.id, suffix);
@@ -432,7 +440,7 @@ class MediaService {
   }
 }
 
-/// Thrown when the server reports the view quota is exhausted (HTTP 410).
+// Thrown when the server reports the view quota is exhausted (HTTP 410).
 class MediaExpiredException implements Exception {
   @override
   String toString() => 'This media is no longer available';

@@ -1,8 +1,7 @@
 import 'dart:math' as math;
 
-import 'package:flexiyo/services/media/network_media_cache.dart';
+import 'package:flexiyo/widgets/profile/cached_profile_media.dart';
 import 'package:flexiyo/widgets/chat/avatar.dart';
-import 'package:flexiyo/widgets/media/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 class BannerNetworkFallback extends StatelessWidget {
@@ -92,21 +91,10 @@ class ProfileAvatarImage extends StatelessWidget {
     if (url == null || url.isEmpty) {
       return UserAvatar(username: username, radius: radius);
     }
-    return ClipOval(
-      child: SizedBox(
-        width: radius * 2,
-        height: radius * 2,
-        child: CachedNetworkImageView(
-          url: url,
-          width: radius * 2,
-          height: radius * 2,
-          fit: BoxFit.cover,
-          ttl: NetworkMediaCache.profileTtl,
-          refreshOnManualReload: true,
-          placeholder: UserAvatar(username: username, radius: radius),
-          errorWidget: UserAvatar(username: username, radius: radius),
-        ),
-      ),
+    return CachedAvatar(
+      url: url,
+      size: radius * 2,
+      fallbackText: username,
     );
   }
 }

@@ -24,6 +24,8 @@ It pairs with [`DESIGN_CONVENTIONS.md`](DESIGN_CONVENTIONS.md).
 - **Two-action destructive confirmations (`ConfirmPopup`)**: Defined in `lib/widgets/confirm_popup.dart` (`260 px` max width, stacked confirm/cancel rows with hairline dividers).
 - **Context menus (`showFlexiyoContextMenu`)**: Defined in `lib/widgets/context_menu.dart` for anchored popovers (chat actions, profile menu, avatar account menu, message long-press).
 - **Profile switcher (`ProfileSwitcherSheet`)**: Defined in `lib/widgets/profile/profile_switcher_sheet.dart` without horizontal divider lines between the list and `Create Profile`.
+- **Follow request sheet (`FollowRequestsScreen`)**: Grouped into `Today`, `Yesterday`, and `Earlier` sections by `createdAt`, with `Accept` and `Decline` buttons per row.
+- **Suggested profiles (`SuggestedForYouScreen`)**: Horizontal scroll cards, up to 10 suggestions, pagination on scroll.
 
 ## 4. Profile, Privacy & Requests
 
@@ -31,8 +33,37 @@ It pairs with [`DESIGN_CONVENTIONS.md`](DESIGN_CONVENTIONS.md).
   - `Profile type` dropdown (`User`, `Creator`, `Business`, defaulted to `User`).
   - `Private Account` toggle (default `false`; requires followers before others can send message requests).
 - **Profile screen (`lib/screens/profile/profile_screen.dart`)**:
-  - Glass profile card centered over the banner edge with `104 px` avatar, `Posts` / `Followers` / `Following` stats, `Follow` / `Requested` / `Follow Back` / `Following` + `Message` actions.
+  - Glass profile card centered over the banner edge with `104 px` avatar
+  - Own profile actions: Share profile link, Copy QR code, Edit avatar, Add avatar
+  - Other profile actions: Follow / Following / Requested, Message, Share QR code, Copy link
+  - No `Posts` stat/section
+  - Paginated follow lists via `FollowListSheet` (followers, following, mates)
+  - Suggested profiles horizontal cards + `SuggestedForYouScreen`
+  - Login prompts for unauthenticated viewers
+  - Context menu (About profile, Remove follower, Copy URL, Share, Restrict, Block, Report)
 - **Follow Requests (`lib/screens/profile/follow_requests_screen.dart`)**:
   - Grouped into `Today`, `Yesterday`, and `Earlier` sections by `createdAt`, with `Accept` and `Decline` buttons per row.
 - **Message Requests (`lib/screens/chats/message_requests_screen.dart` & `ConversationScreen`)**:
   - Uses `Accept` and `Decline` actions backed by `pending_requests`.
+
+## 5. Settings Screen
+
+- **Flexiyo Accounts (auth only)**: Manage Emails, Manage Profiles with quota, Display Name, DOB, Change Password OTP, Download My Data, Reset Account Data (15-day / Cancel), Delete Account (30-day / Cancel), Where You're Logged In (active sessions with current chip/revoke)
+- **Privacy**: Notifications audience dropdown (`Everyone` / `Followers` / `Disabled`), data export/deletion controls
+- **Linked devices / Pair device (unauth)**: QR scan flow, list active sessions, revoke device
+- **Appearance**: Theme (light/dark/system), motion settings
+- **Profile type/Private Account**: Profile type dropdown, private account toggle
+- **Notifications**: Audience dropdowns (matching push_recieve/push_show_content)
+- **Storage**: Check storage usage, delete cutout packs
+- **Check for updates**
+- **Log out**
+
+Unauthenticated can open `/settings` and `/settings/devices/scan`.
+
+## 6. Media & Links
+
+- **Shared Media grid** in `ChatInfoScreen`: 3-column photo grid opening in `MediaViewerScreen`
+- **Shared Links** (`FYLNK:`): OG metadata cards above bubbles, persistent cache, external-link confirmation dialog
+- **Media viewer**: Sender header, download toggle (unlimited only), `FLAG_SECURE` for view-limited, view ping `POST /api/media/:id/viewed`
+- **EdgeSAM cutouts**: AI-pipeline generated, stored in R2, AI neuron budget 100/day
+- **Apple Music `FYMUS` vinyl cards**: 20-track LRU cache, dominant-color mini-player

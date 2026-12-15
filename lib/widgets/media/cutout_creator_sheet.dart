@@ -380,7 +380,7 @@ class _CutoutCreatorSheetState extends State<CutoutCreatorSheet> {
 
     final s = enc.preprocessed.scale;
 
-    // Tap-to-Select (1st tap) or Tap-Anywhere Restore (2nd+ tap)
+    // Tap to Select (1st tap) or Tap Anywhere Restore (2nd+ tap)
     _pushUndoSnapshot();
     setState(() {
       _showHint = false;
@@ -498,7 +498,7 @@ class _CutoutCreatorSheetState extends State<CutoutCreatorSheet> {
     if (out == null || pre == null || _saving) return;
     setState(() => _saving = true);
     try {
-      // Export borderless PNG (whiteOutline: false) — white stroke is editor-only
+      // Export borderless PNG (whiteOutline: false) , white stroke is editor only
       final borderlessRgba = composeCutoutRgba(
         pre.srcRgba,
         out.alpha,

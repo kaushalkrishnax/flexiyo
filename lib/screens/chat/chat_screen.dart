@@ -1544,9 +1544,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                 AnimatedSize(
                   duration: const Duration(milliseconds: 200),
                   curve: Curves.easeOutCubic,
-                  child: _showMediaDrawer &&
-                          !_mediaDrawerExpanded &&
-                          ref.read(authProvider).user != null
+                  child: _showMediaDrawer && ref.read(authProvider).user != null
                       ? SizedBox(
                           height: MediaQuery.sizeOf(context).height * 0.50,
                         )
@@ -1560,7 +1558,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
           Positioned(
             left: 0,
             right: 0,
-            top: _mediaDrawerExpanded ? 0 : null,
             bottom: 0,
             child: Material(
               type: MaterialType.transparency,

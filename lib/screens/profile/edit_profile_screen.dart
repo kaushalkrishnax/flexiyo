@@ -9,6 +9,7 @@ import 'package:flexiyo/widgets/app_popup.dart';
 import 'package:flexiyo/widgets/media/cached_network_image.dart';
 import 'package:flexiyo/widgets/profile/banner_network_painter.dart';
 import 'package:flexiyo/widgets/profile/image_cropper_dialog.dart';
+import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
@@ -667,9 +668,10 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                                           color: Colors.white,
                                         ),
                                       )
-                                    : const Icon(
-                                        Icons.delete_outline,
-                                        color: Colors.white,
+                                    : const HugeIcon(
+                                        icon: HugeIcons.strokeRoundedDelete02,
+                                        size: 18,
+                                        color: Colors.redAccent,
                                       ),
                               ),
                             ),
@@ -738,9 +740,10 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                                             strokeWidth: 2,
                                           ),
                                         )
-                                      : const Icon(
-                                          Icons.delete_outline,
-                                          size: 18,
+                                      : const HugeIcon(
+                                          icon: HugeIcons.strokeRoundedDelete02,
+                                          size: 16,
+                                          color: Colors.redAccent,
                                         ),
                                   iconSize: 18,
                                   padding: EdgeInsets.zero,
@@ -946,7 +949,11 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                           ),
                         ),
                         IconButton(
-                          icon: const Icon(Icons.delete_outline, size: 20),
+                          icon: const HugeIcon(
+                            icon: HugeIcons.strokeRoundedDelete02,
+                            size: 18,
+                            color: Colors.redAccent,
+                          ),
                           onPressed: () {
                             setState(() {
                               _linkCtrls.removeAt(i).dispose();

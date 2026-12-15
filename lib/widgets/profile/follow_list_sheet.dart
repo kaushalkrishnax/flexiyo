@@ -17,14 +17,12 @@ class FollowListSheet extends ConsumerStatefulWidget {
     required this.kind,
     this.initialProfiles,
     this.scrollController,
-    this.sheetController,
   });
 
   final String profileId;
   final FollowListKind kind;
   final List<UserProfile>? initialProfiles;
   final ScrollController? scrollController;
-  final DraggableScrollableController? sheetController;
 
   static Future<void> show(
     BuildContext context, {
@@ -33,7 +31,6 @@ class FollowListSheet extends ConsumerStatefulWidget {
     List<UserProfile>? initialProfiles,
   }) {
     final cs = Theme.of(context).colorScheme;
-    final sheetController = DraggableScrollableController();
     return showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -42,7 +39,6 @@ class FollowListSheet extends ConsumerStatefulWidget {
         borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
       builder: (_) => DraggableScrollableSheet(
-        controller: sheetController,
         initialChildSize: 0.48,
         minChildSize: 0.35,
         maxChildSize: 1.0,
@@ -52,7 +48,6 @@ class FollowListSheet extends ConsumerStatefulWidget {
           kind: kind,
           initialProfiles: initialProfiles,
           scrollController: scrollController,
-          sheetController: sheetController,
         ),
       ),
     );
@@ -231,20 +226,6 @@ class _FollowListSheetState extends ConsumerState<FollowListSheet> {
                         )
                       : NotificationListener<ScrollNotification>(
                           onNotification: (n) {
-                            if (n is ScrollStartNotification ||
-                                (n is ScrollUpdateNotification &&
-                                    n.metrics.pixels > 4)) {
-                              final sc = widget.sheetController;
-                              if (sc != null &&
-                                  sc.isAttached &&
-                                  sc.size < 0.98) {
-                                sc.animateTo(
-                                  1.0,
-                                  duration: const Duration(milliseconds: 240),
-                                  curve: Curves.easeOutCubic,
-                                );
-                              }
-                            }
                             if (n.metrics.pixels >=
                                 n.metrics.maxScrollExtent - 160) {
                               _load(reset: false);

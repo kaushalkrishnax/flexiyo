@@ -390,8 +390,8 @@ class _MediaGallerySheetState extends State<_MediaGallerySheet> {
         .toDouble();
     final halfHeight = fullHeight * 0.5;
     final rowHeight = mediaQuery.size.width / 3;
-    final expansionStart = rowHeight * 2.5;
-    final expansionEnd = rowHeight * 3.5;
+    final expansionStart = rowHeight * 3;
+    final expansionEnd = rowHeight * 4;
     final expansionRange = (fullHeight - halfHeight).clamp(0.0, fullHeight);
     final baseHeight = _expandedFull ? fullHeight : halfHeight;
     final effectiveHeight = (baseHeight - _dragOffset).clamp(0.0, fullHeight);

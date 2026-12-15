@@ -116,10 +116,6 @@ class _SuggestedForYouScreenState extends ConsumerState<SuggestedForYouScreen> {
                     final title = (p.name != null && p.name!.isNotEmpty)
                         ? p.name!
                         : p.username;
-                    final subtitle = p.mutualCount > 0
-                        ? '@${p.username} · ${p.mutualCount} mutual${p.mutualCount == 1 ? '' : 's'}'
-                        : '@${p.username}';
-
                     return ListTile(
                       contentPadding: const EdgeInsets.symmetric(
                         horizontal: 16,
@@ -141,14 +137,30 @@ class _SuggestedForYouScreenState extends ConsumerState<SuggestedForYouScreen> {
                           fontSize: 15,
                         ),
                       ),
-                      subtitle: Text(
-                        subtitle,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: cs.onSurfaceVariant,
-                          fontSize: 13,
-                        ),
+                      subtitle: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            '@${p.username}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: cs.onSurfaceVariant,
+                              fontSize: 13,
+                            ),
+                          ),
+                          if (p.mutualCount > 0)
+                            Text(
+                              '${p.mutualCount} mutual${p.mutualCount == 1 ? '' : 's'}',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: cs.onSurfaceVariant,
+                                fontSize: 12,
+                              ),
+                            ),
+                        ],
                       ),
                       trailing: OutlinedButton(
                         onPressed: () => _onFollowTap(p),

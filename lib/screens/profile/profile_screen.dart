@@ -1050,32 +1050,37 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         else if (!_canViewFollowLists && !isOwn)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 24),
-            child: Column(
-              children: [
-                Icon(
-                  Icons.lock_outline_rounded,
-                  size: 52,
-                  color: primaryText.withValues(alpha: 0.6),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  'This account is private',
-                  style: TextStyle(
-                    color: primaryText,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
+            child: SizedBox(
+              width: double.infinity,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Icon(
+                    Icons.lock_outline_rounded,
+                    size: 52,
+                    color: primaryText.withValues(alpha: 0.6),
                   ),
-                ),
-                const SizedBox(height: 4),
-                const Text(
-                  'Follow this account to see their followers, following, and suggestions.',
-                  style: TextStyle(
-                    color: _mutedColor,
-                    fontSize: 13,
+                  const SizedBox(height: 10),
+                  Text(
+                    'This account is private',
+                    style: TextStyle(
+                      color: primaryText,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                    ),
+                    textAlign: TextAlign.center,
                   ),
-                  textAlign: TextAlign.center,
-                ),
-              ],
+                  const SizedBox(height: 4),
+                  const Text(
+                    'Follow this account to see their followers, following, and suggestions.',
+                    style: TextStyle(
+                      color: _mutedColor,
+                      fontSize: 13,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                ],
+              ),
             ),
           )
         else if (_suggestedProfiles.isNotEmpty) ...[
@@ -1186,9 +1191,9 @@ class _SuggestedProfileCard extends StatelessWidget {
     final displayName = (profile.name != null && profile.name!.isNotEmpty)
         ? profile.name!
         : profile.username;
-    final subtitle = profile.mutualCount > 0
+    final mutualSubtitle = profile.mutualCount > 0
         ? '${profile.mutualCount} mutual${profile.mutualCount == 1 ? '' : 's'}'
-        : '@${profile.username}';
+        : null;
     final isOutlined = isFollowing || isRequested;
     final followText = isFollowing
         ? 'Following'
@@ -1235,7 +1240,7 @@ class _SuggestedProfileCard extends StatelessWidget {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    subtitle,
+                    '@${profile.username}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
@@ -1244,6 +1249,19 @@ class _SuggestedProfileCard extends StatelessWidget {
                     ),
                     textAlign: TextAlign.center,
                   ),
+                  if (mutualSubtitle != null) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      mutualSubtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Color(0xFF8B98A5),
+                        fontSize: 11,
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
+                  ],
                   const Spacer(),
                   SizedBox(
                     width: double.infinity,

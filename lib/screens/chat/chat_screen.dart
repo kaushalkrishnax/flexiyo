@@ -14,6 +14,7 @@ import 'package:flexiyo/services/cutout/sticker_cutout_service.dart';
 import 'package:flexiyo/services/klipy_service.dart';
 import 'package:flexiyo/services/link_preview_service.dart';
 import 'package:flexiyo/services/media/media_service.dart';
+import 'package:flexiyo/services/music/itunes_music_service.dart';
 import 'package:flexiyo/widgets/context_menu.dart';
 import 'package:flexiyo/widgets/chat/avatar.dart';
 import 'package:flexiyo/widgets/chat/chat_composer_bar.dart';
@@ -81,35 +82,18 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   double _lastKeyboardInset = 0;
   late final ChatsNotifier _chatsNotifier;
 
-  /// Distance (logical px) a bubble slides at full swipe travel.
   static const double _swipeMax = kMessageSwipeMaxOffset;
-
-  /// Fraction of the swipe travel that arms the reply action.
   static const double _swipeReplyThreshold = 0.6;
-
-  /// 0 = at rest (icon hidden), 1 = fully swiped. Only the message under the
-  /// finger moves; the reply icon fades in on the edge the bubble slides
-  /// away from, and everything springs back on release.
   late final AnimationController _swipe = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 240),
   );
-
-  /// Message currently under a swipe gesture.
   String? _swipingId;
-
-  /// Distance (logical px) of right-to-left travel that fully reveals every
-  /// timestamp while a message is held.
   static const double _timesRevealDistance = 72;
-
-  /// 0 = timestamps hidden, 1 = fully revealed. Driven by holding a message
-  /// and sliding right-to-left; it clamps and springs back on release.
   late final AnimationController _timesReveal = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 220),
   );
-
-  /// Accumulated horizontal travel of an in-progress background peek drag.
   double _timesDragDx = 0;
 
   @override
@@ -131,11 +115,20 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
 
   void _onComposerFocusChanged() {
     if (_composerFocus.hasFocus && _showMediaDrawer && mounted) {
-      setState(() => _showMediaDrawer = false);
+      _closeMediaDrawer();
     }
   }
 
-  /// Runs on drag start. Horizontal bars only count travel since this frame.
+  void _closeMediaDrawer() {
+    if (!_showMediaDrawer && !_mediaDrawerExpanded) return;
+    unawaited(MusicPlaybackController.instance.stop());
+    setState(() {
+      _showMediaDrawer = false;
+      _mediaDrawerExpanded = false;
+    });
+  }
+
+  // Runs on drag start. Horizontal bars only count travel since this frame.
   void _onTimesDragStart(DragStartDetails details) {
     _timesDragDx = 0;
     _timesReveal.stop();
@@ -159,14 +152,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     bool isMine,
   ) {
     if (_swipingId != messageId) return;
-    // Own messages slide right-to-left; incoming messages slide left-to-right.
+    // Own messages slide right to left; incoming messages slide left to right.
     final delta = isMine ? -details.delta.dx : details.delta.dx;
     if (delta <= 0) return;
     _swipe.value =
         (_swipe.value + delta / _swipeMax).clamp(0.0, 1.0).toDouble();
   }
 
-  /// Pulls the keyboard up so a fresh reply only needs typing.
+  // Pulls the keyboard up so a fresh reply only needs typing.
   void _focusComposer() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _composerFocus.requestFocus();
@@ -212,7 +205,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     });
   }
 
-  /// Hides the timestamp gutter again; called on every release.
   void _springBackTimes() {
     if (_timesReveal.value == 0) return;
     _timesReveal.animateTo(
@@ -222,8 +214,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     );
   }
 
-  /// Reply arrow that fades in on the edge a bubble slides away from;
-  /// brightens once the swipe has travelled far enough to arm the reply.
   Widget _replySwipeIcon(BuildContext context, double t) {
     final cs = Theme.of(context).colorScheme;
     return Transform.scale(
@@ -336,7 +326,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       }
     }
 
-    // Only load older messages when the user actively scrolls upward (or auto-scrolling to a parent reply).
+    // Only load older messages when the user actively scrolls upward (or auto scrolling to a parent reply).
     final scrollingUp = pos.userScrollDirection == ScrollDirection.forward ||
         _targetReplyMessageId != null;
     if ((pos.maxScrollExtent - pos.minScrollExtent) > 0 &&
@@ -439,6 +429,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   @override
   void dispose() {
     BackDismissRegistry.instance.unregister(this);
+    unawaited(MusicPlaybackController.instance.stop());
     _chatsNotifier.clearActiveChat(widget.chatId);
     _messageController.dispose();
     _composerFocus.dispose();
@@ -497,7 +488,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     if (_composerFocus.hasFocus) {
       _composerFocus.unfocus();
     }
-    setState(() => _showMediaDrawer = !_showMediaDrawer);
+    if (_showMediaDrawer) {
+      _closeMediaDrawer();
+    } else {
+      setState(() => _showMediaDrawer = true);
+    }
   }
 
   Future<void> _handleMediaDrawerPick(KlipyPickerResult picked) async {
@@ -523,9 +518,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
         final dedupeKey =
             '${pngBytes.length}:${pngBytes.take(64).fold<int>(0, (a, b) => (a * 31 + b) & 0x7fffffff)}';
         if (!_inFlightStickerIds.add(dedupeKey)) return;
-        if (_showMediaDrawer) {
-          setState(() => _showMediaDrawer = false);
-        }
         try {
           final uploaded = await StickerCutoutService.instance.uploadCutout(
             pngBytes,
@@ -552,9 +544,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
         }
       case KlipyPickerCutoutRefResult(:final cutout):
         if (!_inFlightStickerIds.add(cutout.id)) return;
-        if (_showMediaDrawer) {
-          setState(() => _showMediaDrawer = false);
-        }
         try {
           await ref
               .read(chatProvider(widget.chatId).notifier)
@@ -789,7 +778,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       });
     }
     _lastKeyboardInset = keyboardInset;
-    // Re-initialize if auth finishes loading after direct /chats/:id navigation on Web.
+    // Re initialize if auth finishes loading after direct /chats/:id navigation on Web.
     ref.listen<String?>(
       authProvider.select((a) => a.activeProfileId ?? a.user?.id),
       (prev, next) {
@@ -876,10 +865,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       BackDismissRegistry.instance.register(this, () {
         if (!mounted) return;
         if (_showMediaDrawer) {
-          setState(() {
-            _showMediaDrawer = false;
-            _mediaDrawerExpanded = false;
-          });
+          _closeMediaDrawer();
           return;
         }
         if (ref.read(chatProvider(widget.chatId)).isSelectionMode) {
@@ -1254,7 +1240,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                       child: OutlinedButton(
                         onPressed: () {
                 if (_showMediaDrawer) {
-                  setState(() => _showMediaDrawer = false);
+                  _closeMediaDrawer();
                   return;
                 }
                 context.pop();
@@ -1379,8 +1365,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                 onGalleryTap: _openGallery,
                 onMicTap: () {
                   if (!_requireVerifiedEmail('voice notes')) return;
+                  if (_showMediaDrawer) {
+                    unawaited(MusicPlaybackController.instance.stop());
+                  }
                   setState(() {
                     _showMediaDrawer = false;
+                    _mediaDrawerExpanded = false;
                     _recordingVoice = true;
                   });
                 },
@@ -1414,9 +1404,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
             Positioned(
               left: 0,
               right: 0,
-              top: _mediaDrawerExpanded
-                  ? MediaQuery.viewPaddingOf(context).top
-                  : null,
+              top: _mediaDrawerExpanded ? 0 : null,
               bottom: 0,
               child: Material(
                 type: MaterialType.transparency,
@@ -1425,10 +1413,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                   onPicked: _handleMediaDrawerPick,
                   onExpandedChanged: (expanded) =>
                       setState(() => _mediaDrawerExpanded = expanded),
-                  onClose: () => setState(() {
-                    _showMediaDrawer = false;
-                    _mediaDrawerExpanded = false;
-                  }),
+                  onClose: _closeMediaDrawer,
                 ),
               ),
             ),
@@ -1456,7 +1441,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                   icon: HugeIcons.strokeRoundedArrowLeft02, size: 24),
               onPressed: () {
                 if (_showMediaDrawer) {
-                  setState(() => _showMediaDrawer = false);
+                  _closeMediaDrawer();
                   return;
                 }
                 context.pop();
@@ -1464,8 +1449,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
               tooltip: 'Back',
             ),
       title: conv == null
-          // Chat still loading: avatar + name placeholder keeps the header
-          // shape without printing throwaway text like "Chat".
+          // Chat still loading: avatar + name placeholder keeps the header shape without printing throwaway text like "Chat".
           ? const Row(
               children: [
                 SkeletonCircle(size: 36),

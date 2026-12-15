@@ -6,6 +6,7 @@ import 'package:camera/camera.dart';
 import 'package:flexiyo/providers/chat/chat_room_provider.dart';
 import 'package:flexiyo/services/media/media_service.dart';
 import 'package:flexiyo/widgets/chat/avatar.dart';
+import 'package:flexiyo/widgets/common/flexiyo_spinner.dart';
 import 'package:flexiyo/widgets/confirm_popup.dart';
 import 'package:flexiyo/widgets/media/media_gallery_sheet.dart';
 import 'package:flexiyo/widgets/media/media_image_bubble.dart';
@@ -14,10 +15,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:image/image.dart' as img;
+import 'package:shared_preferences/shared_preferences.dart';
 
-/// Camera capture + review flow; pass [initialImage] to open directly in
-/// review (used by the gallery picker so library photos get the same
-/// view-policy step).
 class CameraScreen extends ConsumerStatefulWidget {
   const CameraScreen({
     super.key,
@@ -35,6 +34,8 @@ class CameraScreen extends ConsumerStatefulWidget {
 }
 
 class _CameraScreenState extends ConsumerState<CameraScreen> {
+  static const String _lensPrefKey = 'flexiyo_camera_lens_direction';
+
   CameraController? _controller;
   List<CameraDescription> _cameras = [];
   int _cameraIndex = 0;
@@ -66,7 +67,6 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
 
   Future<void> _initCamera() async {
     try {
-      // The camera plugin prompts for permission during initialize().
       _cameras = await availableCameras();
       if (_cameras.isEmpty) {
         if (mounted) {
@@ -77,7 +77,18 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
         }
         return;
       }
-      await _bindCamera(_cameraIndex);
+      var initialIndex = 0;
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        final savedLens = prefs.getString(_lensPrefKey);
+        if (savedLens != null) {
+          final matched = _cameras.indexWhere(
+            (c) => c.lensDirection.name == savedLens,
+          );
+          if (matched != -1) initialIndex = matched;
+        }
+      } catch (_) {}
+      await _bindCamera(initialIndex);
     } on CameraException catch (e) {
       if (mounted) {
         setState(() {
@@ -108,17 +119,13 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
     await _controller?.dispose();
     final controller = CameraController(
       _cameras[index],
-      // Capture at the camera's original quality (16:9, up to 4K). The
-      // preview uses the same aspect, so what is framed matches the photo.
       ResolutionPreset.ultraHigh,
       enableAudio: false,
     );
     await controller.initialize();
     try {
       await controller.setFlashMode(_flashMode);
-    } catch (_) {
-      // Front cameras and some hardware do not expose flash modes.
-    }
+    } catch (_) {}
     if (!mounted) {
       await controller.dispose();
       return;
@@ -136,6 +143,15 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
     setState(() => _initializing = true);
     try {
       await _bindCamera(next);
+      unawaited(() async {
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setString(
+            _lensPrefKey,
+            _cameras[next].lensDirection.name,
+          );
+        } catch (_) {}
+      }());
     } catch (_) {
       setState(() => _initializing = false);
     }
@@ -156,8 +172,7 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
           await File(shot.path).delete();
         } catch (_) {}
       }());
-      // Front-camera stills come out unmirrored while the live preview is
-      // mirrored; flip them so the photo matches what was framed.
+      // Flip front camera stills horizontally to match the mirrored live preview.
       if (wasFrontCamera && bytes.isNotEmpty) {
         bytes = await compute(_mirrorFrontCapture, bytes);
       }
@@ -173,7 +188,10 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
   }
 
   Future<void> _pickFromGallery() async {
-    final result = await showMediaGallerySheet(context);
+    final result = await showMediaGallerySheet(
+      context,
+      pickDirectForEdit: true,
+    );
     if (result != null && mounted) {
       setState(() => _captured = result.bytes);
     }
@@ -189,14 +207,9 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
       _cameras.isNotEmpty &&
       _cameras[_cameraIndex].lensDirection == CameraLensDirection.front;
 
-  /// Fills the preview area with the live feed in its original aspect ratio.
-  /// [StackFit.expand] forces children to fill the slot, which would stretch
-  /// the feed ("squeezed" preview); scaling to cover and clipping keeps the
-  /// sensor's original ratio instead.
+  // Match CameraPreview aspect ratio with FittedBox cover to avoid stretching.
   Widget _buildLivePreview(CameraController controller) {
     final value = controller.value;
-    // The sensor feed is landscape; display ratio swaps in portrait, exactly
-    // like the CameraPreview widget's own orientation handling.
     final isPortrait =
         MediaQuery.orientationOf(context) == Orientation.portrait;
     final displayAspect =
@@ -271,16 +284,14 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
       builder: (ctx) => Dialog(
         backgroundColor: const Color(0xFF2A2D34),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        // Hug the chip that opens it (bottom-left, just above the control
-        // row) instead of floating up in the middle of the screen.
+        // Hug the chip that opens it (bottom left, just above the control row) instead of floating up in the middle of the screen.
         insetPadding: EdgeInsets.only(
           left: 16,
           right: 90,
           bottom: MediaQuery.paddingOf(context).bottom + 64,
         ),
         alignment: Alignment.bottomLeft,
-        // Fit the popup to its content instead of stretching it across the
-        // screen (the dialog default enforces a 280px minimum width).
+        // Fit the popup to its content instead of stretching it across the screen (the dialog default enforces a 280px minimum width).
         constraints: const BoxConstraints(maxWidth: 240),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 20, 14, 14),
@@ -426,7 +437,7 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
                 _buildLivePreview(controller)
               else if (_initializing)
                 const Center(
-                  child: CircularProgressIndicator(color: Colors.white54),
+                  child: FlexiyoSpinner(size: 28, color: Colors.white54),
                 )
               else
                 Center(
@@ -467,7 +478,7 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
                     _BottomSquareButton(
                       onTap: _pickFromGallery,
                       child: const HugeIcon(
-                        icon: HugeIcons.strokeRoundedImages,
+                        icon: HugeIcons.strokeRoundedImage01,
                         color: Colors.white,
                         size: 26,
                       ),
@@ -489,10 +500,10 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
                             shape: BoxShape.circle,
                           ),
                           child: _capturing
-                              ? const Padding(
-                                  padding: EdgeInsets.all(16),
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2.4,
+                              ? const Center(
+                                  child: FlexiyoSpinner(
+                                    size: 22,
+                                    strokeWidth: 2.2,
                                     color: Colors.black87,
                                   ),
                                 )
@@ -504,7 +515,7 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
                     _BottomSquareButton(
                       onTap: _cameras.length > 1 && !_capturing ? _flip : null,
                       child: HugeIcon(
-                        icon: HugeIcons.strokeRoundedCameraRotated01,
+                        icon: HugeIcons.strokeRoundedRefresh03,
                         color:
                             _cameras.length > 1 ? Colors.white : Colors.white30,
                         size: 28,
@@ -532,8 +543,7 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
         ),
         SafeArea(
           child: Padding(
-            // Clear gap between the status bar and the back button so the
-            // header doesn't hug the top edge of the screen.
+            // Clear gap between the status bar and the back button so the header doesn't hug the top edge of the screen.
             padding: const EdgeInsets.fromLTRB(12, 24, 12, 12),
             child: Align(
               alignment: Alignment.topLeft,
@@ -674,13 +684,10 @@ class _SendPill extends StatelessWidget {
               UserAvatar(username: username, radius: 15),
               const SizedBox(width: 9),
               if (sending)
-                const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2.2,
-                    color: Colors.black87,
-                  ),
+                const FlexiyoSpinner(
+                  size: 18,
+                  strokeWidth: 2.2,
+                  color: Colors.black87,
                 )
               else
                 const Text(
@@ -744,9 +751,7 @@ class _PolicyOption extends StatelessWidget {
   }
 }
 
-/// Mirrors a front-camera capture horizontally so the saved photo matches
-/// the mirrored live preview the user framed. Runs in a background isolate;
-/// returns the original bytes if the image cannot be processed.
+// Mirrors a front camera capture horizontally so the saved photo matches the mirrored live preview the user framed. Runs in a background isolate; returns the original bytes if the image cannot be processed.
 Uint8List _mirrorFrontCapture(Uint8List jpegBytes) {
   try {
     final decoded = img.decodeImage(jpegBytes);

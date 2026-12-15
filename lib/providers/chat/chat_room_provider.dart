@@ -433,16 +433,14 @@ class ChatNotifier extends StateNotifier<ChatState> {
     return row != null && (row['is_restricted'] as int? ?? 0) == 1;
   }
 
-  /// Best-effort local write; a failed cache row must never block rendering,
-  /// delivery acks, or read receipts.
+  // Best effort local write; a failed cache row must never block rendering, delivery acks, or read receipts.
   Future<void> _cacheMessage(Message message) async {
     try {
       await LocalDb.instance.upsertMessage(message.toJson());
     } catch (_) {}
   }
 
-  /// Resolves the renderable copy of a server row: locally cached plaintext
-  /// when available, otherwise a fresh V2 decrypt.
+  // Resolves the renderable copy of a server row: locally cached plaintext when available, otherwise a fresh V2 decrypt.
   Future<Message> _hydrateFromServer(
     Message msg,
     ChatCryptoService crypto,
@@ -733,8 +731,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
     } catch (_) {}
   }
 
-  /// Schedules a local purge for the next message expiry so the chat stays
-  /// clean without waiting for the server's cron pass.
+  // Schedules a local purge for the next message expiry so the chat stays clean without waiting for the server's cron pass.
   void _scheduleExpiryPurge() {
     _expiryTimer?.cancel();
     final now = DateTime.now();
@@ -897,7 +894,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
       _peerIsTyping = true;
       if (mounted) state = state.copyWith(isTyping: true);
     }
-    // Auto-clear after 4 s in case typing_stop is missed
+    // Auto clear after 4 s in case typing_stop is missed
     _typingTimer = Timer(const Duration(seconds: 4), _onPeerTypingStop);
   }
 
@@ -922,7 +919,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
         if (mounted) state = state.copyWith(chat: conv);
       } catch (_) {}
     }
-    if (text.isEmpty || conv == null || state.isSending) return;
+    if (text.isEmpty || conv == null) return;
     if (await _isRestricted()) {
       if (mounted) state = state.copyWith(error: 'Unrestrict this chat to send messages');
       return;
@@ -1094,13 +1091,12 @@ class ChatNotifier extends StateNotifier<ChatState> {
     final text = msg.decryptedText;
     if (text == null || text.isEmpty) return;
 
-    // Remove the failed optimistic message and re-send
+    // Remove the failed optimistic message and re send
     state = state.copyWith(
       messages: state.messages.where((m) => m.id != messageId).toList(),
       clearError: true,
     );
-    // Retry with the same message UUID so the server treats it as an
-    // idempotent retry rather than a new message.
+    // Retry with the same message UUID so the server treats it as an idempotent retry rather than a new message.
     await sendMessage(text, messageId: messageId);
   }
 
@@ -1317,7 +1313,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
     state = state.copyWith(clearEditDraft: true);
   }
 
-  // Multi-select mode
+  // Multi select mode
 
   void enterSelectionMode(String firstMessageId) {
     state = state.copyWith(

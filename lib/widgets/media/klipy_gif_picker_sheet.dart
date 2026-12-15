@@ -278,7 +278,7 @@ class _KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
     final createdPng = created;
     if (!mounted) return;
     if (createdPng != null && createdPng.isNotEmpty) {
-      widget.onPicked(
+      _emitPicked(
         KlipyPickerCutoutBytesResult(pngBytes: createdPng),
       );
     }
@@ -286,7 +286,7 @@ class _KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
 
   Future<void> _pickKlipySticker(KlipyGif sticker) async {
     unawaited(LocalStickerStore.instance.recordKlipySticker(sticker));
-    widget.onPicked(
+    _emitPicked(
       KlipyPickerGifResult(
         gif: sticker,
         query: _searchController.text.trim(),
@@ -296,9 +296,20 @@ class _KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
 
   Future<void> _pickCutoutSticker(StickerCutoutRef cutout) async {
     unawaited(LocalStickerStore.instance.recordCutoutRecent(cutout.id));
-    widget.onPicked(
+    _emitPicked(
       KlipyPickerCutoutRefResult(cutout: cutout),
     );
+  }
+
+  void _emitPicked(KlipyPickerResult result) {
+    _searchFocus.unfocus();
+    if (_expandedFull && mounted) {
+      setState(() {
+        _setExpandedFull(false);
+        _dragOffset = 0;
+      });
+    }
+    widget.onPicked(result);
   }
 
   void _setExpandedFull(bool expanded) {
@@ -388,7 +399,7 @@ class _KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
                     },
                     child: SizedBox(
                       width: double.infinity,
-                      height: 24,
+                      height: 20,
                       child: Center(
                         child: Container(
                           width: 36,
@@ -403,7 +414,7 @@ class _KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
                   ),
                   if (!_inMusicView)
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(14, 4, 14, 14),
+                      padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
                       child: CompactSearchBar(
                         controller: _searchController,
                         focusNode: _searchFocus,
@@ -437,17 +448,9 @@ class _KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
                           MusicPlaybackController.instance.stop();
                           setState(() => _inMusicView = false);
                         },
-                        onSend: (track) {
-                          if (_expandedFull && mounted) {
-                            setState(() {
-                              _setExpandedFull(false);
-                              _dragOffset = 0;
-                            });
-                          }
-                          widget.onPicked(
-                            KlipyPickerMusicResult(track: track),
-                          );
-                        },
+                        onSend: (track) => _emitPicked(
+                          KlipyPickerMusicResult(track: track),
+                        ),
                       )
                     : Column(
                         key: const ValueKey('klipy_browser'),
@@ -735,7 +738,7 @@ class _KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
                 final gif = batch[idx];
                 return InkWell(
                   borderRadius: BorderRadius.circular(12),
-                  onTap: () => widget.onPicked(
+                  onTap: () => _emitPicked(
                     KlipyPickerGifResult(
                       gif: gif,
                       query: _searchController.text.trim(),
@@ -807,7 +810,6 @@ class _KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
       height: 50,
       child: Row(
         children: [
-          // Left: Avatars (disabled)
           Expanded(
             child: Center(
               child: HugeIcon(
@@ -817,7 +819,6 @@ class _KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
               ),
             ),
           ),
-          // Center: Stickers
           Expanded(
             child: InkWell(
               onTap: () => _switchTab(KlipyDrawerTab.stickers),
@@ -832,7 +833,6 @@ class _KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
               ),
             ),
           ),
-          // Right: GIF
           Expanded(
             child: InkWell(
               onTap: () => _switchTab(KlipyDrawerTab.gifs),

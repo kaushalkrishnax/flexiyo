@@ -188,7 +188,6 @@ class _MusicBrowserViewState extends State<MusicBrowserView> {
 
     return Column(
       children: [
-        // Top header: < Back + centered "Music" without overlap
         SizedBox(
           height: 44,
           child: Row(
@@ -498,7 +497,6 @@ class _TrackRow extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 8),
-            // Bookmark / Save icon rendered in disabled muted state
             Opacity(
               opacity: 0.42,
               child: Padding(
@@ -663,7 +661,7 @@ class _MiniPlayerBar extends StatelessWidget {
         child: BackdropFilter(
           filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
           child: Container(
-            padding: const EdgeInsets.fromLTRB(8, 6, 10, 6),
+            padding: const EdgeInsets.all(6),
             decoration: BoxDecoration(
               color: glassColor,
               borderRadius: BorderRadius.circular(28),
@@ -672,7 +670,7 @@ class _MiniPlayerBar extends StatelessWidget {
             child: Row(
               children: [
                 ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(20),
                   child: Image.network(
                     track.coverUrl,
                     width: 40,
@@ -725,23 +723,46 @@ class _MiniPlayerBar extends StatelessWidget {
                     ],
                   ),
                 ),
-                IconButton(
-                  onPressed: onTogglePlay,
-                  icon: Icon(
-                    isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                    color: titleColor,
-                    size: 28,
+                const SizedBox(width: 6),
+                Tooltip(
+                  message: isPlaying ? 'Pause' : 'Play',
+                  child: InkResponse(
+                    onTap: onTogglePlay,
+                    radius: 22,
+                    child: Padding(
+                      padding: const EdgeInsets.all(4),
+                      child: Icon(
+                        isPlaying
+                            ? Icons.pause_rounded
+                            : Icons.play_arrow_rounded,
+                        color: titleColor,
+                        size: 32,
+                      ),
+                    ),
                   ),
-                  tooltip: isPlaying ? 'Pause' : 'Play',
                 ),
-                IconButton(
-                  onPressed: onSend,
-                  icon: HugeIcon(
-                    icon: HugeIcons.strokeRoundedArrowRight02,
-                    color: titleColor,
-                    size: 24,
+                const SizedBox(width: 6),
+                Tooltip(
+                  message: 'Send track',
+                  child: InkWell(
+                    onTap: onSend,
+                    customBorder: const CircleBorder(),
+                    child: Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        color: titleColor,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Center(
+                        child: HugeIcon(
+                          icon: HugeIcons.strokeRoundedArrowRight02,
+                          color: isDark ? Colors.black : Colors.white,
+                          size: 20,
+                        ),
+                      ),
+                    ),
                   ),
-                  tooltip: 'Send track',
                 ),
               ],
             ),

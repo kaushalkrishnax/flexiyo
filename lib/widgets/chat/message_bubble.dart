@@ -16,7 +16,7 @@ import 'package:flexiyo/widgets/media/vinyl_music_card.dart';
 import 'package:flutter/material.dart';
 import 'package:hugeicons/hugeicons.dart';
 
-/// Distance (logical px) a bubble slides when fully swiped for a reply.
+// Distance (logical px) a bubble slides when fully swiped for a reply.
 const double kMessageSwipeMaxOffset = 96;
 
 class MessageBubble extends StatelessWidget {
@@ -41,51 +41,49 @@ class MessageBubble extends StatelessWidget {
     this.timesReveal,
   });
 
-  /// The message to display.
+  // The message to display.
   final Message message;
 
-  /// Optional callback when reaction pill is tapped.
+  // Optional callback when reaction pill is tapped.
   final VoidCallback? onReactionTap;
 
-  /// Optional callback when the incoming user avatar is tapped.
+  // Optional callback when the incoming user avatar is tapped.
   final VoidCallback? onAvatarTap;
 
-  /// Whether this message was sent by the current user.
+  // Whether this message was sent by the current user.
   final bool isMine;
 
-  /// First message in a consecutive group from the same sender.
+  // First message in a consecutive group from the same sender.
   final bool isFirst;
 
-  /// Last message in a consecutive group from the same sender.
+  // Last message in a consecutive group from the same sender.
   final bool isLast;
 
-  /// Show the sender's avatar (incoming only, on the last message in a group).
+  // Show the sender's avatar (incoming only, on the last message in a group).
   final bool showAvatar;
 
-  /// Username of the other participant (used for avatar + reply labels).
+  // Username of the other participant (used for avatar + reply labels).
   final String otherUsername;
 
   final VoidCallback? onLongPress;
   final ValueChanged<LongPressStartDetails>? onLongPressStart;
   final VoidCallback? onTap;
 
-  /// Whether this bubble is currently selected (multi-select mode).
+  // Whether this bubble is currently selected (multi select mode).
   final bool isSelected;
 
-  /// If non-null, a quote of the replied-to message is shown above the content.
+  // If non null, a quote of the replied to message is shown above the content.
   final Message? replyToMessage;
 
   final VoidCallback? onReplyTap;
 
-  /// Drives the per-message reply swipe: the bubble (not the avatar) slides
-  /// with it. Null disables the offset entirely.
+  // Drives the per message reply swipe: the bubble (not the avatar) slides with it. Null disables the offset entirely.
   final Animation<double>? swipeAnimation;
 
-  /// Whether this bubble is the one currently under the reply swipe.
+  // Whether this bubble is the one currently under the reply swipe.
   final bool swiping;
 
-  /// Drives the chat-wide timestamp peek: message rows slide left and their
-  /// timestamps appear in a shared right-aligned lane. Null disables it.
+  // Drives the chat wide timestamp peek: message rows slide left and their timestamps appear in a shared right aligned lane. Null disables it.
   final Animation<double>? timesReveal;
 
   BorderRadius _bubbleRadius() {
@@ -114,7 +112,7 @@ class MessageBubble extends StatelessWidget {
     }
   }
 
-  /// Caption above the quoted bubble, e.g. "You replied to aadha".
+  // Caption above the quoted bubble, e.g. "You replied to aadha".
   String _replyLabel(Message replied) {
     // Quoted message shares sender identity when sent by the same party.
     final quotedIsMine =
@@ -130,8 +128,7 @@ class MessageBubble extends StatelessWidget {
         : '$otherUsername replied to themselves';
   }
 
-  /// Faded copy of the quoted message, sized like a regular bubble so the
-  /// reply visibly answers the real thing.
+  // Faded copy of the quoted message, sized like a regular bubble so the reply visibly answers the real thing.
   Widget _replyParentBubble(
     BuildContext context,
     Message replied, {
@@ -198,8 +195,7 @@ class MessageBubble extends StatelessWidget {
     );
   }
 
-  /// Vertical pipe hugging the quoted bubble on the side the reply came from:
-  /// right for my replies, left for the other person's.
+  // Vertical pipe hugging the quoted bubble on the side the reply came from: right for my replies, left for the other person's.
   Widget _replyPipe(bool isDark) {
     return Container(
       key: const ValueKey('replyPipe'),
@@ -259,8 +255,7 @@ class MessageBubble extends StatelessWidget {
         ? Colors.white
         : (isDark ? Colors.white : const Color(0xFF000B13));
 
-    // Per-message times and delivery ticks are intentionally not shown in the
-    // bubble; times surface via the slide-to-reveal gesture instead.
+    // Per message times and delivery ticks are intentionally not shown in the bubble; times surface via the slide to reveal gesture instead.
     final showFailed =
         isMine && isLast && message.status == MessageStatus.failed;
 
@@ -288,7 +283,7 @@ class MessageBubble extends StatelessWidget {
                 constraints: BoxConstraints(maxWidth: maxBubbleWidth),
             padding: isTransparentVisual
                 ? EdgeInsets.zero
-                : const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                : const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             decoration: bubbleDecoration,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -374,7 +369,8 @@ class MessageBubble extends StatelessWidget {
                     text: bodyText,
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                           color: textColor,
-                          fontSize: 15.8,
+                          fontSize: 14.5,
+                          height: 1.24,
                         ),
                   ),
                 if (message.isEdited || showFailed) ...[
@@ -556,16 +552,35 @@ class MessageBubble extends StatelessWidget {
             ],
           );
 
-    // Read receipt, rendered under my last bubble only.
+    final showSendingIcon = isMine && message.status == MessageStatus.sending;
     final showSeenLabel =
         isMine && isLast && message.status == MessageStatus.read;
+
+    final bubbleWithSending = showSendingIcon
+        ? Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              bubble,
+              const SizedBox(width: 5),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 2),
+                child: HugeIcon(
+                  icon: HugeIcons.strokeRoundedSend,
+                  size: 14,
+                  color: isDark ? Colors.white60 : Colors.black45,
+                ),
+              ),
+            ],
+          )
+        : bubble;
 
     final rowChild = showSeenLabel
         ? Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              bubble,
+              bubbleWithSending,
               Padding(
                 padding: const EdgeInsets.only(top: 3),
                 child: Text(
@@ -577,7 +592,7 @@ class MessageBubble extends StatelessWidget {
               ),
             ],
           )
-        : bubble;
+        : bubbleWithSending;
 
     return _BubbleRow(
       isMine: isMine,
@@ -619,8 +634,7 @@ class MessageBubble extends StatelessWidget {
   }
 }
 
-/// Lays out a bubble in a row, optionally with avatar on the left for
-/// incoming messages.
+// Lays out a bubble in a row, optionally with avatar on the left for incoming messages.
 class _BubbleRow extends StatelessWidget {
   const _BubbleRow({
     required this.isMine,
@@ -750,7 +764,7 @@ class _BubbleRow extends StatelessWidget {
   }
 }
 
-/// Compact "5:33 pm" label shown in the right-side timestamp lane.
+// Compact "5:33 pm" label shown in the right side timestamp lane.
 String _compactTime(DateTime when) {
   final local = when.toLocal();
   final hour = local.hour % 12 == 0 ? 12 : local.hour % 12;

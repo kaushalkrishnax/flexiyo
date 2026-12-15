@@ -1,17 +1,9 @@
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flexiyo/services/local_notifications_service.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 
-/// Firebase Cloud Messaging setup for notification delivery while the app is
-/// backgrounded or closed. Realtime chat still flows over WebSockets — FCM
-/// only covers offline delivery of new messages and message requests.
-///
-/// Android-only for now: iOS needs its own Firebase app registration
-/// (`GoogleService-Info.plist`) and APNs keys before it can join.
-///
-/// Every failure path is swallowed: the app must keep working when Firebase
-/// or Google Play Services is unavailable.
+// FCM covers offline push delivery while realtime chat uses WebSockets. Android only until iOS Firebase registration and APNs keys are added.
 class PushService {
   PushService._();
 
@@ -21,11 +13,7 @@ class PushService {
   static bool _foregroundListenerAttached = false;
   static bool _initialMessageChecked = false;
 
-  /// Invoked with the chat id when the user taps a message
-  /// notification; the app shell owns the actual navigation.
   static void Function(String chatId)? onChatOpened;
-
-  /// Invoked when a message push arrives while the app is in the foreground.
   static void Function(String chatId, String title, String body)?
       onForegroundMessage;
 
@@ -36,9 +24,7 @@ class PushService {
     }
   }
 
-  /// Registers this device's FCM token with the backend. [register] posts the
-  /// token to the API (the caller owns auth), so this class stays free of
-  /// API-service dependencies. Idempotent — safe to call on every sign-in.
+  // Caller owns auth so PushService stays decoupled from ApiService.
   static Future<void> init({
     required Future<void> Function(String token, String platform) register,
   }) async {
@@ -65,7 +51,7 @@ class PushService {
         try {
           await register(token, 'android');
         } catch (_) {
-          // Retried on the next sign-in or app start.
+          // Retried on the next sign in or app start.
         }
       }
 
@@ -88,7 +74,6 @@ class PushService {
 
       if (!_initialMessageChecked) {
         _initialMessageChecked = true;
-        // Tap that launched the app from a terminated state.
         try {
           final initial = await messaging.getInitialMessage();
           if (initial != null) _handleNotificationTap(initial);
@@ -101,35 +86,23 @@ class PushService {
         messaging.onTokenRefresh.listen((refreshed) async {
           try {
             await register(refreshed, 'android');
-          } catch (_) {
-            // Retried on the next app start.
-          }
+          } catch (_) {}
         });
       }
-    } catch (_) {
-      // Notification setup must never block the app.
-    }
+    } catch (_) {}
   }
 
-  static const MethodChannel _notifChannel =
-      MethodChannel('com.flexiyo.flexiyo/notifications');
-
   static Future<void> dismissChatNotifications(String chatId) async {
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
-    try {
-      await _notifChannel.invokeMethod<void>('dismiss', {'tag': chatId});
-    } catch (_) {}
+    if (kIsWeb) return;
+    await LocalNotificationsService.instance.dismissByTag(chatId);
   }
 
   static Future<void> dismissAllNotifications() async {
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
-    try {
-      await _notifChannel.invokeMethod<void>('dismiss');
-    } catch (_) {}
+    if (kIsWeb) return;
+    await LocalNotificationsService.instance.dismissAll();
   }
 
-  /// Best-effort removal so a signed-out device stops receiving this
-  /// account's notifications. Must be called while the JWT is still valid.
+  // Must be called while the JWT is still valid.
   static Future<void> unregister({
     required Future<void> Function(String token) unregister,
   }) async {

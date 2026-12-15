@@ -82,7 +82,7 @@ class ChatComposerBar extends ConsumerWidget {
                   final hasText = value.text.trim().isNotEmpty;
                   final isUnchangedEdit = editDraft != null &&
                       value.text == (editDraft!.message.decryptedText ?? '');
-                  final canSend = hasText && !isUnchangedEdit && !isSending;
+                  final canSend = hasText && !isUnchangedEdit;
                   final isMultiline =
                       value.text.contains('\n') || value.text.length > 40;
                   final accentPink = colorScheme.primary;
@@ -205,26 +205,10 @@ class ChatComposerBar extends ConsumerWidget {
                                   onTap: onStickerTap,
                                 ),
                               ] else ...[
-                                if (isSending) ...[
-                                  Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 6),
-                                    child: SizedBox(
-                                      width: 18,
-                                      height: 18,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                        color: accentPink,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 8),
-                                ],
-                                _ComposerIconButton(
-                                  icon: HugeIcons.strokeRoundedSend,
+                                _ComposerSendPillButton(
                                   color:
                                       canSend ? Colors.white : Colors.white54,
-                                  forceBackgroundColor: canSend
+                                  backgroundColor: canSend
                                       ? accentPink
                                       : accentPink.withValues(alpha: 0.35),
                                   tooltip:
@@ -248,7 +232,50 @@ class ChatComposerBar extends ConsumerWidget {
   }
 }
 
-/// Icon button inside the composer capsule.
+class _ComposerSendPillButton extends StatelessWidget {
+  const _ComposerSendPillButton({
+    required this.color,
+    required this.backgroundColor,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  final Color color;
+  final Color backgroundColor;
+  final String tooltip;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(left: 5, right: 6, top: 5, bottom: 5),
+      child: Material(
+        color: backgroundColor,
+        shape: const StadiumBorder(),
+        child: IconButton(
+          icon: HugeIcon(
+            icon: HugeIcons.strokeRoundedSendHorizontal,
+            size: 20,
+            color: color,
+          ),
+          padding: EdgeInsets.zero,
+          tooltip: tooltip,
+          style: IconButton.styleFrom(
+            splashFactory: NoSplash.splashFactory,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+          constraints: const BoxConstraints(
+            minWidth: 50,
+            minHeight: 34,
+          ),
+          onPressed: onTap,
+        ),
+      ),
+    );
+  }
+}
+
+// Icon button inside the composer capsule.
 class _ComposerIconButton extends StatelessWidget {
   const _ComposerIconButton({
     required this.icon,
@@ -269,8 +296,7 @@ class _ComposerIconButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final inline = forceBackgroundColor != null;
-    // Tight gaps between composer icons, per the reference layout; the padded
-    // material tap target is dropped so the 30x38 boxes keep their spacing.
+    // Tight gaps between composer icons, per the reference layout; the padded material tap target is dropped so the 30x38 boxes keep their spacing.
     return Padding(
       padding: EdgeInsets.only(
         left: inline ? 5 : 2,

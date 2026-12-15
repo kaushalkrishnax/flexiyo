@@ -4,12 +4,13 @@ import 'dart:math' as math;
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flexiyo/models/message.dart';
 import 'package:flexiyo/services/media/media_service.dart';
+import 'package:flexiyo/widgets/common/flexiyo_spinner.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons/hugeicons.dart';
 
-/// Voice-note bubble with play/pause, waveform progress and duration.
+// Voice note bubble with play/pause, waveform progress and duration.
 class MediaVoiceBubble extends ConsumerStatefulWidget {
   const MediaVoiceBubble({
     super.key,
@@ -106,8 +107,7 @@ class _MediaVoiceBubbleState extends ConsumerState<MediaVoiceBubble> {
         final bytes = await service.fetchAndDecrypt(_ref);
         await _player.play(BytesSource(bytes, mimeType: _ref.mimeType));
       } else {
-        // Native plays the cached file; pass the recorded container hint so a
-        // WebM/Opus note isn't misread as MP4 from the cache file extension.
+        // Native plays the cached file; pass the recorded container hint so a WebM/Opus note isn't misread as MP4 from the cache file extension.
         final file = await service.ensureCachedFile(_ref);
         await _player.play(
           DeviceFileSource(file.path, mimeType: _ref.mimeType),
@@ -146,7 +146,7 @@ class _MediaVoiceBubbleState extends ConsumerState<MediaVoiceBubble> {
     return '$mins:${secs.toString().padLeft(2, '0')}';
   }
 
-  /// Stable bar pattern derived from the media id.
+  // Stable bar pattern derived from the media id.
   List<double> _bars() {
     final seed = _ref.id.codeUnits.fold<int>(7, (a, b) => a * 31 + b);
     final rnd = math.Random(seed);
@@ -169,11 +169,11 @@ class _MediaVoiceBubbleState extends ConsumerState<MediaVoiceBubble> {
     return GestureDetector(
       onTap: _toggle,
       child: Container(
-        width: 240,
-        padding: const EdgeInsets.fromLTRB(10, 12, 12, 12),
+        width: 248,
+        padding: const EdgeInsets.fromLTRB(12, 10, 14, 10),
         decoration: BoxDecoration(
           color: bubbleColor,
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(18),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -182,40 +182,40 @@ class _MediaVoiceBubbleState extends ConsumerState<MediaVoiceBubble> {
             Row(
               children: [
                 SizedBox(
-                  width: 40,
-                  height: 40,
-                  child: _preparing
-                      ? const Padding(
-                          padding: EdgeInsets.all(9),
-                          child: CircularProgressIndicator(
+                  width: 30,
+                  height: 30,
+                  child: Center(
+                    child: _preparing
+                        ? const FlexiyoSpinner(
+                            size: 18,
                             strokeWidth: 2,
                             color: Colors.white,
-                          ),
-                        )
-                      : _expired
-                          ? const HugeIcon(
-                              icon: HugeIcons.strokeRoundedEyeOff,
-                              color: Colors.white,
-                              size: 24,
-                            )
-                          : HugeIcon(
-                              icon: _playing
-                                  ? HugeIcons.strokeRoundedPause
-                                  : HugeIcons.strokeRoundedPlay,
-                              color: Colors.white,
-                              size: 28,
-                            ),
+                          )
+                        : _expired
+                            ? const HugeIcon(
+                                icon: HugeIcons.strokeRoundedEyeOff,
+                                color: Colors.white,
+                                size: 22,
+                              )
+                            : Icon(
+                                _playing
+                                    ? Icons.pause_rounded
+                                    : Icons.play_arrow_rounded,
+                                color: Colors.white,
+                                size: 28,
+                              ),
+                  ),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: SizedBox(
-                    height: 30,
+                    height: 26,
                     child: LayoutBuilder(
                       builder: (context, constraints) {
                         return Stack(
                           children: [
                             _waveform(
-                                bars, Colors.white.withValues(alpha: 0.38)),
+                                bars, Colors.white.withValues(alpha: 0.42)),
                             ClipRect(
                               clipper: _FractionClipper(progress),
                               child: _waveform(bars, Colors.white),
@@ -226,13 +226,13 @@ class _MediaVoiceBubbleState extends ConsumerState<MediaVoiceBubble> {
                     ),
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 10),
                 Text(
                   _expired ? '—' : label,
                   style: const TextStyle(
                     color: Colors.white,
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
               ],
@@ -263,10 +263,10 @@ class _MediaVoiceBubbleState extends ConsumerState<MediaVoiceBubble> {
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 0.7),
               child: Container(
-                height: 26 * bars[i],
+                height: 24 * bars[i],
                 decoration: BoxDecoration(
                   color: color,
-                  borderRadius: BorderRadius.circular(2),
+                  borderRadius: BorderRadius.circular(1.5),
                 ),
               ),
             ),

@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flexiyo/models/flick.dart';
+import 'package:flexiyo/providers/auth_provider.dart';
+import 'package:flexiyo/providers/chat_crypto_provider.dart';
 import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/widgets/chat/avatar.dart';
 import 'package:flexiyo/widgets/confirm_popup.dart';
@@ -43,7 +45,21 @@ class _YourFlicksScreenState extends ConsumerState<YourFlicksScreen> {
   Future<void> _loadRemoteFlicks() async {
     try {
       final api = ref.read(apiServiceProvider);
-      final own = await api.getMyFlicks();
+      final userId = ref.read(authProvider).user?.id;
+      final deviceId = userId != null
+          ? await ref.read(localChatKeyStoreProvider).readDeviceId(userId)
+          : null;
+      final rawOwn = await api.getMyFlicks(deviceId: deviceId);
+      final own = userId != null && rawOwn.isNotEmpty
+          ? await Future.wait(
+              rawOwn.map(
+                (f) => ref.read(flickCryptoProvider).decryptCaptionIfNeeded(
+                      userId: userId,
+                      item: f,
+                    ),
+              ),
+            )
+          : rawOwn;
       if (!mounted) return;
       setState(() {
         _remoteFlicks = own;
@@ -98,9 +114,20 @@ class _YourFlicksScreenState extends ConsumerState<YourFlicksScreen> {
 
   Future<void> _fetchImage(FlickItem item) async {
     try {
-      final bytes = await ref
+      final rawBytes = await ref
           .read(apiServiceProvider)
           .fetchFlickImageBytes(item.flickUrl);
+      Uint8List bytes = rawBytes;
+      if (item.isEncrypted) {
+        final userId = ref.read(authProvider).user?.id;
+        if (userId != null) {
+          bytes = await ref.read(flickCryptoProvider).decryptMedia(
+                userId: userId,
+                item: item,
+                encryptedBytes: rawBytes,
+              );
+        }
+      }
       if (mounted && bytes.isNotEmpty) {
         setState(() => _imageCache[item.id] = bytes);
       }
@@ -1002,9 +1029,20 @@ class _YourFlickDetailScreenState
 
   Future<void> _loadBytes() async {
     try {
-      final fetched = await ref
+      final rawFetched = await ref
           .read(apiServiceProvider)
           .fetchFlickImageBytes(widget.item.flickUrl);
+      Uint8List fetched = rawFetched;
+      if (widget.item.isEncrypted) {
+        final userId = ref.read(authProvider).user?.id;
+        if (userId != null) {
+          fetched = await ref.read(flickCryptoProvider).decryptMedia(
+                userId: userId,
+                item: widget.item,
+                encryptedBytes: rawFetched,
+              );
+        }
+      }
       if (mounted && fetched.isNotEmpty) {
         setState(() => _bytes = fetched);
       }
@@ -1198,9 +1236,36 @@ class _YourFlickDetailScreenState
     if (!widget.item.id.startsWith('local_') &&
         !widget.item.id.startsWith('demo_')) {
       try {
-        await ref
-            .read(apiServiceProvider)
-            .updateFlickCaption(widget.item.id, result);
+        final userId = ref.read(authProvider).user?.id;
+        if (widget.item.isEncrypted && userId != null) {
+          if (normalized == null) {
+            await ref.read(apiServiceProvider).updateFlickCaption(
+                  widget.item.id,
+                  '',
+                  captionCiphertext: null,
+                  captionNonce: null,
+                  captionAuthTag: null,
+                );
+          } else {
+            final enc = await ref.read(flickCryptoProvider).encryptCaptionUpdate(
+                  userId: userId,
+                  item: widget.item,
+                  caption: normalized,
+                );
+            await ref.read(apiServiceProvider).updateFlickCaption(
+                  widget.item.id,
+                  normalized,
+                  captionCiphertext: enc.ciphertext,
+                  captionNonce: enc.nonce,
+                  captionAuthTag: enc.authTag,
+                  keyEpoch: enc.keyEpoch,
+                );
+          }
+        } else {
+          await ref
+              .read(apiServiceProvider)
+              .updateFlickCaption(widget.item.id, result);
+        }
       } catch (e) {
         debugPrint('YourFlicks: caption update failed ($e)');
       }

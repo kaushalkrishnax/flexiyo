@@ -21,6 +21,15 @@ class LocalChatKeyStore {
   String _deviceIdKey(String userId) => '${_accountPrefix(userId)}.device_id';
   String _chatKeyName(String userId, String chatId, int epoch) =>
       '${_accountPrefix(userId)}.ck.$chatId.$epoch';
+  String _feedKeyName(
+    String userId,
+    String profileId,
+    String scope,
+    int epoch,
+  ) =>
+      '${_accountPrefix(userId)}.feed_fk.$profileId.$scope.$epoch';
+  String _feedEpochName(String userId, String profileId, String scope) =>
+      '${_accountPrefix(userId)}.feed_fk_epoch.$profileId.$scope';
 
   Future<String> getOrCreateInstallationId() async {
     final existing = await _storage.readString(_installationKey);
@@ -97,6 +106,55 @@ class LocalChatKeyStore {
     } on FormatException {
       return null;
     }
+  }
+
+  Future<void> saveFeedKey({
+    required String userId,
+    required String profileId,
+    required String scope,
+    required int epoch,
+    required Uint8List key,
+  }) async {
+    if (key.length != 32) {
+      throw ArgumentError('Feed keys must be 32 bytes');
+    }
+    await _storage.saveString(
+      _feedKeyName(userId, profileId, scope, epoch),
+      base64Encode(key),
+    );
+    await _storage.saveString(
+      _feedEpochName(userId, profileId, scope),
+      epoch.toString(),
+    );
+  }
+
+  Future<Uint8List?> readFeedKey({
+    required String userId,
+    required String profileId,
+    required String scope,
+    required int epoch,
+  }) async {
+    final value = await _storage.readString(
+      _feedKeyName(userId, profileId, scope, epoch),
+    );
+    if (value == null) return null;
+    try {
+      final key = Uint8List.fromList(base64Decode(value));
+      return key.length == 32 ? key : null;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  Future<int> readLatestFeedEpoch({
+    required String userId,
+    required String profileId,
+    required String scope,
+  }) async {
+    final raw = await _storage.readString(
+      _feedEpochName(userId, profileId, scope),
+    );
+    return raw == null ? 0 : (int.tryParse(raw) ?? 0);
   }
 
   Future<void> savePairingPrivateSeed(String sessionId, Uint8List seed) =>

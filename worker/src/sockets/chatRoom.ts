@@ -725,9 +725,8 @@ export class ChatRoom {
 
     const provisioned =
       coverage != null &&
-      coverage.a_count >= 1 &&
-      coverage.b_count >= 1 &&
-      coverage.a_count + coverage.b_count === coverage.envelope_count;
+      activeDevices.length >= 1 &&
+      activeDevices.length === coverage.envelope_count;
 
     const meta: CachedRoomMeta = {
       chatId,

@@ -429,7 +429,6 @@ messagesRouter.post(
     if (
       !coverage ||
       coverage.sender_count < 1 ||
-      coverage.recipient_count < 1 ||
       coverage.active_count !== coverage.envelope_count
     ) {
       return new Response(JSON.stringify({ error: 'chat_keys_not_provisioned' }), {

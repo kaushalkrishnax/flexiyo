@@ -363,7 +363,7 @@ chatsRouter.patch(
         chat.profile_a_id === myProfileId ? chat.profile_b_id : chat.profile_a_id;
       const [namesResult, stateResult] = await db.batch([
         db.prepare(
-          `SELECT id, username FROM user_profiles
+          `SELECT id, username, user_id FROM user_profiles
            WHERE id IN (?, ?)`,
         ).bind(myProfileId, otherProfileId),
         db.prepare(
@@ -371,18 +371,18 @@ chatsRouter.patch(
            WHERE chat_id = ? AND profile_id IN (?, ?)`,
         ).bind(id, myProfileId, otherProfileId),
       ]);
-      const names = new Map(
-        ((namesResult.results ?? []) as Array<{ id: string; username: string }>).map((u) => [
-          u.id,
-          u.username,
-        ]),
-      );
+      const profileRows = (namesResult.results ?? []) as Array<{
+        id: string;
+        username: string;
+        user_id: string;
+      }>;
+      const names = new Map(profileRows.map((u) => [u.id, u.username]));
+      const owners = new Map(profileRows.map((u) => [u.id, u.user_id]));
       const unreadMap = new Map(
         ((stateResult.results ?? []) as Array<{ profile_id: string; unread_count: number }>).map(
           (s) => [s.profile_id, s.unread_count],
         ),
       );
-      const owners = await profileUserMap(db, [myProfileId, otherProfileId]);
       const myUserId = owners.get(myProfileId);
       const otherUserId = owners.get(otherProfileId);
 

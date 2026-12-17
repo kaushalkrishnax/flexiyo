@@ -6,6 +6,7 @@ import 'package:camera/camera.dart';
 import 'package:flexiyo/core/screen_security.dart';
 import 'package:flexiyo/models/flick.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
+import 'package:flexiyo/providers/chat_crypto_provider.dart';
 import 'package:flexiyo/screens/flicks/your_flicks_screen.dart';
 import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/widgets/chat/avatar.dart';
@@ -289,6 +290,7 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
   List<CameraDescription> _cameras = const [];
   CameraController? _cameraController;
   FlickCameraView _cameraView = FlickCameraView.front;
+  FlickAudienceScope _audienceScope = FlickAudienceScope.friends;
   final FlickViewPolicy _viewPolicy = FlickViewPolicy.once;
   bool _cameraInitializing = false;
   bool _flashOn = false;
@@ -545,6 +547,26 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
     }
   }
 
+  Future<void> _warmOwnFeedKey({
+    FlickAudienceScope? scope,
+    bool forceRotate = false,
+  }) async {
+    final auth = ref.read(authProvider);
+    final userId = auth.user?.id;
+    final profileId = auth.activeProfile?.id;
+    if (userId == null || profileId == null) return;
+    try {
+      await ref.read(flickCryptoProvider).ensureOwnFeedKey(
+            userId: userId,
+            profileId: profileId,
+            scope: scope ?? _audienceScope,
+            forceRotate: forceRotate,
+          );
+    } catch (e) {
+      debugPrint('Flicks: failed to warm feed key ($e)');
+    }
+  }
+
   Future<void> _loadInitialFlicks() async {
     if (!mounted) return;
     setState(() {
@@ -552,13 +574,29 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
       _statusMessage = null;
     });
     _syncScreenSecurity();
+    unawaited(_warmOwnFeedKey());
     List<FlickItem> flicks = const [];
     try {
+      final auth = ref.read(authProvider);
+      final userId = auth.user?.id;
+      final deviceId = userId != null
+          ? await ref.read(localChatKeyStoreProvider).readDeviceId(userId)
+          : null;
       final results = await Future.wait<dynamic>([
-        ref.read(apiServiceProvider).getFlicks(),
+        ref.read(apiServiceProvider).getFlicks(deviceId: deviceId),
         _initialShakeCompleter.future,
       ]);
-      flicks = results[0] as List<FlickItem>;
+      final rawFlicks = results[0] as List<FlickItem>;
+      if (userId != null && rawFlicks.isNotEmpty) {
+        final crypto = ref.read(flickCryptoProvider);
+        flicks = await Future.wait(
+          rawFlicks.map(
+            (f) => crypto.decryptCaptionIfNeeded(userId: userId, item: f),
+          ),
+        );
+      } else {
+        flicks = rawFlicks;
+      }
     } catch (e) {
       debugPrint('Flicks: failed to load from backend ($e)');
       await _initialShakeCompleter.future;
@@ -600,8 +638,19 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
     }
     if (!silent && mounted) setState(() => _loadingCurrentImage = true);
     try {
-      final bytes =
+      final rawBytes =
           await ref.read(apiServiceProvider).fetchFlickImageBytes(flick.flickUrl);
+      Uint8List bytes = rawBytes;
+      if (flick.isEncrypted) {
+        final userId = ref.read(authProvider).user?.id;
+        if (userId != null) {
+          bytes = await ref.read(flickCryptoProvider).decryptMedia(
+                userId: userId,
+                item: flick,
+                encryptedBytes: rawBytes,
+              );
+        }
+      }
       if (!mounted) return;
       _imageCache[flick.id] = bytes;
     } catch (_) {
@@ -1094,20 +1143,51 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
 
     var savedLocally = false;
     FlickItem? uploaded;
+    final auth = ref.read(authProvider);
+    final profile = auth.activeProfile;
+    final userId = auth.user?.id;
+    final profileId = profile?.id ?? userId;
     try {
-      uploaded = await ref.read(apiServiceProvider).uploadFlick(
-            bytes: bytes,
-            cameraView: _cameraView,
-            viewPolicy: _viewPolicy,
-            caption: _caption,
-          );
+      if (userId != null && profileId != null) {
+        final encrypted = await ref.read(flickCryptoProvider).encryptFlick(
+              userId: userId,
+              profileId: profileId,
+              mediaBytes: bytes,
+              scope: _audienceScope,
+              caption: _caption,
+            );
+        uploaded = await ref.read(apiServiceProvider).uploadFlick(
+              id: encrypted.flickId,
+              bytes: encrypted.mediaCiphertext,
+              cameraView: _cameraView,
+              scope: _audienceScope,
+              viewPolicy: _viewPolicy,
+              encryptionVersion: 2,
+              keyEpoch: encrypted.keyEpoch,
+              mediaNonce: encrypted.mediaNonce,
+              mediaAuthTag: encrypted.mediaAuthTag,
+              captionCiphertext: encrypted.captionCiphertext,
+              captionNonce: encrypted.captionNonce,
+              captionAuthTag: encrypted.captionAuthTag,
+            );
+        uploaded = uploaded.copyWith(
+          caption: _caption.isNotEmpty ? _caption : null,
+          clearCaption: _caption.isEmpty,
+        );
+      } else {
+        uploaded = await ref.read(apiServiceProvider).uploadFlick(
+              bytes: bytes,
+              cameraView: _cameraView,
+              scope: _audienceScope,
+              viewPolicy: _viewPolicy,
+              caption: _caption,
+            );
+      }
     } catch (e) {
       debugPrint('Flicks: upload failed, falling back locally ($e)');
       savedLocally = true;
     }
 
-    final auth = ref.read(authProvider);
-    final profile = auth.activeProfile;
     final now = DateTime.now().millisecondsSinceEpoch;
     LocalFlickStore.add(
       item: uploaded ??
@@ -1260,6 +1340,245 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
     controller.dispose();
     if (!mounted || result == null) return;
     setState(() => _caption = result);
+  }
+
+  Future<void> _openAudienceSelector() async {
+    if (_uploading) return;
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final selected = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: colorScheme.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (sheetCtx) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 36,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: colorScheme.onSurfaceVariant.withValues(alpha: 0.3),
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  'Share Flick with',
+                  style: TextStyle(
+                    color: colorScheme.onSurface,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                ListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+                  leading: CircleAvatar(
+                    backgroundColor: colorScheme.primary.withValues(alpha: 0.16),
+                    child: HugeIcon(
+                      icon: HugeIcons.strokeRoundedUserGroup,
+                      color: colorScheme.primary,
+                      size: 20,
+                    ),
+                  ),
+                  title: const Text(
+                    'Friends',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: const Text('Mutual followers'),
+                  trailing: _audienceScope == FlickAudienceScope.friends
+                      ? Icon(Icons.check_circle, color: colorScheme.primary)
+                      : null,
+                  onTap: () => Navigator.of(sheetCtx).pop('friends'),
+                ),
+                ListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+                  leading: CircleAvatar(
+                    backgroundColor:
+                        const Color(0xFF22C55E).withValues(alpha: 0.16),
+                    child: const HugeIcon(
+                      icon: HugeIcons.strokeRoundedStar,
+                      color: Color(0xFF22C55E),
+                      size: 20,
+                    ),
+                  ),
+                  title: const Text(
+                    'Close Friends',
+                    style: TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: const Text('Only your close friends list'),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      TextButton(
+                        onPressed: () =>
+                            Navigator.of(sheetCtx).pop('edit_close_friends'),
+                        child: const Text('Edit'),
+                      ),
+                      if (_audienceScope == FlickAudienceScope.closeFriends)
+                        const Icon(
+                          Icons.check_circle,
+                          color: Color(0xFF22C55E),
+                        ),
+                    ],
+                  ),
+                  onTap: () => Navigator.of(sheetCtx).pop('close_friends'),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+
+    if (!mounted || selected == null) return;
+    if (selected == 'friends') {
+      setState(() => _audienceScope = FlickAudienceScope.friends);
+      unawaited(_warmOwnFeedKey(scope: FlickAudienceScope.friends));
+    } else if (selected == 'close_friends') {
+      setState(() => _audienceScope = FlickAudienceScope.closeFriends);
+      unawaited(_warmOwnFeedKey(scope: FlickAudienceScope.closeFriends));
+    } else if (selected == 'edit_close_friends') {
+      await _openCloseFriendsEditor();
+    }
+  }
+
+  Future<void> _openCloseFriendsEditor() async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    List<CloseFriendCandidate> candidates = const [];
+    try {
+      candidates = await ref.read(apiServiceProvider).getCloseFriends();
+    } catch (e) {
+      messenger?.showSnackBar(
+        SnackBar(content: Text('Could not load mutual followers: $e')),
+      );
+      return;
+    }
+    if (!mounted) return;
+    final selectedIds = {
+      for (final c in candidates)
+        if (c.isCloseFriend) c.profileId,
+    };
+
+    final saved = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (sheetCtx) {
+        final cs = Theme.of(sheetCtx).colorScheme;
+        return StatefulBuilder(
+          builder: (ctx, setModalState) {
+            return SafeArea(
+              child: SizedBox(
+                height: MediaQuery.sizeOf(ctx).height * 0.62,
+                child: Column(
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 12, 8),
+                      child: Row(
+                        children: [
+                          const Expanded(
+                            child: Text(
+                              'Close Friends',
+                              style: TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () => Navigator.of(sheetCtx).pop(true),
+                            child: Text(
+                              'Done',
+                              style: TextStyle(
+                                color: cs.primary,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 16,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Divider(height: 1),
+                    Expanded(
+                      child: candidates.isEmpty
+                          ? Center(
+                              child: Text(
+                                'No mutual followers yet',
+                                style: TextStyle(color: cs.onSurfaceVariant),
+                              ),
+                            )
+                          : ListView.builder(
+                              itemCount: candidates.length,
+                              itemBuilder: (_, index) {
+                                final friend = candidates[index];
+                                final checked =
+                                    selectedIds.contains(friend.profileId);
+                                return CheckboxListTile(
+                                  value: checked,
+                                  activeColor: const Color(0xFF22C55E),
+                                  secondary: UserAvatar(
+                                    username: friend.username,
+                                    avatarUrl: friend.avatarUrl,
+                                    radius: 20,
+                                  ),
+                                  title: Text(
+                                    friend.displayName,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  subtitle: Text('@${friend.username}'),
+                                  onChanged: (val) {
+                                    setModalState(() {
+                                      if (val == true) {
+                                        selectedIds.add(friend.profileId);
+                                      } else {
+                                        selectedIds.remove(friend.profileId);
+                                      }
+                                    });
+                                  },
+                                );
+                              },
+                            ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+
+    if (!mounted || saved != true) return;
+    try {
+      await ref
+          .read(apiServiceProvider)
+          .setCloseFriends(selectedIds.toList());
+      setState(() => _audienceScope = FlickAudienceScope.closeFriends);
+      await _warmOwnFeedKey(
+        scope: FlickAudienceScope.closeFriends,
+        forceRotate: true,
+      );
+    } catch (e) {
+      messenger?.showSnackBar(
+        SnackBar(content: Text('Could not save close friends: $e')),
+      );
+    }
   }
 
   Future<void> _openYourFlicks() async {
@@ -1473,7 +1792,10 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
                                         onUpload: _uploadCapturedFlick,
                                       ),
                                       const SizedBox(height: 36),
-                                      const _FriendsAudiencePill(),
+                                      _FriendsAudiencePill(
+                                        scope: _audienceScope,
+                                        onTap: _openAudienceSelector,
+                                      ),
                                       const SizedBox(height: 18),
                                     ],
                                   ),
@@ -2098,54 +2420,71 @@ class _ActionRowSideButton extends StatelessWidget {
 }
 
 class _FriendsAudiencePill extends StatelessWidget {
-  const _FriendsAudiencePill();
+  const _FriendsAudiencePill({
+    required this.scope,
+    required this.onTap,
+  });
+
+  final FlickAudienceScope scope;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-      decoration: BoxDecoration(
-        color: isDark
-            ? const Color(0xFF141418)
-            : theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.72),
+    final isCloseFriends = scope == FlickAudienceScope.closeFriends;
+    final accent =
+        isCloseFriends ? const Color(0xFF22C55E) : theme.colorScheme.primary;
+    final textColor =
+        isDark ? Colors.white : theme.colorScheme.onSurface;
+    return Material(
+      color: isDark
+          ? const Color(0xFF141418)
+          : theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.85),
+      borderRadius: BorderRadius.circular(24),
+      child: InkWell(
+        onTap: onTap,
         borderRadius: BorderRadius.circular(24),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 24,
-            height: 24,
-            decoration: BoxDecoration(
-              color: isDark
-                  ? const Color(0xFF2B2B33)
-                  : theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.22),
-              shape: BoxShape.circle,
-            ),
-            child: Center(
-              child: HugeIcon(
-                icon: HugeIcons.strokeRoundedUserGroup,
-                color: isDark
-                    ? Colors.white54
-                    : theme.colorScheme.onSurfaceVariant,
-                size: 14,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 24,
+                height: 24,
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: 0.2),
+                  shape: BoxShape.circle,
+                ),
+                child: Center(
+                  child: HugeIcon(
+                    icon: isCloseFriends
+                        ? HugeIcons.strokeRoundedStar
+                        : HugeIcons.strokeRoundedUserGroup,
+                    color: accent,
+                    size: 14,
+                  ),
+                ),
               ),
-            ),
+              const SizedBox(width: 8),
+              Text(
+                scope.label,
+                style: TextStyle(
+                  color: textColor,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(width: 4),
+              HugeIcon(
+                icon: HugeIcons.strokeRoundedArrowDown01,
+                color: textColor.withValues(alpha: 0.7),
+                size: 16,
+              ),
+            ],
           ),
-          const SizedBox(width: 8),
-          Text(
-            'Friends',
-            style: TextStyle(
-              color: isDark
-                  ? Colors.white54
-                  : theme.colorScheme.onSurfaceVariant,
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }

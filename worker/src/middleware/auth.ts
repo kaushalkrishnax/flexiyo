@@ -32,56 +32,63 @@ export async function authMiddleware(
 
   const db = getSqlDb(env, request);
   const jti = payload['jti'] as string | undefined;
-  if (jti) {
-    const revoked = await db.prepare(
-      'SELECT jti FROM token_revocations WHERE jti = ?',
-    )
-      .bind(jti)
-      .first<{ jti: string }>();
-
-    if (revoked) {
-      return new Response(JSON.stringify({ error: 'Token has been revoked' }), {
-        status: 401,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    }
-  }
-
   const userId = payload['sub'] as string;
   const headerProfileId = request.headers.get('X-Profile-Id')?.trim();
-  let profileId: string | undefined;
+  const installationId = request.headers.get('X-Installation-Id')?.trim();
 
-  if (headerProfileId) {
-    const owned = await db
-      .prepare('SELECT id FROM user_profiles WHERE id = ? AND user_id = ? LIMIT 1')
-      .bind(headerProfileId, userId)
-      .first<{ id: string }>();
-    if (!owned) {
-      return new Response(JSON.stringify({ error: 'Invalid or unauthorized X-Profile-Id' }), {
-        status: 403,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    }
-    profileId = owned.id;
-  } else {
-    const primary = await db
-      .prepare(
-        'SELECT id FROM user_profiles WHERE user_id = ? ORDER BY profile_number ASC LIMIT 1',
-      )
-      .bind(userId)
-      .first<{ id: string }>();
-    profileId = primary?.id;
-  }
+  const statements = [
+    jti
+      ? db.prepare('SELECT jti FROM token_revocations WHERE jti = ?').bind(jti)
+      : db.prepare('SELECT NULL AS jti WHERE 0'),
+    headerProfileId
+      ? db
+          .prepare('SELECT id FROM user_profiles WHERE id = ? AND user_id = ? LIMIT 1')
+          .bind(headerProfileId, userId)
+      : db
+          .prepare(
+            'SELECT id FROM user_profiles WHERE user_id = ? ORDER BY profile_number ASC LIMIT 1',
+          )
+          .bind(userId),
+    ...(installationId
+      ? [
+          db
+            .prepare(
+              'SELECT * FROM user_sessions WHERE user_id = ? AND installation_id = ?',
+            )
+            .bind(userId, installationId),
+        ]
+      : []),
+  ];
 
-  if (!profileId) {
-    return new Response(JSON.stringify({ error: 'Profile not found' }), {
-      status: 403,
+  const batchResults = await db.batch(statements);
+  if (jti && (batchResults[0]?.results?.length ?? 0) > 0) {
+    return new Response(JSON.stringify({ error: 'Token has been revoked' }), {
+      status: 401,
       headers: { 'Content-Type': 'application/json' },
     });
+  }
+
+  const profileRow = batchResults[1]?.results?.[0] as { id?: string } | undefined;
+  const profileId = profileRow?.id;
+  if (!profileId) {
+    return new Response(
+      JSON.stringify({
+        error: headerProfileId
+          ? 'Invalid or unauthorized X-Profile-Id'
+          : 'Profile not found',
+      }),
+      {
+        status: 403,
+        headers: { 'Content-Type': 'application/json' },
+      },
+    );
   }
 
   const authRequest = request as unknown as Record<string, unknown>;
   authRequest['user'] = payload as unknown as JWTPayload;
   authRequest['profileId'] = profileId;
+  if (installationId) {
+    authRequest['_resolvedDevice'] = batchResults[2]?.results?.[0] ?? null;
+  }
   return undefined;
 }

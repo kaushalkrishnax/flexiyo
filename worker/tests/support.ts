@@ -8,6 +8,8 @@ export const db: AnyD1Database = testEnv.DB;
 
 export async function resetDatabase(): Promise<void> {
   const tables = [
+    'flick_views',
+    'flicks',
     'media_views',
     'message_reactions',
     'device_key_envelopes',
@@ -34,8 +36,9 @@ export async function resetDatabase(): Promise<void> {
   const existingRows = await db
     .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
     .all<{ name: string }>();
-  const existing = new Set((existingRows.results ?? []).map((row) => row.name));
+  const existing = new Set(existingRows.results.map((r) => r.name));
   const toClear = tables.filter((table) => existing.has(table));
+
   if (toClear.length > 0) {
     await db.batch(toClear.map((table) => db.prepare(`DELETE FROM ${table}`)));
   }

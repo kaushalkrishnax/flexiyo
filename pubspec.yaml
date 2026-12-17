@@ -97,6 +97,7 @@ flutter:
   assets:
     - assets/images/
     - assets/icons/
+    - assets/rive_anims/
   config:
     enable-swift-package-manager: false
 

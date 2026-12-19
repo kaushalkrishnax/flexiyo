@@ -14,6 +14,7 @@ import 'package:flexiyo/widgets/chats/inbox_tiles.dart';
 import 'package:flexiyo/widgets/chat/skeleton.dart';
 import 'package:flexiyo/widgets/common/flexiyo_spinner.dart';
 import 'package:flexiyo/widgets/media/compact_search_bar.dart';
+import 'package:flexiyo/widgets/web_android_download_button.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -257,6 +258,7 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
                               ],
                             ),
                           ),
+                          const WebAndroidDownloadButton(),
                           IconButton(
                             onPressed: () => context.push('/notifications'),
                             tooltip: 'Notifications',

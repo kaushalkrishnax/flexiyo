@@ -720,36 +720,39 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                             Positioned(
                               right: -2,
                               bottom: -2,
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(
-                                  color: Theme.of(context).colorScheme.surface,
-                                  shape: BoxShape.circle,
-                                ),
-                                child: IconButton(
-                                  tooltip: 'Remove profile picture',
-                                  onPressed: _uploadingAvatar
+                              child: Material(
+                                color: Theme.of(context).colorScheme.surface,
+                                shape: const CircleBorder(),
+                                child: InkWell(
+                                  customBorder: const CircleBorder(),
+                                  onTap: _uploadingAvatar
                                       ? null
                                       : () => _removeProfileImage(
                                             isAvatar: true,
                                           ),
-                                  icon: _uploadingAvatar
-                                      ? const SizedBox(
-                                          width: 16,
-                                          height: 16,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2,
-                                          ),
-                                        )
-                                      : const HugeIcon(
-                                          icon: HugeIcons.strokeRoundedDelete02,
-                                          size: 16,
-                                          color: Colors.redAccent,
-                                        ),
-                                  iconSize: 18,
-                                  padding: EdgeInsets.zero,
-                                  constraints: const BoxConstraints.tightFor(
-                                    width: 30,
-                                    height: 30,
+                                  child: Tooltip(
+                                    message: 'Remove profile picture',
+                                    child: SizedBox(
+                                      width: 24,
+                                      height: 24,
+                                      child: Center(
+                                        child: _uploadingAvatar
+                                            ? const SizedBox(
+                                                width: 12,
+                                                height: 12,
+                                                child:
+                                                    CircularProgressIndicator(
+                                                  strokeWidth: 2,
+                                                ),
+                                              )
+                                            : const HugeIcon(
+                                                icon: HugeIcons
+                                                    .strokeRoundedDelete02,
+                                                size: 13,
+                                                color: Colors.redAccent,
+                                              ),
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ),

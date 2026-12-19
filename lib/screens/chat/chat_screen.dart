@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flexiyo/core/back_handler.dart';
 import 'package:flexiyo/core/image_picker/platform_image_picker.dart';
@@ -1548,10 +1547,17 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                   child: _showMediaDrawer &&
                           !_mediaDrawerExpanded &&
                           ref.read(authProvider).user != null
-                      ? SizedBox(
-                          height: (MediaQuery.sizeOf(context).height -
-                                  MediaQuery.paddingOf(context).top) *
-                              0.50,
+                      ? Builder(
+                          builder: (context) {
+                            final viewTop =
+                                MediaQuery.viewPaddingOf(context).top;
+                            final padTop = MediaQuery.paddingOf(context).top;
+                            final topInset = viewTop > padTop ? viewTop : padTop;
+                            final drawerHeight =
+                                (MediaQuery.sizeOf(context).height - topInset) *
+                                    0.60;
+                            return SizedBox(height: drawerHeight + 12);
+                          },
                         )
                       : const SizedBox.shrink(),
                 ),
@@ -1560,25 +1566,23 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
           ),
         ),
         if (_showMediaDrawer && ref.read(authProvider).user != null)
-          Positioned(
-            left: 0,
-            right: 0,
-            top: _mediaDrawerExpanded
-                ? math.max(
-                    MediaQuery.paddingOf(context).top,
-                    MediaQuery.viewPaddingOf(context).top,
-                  )
-                : null,
-            bottom: 0,
-            child: Material(
-              type: MaterialType.transparency,
-              child: KlipyMediaDrawer(
-                key: _mediaDrawerKey,
-                userId: ref.read(authProvider).user!.id,
-                onPicked: _handleMediaDrawerPick,
-                onExpandedChanged: (expanded) =>
-                    setState(() => _mediaDrawerExpanded = expanded),
-                onClose: _closeMediaDrawer,
+          Positioned.fill(
+            child: SafeArea(
+              top: true,
+              bottom: false,
+              child: Align(
+                alignment: Alignment.bottomCenter,
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: KlipyMediaDrawer(
+                    key: _mediaDrawerKey,
+                    userId: ref.read(authProvider).user!.id,
+                    onPicked: _handleMediaDrawerPick,
+                    onExpandedChanged: (expanded) =>
+                        setState(() => _mediaDrawerExpanded = expanded),
+                    onClose: _closeMediaDrawer,
+                  ),
+                ),
               ),
             ),
           ),

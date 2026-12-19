@@ -132,7 +132,13 @@ class _MediaGallerySheet extends StatefulWidget {
   State<_MediaGallerySheet> createState() => _MediaGallerySheetState();
 }
 
-class _MediaGallerySheetState extends State<_MediaGallerySheet> {
+class _MediaGallerySheetState extends State<_MediaGallerySheet>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _heightController = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 360),
+  );
+  Animation<double>? _heightAnimation;
   final GlobalKey _titleKey = GlobalKey();
 
   _GalleryView _view = _GalleryView.recents;
@@ -149,14 +155,73 @@ class _MediaGallerySheetState extends State<_MediaGallerySheet> {
   bool _denied = false;
   bool _hd = true;
   bool _preparing = false;
+  static const double _defaultHeightFraction = 0.60;
   bool _expandedFull = false;
+  bool _isDragging = false;
   double _dragOffset = 0;
-  double _scrollDistanceBeforeExpansion = 0;
 
   @override
   void initState() {
     super.initState();
+    _heightController.addListener(() {
+      if (mounted && _heightAnimation != null) setState(() {});
+    });
+    _heightController.addStatusListener((status) {
+      if (status == AnimationStatus.completed && mounted) {
+        setState(() => _heightAnimation = null);
+      }
+    });
     _load();
+  }
+
+  @override
+  void dispose() {
+    _heightController.dispose();
+    super.dispose();
+  }
+
+  double _currentHeight(double fullHeight) {
+    final anim = _heightAnimation;
+    if (anim != null) return anim.value.clamp(0.0, fullHeight);
+    final baseHeight =
+        _expandedFull ? fullHeight : fullHeight * _defaultHeightFraction;
+    return (baseHeight - _dragOffset).clamp(0.0, fullHeight);
+  }
+
+  void _animateHeightTo({
+    required bool expanded,
+    required double fullHeight,
+  }) {
+    final fromHeight = _currentHeight(fullHeight);
+    final targetHeight =
+        expanded ? fullHeight : fullHeight * _defaultHeightFraction;
+    _isDragging = false;
+    _dragOffset = 0;
+    _expandedFull = expanded;
+    if ((fromHeight - targetHeight).abs() < 0.5) {
+      _heightController.stop();
+      setState(() => _heightAnimation = null);
+      return;
+    }
+    _heightAnimation = Tween<double>(
+      begin: fromHeight,
+      end: targetHeight,
+    ).animate(CurvedAnimation(
+      parent: _heightController,
+      curve: Curves.easeOutCubic,
+    ));
+    _heightController.forward(from: 0);
+  }
+
+  void _stopHeightAnimationForDrag(double fullHeight) {
+    final anim = _heightAnimation;
+    if (anim == null) return;
+    final current = anim.value.clamp(0.0, fullHeight);
+    _heightController.stop();
+    _heightAnimation = null;
+    final baseHeight =
+        _expandedFull ? fullHeight : fullHeight * _defaultHeightFraction;
+    _dragOffset = baseHeight - current;
   }
 
   Future<void> _load() async {
@@ -388,21 +453,14 @@ class _MediaGallerySheetState extends State<_MediaGallerySheet> {
     final fullHeight = (mediaQuery.size.height - mediaQuery.viewPadding.top)
         .clamp(0.0, mediaQuery.size.height)
         .toDouble();
-    final halfHeight = fullHeight * 0.5;
-    final rowHeight = mediaQuery.size.width / 3;
-    final expansionStart = rowHeight * 3;
-    final expansionEnd = rowHeight * 4;
-    final expansionRange = (fullHeight - halfHeight).clamp(0.0, fullHeight);
-    final baseHeight = _expandedFull ? fullHeight : halfHeight;
-    final effectiveHeight = (baseHeight - _dragOffset).clamp(0.0, fullHeight);
+    final defaultHeight = fullHeight * _defaultHeightFraction;
+    final baseHeight = _expandedFull ? fullHeight : defaultHeight;
+    final effectiveHeight = _currentHeight(fullHeight);
 
-    return AnimatedContainer(
-      duration:
-          _dragOffset == 0 ? const Duration(milliseconds: 220) : Duration.zero,
-      curve: Curves.easeOutCubic,
+    return SizedBox(
       height: effectiveHeight,
       child: SafeArea(
-        top: _expandedFull || _dragOffset < 0,
+        top: _expandedFull || _dragOffset < 0 || _heightAnimation != null,
         bottom: false,
         child: Column(
           children: [
@@ -410,10 +468,11 @@ class _MediaGallerySheetState extends State<_MediaGallerySheet> {
               behavior: HitTestBehavior.opaque,
               onVerticalDragUpdate: (details) {
                 setState(() {
-                  _scrollDistanceBeforeExpansion = 0;
+                  _stopHeightAnimationForDrag(fullHeight);
+                  _isDragging = true;
                   final next = _dragOffset + details.delta.dy;
                   final minDrag =
-                      _expandedFull ? 0.0 : -(fullHeight - halfHeight);
+                      _expandedFull ? 0.0 : -(fullHeight - defaultHeight);
                   _dragOffset = next.clamp(minDrag, baseHeight);
                 });
               },
@@ -421,39 +480,32 @@ class _MediaGallerySheetState extends State<_MediaGallerySheet> {
                 final vel = details.primaryVelocity ?? 0;
                 if (_expandedFull) {
                   if (_dragOffset > 90 || vel > 320) {
-                    setState(() {
-                      _expandedFull = false;
-                      _dragOffset = 0;
-                      _scrollDistanceBeforeExpansion = 0;
-                    });
+                    _animateHeightTo(expanded: false, fullHeight: fullHeight);
                   } else {
-                    setState(() => _dragOffset = 0);
+                    _animateHeightTo(expanded: true, fullHeight: fullHeight);
                   }
                 } else {
-                  if (_dragOffset < -(fullHeight - halfHeight) * 0.25 ||
+                  if (_dragOffset < -(fullHeight - defaultHeight) * 0.25 ||
                       vel < -320) {
-                    setState(() {
-                      _expandedFull = true;
-                      _dragOffset = 0;
-                      _scrollDistanceBeforeExpansion = 0;
-                    });
+                    _animateHeightTo(expanded: true, fullHeight: fullHeight);
                   } else if (_dragOffset > 90 || vel > 320) {
+                    _isDragging = false;
                     Navigator.of(context).pop();
                   } else {
-                    setState(() {
-                      _dragOffset = 0;
-                      _scrollDistanceBeforeExpansion = 0;
-                    });
+                    _animateHeightTo(expanded: false, fullHeight: fullHeight);
                   }
                 }
               },
+              onVerticalDragCancel: () {
+                if (!_isDragging && _dragOffset == 0) return;
+                _animateHeightTo(
+                  expanded: _expandedFull,
+                  fullHeight: fullHeight,
+                );
+              },
               onTap: () {
                 if (_expandedFull) {
-                  setState(() {
-                    _expandedFull = false;
-                    _dragOffset = 0;
-                    _scrollDistanceBeforeExpansion = 0;
-                  });
+                  _animateHeightTo(expanded: false, fullHeight: fullHeight);
                 }
               },
               child: Column(
@@ -554,39 +606,9 @@ class _MediaGallerySheetState extends State<_MediaGallerySheet> {
             ),
             const SizedBox(height: 12),
             Expanded(
-              child: NotificationListener<ScrollNotification>(
-                onNotification: (n) {
-                  if (!_expandedFull &&
-                      n is ScrollUpdateNotification &&
-                      n.metrics.axis == Axis.vertical &&
-                      n.scrollDelta != null &&
-                      n.scrollDelta != 0) {
-                    final scrollDistance =
-                        (_scrollDistanceBeforeExpansion + n.scrollDelta!)
-                            .clamp(0.0, expansionEnd)
-                            .toDouble();
-                    final progress = expansionEnd == expansionStart
-                        ? 1.0
-                        : ((scrollDistance - expansionStart) /
-                                (expansionEnd - expansionStart))
-                            .clamp(0.0, 1.0)
-                            .toDouble();
-                    setState(() {
-                      _scrollDistanceBeforeExpansion = scrollDistance;
-                      _dragOffset = -expansionRange * progress;
-                      if (progress >= 1) {
-                        _expandedFull = true;
-                        _dragOffset = 0;
-                        _scrollDistanceBeforeExpansion = 0;
-                      }
-                    });
-                  }
-                  return false;
-                },
-                child: _view == _GalleryView.albums
-                    ? _buildAlbums()
-                    : _buildGrid(),
-              ),
+              child: _view == _GalleryView.albums
+                  ? _buildAlbums()
+                  : _buildGrid(),
             ),
             if (!widget.pickDirectForEdit)
               Container(

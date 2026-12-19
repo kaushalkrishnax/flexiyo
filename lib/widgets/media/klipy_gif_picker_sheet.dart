@@ -64,8 +64,14 @@ class KlipyMediaDrawer extends StatefulWidget {
   KlipyMediaDrawerState createState() => KlipyMediaDrawerState();
 }
 
-class KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
+class KlipyMediaDrawerState extends State<KlipyMediaDrawer>
+    with SingleTickerProviderStateMixin {
   late final KlipyService _service = widget.service ?? KlipyService();
+  late final AnimationController _heightController = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 360),
+  );
+  Animation<double>? _heightAnimation;
   final _searchController = TextEditingController();
   final _searchFocus = FocusNode();
   Timer? _debounce;
@@ -77,10 +83,12 @@ class KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
   bool _loadingKlipy = true;
   bool _loadingLocal = true;
   bool _inMusicView = false;
+  static const double _defaultHeightFraction = 0.60;
   bool _expandedFull = false;
+  bool _isDragging = false;
+  bool _closing = false;
   String? _error;
   double _dragOffset = 0.0;
-  double _scrollDistanceBeforeExpansion = 0;
 
   double get _availableHeight =>
       MediaQuery.sizeOf(context).height -
@@ -90,19 +98,57 @@ class KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
       );
 
   ({int minW, int maxW, int minH, int maxH}) _tileAdBounds() {
-    final screenW = mounted ? MediaQuery.sizeOf(context).width : 400.0;
-    final maxW = (screenW - 28).round().clamp(280, 420);
+    final screenW = mounted ? MediaQuery.sizeOf(context).width : 390.0;
     return (
       minW: 50,
-      maxW: maxW,
+      maxW: screenW.round().clamp(300, 432),
       minH: 50,
       maxH: 250,
+    );
+  }
+
+  KlipyDeviceMetrics _collectDeviceMetrics() {
+    if (!mounted) return const KlipyDeviceMetrics();
+    final view = View.of(context);
+    final physicalSize = view.physicalSize;
+    final pixelRatio = MediaQuery.devicePixelRatioOf(context);
+    final deviceLocale = PlatformDispatcher.instance.locale;
+    final appLocale = Localizations.localeOf(context);
+    final deviceCountry = deviceLocale.countryCode?.toLowerCase();
+    final appCountry = appLocale.countryCode?.toLowerCase();
+    final locale = (deviceCountry != null && deviceCountry.isNotEmpty)
+        ? deviceCountry
+        : (appCountry != null && appCountry.isNotEmpty)
+            ? appCountry
+            : deviceLocale.languageCode.toLowerCase();
+    final language = deviceLocale.languageCode.isNotEmpty
+        ? deviceLocale.languageCode
+        : appLocale.languageCode;
+    return KlipyDeviceMetrics(
+      locale: locale,
+      language: language,
+      deviceWidth: physicalSize.width.round(),
+      deviceHeight: physicalSize.height.round(),
+      pixelRatio: pixelRatio,
     );
   }
 
   @override
   void initState() {
     super.initState();
+    _heightController.addListener(() {
+      if (mounted && _heightAnimation != null) setState(() {});
+    });
+    _heightController.addStatusListener((status) {
+      if (status == AnimationStatus.completed && mounted) {
+        final shouldClose = _closing;
+        setState(() {
+          _heightAnimation = null;
+          _closing = false;
+        });
+        if (shouldClose) widget.onClose();
+      }
+    });
     _searchFocus.addListener(_onSearchFocusChanged);
     LocalStickerStore.instance.revision.addListener(_loadLocalSections);
     _loadLocalSections();
@@ -111,13 +157,77 @@ class KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
     });
   }
 
+  double _currentHeight(double fullHeight) {
+    final anim = _heightAnimation;
+    if (anim != null) return anim.value.clamp(0.0, fullHeight);
+    final baseHeight =
+        _expandedFull ? fullHeight : fullHeight * _defaultHeightFraction;
+    return (baseHeight - _dragOffset).clamp(0.0, fullHeight);
+  }
+
+  void _animateClose(double fullHeight) {
+    if (_closing) return;
+    final fromHeight = _currentHeight(fullHeight);
+    _isDragging = false;
+    _dragOffset = 0;
+    _closing = true;
+    _setExpandedFull(false);
+    if (fromHeight <= 0.5) {
+      _heightController.stop();
+      _closing = false;
+      widget.onClose();
+      return;
+    }
+    _heightAnimation = Tween<double>(
+      begin: fromHeight,
+      end: 0.0,
+    ).animate(CurvedAnimation(
+      parent: _heightController,
+      curve: Curves.easeOutCubic,
+    ));
+    _heightController.forward(from: 0);
+  }
+
+  void _animateHeightTo({
+    required bool expanded,
+    required double fullHeight,
+  }) {
+    final fromHeight = _currentHeight(fullHeight);
+    final targetHeight =
+        expanded ? fullHeight : fullHeight * _defaultHeightFraction;
+    _isDragging = false;
+    _dragOffset = 0;
+    _closing = false;
+    _setExpandedFull(expanded);
+    if ((fromHeight - targetHeight).abs() < 0.5) {
+      _heightController.stop();
+      setState(() => _heightAnimation = null);
+      return;
+    }
+    _heightAnimation = Tween<double>(
+      begin: fromHeight,
+      end: targetHeight,
+    ).animate(CurvedAnimation(
+      parent: _heightController,
+      curve: Curves.easeOutCubic,
+    ));
+    _heightController.forward(from: 0);
+  }
+
+  void _stopHeightAnimationForDrag(double fullHeight) {
+    final anim = _heightAnimation;
+    if (anim == null) return;
+    final current = anim.value.clamp(0.0, fullHeight);
+    _heightController.stop();
+    _heightAnimation = null;
+    final baseHeight =
+        _expandedFull ? fullHeight : fullHeight * _defaultHeightFraction;
+    _dragOffset = baseHeight - current;
+  }
+
   void _onSearchFocusChanged() {
     if (_searchFocus.hasFocus && !_expandedFull && mounted) {
-      setState(() {
-        _setExpandedFull(true);
-        _dragOffset = 0;
-        _scrollDistanceBeforeExpansion = 0;
-      });
+      _animateHeightTo(expanded: true, fullHeight: _availableHeight);
     }
   }
 
@@ -128,9 +238,7 @@ class KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
     }
 
     if (notification is ScrollEndNotification) {
-      if (_dragOffset > 0) {
-        _snapDrawerAfterDrag(velocity: 0);
-      } else if (_dragOffset < 0) {
+      if (_dragOffset != 0) {
         _snapDrawerAfterDrag(velocity: 0);
       }
       return false;
@@ -138,10 +246,11 @@ class KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
 
     if (notification is OverscrollNotification && notification.overscroll < 0) {
       final fullHeight = _availableHeight;
-      final halfHeight = fullHeight * 0.5;
-      final baseHeight = _expandedFull ? fullHeight : halfHeight;
+      final defaultHeight = fullHeight * _defaultHeightFraction;
+      final baseHeight = _expandedFull ? fullHeight : defaultHeight;
       setState(() {
-        _scrollDistanceBeforeExpansion = 0;
+        _stopHeightAnimationForDrag(fullHeight);
+        _isDragging = true;
         _dragOffset = (_dragOffset - notification.overscroll).clamp(
           0.0,
           baseHeight,
@@ -159,56 +268,26 @@ class KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
     final delta = notification.scrollDelta!;
     if (delta < 0 && notification.metrics.pixels <= 0) {
       final fullHeight = _availableHeight;
-      final halfHeight = fullHeight * 0.5;
-      final baseHeight = _expandedFull ? fullHeight : halfHeight;
+      final defaultHeight = fullHeight * _defaultHeightFraction;
+      final baseHeight = _expandedFull ? fullHeight : defaultHeight;
       setState(() {
-        _scrollDistanceBeforeExpansion = 0;
+        _stopHeightAnimationForDrag(fullHeight);
+        _isDragging = true;
         _dragOffset = (_dragOffset - delta).clamp(0.0, baseHeight);
       });
-      return false;
     }
-
-    if (_expandedFull) return false;
-
-    final size = MediaQuery.sizeOf(context);
-    final fullHeight = _availableHeight;
-    final contentWidth = size.width - 28;
-    final rowHeight = _tab == KlipyDrawerTab.gifs
-        ? (contentWidth - 8) / 2 / 1.35
-        : (contentWidth - 20) / 3;
-    final expansionStart = rowHeight * 3;
-    final expansionEnd = rowHeight * 4;
-    final halfHeight = fullHeight * 0.5;
-    final expansionRange = fullHeight - halfHeight;
-    final scrollDistance =
-        (_scrollDistanceBeforeExpansion + delta)
-            .clamp(0.0, expansionEnd)
-            .toDouble();
-    final progress =
-        ((scrollDistance - expansionStart) / (expansionEnd - expansionStart))
-            .clamp(0.0, 1.0)
-            .toDouble();
-
-    setState(() {
-      _scrollDistanceBeforeExpansion = scrollDistance;
-      _dragOffset = -expansionRange * progress;
-      if (progress >= 1) {
-        _setExpandedFull(true);
-        _dragOffset = 0;
-        _scrollDistanceBeforeExpansion = 0;
-      }
-    });
     return false;
   }
 
   void _handleDrawerDragUpdate(DragUpdateDetails details) {
     final fullHeight = _availableHeight;
-    final halfHeight = fullHeight * 0.5;
-    final baseHeight = _expandedFull ? fullHeight : halfHeight;
+    final defaultHeight = fullHeight * _defaultHeightFraction;
+    final baseHeight = _expandedFull ? fullHeight : defaultHeight;
     setState(() {
-      _scrollDistanceBeforeExpansion = 0;
+      _stopHeightAnimationForDrag(fullHeight);
+      _isDragging = true;
       final next = _dragOffset + details.delta.dy;
-      final minDrag = _expandedFull ? 0.0 : -(fullHeight - halfHeight);
+      final minDrag = _expandedFull ? 0.0 : -(fullHeight - defaultHeight);
       _dragOffset = next.clamp(minDrag, baseHeight);
     });
   }
@@ -217,36 +296,27 @@ class KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
     _snapDrawerAfterDrag(velocity: details.primaryVelocity ?? 0);
   }
 
+  void _handleDrawerDragCancel() {
+    if (!_isDragging && _dragOffset == 0) return;
+    _animateHeightTo(expanded: _expandedFull, fullHeight: _availableHeight);
+  }
+
   void _snapDrawerAfterDrag({required double velocity}) {
     final fullHeight = _availableHeight;
-    final halfHeight = fullHeight * 0.5;
+    final defaultHeight = fullHeight * _defaultHeightFraction;
     if (_expandedFull) {
       if (_dragOffset > 90 || velocity > 320) {
-        setState(() {
-          _setExpandedFull(false);
-          _dragOffset = 0;
-          _scrollDistanceBeforeExpansion = 0;
-        });
+        _animateHeightTo(expanded: false, fullHeight: fullHeight);
       } else {
-        setState(() {
-          _dragOffset = 0;
-          _scrollDistanceBeforeExpansion = 0;
-        });
+        _animateHeightTo(expanded: true, fullHeight: fullHeight);
       }
-    } else if (_dragOffset < -(fullHeight - halfHeight) * 0.25 ||
+    } else if (_dragOffset < -(fullHeight - defaultHeight) * 0.25 ||
         velocity < -320) {
-      setState(() {
-        _setExpandedFull(true);
-        _dragOffset = 0;
-        _scrollDistanceBeforeExpansion = 0;
-      });
+      _animateHeightTo(expanded: true, fullHeight: fullHeight);
     } else if (_dragOffset > 90 || velocity > 320) {
-      widget.onClose();
+      _animateClose(fullHeight);
     } else {
-      setState(() {
-        _dragOffset = 0;
-        _scrollDistanceBeforeExpansion = 0;
-      });
+      _animateHeightTo(expanded: false, fullHeight: fullHeight);
     }
   }
 
@@ -266,6 +336,7 @@ class KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
     _searchFocus.dispose();
     _debounce?.cancel();
     _searchController.dispose();
+    _heightController.dispose();
     super.dispose();
   }
 
@@ -314,14 +385,16 @@ class KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
       _error = null;
     });
     try {
+      final bounds = _tileAdBounds();
+      final metrics = _collectDeviceMetrics();
       if (_tab == KlipyDrawerTab.gifs) {
-        final bounds = _tileAdBounds();
         final results = await _service.fetchTrending(
           userId: widget.userId,
           adMinWidth: bounds.minW,
           adMaxWidth: bounds.maxW,
           adMinHeight: bounds.minH,
           adMaxHeight: bounds.maxH,
+          deviceMetrics: metrics,
         );
         if (!mounted) return;
         setState(() {
@@ -329,13 +402,13 @@ class KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
           _loadingKlipy = false;
         });
       } else {
-        final bounds = _tileAdBounds();
         final results = await _service.fetchTrendingStickers(
           userId: widget.userId,
           adMinWidth: bounds.minW,
           adMaxWidth: bounds.maxW,
           adMinHeight: bounds.minH,
           adMaxHeight: bounds.maxH,
+          deviceMetrics: metrics,
         );
         if (!mounted) return;
         setState(() {
@@ -372,8 +445,9 @@ class KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
       _error = null;
     });
     try {
+      final bounds = _tileAdBounds();
+      final metrics = _collectDeviceMetrics();
       if (_tab == KlipyDrawerTab.gifs) {
-        final bounds = _tileAdBounds();
         final results = await _service.search(
           userId: widget.userId,
           query: query,
@@ -381,6 +455,7 @@ class KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
           adMaxWidth: bounds.maxW,
           adMinHeight: bounds.minH,
           adMaxHeight: bounds.maxH,
+          deviceMetrics: metrics,
         );
         if (!mounted) return;
         setState(() {
@@ -388,7 +463,6 @@ class KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
           _loadingKlipy = false;
         });
       } else {
-        final bounds = _tileAdBounds();
         final results = await _service.searchStickers(
           userId: widget.userId,
           query: query,
@@ -396,6 +470,7 @@ class KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
           adMaxWidth: bounds.maxW,
           adMinHeight: bounds.minH,
           adMaxHeight: bounds.maxH,
+          deviceMetrics: metrics,
         );
         if (!mounted) return;
         setState(() {
@@ -452,13 +527,6 @@ class KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
 
   void _emitPicked(KlipyPickerResult result) {
     _searchFocus.unfocus();
-    if (_expandedFull && mounted) {
-      setState(() {
-        _setExpandedFull(false);
-        _dragOffset = 0;
-        _scrollDistanceBeforeExpansion = 0;
-      });
-    }
     widget.onPicked(result);
   }
 
@@ -471,11 +539,7 @@ class KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
   void collapseForBack() {
     if (!_expandedFull) return;
     _searchFocus.unfocus();
-    setState(() {
-      _setExpandedFull(false);
-      _dragOffset = 0;
-      _scrollDistanceBeforeExpansion = 0;
-    });
+    _animateHeightTo(expanded: false, fullHeight: _availableHeight);
   }
 
   @override
@@ -484,129 +548,134 @@ class KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final drawerBg = isDark ? const Color(0xFF1B1C20) : cs.surfaceContainerLow;
     final fullHeight = _availableHeight;
-    final halfHeight = fullHeight * 0.50;
-    final baseHeight = _expandedFull ? fullHeight : halfHeight;
-    final effectiveHeight = (baseHeight - _dragOffset).clamp(0.0, fullHeight);
+    final effectiveHeight = _currentHeight(fullHeight);
     final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
 
-    return AnimatedContainer(
-      duration:
-          _dragOffset == 0 ? const Duration(milliseconds: 300) : Duration.zero,
-      curve: Curves.easeOutCubic,
-      height: effectiveHeight,
-      padding: EdgeInsets.only(bottom: _expandedFull ? keyboardInset : 0),
-      decoration: BoxDecoration(
-        color: drawerBg,
-        borderRadius: _expandedFull && _dragOffset == 0
-            ? BorderRadius.zero
-            : const BorderRadius.vertical(top: Radius.circular(18)),
-      ),
-      child: SafeArea(
-        top: false,
-        bottom: true,
-        child: Column(
-          children: [
-            GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onVerticalDragUpdate: _handleDrawerDragUpdate,
-              onVerticalDragEnd: _handleDrawerDragEnd,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () {
-                      if (_expandedFull) {
-                        setState(() {
-                          _setExpandedFull(false);
-                          _dragOffset = 0;
-                          _scrollDistanceBeforeExpansion = 0;
-                        });
-                      } else {
-                        widget.onClose();
-                      }
-                    },
-                    child: SizedBox(
-                      width: double.infinity,
-                      height: 20,
-                      child: Center(
-                        child: Container(
-                          width: 36,
-                          height: 4,
-                          decoration: BoxDecoration(
-                            color: cs.onSurfaceVariant.withValues(alpha: 0.35),
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  if (!_inMusicView)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-                      child: CompactSearchBar(
-                        controller: _searchController,
-                        focusNode: _searchFocus,
-                        hintText: 'Search KLIPY',
-                        onChanged: _onQueryChanged,
-                        onClear: () {
-                          setState(() {});
-                          _loadTrending();
-                        },
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            Expanded(
-              child: NotificationListener<ScrollNotification>(
-                onNotification: _handleScrollNotification,
-                child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 220),
-                switchInCurve: Curves.easeOutCubic,
-                switchOutCurve: Curves.easeInCubic,
-                child: _inMusicView
-                    ? MusicBrowserView(
-                        key: const ValueKey('music_browser'),
-                        onSearchFocus: () {
-                          if (!_expandedFull && mounted) {
-                            setState(() {
-                              _setExpandedFull(true);
-                              _dragOffset = 0;
-                              _scrollDistanceBeforeExpansion = 0;
-                            });
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final maxAvailable = constraints.maxHeight.isFinite
+            ? math.min(fullHeight, constraints.maxHeight)
+            : fullHeight;
+        final clampedHeight = effectiveHeight.clamp(0.0, maxAvailable);
+        final currentTopRadius =
+            (clampedHeight >= maxAvailable - 1) ? 0.0 : 18.0;
+        return Container(
+          height: clampedHeight,
+          padding: EdgeInsets.only(bottom: _expandedFull ? keyboardInset : 0),
+          decoration: BoxDecoration(
+            color: drawerBg,
+            borderRadius:
+                BorderRadius.vertical(top: Radius.circular(currentTopRadius)),
+          ),
+          child: SafeArea(
+            top: false,
+            bottom: true,
+            child: Column(
+              children: [
+                GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onVerticalDragUpdate: _handleDrawerDragUpdate,
+                  onVerticalDragEnd: _handleDrawerDragEnd,
+                  onVerticalDragCancel: _handleDrawerDragCancel,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () {
+                          if (_expandedFull) {
+                            _animateHeightTo(
+                              expanded: false,
+                              fullHeight: _availableHeight,
+                            );
+                          } else {
+                            _animateClose(_availableHeight);
                           }
                         },
-                        onBack: () {
-                          MusicPlaybackController.instance.stop();
-                          setState(() => _inMusicView = false);
-                        },
-                        onSend: (track) => _emitPicked(
-                          KlipyPickerMusicResult(track: track),
+                        child: SizedBox(
+                          width: double.infinity,
+                          height: 20,
+                          child: Center(
+                            child: Container(
+                              width: 36,
+                              height: 4,
+                              decoration: BoxDecoration(
+                                color:
+                                    cs.onSurfaceVariant.withValues(alpha: 0.35),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                            ),
+                          ),
                         ),
-                      )
-                    : Column(
-                        key: const ValueKey('klipy_browser'),
-                        children: [
-                          Expanded(
-                            child: _tab == KlipyDrawerTab.gifs
-                                ? _buildGifGrid(cs)
-                                : _buildStickersContent(cs, isDark),
-                          ),
-                          GestureDetector(
-                            behavior: HitTestBehavior.translucent,
-                            onVerticalDragUpdate: _handleDrawerDragUpdate,
-                            onVerticalDragEnd: _handleDrawerDragEnd,
-                            child: _buildBottomModeBar(cs, isDark),
-                          ),
-                        ],
                       ),
-              ),
+                      if (!_inMusicView)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+                          child: CompactSearchBar(
+                            controller: _searchController,
+                            focusNode: _searchFocus,
+                            hintText: 'Search KLIPY',
+                            onChanged: _onQueryChanged,
+                            onClear: () {
+                              setState(() {});
+                              _loadTrending();
+                            },
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child: NotificationListener<ScrollNotification>(
+                    onNotification: _handleScrollNotification,
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 220),
+                      switchInCurve: Curves.easeOutCubic,
+                      switchOutCurve: Curves.easeInCubic,
+                      child: _inMusicView
+                          ? MusicBrowserView(
+                              key: const ValueKey('music_browser'),
+                              onSearchFocus: () {
+                                if (!_expandedFull && mounted) {
+                                  _animateHeightTo(
+                                    expanded: true,
+                                    fullHeight: _availableHeight,
+                                  );
+                                }
+                              },
+                              onBack: () {
+                                MusicPlaybackController.instance.stop();
+                                setState(() => _inMusicView = false);
+                              },
+                              onSend: (track) => _emitPicked(
+                                KlipyPickerMusicResult(track: track),
+                              ),
+                            )
+                          : Column(
+                              key: const ValueKey('klipy_browser'),
+                              children: [
+                                Expanded(
+                                  child: _tab == KlipyDrawerTab.gifs
+                                      ? _buildGifGrid(cs)
+                                      : _buildStickersContent(cs, isDark),
+                                ),
+                                GestureDetector(
+                                  behavior: HitTestBehavior.translucent,
+                                  onVerticalDragUpdate: _handleDrawerDragUpdate,
+                                  onVerticalDragEnd: _handleDrawerDragEnd,
+                                  onVerticalDragCancel: _handleDrawerDragCancel,
+                                  child: _buildBottomModeBar(cs, isDark),
+                                ),
+                              ],
+                            ),
+                    ),
+                  ),
+                ),
+              ],
             ),
-            ),
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 
@@ -759,75 +828,47 @@ class KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
   }
 
   List<Widget> _buildKlipyStickerSlivers() {
-    final slivers = <Widget>[];
-    final stickerBatch = <KlipyGif>[];
-
-    void flushStickerBatch() {
-      if (stickerBatch.isEmpty) return;
-      final batch = List<KlipyGif>.from(stickerBatch);
-      stickerBatch.clear();
-      slivers.add(
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-          sliver: SliverGrid(
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 3,
-              mainAxisSpacing: 10,
-              crossAxisSpacing: 10,
-              childAspectRatio: 1.0,
-            ),
-            delegate: SliverChildBuilderDelegate(
-              (context, index) {
-                final sticker = batch[index];
-                return _StickerGridTile(
-                  onTap: () => _pickKlipySticker(sticker),
-                  child: Image.network(
-                    sticker.previewUrl,
-                    fit: BoxFit.contain,
-                    loadingBuilder: (ctx, child, prog) => prog == null
-                        ? child
-                        : SkeletonBox(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                    errorBuilder: (_, __, ___) =>
-                        const Icon(Icons.broken_image),
-                  ),
-                );
-              },
-              childCount: batch.length,
-            ),
+    return [
+      SliverPadding(
+        padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+        sliver: SliverGrid(
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 3,
+            mainAxisSpacing: 10,
+            crossAxisSpacing: 10,
+            childAspectRatio: 1.0,
           ),
-        ),
-      );
-    }
-
-    for (final item in _stickerItems) {
-      if (item is KlipyAd) {
-        flushStickerBatch();
-        slivers.add(_buildKlipyAdSliver(item));
-      } else if (item is KlipyGif) {
-        stickerBatch.add(item);
-      }
-    }
-    flushStickerBatch();
-    return slivers;
-  }
-
-  SliverToBoxAdapter _buildKlipyAdSliver(KlipyAd ad) {
-    final adHeight = (ad.height ?? 120).clamp(60.0, 250.0);
-    return SliverToBoxAdapter(
-      child: Padding(
-        padding: const EdgeInsets.only(bottom: 8),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(12),
-          child: SizedBox(
-            height: adHeight,
-            width: double.infinity,
-            child: KlipyAdView(ad: ad),
+          delegate: SliverChildBuilderDelegate(
+            (context, index) {
+              final item = _stickerItems[index];
+              return switch (item) {
+                KlipyAd() => KlipyAdView(
+                    key: ValueKey(item.cacheKey),
+                    ad: item,
+                    borderRadius: 12,
+                    fit: BoxFit.contain,
+                  ),
+                KlipyGif() => _StickerGridTile(
+                    onTap: () => _pickKlipySticker(item),
+                    child: Image.network(
+                      item.previewUrl,
+                      fit: BoxFit.contain,
+                      loadingBuilder: (ctx, child, prog) => prog == null
+                          ? child
+                          : SkeletonBox(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                      errorBuilder: (_, __, ___) =>
+                          const Icon(Icons.broken_image),
+                    ),
+                  ),
+              };
+            },
+            childCount: _stickerItems.length,
           ),
         ),
       ),
-    );
+    ];
   }
 
   SliverPadding _skeletonStickerGrid(int count) {
@@ -897,38 +938,40 @@ class KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
     if (_gifItems.isEmpty) {
       return const Center(child: Text('No GIFs found'));
     }
-    final slivers = <Widget>[];
-    final gifBatch = <KlipyGif>[];
-
-    void flushGifBatch() {
-      if (gifBatch.isEmpty) return;
-      final batch = List<KlipyGif>.from(gifBatch);
-      gifBatch.clear();
-      slivers.add(
-        SliverPadding(
-          padding: const EdgeInsets.only(bottom: 8),
-          sliver: SliverGrid(
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 2,
-              mainAxisSpacing: 8,
-              crossAxisSpacing: 8,
-              childAspectRatio: 1.35,
-            ),
-            delegate: SliverChildBuilderDelegate(
-              (context, idx) {
-                final gif = batch[idx];
-                return InkWell(
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+      child: NotificationListener<ScrollNotification>(
+        onNotification: _handleScrollNotification,
+        child: GridView.builder(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.manual,
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 2,
+            mainAxisSpacing: 8,
+            crossAxisSpacing: 8,
+            childAspectRatio: 1.35,
+          ),
+          itemCount: _gifItems.length,
+          itemBuilder: (context, idx) {
+            final item = _gifItems[idx];
+            return switch (item) {
+              KlipyAd() => KlipyAdView(
+                  key: ValueKey(item.cacheKey),
+                  ad: item,
+                  borderRadius: 12,
+                  fit: BoxFit.cover,
+                ),
+              KlipyGif() => InkWell(
                   borderRadius: BorderRadius.circular(12),
                   onTap: () => _emitPicked(
                     KlipyPickerGifResult(
-                      gif: gif,
+                      gif: item,
                       query: _searchController.text.trim(),
                     ),
                   ),
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(12),
                     child: Image.network(
-                      gif.previewUrl,
+                      item.previewUrl,
                       fit: BoxFit.cover,
                       loadingBuilder: (ctx, child, prog) => prog == null
                           ? child
@@ -939,32 +982,9 @@ class KlipyMediaDrawerState extends State<KlipyMediaDrawer> {
                       ),
                     ),
                   ),
-                );
-              },
-              childCount: batch.length,
-            ),
-          ),
-        ),
-      );
-    }
-
-    for (final item in _gifItems) {
-      if (item is KlipyAd) {
-        flushGifBatch();
-        slivers.add(_buildKlipyAdSliver(item));
-      } else if (item is KlipyGif) {
-        gifBatch.add(item);
-      }
-    }
-    flushGifBatch();
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-      child: NotificationListener<ScrollNotification>(
-        onNotification: _handleScrollNotification,
-        child: CustomScrollView(
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.manual,
-          slivers: slivers,
+                ),
+            };
+          },
         ),
       ),
     );

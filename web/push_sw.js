@@ -1,0 +1,59 @@
+self.addEventListener('push', function (event) {
+  let payload = {};
+  try {
+    payload = event.data ? event.data.json() : {};
+  } catch (_) {
+    payload = { title: 'Flexiyo', body: event.data ? event.data.text() : 'You have a new message' };
+  }
+
+  const title = typeof payload.title === 'string' && payload.title.length > 0 ? payload.title : 'Flexiyo';
+  const body = typeof payload.body === 'string' && payload.body.length > 0 ? payload.body : 'You have a new message';
+  const data = payload.data && typeof payload.data === 'object' ? payload.data : {};
+  const tag = typeof payload.tag === 'string' && payload.tag.length > 0 ? payload.tag : undefined;
+
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (clients) {
+      const chatId = typeof data.chatId === 'string' ? data.chatId : '';
+      const hasVisibleSameChat = clients.some(function (client) {
+        if (client.visibilityState !== 'visible') return false;
+        if (!chatId) return true;
+        return client.url.indexOf('/chat/' + chatId) !== -1;
+      });
+      if (hasVisibleSameChat) return;
+
+      return self.registration.showNotification(title, {
+        body: body,
+        icon: '/icons/Icon-192.png',
+        badge: '/icons/Icon-192.png',
+        tag: tag,
+        data: data,
+      });
+    }),
+  );
+});
+
+self.addEventListener('notificationclick', function (event) {
+  event.notification.close();
+  const data = event.notification.data || {};
+  const targetPath =
+    typeof data.chatId === 'string' && data.chatId.length > 0
+      ? '/chat/' + encodeURIComponent(data.chatId)
+      : data.type === 'follow_request' || data.type === 'message_request'
+        ? '/requests'
+        : '/';
+
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (clients) {
+      for (const client of clients) {
+        if ('focus' in client) {
+          client.focus();
+          client.postMessage({ type: 'open_notification', path: targetPath, data: data });
+          return;
+        }
+      }
+      if (self.clients.openWindow) {
+        return self.clients.openWindow(targetPath);
+      }
+    }),
+  );
+});

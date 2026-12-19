@@ -1,6 +1,7 @@
 import type { Env } from '../types.js';
 import { getSqlDb, type SqlDatabase } from '../database/turso.js';
 import { profileUserId } from './profileIdentity.js';
+import { sendWebPush } from './webPush.js';
 
 export const MAX_PUSH_TOKENS_PER_USER = 10;
 
@@ -264,21 +265,32 @@ export async function sendPushToUser(
   userId: string,
   notification: PushNotification,
 ): Promise<void> {
-  const account = parseServiceAccount(env.FCM_SERVICE_ACCOUNT);
-  if (!account) return;
-
   const db = getSqlDb(env);
   try {
     const { results } = await db.prepare(
-      'SELECT token FROM push_tokens WHERE user_id = ? ORDER BY updated_at DESC LIMIT ?',
+      'SELECT token, platform FROM push_tokens WHERE user_id = ? ORDER BY updated_at DESC LIMIT ?',
     )
       .bind(userId, MAX_PUSH_TOKENS_PER_USER)
-      .all<{ token: string }>();
-    const tokens = (results ?? []).map((row) => row.token);
-    if (tokens.length === 0) {
-      console.log(`FCM push skipped user=${userId}: no registered tokens`);
+      .all<{ token: string; platform: string }>();
+    const rows = results ?? [];
+    if (rows.length === 0) {
+      console.log(`Push skipped user=${userId}: no registered tokens`);
       return;
     }
+
+    const webRows = rows.filter((r) => r.platform === 'web');
+    const mobileRows = rows.filter((r) => r.platform !== 'web');
+
+    if (webRows.length > 0) {
+      await Promise.allSettled(
+        webRows.map((row) => sendWebPush(env, db, row.token, notification)),
+      );
+    }
+
+    if (mobileRows.length === 0) return;
+    const account = parseServiceAccount(env.FCM_SERVICE_ACCOUNT);
+    if (!account) return;
+    const tokens = mobileRows.map((row) => row.token);
 
     let accessToken: string;
     try {

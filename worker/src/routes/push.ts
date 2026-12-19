@@ -5,13 +5,15 @@ import { authMiddleware } from '../middleware/auth.js';
 import { generateId } from '../utils/crypto.js';
 import { readJsonBody } from '../utils/http.js';
 import { MAX_PUSH_TOKENS_PER_USER } from '../services/push.js';
+import { parseWebPushSubscription } from '../services/webPush.js';
+import { resolveRequestDevice } from '../middleware/device.js';
 import { getSqlDb } from '../database/turso.js';
 
 export const pushRouter = Router({ base: '/api/push' });
 
 const registerPushTokenSchema = z.object({
   token: z.string().min(1).max(4096),
-  platform: z.enum(['android', 'ios']).optional(),
+  platform: z.enum(['android', 'ios', 'web']).optional(),
 });
 
 function json(payload: unknown, status = 200): Response {
@@ -20,6 +22,13 @@ function json(payload: unknown, status = 200): Response {
     headers: { 'Content-Type': 'application/json' },
   });
 }
+
+pushRouter.get('/vapid-public-key', (_req: IRequest, env: Env): Response => {
+  if (!env.VAPID_PUBLIC_KEY) {
+    return json({ error: 'Web push is not configured' }, 503);
+  }
+  return json({ publicKey: env.VAPID_PUBLIC_KEY });
+});
 
 pushRouter.post(
   '/register',
@@ -40,16 +49,22 @@ pushRouter.post(
 
     const { token } = parsed.data;
     const platform = parsed.data.platform ?? 'android';
+    if (platform === 'web' && !parseWebPushSubscription(token)) {
+      return json({ error: 'Invalid web push subscription payload' }, 400);
+    }
+    const device = await resolveRequestDevice(request, env, userId);
+    const sessionId = device?.id ?? null;
     const now = Math.floor(Date.now() / 1000);
 
     const registered = await db.prepare(
-      `INSERT INTO push_tokens (id, user_id, token, platform, created_at, updated_at)
-       SELECT ?, ?, ?, ?, ?, ?
+      `INSERT INTO push_tokens (id, user_id, token, platform, session_id, created_at, updated_at)
+       SELECT ?, ?, ?, ?, ?, ?, ?
        WHERE (SELECT COUNT(*) FROM push_tokens WHERE user_id = ?) < ?
           OR EXISTS (SELECT 1 FROM push_tokens WHERE token = ? AND user_id = ?)
        ON CONFLICT(token) DO UPDATE SET
          user_id = excluded.user_id,
          platform = excluded.platform,
+         session_id = COALESCE(excluded.session_id, push_tokens.session_id),
          updated_at = excluded.updated_at`,
     )
       .bind(
@@ -57,6 +72,7 @@ pushRouter.post(
         userId,
         token,
         platform,
+        sessionId,
         now,
         now,
         userId,

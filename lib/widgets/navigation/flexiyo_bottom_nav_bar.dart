@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'dart:ui';
 
 import 'package:flexiyo/screens/flicks/flicks_overlay_screen.dart';
@@ -14,6 +15,9 @@ class FlexiyoBottomNavBar extends StatelessWidget {
     this.avatarUrl,
     this.username = 'User',
     this.unreadChatsCount = 0,
+    this.flicksUnviewedCount = 0,
+    this.flicksPreviewBytes,
+    this.flicksHasUnseenReactions = false,
   });
 
   final int currentIndex;
@@ -22,6 +26,9 @@ class FlexiyoBottomNavBar extends StatelessWidget {
   final String? avatarUrl;
   final String username;
   final int unreadChatsCount;
+  final int flicksUnviewedCount;
+  final Uint8List? flicksPreviewBytes;
+  final bool flicksHasUnseenReactions;
 
   @override
   Widget build(BuildContext context) {
@@ -32,6 +39,8 @@ class FlexiyoBottomNavBar extends StatelessWidget {
 
     const double barHeight = 66.0;
     const double iconSize = 28.0;
+    const double pillGap = 12.0;
+    const double cornerRadius = barHeight / 2;
 
     final glassColor = isDark
         ? const Color(0xFF1C1C1E).withValues(alpha: 0.56)
@@ -60,30 +69,18 @@ class FlexiyoBottomNavBar extends StatelessWidget {
       child: Center(
         heightFactor: 1,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 320),
-          child: Container(
-            height: barHeight,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(34),
-              border: Border.all(color: outerStrokeColor, width: 0.5),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: isDark ? 0.42 : 0.12),
-                  blurRadius: 24,
-                  offset: const Offset(0, 8),
-                ),
-              ],
-            ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(34),
-              child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: glassColor,
-                    borderRadius: BorderRadius.circular(34),
-                    border: Border.all(color: borderColor, width: 1),
-                  ),
+          constraints: const BoxConstraints(maxWidth: 344),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(
+                child: _GlassPillSurface(
+                  height: barHeight,
+                  borderRadius: cornerRadius,
+                  glassColor: glassColor,
+                  borderColor: borderColor,
+                  outerStrokeColor: outerStrokeColor,
+                  isDark: isDark,
                   child: Padding(
                     padding:
                         const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
@@ -142,21 +139,6 @@ class FlexiyoBottomNavBar extends StatelessWidget {
                         ),
                         Expanded(
                           child: _IosGlassNavItem(
-                            tooltip: 'Flicks',
-                            selected: false,
-                            activePillColor: activePillColor,
-                            onTap: onOpenFlicks ??
-                                () => FlicksOverlayScreen.show(context),
-                            child: HugeIcon(
-                              icon: HugeIcons.strokeRoundedCamera01,
-                              size: iconSize,
-                              strokeWidth: 1.7,
-                              color: inactiveColor,
-                            ),
-                          ),
-                        ),
-                        Expanded(
-                          child: _IosGlassNavItem(
                             tooltip: 'Profile',
                             selected: currentIndex == 2,
                             activePillColor: activePillColor,
@@ -173,7 +155,165 @@ class FlexiyoBottomNavBar extends StatelessWidget {
                   ),
                 ),
               ),
+              const SizedBox(width: pillGap),
+              _GlassPillSurface(
+                width: barHeight,
+                height: barHeight,
+                borderRadius: cornerRadius,
+                glassColor: glassColor,
+                borderColor: borderColor,
+                outerStrokeColor: outerStrokeColor,
+                isDark: isDark,
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: Tooltip(
+                    message: 'Flicks',
+                    child: InkWell(
+                      customBorder: const CircleBorder(),
+                      onTap: onOpenFlicks ??
+                          () => FlicksOverlayScreen.show(context),
+                      child: Center(
+                        child: Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            if (flicksUnviewedCount > 0 &&
+                                flicksPreviewBytes != null)
+                              ClipOval(
+                                child: SizedBox(
+                                  width: 34,
+                                  height: 34,
+                                  child: ImageFiltered(
+                                    imageFilter: ImageFilter.blur(
+                                      sigmaX: 5,
+                                      sigmaY: 5,
+                                    ),
+                                    child: Image.memory(
+                                      flicksPreviewBytes!,
+                                      fit: BoxFit.cover,
+                                      gaplessPlayback: true,
+                                    ),
+                                  ),
+                                ),
+                              )
+                            else
+                              HugeIcon(
+                                icon: HugeIcons.strokeRoundedCamera01,
+                                size: iconSize,
+                                strokeWidth: 1.7,
+                                color: inactiveColor,
+                              ),
+                            if (flicksUnviewedCount > 0)
+                              Positioned(
+                                top: -5,
+                                right: -7,
+                                child: Container(
+                                  constraints: const BoxConstraints(
+                                    minWidth: 18,
+                                    minHeight: 18,
+                                  ),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 4,
+                                    vertical: 1,
+                                  ),
+                                  decoration: const BoxDecoration(
+                                    color: Color(0xFFFF3040),
+                                    shape: BoxShape.rectangle,
+                                    borderRadius: BorderRadius.all(
+                                      Radius.circular(999),
+                                    ),
+                                  ),
+                                  child: Center(
+                                    child: Text(
+                                      flicksUnviewedCount >= 4
+                                          ? '4+'
+                                          : '$flicksUnviewedCount',
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w700,
+                                        height: 1.1,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              )
+                            else if (flicksHasUnseenReactions)
+                              Positioned(
+                                top: -2,
+                                right: -2,
+                                child: Container(
+                                  width: 9,
+                                  height: 9,
+                                  decoration: const BoxDecoration(
+                                    color: Color(0xFFFF3040),
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _GlassPillSurface extends StatelessWidget {
+  const _GlassPillSurface({
+    this.width,
+    required this.height,
+    required this.borderRadius,
+    required this.glassColor,
+    required this.borderColor,
+    required this.outerStrokeColor,
+    required this.isDark,
+    required this.child,
+  });
+
+  final double? width;
+  final double height;
+  final double borderRadius;
+  final Color glassColor;
+  final Color borderColor;
+  final Color outerStrokeColor;
+  final bool isDark;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(borderRadius);
+    return Container(
+      width: width,
+      height: height,
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        border: Border.all(color: outerStrokeColor, width: 0.5),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: isDark ? 0.42 : 0.12),
+            blurRadius: 24,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: radius,
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: glassColor,
+              borderRadius: radius,
+              border: Border.all(color: borderColor, width: 1),
             ),
+            child: child,
           ),
         ),
       ),

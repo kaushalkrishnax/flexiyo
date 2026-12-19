@@ -153,10 +153,13 @@ class ApiService {
     return key is String && key.isNotEmpty ? key : null;
   }
 
-  Future<Map<String, dynamic>> getLatestStableRelease() async {
-    final data = await _get('/api/update/stable-latest') as Map<String, dynamic>;
-    return data;
-  }
+  // Reuses the in-app update check so the web download dialog offers the newest
+  // published release (betas included) instead of GitHub's stable-only latest.
+  Future<Map<String, dynamic>> getLatestRelease() => checkForUpdate(
+        version: '0.0.0',
+        arch: 'arm64-v8a',
+        platform: 'android',
+      );
 
   Future<Map<String, dynamic>> registerChatKeyDevice({
     required String installationId,

@@ -38,6 +38,7 @@ const chatKeyMessageSchema = z.object({
   keyEpoch: z.number().int().positive(),
   recipientId: z.string().uuid('recipientId must be a valid UUID'),
   mediaId: z.string().uuid('mediaId must be a valid UUID').nullable().optional(),
+  mediaIds: z.array(z.string().uuid('mediaId must be a valid UUID')).max(10).nullable().optional(),
   replyToId: z.string().uuid().nullable().optional(),
   effectId: z.enum(EFFECT_IDS).nullable().optional(),
   messageType: z.enum(['signal', 'gif', 'sticker', 'music']).optional(),
@@ -342,15 +343,22 @@ messagesRouter.post(
       });
     }
 
+    const attachedMediaIds = [
+      ...new Set([
+        ...(v2.mediaId ? [v2.mediaId] : []),
+        ...(v2.mediaIds ?? []),
+      ]),
+    ].slice(0, 10);
     const [existingResult, mediaResult, coverageResult] = await db.batch([
       db.prepare(
         'SELECT id, sender_profile_id, chat_id FROM messages WHERE id = ?',
       ).bind(v2.id),
-      v2.mediaId
+      attachedMediaIds.length > 0
         ? db.prepare(
             `SELECT id FROM media
-             WHERE id = ? AND chat_id = ? AND sender_profile_id = ? AND attached = 0`,
-          ).bind(v2.mediaId, chatId, profileId)
+             WHERE id IN (${attachedMediaIds.map(() => '?').join(', ')})
+               AND chat_id = ? AND sender_profile_id = ? AND attached = 0`,
+          ).bind(...attachedMediaIds, chatId, profileId)
         : db.prepare('SELECT NULL AS id WHERE 0'),
       db.prepare(
         `SELECT
@@ -396,7 +404,7 @@ messagesRouter.post(
       });
     }
 
-    if (v2.mediaId && !mediaResult.results?.length) {
+    if (attachedMediaIds.length > 0 && (mediaResult.results?.length ?? 0) !== attachedMediaIds.length) {
       return new Response(JSON.stringify({ error: 'Invalid mediaId' }), {
         status: 400,
         headers: { 'Content-Type': 'application/json' },
@@ -444,9 +452,9 @@ messagesRouter.post(
         db.prepare(
           `INSERT INTO messages
              (id, chat_id, sender_profile_id, sender_device_id, type,
-              reply_to_id, effect_id, media_id, created_at, expires_at,
+              reply_to_id, effect_id, created_at, expires_at,
               ciphertext, nonce, auth_tag, key_epoch)
-           VALUES (?, ?, ?, ?, 'signal', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           VALUES (?, ?, ?, ?, 'signal', ?, ?, ?, ?, ?, ?, ?, ?)`,
         ).bind(
           v2.id,
           chatId,
@@ -454,7 +462,6 @@ messagesRouter.post(
           device.id,
           v2.replyToId ?? null,
           v2.effectId ?? null,
-          v2.mediaId ?? null,
           now,
           expiresAt,
           v2.ciphertext,
@@ -475,13 +482,11 @@ messagesRouter.post(
           `INSERT OR IGNORE INTO chat_user_state (chat_id, profile_id, unread_count)
            VALUES (?, ?, 0)`,
         ).bind(chatId, profileId),
-        ...(v2.mediaId
-          ? [
-              db.prepare(
-                'UPDATE media SET attached = 1 WHERE id = ? AND chat_id = ? AND sender_profile_id = ?',
-              ).bind(v2.mediaId, chatId, profileId),
-            ]
-          : []),
+        ...attachedMediaIds.map((mid) =>
+          db.prepare(
+            'UPDATE media SET attached = 1 WHERE id = ? AND chat_id = ? AND sender_profile_id = ?',
+          ).bind(mid, chatId, profileId),
+        ),
       ]);
     } catch {
       const duplicate = await db.prepare(

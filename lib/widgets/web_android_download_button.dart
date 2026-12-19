@@ -54,7 +54,7 @@ class _WebAndroidDownloadButtonState
     final api = ref.read(apiServiceProvider);
     await showDialog<void>(
       context: context,
-      builder: (ctx) => _StableDownloadDialog(api: api),
+      builder: (ctx) => _LatestDownloadDialog(api: api),
     );
   }
 
@@ -69,7 +69,7 @@ class _WebAndroidDownloadButtonState
         clipBehavior: Clip.none,
         children: [
           HugeIcon(
-            icon: HugeIcons.strokeRoundedDownload04,
+            icon: HugeIcons.strokeRoundedDownload05,
             size: 24,
             color: isDark ? Colors.white : Colors.black,
           ),
@@ -92,16 +92,16 @@ class _WebAndroidDownloadButtonState
   }
 }
 
-class _StableDownloadDialog extends StatefulWidget {
-  const _StableDownloadDialog({required this.api});
+class _LatestDownloadDialog extends StatefulWidget {
+  const _LatestDownloadDialog({required this.api});
 
   final ApiService api;
 
   @override
-  State<_StableDownloadDialog> createState() => _StableDownloadDialogState();
+  State<_LatestDownloadDialog> createState() => _LatestDownloadDialogState();
 }
 
-class _StableDownloadDialogState extends State<_StableDownloadDialog> {
+class _LatestDownloadDialogState extends State<_LatestDownloadDialog> {
   bool _loading = true;
   String? _version;
   String? _sizeLabel;
@@ -116,7 +116,7 @@ class _StableDownloadDialogState extends State<_StableDownloadDialog> {
 
   Future<void> _fetchLatest() async {
     try {
-      final data = await widget.api.getLatestStableRelease();
+      final data = await widget.api.getLatestRelease();
       final url = (data['apkUrl'] ?? data['releaseUrl']) as String?;
       final apk = data['apk'] is Map<String, dynamic>
           ? data['apk'] as Map<String, dynamic>
@@ -131,7 +131,7 @@ class _StableDownloadDialogState extends State<_StableDownloadDialog> {
     } catch (_) {
       if (!mounted) return;
       setState(() {
-        _error = 'Could not fetch the latest stable release right now.';
+        _error = 'Could not fetch the latest release right now.';
         _loading = false;
       });
     }
@@ -168,7 +168,7 @@ class _StableDownloadDialogState extends State<_StableDownloadDialog> {
                   child: CircularProgressIndicator(strokeWidth: 2),
                 ),
                 SizedBox(width: 10),
-                Text('Checking latest stable release...'),
+                Text('Checking latest release...'),
               ],
             )
           else if (_error != null)
@@ -176,8 +176,8 @@ class _StableDownloadDialogState extends State<_StableDownloadDialog> {
           else if (_version != null)
             Text(
               _sizeLabel != null
-                  ? 'Latest stable: v$_version ($_sizeLabel)'
-                  : 'Latest stable: v$_version',
+                  ? 'Latest release: v$_version ($_sizeLabel)'
+                  : 'Latest release: v$_version',
               style: TextStyle(
                 color: cs.onSurfaceVariant,
                 fontSize: 13,

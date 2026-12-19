@@ -80,6 +80,8 @@ class Message {
     return MediaRef.parse(decryptedText!);
   }
 
+  MediaGroupRef? get mediaGroupRef => MediaGroupRef.parse(decryptedText);
+
   KlipyGif? get gifRef => KlipyGif.tryParsePayload(decryptedText);
   StickerCutoutRef? get stickerRef =>
       StickerCutoutRef.tryParsePayload(decryptedText);
@@ -87,7 +89,8 @@ class Message {
   LinkMessageRef? get linkRef => LinkMessageRef.tryParsePayload(decryptedText);
 
   // True when this message carries a camera/gallery image or voice note.
-  bool get isMedia => mediaRef != null;
+  bool get isMedia => mediaRef != null || isMediaGroup;
+  bool get isMediaGroup => mediaGroupRef != null;
   bool get isVoiceMedia => mediaRef?.kind == MediaKind.voice;
   bool get isGifOrSticker =>
       gifRef != null || stickerRef != null || musicRef != null;
@@ -136,6 +139,8 @@ class Message {
 
   static String? formatPreview(String? text) {
     if (text == null) return null;
+    final mediaGroup = MediaGroupRef.parse(text);
+    if (mediaGroup != null) return mediaGroup.label;
     final media = MediaRef.parse(text);
     if (media != null) return media.label;
     final sticker = StickerCutoutRef.tryParsePayload(text);

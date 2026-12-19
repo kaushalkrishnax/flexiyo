@@ -21,14 +21,7 @@ export async function deleteMessages(
   const db = getSqlDb(env);
   const idSet = JSON.stringify(ids);
 
-  const [deletedMedia, deletionImpacts] = await db.batch([
-    db.prepare(
-      `SELECT media.id AS id, media.r2_key AS r2_key
-       FROM json_each(?) ids
-       CROSS JOIN messages m
-       JOIN media ON media.id = m.media_id
-       WHERE m.id = ids.value AND m.chat_id = ?`,
-    ).bind(idSet, chatId),
+  const [deletionImpacts] = await db.batch([
     db.prepare(
       `SELECT
          m.sender_profile_id AS sender_profile_id,
@@ -50,30 +43,6 @@ export async function deleteMessages(
        )`,
     ).bind(idSet, chatId),
   ]);
-
-  const media = (deletedMedia.results ?? []) as Array<{ id: string; r2_key: string }>;
-  if (media.length > 0) {
-    const outcomes = await Promise.allSettled(media.map((item) => env.MEDIA.delete(item.r2_key)));
-    const removed = media.filter((_, index) => outcomes[index]?.status === 'fulfilled');
-    const retry = media.filter((_, index) => outcomes[index]?.status === 'rejected');
-    if (removed.length > 0) {
-      await runBatched(
-        db,
-        removed.map((item) => db.prepare('DELETE FROM media WHERE id = ?').bind(item.id)),
-      );
-    }
-    if (retry.length > 0) {
-      const retryAt = Math.floor(Date.now() / 1000) + 3_600;
-      await runBatched(
-        db,
-        retry.map((item) =>
-          db.prepare(
-            `UPDATE media SET consumed = 1, expires_at = ? WHERE id = ?`,
-          ).bind(retryAt, item.id),
-        ),
-      );
-    }
-  }
 
   const [chatResult, latestResult] = await db.batch([
     db.prepare('SELECT profile_a_id, profile_b_id FROM chats WHERE id = ?').bind(

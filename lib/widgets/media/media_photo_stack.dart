@@ -6,7 +6,6 @@ import 'dart:ui' as ui;
 import 'package:flexiyo/models/message.dart';
 import 'package:flexiyo/screens/media/photo_stack_grid_screen.dart';
 import 'package:flexiyo/services/media/media_service.dart';
-import 'package:flexiyo/widgets/common/flexiyo_spinner.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
@@ -40,6 +39,30 @@ class MediaPhotoStack extends ConsumerStatefulWidget {
   final List<Message>? chatGalleryMessages;
   final VoidCallback? onShare;
 
+  // Expands a single FYMEDIA_GROUP message into virtual per photo messages for stack and viewer rendering.
+  static List<Message> expandGroupMessage(Message groupMessage) {
+    final group = groupMessage.mediaGroupRef;
+    if (group == null) return [groupMessage];
+    return [
+      for (var i = 0; i < group.items.length; i++)
+        Message(
+          id: '${groupMessage.id}_$i',
+          chatId: groupMessage.chatId,
+          senderId: groupMessage.senderId,
+          senderDeviceId: groupMessage.senderDeviceId,
+          messageType: groupMessage.messageType,
+          version: groupMessage.version,
+          createdAt: groupMessage.createdAt,
+          status: groupMessage.status,
+          decryptedText: group.items[i].toEnvelopeString(),
+          encryptionVersion: groupMessage.encryptionVersion,
+          replyToId: groupMessage.replyToId,
+          readAt: groupMessage.readAt,
+          effectId: groupMessage.effectId,
+        ),
+    ];
+  }
+
   @override
   ConsumerState<MediaPhotoStack> createState() => _MediaPhotoStackState();
 }
@@ -54,7 +77,8 @@ class _MediaPhotoStackState extends ConsumerState<MediaPhotoStack> {
   final Map<String, double> _aspectRatios = {};
 
   List<Message> get _visibleMessages {
-    final count = math.min(widget.messages.length, MediaPhotoStack.maxVisibleCards);
+    final count =
+        math.min(widget.messages.length, MediaPhotoStack.maxVisibleCards);
     return widget.messages.sublist(0, count);
   }
 
@@ -229,37 +253,31 @@ class _MediaPhotoStackState extends ConsumerState<MediaPhotoStack> {
               widget.isMine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
-            Padding(
-              padding: const EdgeInsets.only(bottom: 6, right: 4, left: 4),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    label,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w500,
-                      color: cs.onSurfaceVariant,
+            if (!isSending)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6, right: 4, left: 4),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      label,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        color: cs.onSurfaceVariant,
+                      ),
                     ),
-                  ),
-                  if (isSending) ...[
-                    const SizedBox(width: 6),
-                    FlexiyoSpinner(
-                      size: 11,
-                      strokeWidth: 1.6,
-                      color: cs.onSurfaceVariant,
-                    ),
-                  ] else if (hasFailed) ...[
-                    const SizedBox(width: 6),
-                    const Icon(
-                      Icons.error_outline,
-                      size: 13,
-                      color: Colors.redAccent,
-                    ),
+                    if (hasFailed) ...[
+                      const SizedBox(width: 6),
+                      const Icon(
+                        Icons.error_outline,
+                        size: 13,
+                        color: Colors.redAccent,
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
-            ),
             Row(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.center,

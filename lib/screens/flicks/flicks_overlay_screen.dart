@@ -6,6 +6,7 @@ import 'package:camera/camera.dart';
 import 'package:flexiyo/core/screen_security.dart';
 import 'package:flexiyo/models/flick.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
+import 'package:flexiyo/providers/flicks_badge_provider.dart';
 import 'package:flexiyo/providers/chat_crypto_provider.dart';
 import 'package:flexiyo/screens/flicks/your_flicks_screen.dart';
 import 'package:flexiyo/services/api_service.dart';
@@ -1583,13 +1584,36 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
                                   letterSpacing: -0.2,
                                 ),
                               ),
-                              _TopChromeButton(
-                                icon: HugeIcons.strokeRoundedDashboardSquare01,
-                                tooltip: 'Your Flicks',
-                                iconColor: isScreenFlash
-                                    ? Colors.black
-                                    : colorScheme.onSurface,
-                                onTap: _openYourFlicks,
+                              Stack(
+                                clipBehavior: Clip.none,
+                                children: [
+                                  _TopChromeButton(
+                                    icon:
+                                        HugeIcons.strokeRoundedDashboardSquare01,
+                                    tooltip: 'Your Flicks',
+                                    iconColor: isScreenFlash
+                                        ? Colors.black
+                                        : colorScheme.onSurface,
+                                    onTap: _openYourFlicks,
+                                  ),
+                                  if (ref
+                                      .watch(flicksBadgeProvider)
+                                      .hasUnseenReactions)
+                                    Positioned(
+                                      top: 6,
+                                      right: 6,
+                                      child: IgnorePointer(
+                                        child: Container(
+                                          width: 9,
+                                          height: 9,
+                                          decoration: const BoxDecoration(
+                                            color: Color(0xFFFF3040),
+                                            shape: BoxShape.circle,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                ],
                               ),
                             ],
                           ),

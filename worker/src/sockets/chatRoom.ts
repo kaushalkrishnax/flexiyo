@@ -776,6 +776,15 @@ export class ChatRoom {
     const recipientId = typeof msg.recipientId === 'string' ? msg.recipientId : null;
     const replyToId = typeof msg.replyToId === 'string' ? msg.replyToId : null;
     const mediaId = typeof msg.mediaId === 'string' ? msg.mediaId : null;
+    const rawMediaIds = Array.isArray(msg.mediaIds)
+      ? msg.mediaIds.filter((v): v is string => typeof v === 'string' && v.length > 0)
+      : [];
+    const attachedMediaIds = [
+      ...new Set([
+        ...(mediaId ? [mediaId] : []),
+        ...rawMediaIds,
+      ]),
+    ].slice(0, 10);
     const rawEffectId = typeof msg.effectId === 'string' ? msg.effectId : null;
     if (rawEffectId && !VALID_EFFECT_IDS.has(rawEffectId)) {
       sendAck({ type: 'error', code: 'invalid_effect', message: 'Invalid message effect' });
@@ -866,7 +875,7 @@ export class ChatRoom {
       return;
     }
 
-    const needsEmailCheck = effectId != null || mediaId != null || declaredType === 'gif';
+    const needsEmailCheck = effectId != null || attachedMediaIds.length > 0 || declaredType === 'gif';
     if (needsEmailCheck) {
       let verified = this.verifiedUsers.get(userId);
       if (verified === undefined) {
@@ -883,13 +892,13 @@ export class ChatRoom {
       }
     }
 
-    if (mediaId) {
+    for (const mid of attachedMediaIds) {
       const mediaRow = await this.db
         .prepare(
           `SELECT id FROM media
            WHERE id = ? AND chat_id = ? AND sender_profile_id = ? AND attached = 0`,
         )
-        .bind(mediaId, targetChatId, profileId)
+        .bind(mid, targetChatId, profileId)
         .first<{ id: string }>();
       if (!mediaRow) {
         sendAck({ type: 'error', code: 'invalid_media' });
@@ -945,9 +954,9 @@ export class ChatRoom {
       this.db.prepare(
         `INSERT OR IGNORE INTO messages
            (id, chat_id, sender_profile_id, sender_device_id, type,
-            reply_to_id, effect_id, media_id, created_at, expires_at,
+            reply_to_id, effect_id, created_at, expires_at,
             ciphertext, nonce, auth_tag, key_epoch)
-         VALUES (?, ?, ?, ?, 'signal', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, 'signal', ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).bind(
         msgId,
         targetChatId,
@@ -955,7 +964,6 @@ export class ChatRoom {
         deviceId,
         replyToId,
         effectId,
-        mediaId,
         now,
         expiresAt,
         ciphertext,
@@ -976,13 +984,11 @@ export class ChatRoom {
         `INSERT OR IGNORE INTO chat_user_state (chat_id, profile_id, unread_count)
          VALUES (?, ?, 0)`,
       ).bind(targetChatId, profileId),
-      ...(mediaId
-        ? [
-            this.db.prepare(
-              'UPDATE media SET attached = 1 WHERE id = ? AND chat_id = ? AND sender_profile_id = ?',
-            ).bind(mediaId, targetChatId, profileId),
-          ]
-        : []),
+      ...attachedMediaIds.map((mid) =>
+        this.db.prepare(
+          'UPDATE media SET attached = 1 WHERE id = ? AND chat_id = ? AND sender_profile_id = ?',
+        ).bind(mid, targetChatId, profileId),
+      ),
     ];
 
     this.state.waitUntil(

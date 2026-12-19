@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flexiyo/models/flick.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/providers/chat_crypto_provider.dart';
+import 'package:flexiyo/providers/flicks_badge_provider.dart';
 import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/widgets/chat/avatar.dart';
 import 'package:flexiyo/widgets/confirm_popup.dart';
@@ -41,6 +42,11 @@ class _YourFlicksScreenState extends ConsumerState<YourFlicksScreen> {
   void initState() {
     super.initState();
     unawaited(_loadRemoteFlicks());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        unawaited(ref.read(flicksBadgeProvider.notifier).markReactionsSeen());
+      }
+    });
   }
 
   Future<void> _loadRemoteFlicks() async {

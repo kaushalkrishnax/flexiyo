@@ -92,11 +92,8 @@ class MediaRef {
 
   String toEnvelopeString() => '$mediaPrefix${jsonEncode(toJson())}';
 
-  static MediaRef? parse(String text) {
-    if (!text.startsWith(mediaPrefix)) return null;
+  static MediaRef? fromJson(Map<String, dynamic> json) {
     try {
-      final json = jsonDecode(text.substring(mediaPrefix.length))
-          as Map<String, dynamic>;
       final key = base64Url.decode(json['k'] as String);
       final nonce = base64Url.decode(json['n'] as String);
       final mac = base64Url.decode(json['mac'] as String);
@@ -114,6 +111,55 @@ class MediaRef {
         size: json['s'] as int?,
         mimeType: json['m'] as String,
       );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static MediaRef? parse(String text) {
+    if (!text.startsWith(mediaPrefix)) return null;
+    try {
+      final json = jsonDecode(text.substring(mediaPrefix.length))
+          as Map<String, dynamic>;
+      return fromJson(json);
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
+class MediaGroupRef {
+  const MediaGroupRef({required this.items});
+
+  static const groupPrefix = 'FYMEDIA_GROUP:';
+  static const currentVersion = 1;
+
+  final List<MediaRef> items;
+
+  String get label =>
+      items.length == 1 ? items.first.label : 'Sent ${items.length} photos';
+
+  String toEnvelopeString() => '$groupPrefix${jsonEncode({
+        'v': currentVersion,
+        'items': items.map((item) => item.toJson()).toList(),
+      })}';
+
+  static MediaGroupRef? parse(String? text) {
+    if (text == null || !text.startsWith(groupPrefix)) return null;
+    try {
+      final decoded = jsonDecode(text.substring(groupPrefix.length));
+      if (decoded is! Map<String, dynamic>) return null;
+      final rawItems = decoded['items'];
+      if (rawItems is! List) return null;
+      final parsed = <MediaRef>[];
+      for (final entry in rawItems) {
+        if (entry is Map<String, dynamic>) {
+          final item = MediaRef.fromJson(entry);
+          if (item != null) parsed.add(item);
+        }
+      }
+      if (parsed.isEmpty) return null;
+      return MediaGroupRef(items: parsed);
     } catch (_) {
       return null;
     }
@@ -386,6 +432,19 @@ class MediaService {
         receiveTimeout: const Duration(seconds: 10),
         headers: {'Authorization': 'Bearer $token'},
       )).post<void>('${AppConstants.apiBaseUrl}/api/media/$mediaId/viewed');
+    } catch (_) {}
+  }
+
+  Future<void> deleteRemote(String mediaId) async {
+    if (mediaId.isEmpty || mediaId.startsWith('pending:')) return;
+    final token = await _secureKeys.getJwt();
+    if (token == null || token.isEmpty) return;
+    try {
+      await Dio(BaseOptions(
+        connectTimeout: const Duration(seconds: 10),
+        receiveTimeout: const Duration(seconds: 10),
+        headers: {'Authorization': 'Bearer $token'},
+      )).delete<void>('${AppConstants.apiBaseUrl}/api/media/$mediaId');
     } catch (_) {}
   }
 

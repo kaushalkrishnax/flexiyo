@@ -677,8 +677,15 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       final batch = result.items.length > MediaPhotoStack.maxPhotosPerTurn
           ? result.items.sublist(0, MediaPhotoStack.maxPhotosPerTurn)
           : result.items;
-      for (final bytes in batch) {
-        _sendMediaEnvelope(bytes, MediaKind.image);
+      if (batch.length == 1) {
+        _sendMediaEnvelope(batch.first, MediaKind.image);
+      } else {
+        unawaited(
+          ref
+              .read(chatProvider(widget.chatId).notifier)
+              .sendMediaGroupMessage(items: batch),
+        );
+        _scrollToBottom();
       }
       return;
     }
@@ -1035,7 +1042,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                                           message.senderId == myProfileId;
 
                                       List<Message>? photoStackGroup;
-                                      if (message.isMedia &&
+                                      if (message.isMediaGroup &&
+                                          !message.isUnsent) {
+                                        photoStackGroup =
+                                            MediaPhotoStack.expandGroupMessage(
+                                          message,
+                                        );
+                                      } else if (message.isMedia &&
                                           !message.isVoiceMedia &&
                                           !message.isUnsent) {
                                         bool samePhotoGroup(
@@ -1043,6 +1056,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                                           Message b,
                                         ) =>
                                             a.isMedia &&
+                                            !a.isMediaGroup &&
                                             !a.isVoiceMedia &&
                                             !a.isUnsent &&
                                             a.senderId == b.senderId &&
@@ -1241,6 +1255,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                                                                       m.isMedia &&
                                                                       !m.isVoiceMedia &&
                                                                       !m.isUnsent)
+                                                                  .expand(
+                                                                    MediaPhotoStack
+                                                                        .expandGroupMessage,
+                                                                  )
                                                                   .toList(),
                                                         ),
                                                   isMine: isMine,

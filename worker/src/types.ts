@@ -261,6 +261,7 @@ export interface ChatKeyMessageBody {
   keyEpoch: number;
   recipientId: string;
   mediaId?: string | null;
+  mediaIds?: string[] | null;
   replyToId?: string | null;
 }
 

@@ -1,6 +1,7 @@
 import 'package:flexiyo/core/back_handler.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/providers/chat/chat_provider.dart';
+import 'package:flexiyo/providers/flicks_badge_provider.dart';
 import 'package:flexiyo/screens/chats/responsive_chats_shell.dart';
 import 'package:flexiyo/screens/flicks/flicks_overlay_screen.dart';
 import 'package:flexiyo/screens/profile/profile_screen.dart';
@@ -37,6 +38,11 @@ class _MainShellState extends ConsumerState<MainShell> {
     super.initState();
     _currentIndex = widget.initialTab.clamp(0, 2);
     BackDismissRegistry.instance.addListener(_onBackRegistryChanged);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        ref.read(flicksBadgeProvider.notifier).refresh();
+      }
+    });
   }
 
   @override
@@ -74,6 +80,7 @@ class _MainShellState extends ConsumerState<MainShell> {
   Widget build(BuildContext context) {
     final activeProfile = ref.watch(authProvider).activeProfile;
     final chats = ref.watch(chatsProvider).chats;
+    final flicksBadge = ref.watch(flicksBadgeProvider);
     final unreadCount =
         chats.fold<int>(0, (sum, c) => sum + (c.unreadCount > 0 ? 1 : 0));
 
@@ -127,10 +134,18 @@ class _MainShellState extends ConsumerState<MainShell> {
             ? FlexiyoBottomNavBar(
                 currentIndex: _currentIndex,
                 onSelectTab: _selectTab,
-                onOpenFlicks: () => FlicksOverlayScreen.show(context),
+                onOpenFlicks: () async {
+                  await FlicksOverlayScreen.show(context);
+                  if (mounted) {
+                    ref.read(flicksBadgeProvider.notifier).refresh();
+                  }
+                },
                 avatarUrl: activeProfile?.avatarUrl,
                 username: activeProfile?.username ?? 'User',
                 unreadChatsCount: unreadCount,
+                flicksUnviewedCount: flicksBadge.unviewedCount,
+                flicksPreviewBytes: flicksBadge.latestPreviewBytes,
+                flicksHasUnseenReactions: flicksBadge.hasUnseenReactions,
               )
             : null,
       ),

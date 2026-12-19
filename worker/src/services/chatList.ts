@@ -164,7 +164,6 @@ export async function listAllChats(
              m.created_at,
              m.expires_at,
              m.effect_id,
-             m.media_id,
              m.sender_device_id,
              m.ciphertext,
              m.nonce,
@@ -182,7 +181,7 @@ export async function listAllChats(
          )
          SELECT
            id, chat_id, sender_profile_id, type, reply_to_id, created_at,
-           expires_at, effect_id, media_id, sender_device_id, ciphertext,
+           expires_at, effect_id, sender_device_id, ciphertext,
            nonce, auth_tag, key_epoch, delivered_at, read_at
          FROM ranked
          WHERE rn <= 5
@@ -202,7 +201,6 @@ export async function listAllChats(
         createdAt: row['created_at'],
         expiresAt: row['expires_at'] ?? null,
         effectId: row['effect_id'] ?? null,
-        mediaId: row['media_id'] ?? null,
         senderDeviceId: row['sender_device_id'] ?? null,
         ciphertext: row['ciphertext'] ?? null,
         nonce: row['nonce'] ?? null,

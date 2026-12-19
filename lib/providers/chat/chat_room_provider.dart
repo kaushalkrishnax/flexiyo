@@ -908,6 +908,112 @@ class ChatNotifier extends StateNotifier<ChatState> {
 
   // User actions
 
+  Future<void> sendMediaGroupMessage({
+    required List<Uint8List> items,
+    ViewPolicy policy = ViewPolicy.unlimited,
+  }) async {
+    if (items.isEmpty) return;
+    if (items.length == 1) {
+      await sendMediaMessage(
+        bytes: items.first,
+        kind: MediaKind.image,
+        policy: policy,
+      );
+      return;
+    }
+
+    var conv = state.chat;
+    if (conv == null) {
+      try {
+        conv = await _api.getChat(chatId);
+        if (mounted) state = state.copyWith(chat: conv);
+      } catch (_) {}
+    }
+    if (conv == null) return;
+    if (await _isRestricted()) {
+      if (mounted) {
+        state = state.copyWith(error: 'Unrestrict this chat to send messages');
+      }
+      return;
+    }
+    if (conv.requestStatus == 'pending' && conv.initiatedById != _myProfileId) {
+      return;
+    }
+
+    final batch = items.length > 10 ? items.sublist(0, 10) : items;
+    final msgId = _uuid.v4();
+    final now = DateTime.now();
+    final replyToId = state.replyTo?.id;
+    final mediaService = _ref.read(mediaServiceProvider);
+
+    final placeholders = <MediaRef>[];
+    for (var i = 0; i < batch.length; i++) {
+      final pendingId = 'pending:$msgId:$i';
+      mediaService.rememberLocalBytes(pendingId, batch[i]);
+      placeholders.add(
+        MediaRef(
+          id: pendingId,
+          kind: MediaKind.image,
+          policy: policy,
+          key: Uint8List(32),
+          nonce: Uint8List(12),
+          mac: Uint8List(16),
+          mimeType: MediaService.sniffMime(batch[i]),
+          size: batch[i].length,
+        ),
+      );
+    }
+
+    final placeholderPayload =
+        MediaGroupRef(items: placeholders).toEnvelopeString();
+    final optimistic = Message(
+      id: msgId,
+      chatId: chatId,
+      senderId: _myProfileId,
+      decryptedText: placeholderPayload,
+      messageType: MessageType.signal,
+      version: 1,
+      createdAt: now,
+      status: MessageStatus.sending,
+      replyToId: replyToId,
+      encryptionVersion: 2,
+    );
+
+    _upsertMessage(optimistic);
+    if (mounted) state = state.copyWith(clearReplyTo: true);
+    _ref.read(chatsProvider.notifier).onNewMessage(
+          chatId: chatId,
+          preview: 'Sent ${batch.length} photos',
+          lastMessageAt: now,
+        );
+
+    try {
+      final uploaded = await Future.wait(
+        batch.map(
+          (bytes) => mediaService.encryptAndUpload(
+            bytes: bytes,
+            chatId: chatId,
+            kind: MediaKind.image,
+            policy: policy,
+          ),
+        ),
+      );
+      if (policy == ViewPolicy.unlimited) {
+        for (var i = 0; i < uploaded.length; i++) {
+          mediaService.rememberLocalBytes(uploaded[i].id, batch[i]);
+        }
+      }
+      final groupPayload = MediaGroupRef(items: uploaded).toEnvelopeString();
+      await sendMessage(groupPayload, messageId: msgId);
+    } catch (_) {
+      final failed = optimistic.copyWith(status: MessageStatus.failed);
+      _upsertMessage(failed);
+      if (mounted) {
+        state = state.copyWith(error: 'Failed to send photos');
+      }
+    }
+  }
+
   Future<void> sendMediaMessage({
     required Uint8List bytes,
     required MediaKind kind,
@@ -1094,13 +1200,17 @@ class ChatNotifier extends StateNotifier<ChatState> {
       await ws.ensureConnected();
 
       final recipientProfileId = conv.otherProfileId;
+      final singleMedia = MediaRef.parse(payloadText);
+      final groupMedia = MediaGroupRef.parse(payloadText);
+      final mediaIds = groupMedia?.items.map((e) => e.id).toList();
       Map<String, dynamic> sendFrame(Map<String, dynamic> payload) => {
             'type': 'send_message',
             'chatId': chatId,
             'id': msgId,
             'recipientId': recipientProfileId,
             ...payload,
-            'mediaId': MediaRef.parse(text)?.id,
+            if (singleMedia != null) 'mediaId': singleMedia.id,
+            if (mediaIds != null && mediaIds.isNotEmpty) 'mediaIds': mediaIds,
             'replyToId': replyToId,
             if (effectId != null) 'effectId': effectId,
             if (declaredType != null) 'messageType': declaredType,
@@ -1264,8 +1374,12 @@ class ChatNotifier extends StateNotifier<ChatState> {
 
     if (msg.senderId != _myProfileId) return;
 
-    // Capture media ref before optimistic wipe so storage cleanup can run.
-    final mediaId = msg.mediaRef?.id;
+    // Capture all media ids before removal so local and R2 cleanup can run.
+    final mediaIds = <String>[
+      if (msg.mediaRef?.id != null) msg.mediaRef!.id,
+      if (msg.mediaGroupRef != null)
+        ...msg.mediaGroupRef!.items.map((item) => item.id),
+    ];
 
     try {
       await _api.unsendMessage(chatId, messageId);
@@ -1275,8 +1389,12 @@ class ChatNotifier extends StateNotifier<ChatState> {
         clearReplyTo: state.replyTo?.id == messageId,
       );
       await LocalDb.instance.deleteMessage(messageId);
-      if (mediaId != null) {
-        await _ref.read(mediaServiceProvider).purgeLocal(mediaId);
+      if (mediaIds.isNotEmpty) {
+        final mediaService = _ref.read(mediaServiceProvider);
+        for (final mediaId in mediaIds) {
+          await mediaService.purgeLocal(mediaId);
+          unawaited(mediaService.deleteRemote(mediaId));
+        }
       }
     } catch (e) {
       if (mounted) state = state.copyWith(error: 'Unsend failed: $e');

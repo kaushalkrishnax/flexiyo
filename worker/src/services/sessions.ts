@@ -3,7 +3,9 @@ import type { Env } from '../types.js';
 import { postChatRoomJson } from '../utils/durableObject.js';
 import { profileIdsForUser } from './profileIdentity.js';
 
-const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
+export const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
+export const COMPANION_INACTIVITY_SECONDS = 30 * 24 * 60 * 60;
+export const PRIMARY_INACTIVITY_SECONDS = 30 * 24 * 60 * 60;
 
 export async function revokeMatchingSessions(
   db: SqlDatabase,
@@ -78,9 +80,13 @@ export async function createSession(
     deviceId?: number | null;
     sessionDeviceHash: string;
     isPaired?: boolean;
+    role?: 'primary' | 'companion';
+    deviceName?: string | null;
+    platform?: string | null;
   },
 ): Promise<void> {
   const now = Math.floor(Date.now() / 1000);
+  const role = params.role ?? (params.isPaired ? 'companion' : 'primary');
   if (params.deviceId != null) {
     await db
       .prepare(
@@ -88,10 +94,23 @@ export async function createSession(
          SET jti = ?,
              session_device_hash = COALESCE(?, session_device_hash),
              status = 'active',
+             role = COALESCE(?, role),
+             device_name = COALESCE(?, device_name),
+             platform = COALESCE(?, platform),
+             last_seen_at = ?,
              revoked_at = NULL
          WHERE id = ? AND user_id = ?`,
       )
-      .bind(params.jti, params.sessionDeviceHash, params.deviceId, params.userId)
+      .bind(
+        params.jti,
+        params.sessionDeviceHash,
+        role,
+        params.deviceName ?? null,
+        params.platform ?? null,
+        now,
+        params.deviceId,
+        params.userId,
+      )
       .run();
     return;
   }
@@ -99,12 +118,16 @@ export async function createSession(
   await db
     .prepare(
       `INSERT INTO user_sessions
-         (user_id, installation_id, jti, session_device_hash, status, created_at)
-       VALUES (?, ?, ?, ?, 'active', ?)
+         (user_id, installation_id, jti, session_device_hash, status, role, device_name, platform, created_at, last_seen_at)
+       VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?, ?)
        ON CONFLICT(user_id, installation_id) DO UPDATE SET
          jti = excluded.jti,
          session_device_hash = excluded.session_device_hash,
          status = 'active',
+         role = excluded.role,
+         device_name = COALESCE(excluded.device_name, user_sessions.device_name),
+         platform = COALESCE(excluded.platform, user_sessions.platform),
+         last_seen_at = excluded.last_seen_at,
          revoked_at = NULL`,
     )
     .bind(
@@ -112,6 +135,10 @@ export async function createSession(
       `pending:${params.jti}`,
       params.jti,
       params.sessionDeviceHash,
+      role,
+      params.deviceName ?? null,
+      params.platform ?? null,
+      now,
       now,
     )
     .run();

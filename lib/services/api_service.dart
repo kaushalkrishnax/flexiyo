@@ -147,6 +147,17 @@ class ApiService {
     await _post('/api/push/unregister', {'token': token});
   }
 
+  Future<String?> getVapidPublicKey() async {
+    final data = await _get('/api/push/vapid-public-key') as Map<String, dynamic>;
+    final key = data['publicKey'];
+    return key is String && key.isNotEmpty ? key : null;
+  }
+
+  Future<Map<String, dynamic>> getLatestStableRelease() async {
+    final data = await _get('/api/update/stable-latest') as Map<String, dynamic>;
+    return data;
+  }
+
   Future<Map<String, dynamic>> registerChatKeyDevice({
     required String installationId,
     required String identityPublicKey,
@@ -265,7 +276,92 @@ class ApiService {
         .cast<Map<String, dynamic>>();
   }
 
-  Future<void> revokeDevice(int deviceId) => _delete('/api/devices/$deviceId');
+  Future<void> revokeDevice(int deviceId, {bool revokeAll = false}) async {
+    if (revokeAll) {
+      await _dio.delete<dynamic>(
+        '/api/devices/$deviceId',
+        data: {'revokeAll': true},
+      );
+      return;
+    }
+    await _delete('/api/devices/$deviceId');
+  }
+
+  Future<Map<String, dynamic>> transferPrimaryDevice(int deviceId) =>
+      _post('/api/devices/$deviceId/transfer-primary', const {});
+
+  Future<Map<String, dynamic>> initCompanionPairing({
+    required String installationId,
+    required String identityPublicKey,
+    required String ephemeralPublicKey,
+    String? deviceName,
+    String? platform,
+  }) =>
+      _post('/api/devices/pairing/companion/init', {
+        'installationId': installationId,
+        'identityPublicKey': identityPublicKey,
+        'ephemeralPublicKey': ephemeralPublicKey,
+        if (deviceName != null && deviceName.isNotEmpty)
+          'deviceName': deviceName,
+        if (platform != null && platform.isNotEmpty) 'platform': platform,
+      });
+
+  Future<Map<String, dynamic>> previewCompanionPairing({
+    String? sessionId,
+    String? manualCode,
+  }) async {
+    final query = <String, dynamic>{
+      if (sessionId != null && sessionId.isNotEmpty) 'sessionId': sessionId,
+      if (manualCode != null && manualCode.isNotEmpty) 'manualCode': manualCode,
+    };
+    final resp = await _dio.get<dynamic>(
+      '/api/devices/pairing/companion/preview',
+      queryParameters: query,
+    );
+    return resp.data as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> approveCompanionPairing({
+    required String sessionId,
+    required String approverEphemeralPublic,
+    required String encryptedSessionNonce,
+    required String encryptedSessionCiphertext,
+    required String encryptedSessionMac,
+  }) =>
+      _post('/api/devices/pairing/companion/$sessionId/approve', {
+        'approverEphemeralPublic': approverEphemeralPublic,
+        'encryptedSessionNonce': encryptedSessionNonce,
+        'encryptedSessionCiphertext': encryptedSessionCiphertext,
+        'encryptedSessionMac': encryptedSessionMac,
+      });
+
+  Future<Map<String, dynamic>> getCompanionPairingStatus(String sessionId) async {
+    final data =
+        await _get('/api/devices/pairing/companion/$sessionId/status');
+    return data as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> claimCompanionPairing(String sessionId) =>
+      _post('/api/devices/pairing/companion/$sessionId/claim', const {});
+
+  Future<void> uploadCompanionHistory(
+    String sessionId,
+    List<int> encryptedBytes,
+  ) async {
+    await _dio.put<dynamic>(
+      '/api/devices/pairing/companion/$sessionId/history',
+      data: encryptedBytes,
+      options: Options(contentType: 'application/octet-stream'),
+    );
+  }
+
+  Future<List<int>> downloadCompanionHistory(String sessionId) async {
+    final resp = await _dio.get<List<int>>(
+      '/api/devices/pairing/companion/$sessionId/history',
+      options: Options(responseType: ResponseType.bytes),
+    );
+    return resp.data ?? const [];
+  }
 
   Future<void> logout() => _post('/api/auth/logout', const {});
 

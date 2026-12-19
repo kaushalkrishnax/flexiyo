@@ -90,6 +90,37 @@ class _LinkedDevicesScreenState extends ConsumerState<LinkedDevicesScreen> {
     if (linked == true) await _load();
   }
 
+  Future<void> _transferPrimary(PairedDevice device) async {
+    final confirmed = await ConfirmPopup.show(
+      context,
+      title: 'Transfer primary device?',
+      message: 'This device will become a linked companion, and '
+          '${device.displayName} will become your primary device.',
+      confirmLabel: 'Transfer',
+      cancelLabel: 'Cancel',
+    );
+    if (!confirmed || !mounted) return;
+
+    setState(() => _revoking = true);
+    try {
+      await ref.read(apiServiceProvider).transferPrimaryDevice(device.id);
+      await _load();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Primary device transferred')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Could not transfer primary: ${_describe(error)}'),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _revoking = false);
+    }
+  }
+
   Future<void> _revoke(PairedDevice device) async {
     final confirmed = await ConfirmPopup.show(
       context,
@@ -113,6 +144,39 @@ class _LinkedDevicesScreenState extends ConsumerState<LinkedDevicesScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Could not revoke device: ${_describe(error)}')),
+      );
+    } finally {
+      if (mounted) setState(() => _revoking = false);
+    }
+  }
+
+  Future<void> _logoutAllOtherDevices() async {
+    final currentId = _currentDeviceId;
+    if (currentId == null) return;
+    final confirmed = await ConfirmPopup.show(
+      context,
+      title: 'Log out all other devices?',
+      message: 'Every other linked device will be signed out immediately and '
+          'all chats will rotate to a new key.',
+      confirmLabel: 'Log out all',
+      cancelLabel: 'Cancel',
+    );
+    if (!confirmed || !mounted) return;
+
+    setState(() => _revoking = true);
+    try {
+      await ref
+          .read(apiServiceProvider)
+          .revokeDevice(currentId, revokeAll: true);
+      await _load();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Other linked devices logged out')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not log out devices: ${_describe(error)}')),
       );
     } finally {
       if (mounted) setState(() => _revoking = false);
@@ -199,15 +263,43 @@ class _LinkedDevicesScreenState extends ConsumerState<LinkedDevicesScreen> {
                   padding: EdgeInsets.fromLTRB(20, 16, 20, 16),
                   child: Text('No devices are linked to this account yet.'),
                 )
-              else
+              else ...[
                 ..._devices.map(
-                  (device) => _DeviceTile(
-                    device: device,
-                    current: device.id == _currentDeviceId,
-                    busy: _revoking,
-                    onRevoke: () => _revoke(device),
-                  ),
+                  (device) {
+                    final currentIsPrimary = _devices.any(
+                      (d) => d.id == _currentDeviceId && d.isPrimary,
+                    );
+                    return _DeviceTile(
+                      device: device,
+                      current: device.id == _currentDeviceId,
+                      canTransferPrimary:
+                          currentIsPrimary && device.isActive && !device.isPrimary,
+                      busy: _revoking,
+                      onTransferPrimary: () => _transferPrimary(device),
+                      onRevoke: () => _revoke(device),
+                    );
+                  },
                 ),
+                if (_devices.where((d) => d.isActive).length > 1)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        onPressed: _revoking ? null : _logoutAllOtherDevices,
+                        icon: const HugeIcon(
+                          icon: HugeIcons.strokeRoundedLogout02,
+                          size: 18,
+                          color: Color(0xFFFF2E63),
+                        ),
+                        label: const Text(
+                          'Log out all other devices',
+                          style: TextStyle(color: Color(0xFFFF2E63)),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
               const Padding(
                 padding: EdgeInsets.fromLTRB(20, 20, 20, 8),
                 child: Row(
@@ -244,21 +336,25 @@ class _DeviceTile extends StatelessWidget {
   const _DeviceTile({
     required this.device,
     required this.current,
+    required this.canTransferPrimary,
     required this.busy,
+    required this.onTransferPrimary,
     required this.onRevoke,
   });
 
   final PairedDevice device;
   final bool current;
+  final bool canTransferPrimary;
   final bool busy;
+  final VoidCallback onTransferPrimary;
   final VoidCallback onRevoke;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final subtitle = <String>[
+      if (device.isPrimary) 'Primary' else 'Companion',
       current ? 'This device' : _statusLabel(device),
-      'Chat key',
       if (device.lastSeenAt != null) _relativeTime(device.lastSeenAt!),
     ].join(' • ');
 
@@ -277,19 +373,33 @@ class _DeviceTile extends StatelessWidget {
         ),
       ),
       title: Text(
-        current ? 'This device' : 'Linked device',
+        current ? 'This device' : device.displayName,
         style: const TextStyle(fontWeight: FontWeight.w600),
       ),
       subtitle: Text(subtitle),
       trailing: device.isActive && !current
-          ? IconButton(
-              tooltip: 'Revoke device',
-              onPressed: busy ? null : onRevoke,
-              icon: const HugeIcon(
-                icon: HugeIcons.strokeRoundedDelete02,
-                size: 20,
-                color: Color(0xFFFF2E63),
-              ),
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (canTransferPrimary)
+                  IconButton(
+                    tooltip: 'Make primary device',
+                    onPressed: busy ? null : onTransferPrimary,
+                    icon: const HugeIcon(
+                      icon: HugeIcons.strokeRoundedCrown,
+                      size: 18,
+                    ),
+                  ),
+                IconButton(
+                  tooltip: 'Revoke device',
+                  onPressed: busy ? null : onRevoke,
+                  icon: const HugeIcon(
+                    icon: HugeIcons.strokeRoundedDelete02,
+                    size: 20,
+                    color: Color(0xFFFF2E63),
+                  ),
+                ),
+              ],
             )
           : null,
     );

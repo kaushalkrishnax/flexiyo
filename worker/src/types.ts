@@ -11,6 +11,9 @@ export interface Env {
   UPDATE_GITHUB_REPO?: string;
   GITHUB_TOKEN?: string;
   FCM_SERVICE_ACCOUNT?: string;
+  VAPID_PUBLIC_KEY?: string;
+  VAPID_PRIVATE_KEY?: string;
+  VAPID_SUBJECT?: string;
   MEDIA: R2Bucket;
   AI?: Ai;
   USER_WORKERS_AI_PER_DAY_LIMIT?: string;
@@ -121,10 +124,38 @@ export interface DeviceRow {
   installation_id: string;
   jti?: string | null;
   status: DeviceStatus;
+  role?: 'primary' | 'companion';
+  device_name?: string | null;
+  platform?: string | null;
   created_at: number;
+  last_seen_at?: number | null;
   revoked_at: number | null;
   identity_public_key: string | null;
   session_device_hash?: string | null;
+}
+
+export interface CompanionPairingRequestRow {
+  id: string;
+  manual_code: string;
+  status: 'pending' | 'approved' | 'claimed' | 'cancelled' | 'expired';
+  installation_id: string;
+  identity_public_key: string;
+  ephemeral_public_key: string;
+  device_name: string | null;
+  platform: string | null;
+  user_id: string | null;
+  approver_device_id: number | null;
+  approver_ephemeral_public: string | null;
+  approved_device_id: number | null;
+  encrypted_session_nonce: string | null;
+  encrypted_session_ciphertext: string | null;
+  encrypted_session_mac: string | null;
+  history_r2_key: string | null;
+  history_uploaded_at: number | null;
+  created_at: number;
+  expires_at: number;
+  approved_at: number | null;
+  claimed_at: number | null;
 }
 
 export type DeviceStatus = 'active' | 'pending' | 'disabled' | 'logged_out';

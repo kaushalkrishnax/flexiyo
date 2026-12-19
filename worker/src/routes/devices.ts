@@ -28,9 +28,12 @@ function deviceToJson(d: DeviceRow) {
     deviceId: d.id,
     installationId: d.installation_id,
     status: d.status,
+    role: d.role ?? 'companion',
+    deviceName: d.device_name ?? null,
+    platform: d.platform ?? null,
     identityPublicKey: d.identity_public_key,
     createdAt: d.created_at,
-    lastSeenAt: null,
+    lastSeenAt: d.last_seen_at ?? d.created_at,
     revokedAt: d.revoked_at,
     revalidationRequired: false,
     encryptionVersion: 2,
@@ -389,67 +392,138 @@ devicesRouter.delete(
     const device = await findOwnDevice(db, userId, id);
     if (!device) return json({ error: 'Device not found' }, 404);
 
+    const bodyResult = await request
+      .json()
+      .then((b) => (b && typeof b === 'object' ? (b as Record<string, unknown>) : {}))
+      .catch(() => ({} as Record<string, unknown>));
+    const revokeAll = bodyResult.revokeAll === true;
+
     const initiatingDevice = await resolveRequestDevice(request, env, userId);
     const keepDeviceId =
-      initiatingDevice && initiatingDevice.id !== device.id ? initiatingDevice.id : null;
+      !revokeAll && initiatingDevice && initiatingDevice.id !== device.id
+        ? initiatingDevice.id
+        : null;
 
     await closeRevokedDeviceSockets(env, db, userId, device.id);
-    await db.prepare(`DELETE FROM user_sessions WHERE id = ? AND user_id = ?`)
+    if (device.jti) {
+      await db
+        .prepare(
+          `INSERT OR IGNORE INTO token_revocations (jti, user_id, expires_at)
+           VALUES (?, ?, ?)`,
+        )
+        .bind(device.jti, userId, Math.floor(Date.now() / 1000) + 30 * 86_400)
+        .run();
+    }
+    await db
+      .prepare(`DELETE FROM push_tokens WHERE session_id = ? AND user_id = ?`)
+      .bind(device.id, userId)
+      .run();
+    await db
+      .prepare(`DELETE FROM user_sessions WHERE id = ? AND user_id = ?`)
       .bind(device.id, userId)
       .run();
 
-    const otherRows = await db
-      .prepare(
-        keepDeviceId != null
-          ? `SELECT id FROM user_sessions WHERE user_id = ? AND id <> ? AND status = 'active'`
-          : `SELECT id FROM user_sessions WHERE user_id = ? AND status = 'active'`,
-      )
-      .bind(...(keepDeviceId != null ? [userId, keepDeviceId] : [userId]))
-      .all<{ id: number }>();
-    const otherDeviceIds = (otherRows.results ?? []).map((r) => r.id);
+    let promotedPrimaryId: number | null = null;
+    if (revokeAll) {
+      const otherRows = await db
+        .prepare(
+          keepDeviceId != null
+            ? `SELECT id FROM user_sessions WHERE user_id = ? AND id <> ? AND status = 'active'`
+            : `SELECT id FROM user_sessions WHERE user_id = ? AND status = 'active'`,
+        )
+        .bind(...(keepDeviceId != null ? [userId, keepDeviceId] : [userId]))
+        .all<{ id: number }>();
+      const otherDeviceIds = (otherRows.results ?? []).map((r) => r.id);
 
-    const now = Math.floor(Date.now() / 1000);
-    const profileIds = await profileIdsForUser(db, userId);
-    const placeholders = profileIds.map(() => '?').join(', ');
-    await db.batch([
-      ...(profileIds.length > 0
-        ? [
-            db
-              .prepare(
-                `UPDATE chats SET key_rotation_required = 1
-                 WHERE (profile_a_id IN (${placeholders})
-                        OR profile_b_id IN (${placeholders}))
-                   AND key_epoch > 0`,
-              )
-              .bind(...profileIds, ...profileIds),
-          ]
-        : []),
-      ...otherDeviceIds.map((otherId) =>
-        db
-          .prepare(
-            `UPDATE user_sessions
-             SET status = 'disabled', revoked_at = ?
-             WHERE id = ? AND user_id = ?`,
-          )
-          .bind(now, otherId, userId),
-      ),
-      ...otherDeviceIds.map((otherId) =>
-        db.prepare('DELETE FROM device_key_envelopes WHERE recipient_device_id = ?').bind(otherId),
-      ),
-    ]);
+      const now = Math.floor(Date.now() / 1000);
+      await db.batch([
+        ...otherDeviceIds.map((otherId) =>
+          db
+            .prepare(
+              `UPDATE user_sessions
+               SET status = 'disabled', revoked_at = ?
+               WHERE id = ? AND user_id = ?`,
+            )
+            .bind(now, otherId, userId),
+        ),
+        ...otherDeviceIds.map((otherId) =>
+          db
+            .prepare('DELETE FROM device_key_envelopes WHERE recipient_device_id = ?')
+            .bind(otherId),
+        ),
+        ...otherDeviceIds.map((otherId) =>
+          db
+            .prepare('DELETE FROM push_tokens WHERE session_id = ? AND user_id = ?')
+            .bind(otherId, userId),
+        ),
+      ]);
 
-    await revokeMatchingSessions(
-      db,
-      userId,
-      keepDeviceId != null ? { excludeDeviceId: keepDeviceId } : {},
-    );
-    await disconnectUserDevicesInRooms(env, db, userId, otherDeviceIds);
+      await revokeMatchingSessions(
+        db,
+        userId,
+        keepDeviceId != null ? { excludeDeviceId: keepDeviceId } : {},
+      );
+      await disconnectUserDevicesInRooms(env, db, userId, otherDeviceIds);
+    } else if (device.role === 'primary') {
+      const nextPrimary = await db
+        .prepare(
+          `SELECT id FROM user_sessions
+           WHERE user_id = ? AND status = 'active' AND installation_id NOT LIKE 'pending:%'
+           ORDER BY created_at ASC, id ASC
+           LIMIT 1`,
+        )
+        .bind(userId)
+        .first<{ id: number }>();
+      if (nextPrimary) {
+        await db
+          .prepare(`UPDATE user_sessions SET role = 'primary' WHERE id = ? AND user_id = ?`)
+          .bind(nextPrimary.id, userId)
+          .run();
+        promotedPrimaryId = nextPrimary.id;
+      }
+    }
 
     return json({
       revoked: true,
       deviceId: device.id,
       rotationRequired: true,
       initiatingDeviceId: keepDeviceId,
+      promotedPrimaryId,
     });
+  },
+);
+
+devicesRouter.post(
+  '/:id/transfer-primary',
+  (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
+  async (request: IRequest, env: Env): Promise<Response> => {
+    const userId = (request as unknown as AuthenticatedRequest).user.sub;
+    const { id } = request.params as { id: string };
+    const db = getSqlDb(env, request as unknown as Request);
+
+    const initiator = await resolveRequestDevice(request, env, userId);
+    if (!initiator || initiator.role !== 'primary') {
+      return json({ error: 'Only the primary device can transfer primary status' }, 403);
+    }
+
+    const target = await findOwnDevice(db, userId, id);
+    if (!target || target.status !== 'active') {
+      return json({ error: 'Target active device not found' }, 404);
+    }
+    if (target.id === initiator.id) {
+      return json(deviceToJson(target));
+    }
+
+    await db.batch([
+      db
+        .prepare(`UPDATE user_sessions SET role = 'companion' WHERE user_id = ? AND role = 'primary'`)
+        .bind(userId),
+      db
+        .prepare(`UPDATE user_sessions SET role = 'primary' WHERE id = ? AND user_id = ?`)
+        .bind(target.id, userId),
+    ]);
+
+    const updated = await findOwnDevice(db, userId, id);
+    return json({ transferred: true, device: deviceToJson(updated!) });
   },
 );

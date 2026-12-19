@@ -178,4 +178,87 @@ describe('flicks API', () => {
     );
     expect(bobDelete.status).toBe(200);
   });
+
+  it('hides flicks older than 24 hours from viewers while keeping them in author archive', async () => {
+    const aliceToken = await tokenFor(ALICE);
+    const bobToken = await tokenFor(BOB);
+
+    const upload = await SELF.fetch(
+      new Request('https://example.com/api/flicks?cameraView=rear', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${bobToken}`,
+          'Content-Type': 'image/jpeg',
+        },
+        body: new Uint8Array([9, 8, 7, 6]),
+      }),
+    );
+    expect(upload.status).toBe(201);
+    const { id: oldFlickId, flickUrl } = (await upload.json()) as {
+      id: string;
+      flickUrl: string;
+    };
+
+    const expiredAt = Math.floor(Date.now() / 1000) - 24 * 60 * 60 - 60;
+    await db
+      .prepare('UPDATE flicks SET created_at = ? WHERE id = ?')
+      .bind(expiredAt, oldFlickId)
+      .run();
+
+    // Establish mutual follow after the flick already expired.
+    await db
+      .prepare('INSERT INTO followers (follower_profile_id, following_profile_id) VALUES (?, ?)')
+      .bind(`profile-${ALICE}`, `profile-${BOB}`)
+      .run();
+    await db
+      .prepare('INSERT INTO followers (follower_profile_id, following_profile_id) VALUES (?, ?)')
+      .bind(`profile-${BOB}`, `profile-${ALICE}`)
+      .run();
+
+    const aliceList = await SELF.fetch(
+      new Request('https://example.com/api/flicks', {
+        headers: { Authorization: `Bearer ${aliceToken}` },
+      }),
+    );
+    expect(aliceList.status).toBe(200);
+    const aliceBody = (await aliceList.json()) as { flicks: unknown[] };
+    expect(aliceBody.flicks).toHaveLength(0);
+
+    const mediaRes = await SELF.fetch(
+      new Request(`https://example.com${flickUrl}`, {
+        headers: { Authorization: `Bearer ${aliceToken}` },
+      }),
+    );
+    expect(mediaRes.status).toBe(410);
+
+    const viewRes = await SELF.fetch(
+      new Request(`https://example.com/api/flicks/${oldFlickId}/view`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${aliceToken}` },
+      }),
+    );
+    expect(viewRes.status).toBe(410);
+
+    const reactRes = await SELF.fetch(
+      new Request(`https://example.com/api/flicks/${oldFlickId}/react`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${aliceToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ reaction: '🔥' }),
+      }),
+    );
+    expect(reactRes.status).toBe(410);
+
+    // Author still keeps the expired flick in /api/flicks/mine.
+    const bobMine = await SELF.fetch(
+      new Request('https://example.com/api/flicks/mine', {
+        headers: { Authorization: `Bearer ${bobToken}` },
+      }),
+    );
+    expect(bobMine.status).toBe(200);
+    const bobMineBody = (await bobMine.json()) as { flicks: Array<{ id: string }> };
+    expect(bobMineBody.flicks.some((f) => f.id === oldFlickId)).toBe(true);
+  });
 });

@@ -12,6 +12,11 @@ export const flicksRouter = Router({ base: '/api' });
 const MAX_FLICK_BYTES = 10 * 1024 * 1024;
 const MAX_CAPTION_LENGTH = 100;
 const MAX_REACTION_LENGTH = 32;
+const FLICK_TTL_SECONDS = 24 * 60 * 60;
+
+function flickCutoffTimestamp(): number {
+  return Math.floor(Date.now() / 1000) - FLICK_TTL_SECONDS;
+}
 
 type CameraView = 'front' | 'rear';
 type FeedScope = 'friends' | 'close_friends';
@@ -571,6 +576,7 @@ flicksRouter.get(
           AND fke.epoch = fl.key_epoch
           AND fke.recipient_device_id = ?
          WHERE fv.id IS NULL
+           AND fl.created_at >= ?
            AND (fl.scope = 'friends' OR cf.friend_profile_id IS NOT NULL)
          ORDER BY fl.created_at ASC`,
       )
@@ -580,6 +586,7 @@ flicksRouter.get(
         viewerProfileId,
         viewerProfileId,
         deviceId,
+        flickCutoffTimestamp(),
       )
       .all<FlickQueryRow>();
 
@@ -987,6 +994,9 @@ flicksRouter.get(
 
     const isAuthor = flick.profile_id === viewerProfileId;
     if (!isAuthor) {
+      if (flick.created_at < flickCutoffTimestamp()) {
+        return jsonResponse({ error: 'Flick expired' }, 410);
+      }
       const mutual = await hasMutualFollow(db, viewerProfileId, flick.profile_id);
       if (!mutual) {
         return jsonResponse({ error: 'Mutual follow required' }, 403);
@@ -1024,11 +1034,14 @@ flicksRouter.post(
     const reqObj = request as unknown as Request;
 
     const flick = await db
-      .prepare('SELECT id, profile_id FROM flicks WHERE id = ?')
+      .prepare('SELECT id, profile_id, created_at FROM flicks WHERE id = ?')
       .bind(flickId)
-      .first<Pick<FlickRow, 'id' | 'profile_id'>>();
+      .first<Pick<FlickRow, 'id' | 'profile_id' | 'created_at'>>();
     if (!flick) {
       return jsonResponse({ error: 'Flick not found' }, 404);
+    }
+    if (flick.created_at < flickCutoffTimestamp()) {
+      return jsonResponse({ error: 'Flick expired' }, 410);
     }
 
     const mutual = await hasMutualFollow(db, viewerProfileId, flick.profile_id);
@@ -1085,11 +1098,14 @@ flicksRouter.post(
     const reqObj = request as unknown as Request;
 
     const flick = await db
-      .prepare('SELECT id, profile_id FROM flicks WHERE id = ?')
+      .prepare('SELECT id, profile_id, created_at FROM flicks WHERE id = ?')
       .bind(flickId)
-      .first<Pick<FlickRow, 'id' | 'profile_id'>>();
+      .first<Pick<FlickRow, 'id' | 'profile_id' | 'created_at'>>();
     if (!flick) {
       return jsonResponse({ error: 'Flick not found' }, 404);
+    }
+    if (flick.created_at < flickCutoffTimestamp()) {
+      return jsonResponse({ error: 'Flick expired' }, 410);
     }
 
     const mutual = await hasMutualFollow(db, viewerProfileId, flick.profile_id);
@@ -1154,11 +1170,14 @@ flicksRouter.patch(
     const db = getSqlDb(env, request as unknown as Request);
 
     const flick = await db
-      .prepare('SELECT id, profile_id FROM flicks WHERE id = ?')
+      .prepare('SELECT id, profile_id, created_at FROM flicks WHERE id = ?')
       .bind(flickId)
-      .first<Pick<FlickRow, 'id' | 'profile_id'>>();
+      .first<Pick<FlickRow, 'id' | 'profile_id' | 'created_at'>>();
     if (!flick) {
       return jsonResponse({ error: 'Flick not found' }, 404);
+    }
+    if (flick.created_at < flickCutoffTimestamp()) {
+      return jsonResponse({ error: 'Flick expired' }, 410);
     }
     if (flick.profile_id !== profileId) {
       return jsonResponse({ error: 'Forbidden' }, 403);
@@ -1209,11 +1228,14 @@ flicksRouter.delete(
     const db = getSqlDb(env, request as unknown as Request);
 
     const flick = await db
-      .prepare('SELECT id, profile_id FROM flicks WHERE id = ?')
+      .prepare('SELECT id, profile_id, created_at FROM flicks WHERE id = ?')
       .bind(flickId)
-      .first<Pick<FlickRow, 'id' | 'profile_id'>>();
+      .first<Pick<FlickRow, 'id' | 'profile_id' | 'created_at'>>();
     if (!flick) {
       return jsonResponse({ error: 'Flick not found' }, 404);
+    }
+    if (flick.created_at < flickCutoffTimestamp()) {
+      return jsonResponse({ error: 'Flick expired' }, 410);
     }
     if (flick.profile_id !== profileId) {
       return jsonResponse({ error: 'Forbidden' }, 403);

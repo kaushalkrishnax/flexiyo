@@ -24,6 +24,7 @@ import 'package:flexiyo/widgets/chat/emoji_reactions_drawer.dart';
 import 'package:flexiyo/widgets/chat/message_context_overlay.dart';
 import 'package:flexiyo/widgets/media/klipy_gif_picker_sheet.dart';
 import 'package:flexiyo/widgets/media/media_gallery_sheet.dart';
+import 'package:flexiyo/widgets/media/media_photo_stack.dart';
 import 'package:flexiyo/widgets/chat/message_bubble.dart';
 import 'package:flexiyo/widgets/chat/message_effects.dart';
 import 'package:flexiyo/widgets/chat/new_messages_indicator.dart';
@@ -668,12 +669,17 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
 
   Future<void> _openGallery() async {
     if (!_requireVerifiedEmail('media')) return;
-    final result = await showMediaGallerySheet(context);
-    if (result == null || !mounted) return;
+    final result = await showMultiMediaGallerySheet(context);
+    if (result == null || result.items.isEmpty || !mounted) return;
 
     // Send keeps the picker flow; Edit opens preview for cropping or drawing.
     if (!result.edit) {
-      await _sendMediaEnvelope(result.bytes, MediaKind.image);
+      final batch = result.items.length > MediaPhotoStack.maxPhotosPerTurn
+          ? result.items.sublist(0, MediaPhotoStack.maxPhotosPerTurn)
+          : result.items;
+      for (final bytes in batch) {
+        _sendMediaEnvelope(bytes, MediaKind.image);
+      }
       return;
     }
 
@@ -682,41 +688,30 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       MaterialPageRoute(
         builder: (_) => CameraScreen(
           chatId: widget.chatId,
-          initialImage: result.bytes,
+          initialImage: result.items.first,
           otherUsername: conv?.otherUsername,
         ),
       ),
     );
   }
 
-  Future<void> _sendMediaEnvelope(
+  void _sendMediaEnvelope(
     Uint8List bytes,
     MediaKind kind, {
     ViewPolicy policy = ViewPolicy.unlimited,
     int? durationMs,
     String? mimeType,
-  }) async {
-    try {
-      final service = ref.read(mediaServiceProvider);
-      final mediaRef = await service.encryptAndUpload(
-        bytes: bytes,
-        chatId: widget.chatId,
-        kind: kind,
-        policy: policy,
-        durationMs: durationMs,
-        mimeType: mimeType,
-      );
-      await ref
-          .read(chatProvider(widget.chatId).notifier)
-          .sendMessage(mediaRef.toEnvelopeString());
-      _scrollToBottom();
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not send media: $e')),
-        );
-      }
-    }
+  }) {
+    unawaited(
+      ref.read(chatProvider(widget.chatId).notifier).sendMediaMessage(
+            bytes: bytes,
+            kind: kind,
+            policy: policy,
+            durationMs: durationMs,
+            mimeType: mimeType,
+          ),
+    );
+    _scrollToBottom();
   }
 
   Future<void> _respondToRequest({required bool accept}) async {
@@ -1039,6 +1034,61 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                                       final isMine =
                                           message.senderId == myProfileId;
 
+                                      List<Message>? photoStackGroup;
+                                      if (message.isMedia &&
+                                          !message.isVoiceMedia &&
+                                          !message.isUnsent) {
+                                        bool samePhotoGroup(
+                                          Message a,
+                                          Message b,
+                                        ) =>
+                                            a.isMedia &&
+                                            !a.isVoiceMedia &&
+                                            !a.isUnsent &&
+                                            a.senderId == b.senderId &&
+                                            a.createdAt
+                                                    .difference(b.createdAt)
+                                                    .inSeconds
+                                                    .abs() <=
+                                                60;
+
+                                        var groupStart = msgIndex;
+                                        while (groupStart > 0 &&
+                                            samePhotoGroup(
+                                              messages[groupStart - 1],
+                                              message,
+                                            )) {
+                                          groupStart--;
+                                        }
+                                        var groupEnd = msgIndex;
+                                        while (groupEnd <
+                                                messages.length - 1 &&
+                                            samePhotoGroup(
+                                              messages[groupEnd + 1],
+                                              message,
+                                            )) {
+                                          groupEnd++;
+                                        }
+                                        if (groupEnd > groupStart) {
+                                          if (msgIndex != groupEnd) {
+                                            return const SizedBox.shrink();
+                                          }
+                                          final rawGroup = messages.sublist(
+                                            groupStart,
+                                            groupEnd + 1,
+                                          );
+                                          photoStackGroup = rawGroup.length >
+                                                  MediaPhotoStack
+                                                      .maxPhotosPerTurn
+                                              ? rawGroup.sublist(
+                                                  0,
+                                                  MediaPhotoStack
+                                                      .maxPhotosPerTurn,
+                                                )
+                                              : rawGroup;
+                                        }
+                                      }
+
                                       final prev = msgIndex > 0
                                           ? messages[msgIndex - 1]
                                           : null;
@@ -1178,6 +1228,21 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                                                     () => GlobalKey(),
                                                   ),
                                                   message: message,
+                                                  customContent: photoStackGroup ==
+                                                          null
+                                                      ? null
+                                                      : MediaPhotoStack(
+                                                          messages:
+                                                              photoStackGroup,
+                                                          isMine: isMine,
+                                                          chatGalleryMessages:
+                                                              messages
+                                                                  .where((m) =>
+                                                                      m.isMedia &&
+                                                                      !m.isVoiceMedia &&
+                                                                      !m.isUnsent)
+                                                                  .toList(),
+                                                        ),
                                                   isMine: isMine,
                                                   isFirst: isFirst,
                                                   isLast: isLast,
@@ -1494,7 +1559,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                       if (mounted) {
                         setState(() => _recordingVoice = false);
                       }
-                      await _sendMediaEnvelope(
+                      _sendMediaEnvelope(
                         bytes,
                         MediaKind.voice,
                         durationMs: durationMs,

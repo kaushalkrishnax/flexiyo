@@ -371,30 +371,18 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
     }
   }
 
-  Future<void> _send() async {
+  void _send() {
     final bytes = _captured;
     if (bytes == null || _sending) return;
     setState(() => _sending = true);
-    try {
-      final service = ref.read(mediaServiceProvider);
-      final mediaRef = await service.encryptAndUpload(
-        bytes: bytes,
-        chatId: widget.chatId,
-        kind: MediaKind.image,
-        policy: _policy,
-      );
-      await ref
-          .read(chatProvider(widget.chatId).notifier)
-          .sendMessage(mediaRef.toEnvelopeString());
-      if (mounted) Navigator.of(context).pop();
-    } catch (e) {
-      if (mounted) {
-        setState(() => _sending = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not send photo: $e')),
-        );
-      }
-    }
+    unawaited(
+      ref.read(chatProvider(widget.chatId).notifier).sendMediaMessage(
+            bytes: bytes,
+            kind: MediaKind.image,
+            policy: _policy,
+          ),
+    );
+    if (mounted) Navigator.of(context).pop();
   }
 
   String get _otherUsername {

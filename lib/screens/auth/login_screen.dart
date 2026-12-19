@@ -119,6 +119,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   }
 
   Future<void> _handleGoogleResult(GoogleAuthResult googleResult) async {
+    if (_submitting || _googleSubmitting) return;
     final idToken = googleResult.idToken;
     if (idToken == null || idToken.isEmpty) {
       setState(() => _error = 'Google did not return a valid ID token.');
@@ -394,7 +395,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         children: [
                           // Google Sign In Button
                           GoogleSignInButton(
-                            busy: _submitting || _googleSubmitting,
+                            busy: _googleSubmitting,
                             onResult: _handleGoogleResult,
                             onError: _handleGoogleError,
                           ),

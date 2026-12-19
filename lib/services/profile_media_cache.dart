@@ -2,6 +2,7 @@ import 'dart:collection';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 
 class ProfileMediaCacheManager {
@@ -87,10 +88,26 @@ class ProfileMediaCacheManager {
 
   static Future<void> evictUrl(String? url) async {
     if (url == null || url.isEmpty) return;
-    _memoryFiles.remove(url);
+    final cachedFile = _memoryFiles.remove(url);
     _inFlight.remove(url);
+    try {
+      final imageCache = PaintingBinding.instance.imageCache;
+      if (cachedFile != null) {
+        imageCache.evict(FileImage(cachedFile), includeLive: true);
+      }
+      imageCache.evict(NetworkImage(url), includeLive: true);
+    } catch (_) {}
     if (kIsWeb) return;
     try {
+      final info = await instance.getFileFromCache(url);
+      if (info != null) {
+        try {
+          PaintingBinding.instance.imageCache.evict(
+            FileImage(info.file),
+            includeLive: true,
+          );
+        } catch (_) {}
+      }
       await instance.removeFile(url);
     } catch (_) {}
   }

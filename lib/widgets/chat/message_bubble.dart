@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:async';
 import 'dart:ui';
 
 import 'package:flexiyo/core/constants.dart';
@@ -44,7 +45,10 @@ class MessageBubble extends StatelessWidget {
     this.swipeAnimation,
     this.swiping = false,
     this.timesReveal,
+    this.customContent,
   });
+
+  final Widget? customContent;
 
   // The message to display.
   final Message message;
@@ -243,8 +247,11 @@ class MessageBubble extends StatelessWidget {
     final musicRef = message.musicRef;
     final isMusicMessage = musicRef != null;
     final linkRef = message.linkRef;
-    final isTransparentVisual =
-        isMediaMessage || isGifMessage || isStickerMessage || isMusicMessage;
+    final isTransparentVisual = customContent != null ||
+        isMediaMessage ||
+        isGifMessage ||
+        isStickerMessage ||
+        isMusicMessage;
     final bodyText = linkRef?.text ??
         message.decryptedText ??
         (!isMine && message.encryptedPayload != null
@@ -315,7 +322,9 @@ class MessageBubble extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    if (isMediaMessage)
+                    if (customContent != null)
+                      customContent!
+                    else if (isMediaMessage)
                       message.isVoiceMedia
                           ? MediaVoiceBubble(message: message, isMine: isMine)
                           : MediaImageBubble(message: message, isMine: isMine)
@@ -557,10 +566,10 @@ class MessageBubble extends StatelessWidget {
                 maxWidth: maxBubbleWidth,
                 initialMeta: linkRef?.toMetadata(),
               ),
-              bubbleCore,
+              _BubbleLongPressScale(child: bubbleCore),
             ],
           )
-        : bubbleCore;
+        : _BubbleLongPressScale(child: bubbleCore);
 
     // Reply header renders caption, faded parent quote, and reply body.
     final bubble = replyToMessage == null
@@ -854,4 +863,67 @@ Size _klipyDisplaySize(KlipyGif gif) {
   }
   final scale = math.min(maxDim / w, maxDim / h);
   return Size(w * scale, h * scale);
+}
+
+class _BubbleLongPressScale extends StatefulWidget {
+  const _BubbleLongPressScale({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_BubbleLongPressScale> createState() => _BubbleLongPressScaleState();
+}
+
+class _BubbleLongPressScaleState extends State<_BubbleLongPressScale> {
+  static const double _pressedScale = 0.94;
+  Timer? _shrinkTimer;
+  Timer? _normalizeTimer;
+  double _scale = 1.0;
+
+  @override
+  void dispose() {
+    _shrinkTimer?.cancel();
+    _normalizeTimer?.cancel();
+    super.dispose();
+  }
+
+  void _onPointerDown(PointerDownEvent _) {
+    _shrinkTimer?.cancel();
+    _normalizeTimer?.cancel();
+    _shrinkTimer = Timer(const Duration(milliseconds: 90), () {
+      if (!mounted) return;
+      setState(() => _scale = _pressedScale);
+      _normalizeTimer = Timer(const Duration(milliseconds: 420), () {
+        if (mounted && _scale != 1.0) {
+          setState(() => _scale = 1.0);
+        }
+      });
+    });
+  }
+
+  void _normalize() {
+    _shrinkTimer?.cancel();
+    _normalizeTimer?.cancel();
+    if (mounted && _scale != 1.0) {
+      setState(() => _scale = 1.0);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: _onPointerDown,
+      onPointerUp: (_) => _normalize(),
+      onPointerCancel: (_) => _normalize(),
+      child: AnimatedScale(
+        scale: _scale,
+        duration: _scale < 1.0
+            ? const Duration(milliseconds: 120)
+            : const Duration(milliseconds: 220),
+        curve: _scale < 1.0 ? Curves.easeOutCubic : Curves.easeOutBack,
+        child: widget.child,
+      ),
+    );
+  }
 }

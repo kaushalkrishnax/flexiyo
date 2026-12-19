@@ -393,8 +393,13 @@ class MediaService {
   final Map<String, Uint8List> _memCache = {};
 
   Uint8List? getMemoryCachedBytes(MediaRef ref) {
+    if (ref.id.startsWith('pending:')) return _memCache[ref.id];
     if (ref.policy != ViewPolicy.unlimited) return null;
     return _memCache[ref.id];
+  }
+
+  void rememberLocalBytes(String mediaId, Uint8List bytes) {
+    _rememberBytes(mediaId, bytes);
   }
 
   void _rememberBytes(String mediaId, Uint8List bytes) {

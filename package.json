@@ -19,6 +19,9 @@
     "build:app": "node scripts/build-release.js --platform app --dart-define-from-file=.env",
     "build:ios": "node scripts/build-release.js --platform ios --dart-define-from-file=.env",
     "build:macos": "node scripts/build-release.js --platform macos --dart-define-from-file=.env",
+    "debug:android": "node scripts/debug-run.js --platform android --dart-define-from-file=.env",
+    "debug:ios": "node scripts/debug-run.js --platform ios --dart-define-from-file=.env",
+    "debug:macos": "node scripts/debug-run.js --platform macos --dart-define-from-file=.env",
     "bump:beta": "node scripts/bump.js --beta",
     "bump:release": "node scripts/bump.js --release"
   },

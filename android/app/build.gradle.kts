@@ -41,6 +41,19 @@ android {
         versionName = flutter.versionName
     }
 
+    flavorDimensions += "environment"
+    productFlavors {
+        create("production") {
+            dimension = "environment"
+            manifestPlaceholders["appName"] = "Flexiyo"
+        }
+        create("development") {
+            dimension = "environment"
+            applicationIdSuffix = ".debug"
+            manifestPlaceholders["appName"] = "Flexiyo Debug"
+        }
+    }
+
     signingConfigs {
         create("release") {
             if (!keystorePropertiesFile.exists()) {
@@ -97,4 +110,11 @@ flutter {
 
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
+}
+
+// Development flavor uses a .debug applicationId without a Firebase client entry.
+tasks.configureEach {
+    if (name.contains("Development") && name.endsWith("GoogleServices")) {
+        enabled = false
+    }
 }

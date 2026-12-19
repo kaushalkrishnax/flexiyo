@@ -16,17 +16,71 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:share_plus/share_plus.dart';
 
-// Full screen image viewer; view limited media consumes a client view here.
-class MediaViewerScreen extends ConsumerStatefulWidget {
-  const MediaViewerScreen({super.key, required this.message});
+// Full screen image viewer; supports horizontal swiping across loaded chat photos.
+class MediaViewerScreen extends StatefulWidget {
+  const MediaViewerScreen({
+    super.key,
+    required this.message,
+    this.galleryMessages,
+    this.initialIndex = 0,
+  });
+
+  final Message message;
+  final List<Message>? galleryMessages;
+  final int initialIndex;
+
+  @override
+  State<MediaViewerScreen> createState() => _MediaViewerScreenState();
+}
+
+class _MediaViewerScreenState extends State<MediaViewerScreen> {
+  PageController? _pageController;
+
+  @override
+  void initState() {
+    super.initState();
+    final gallery = widget.galleryMessages;
+    if (gallery != null && gallery.length > 1) {
+      final safeIndex = widget.initialIndex.clamp(0, gallery.length - 1);
+      _pageController = PageController(initialPage: safeIndex);
+    }
+  }
+
+  @override
+  void dispose() {
+    _pageController?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final gallery = widget.galleryMessages;
+    final controller = _pageController;
+    if (gallery == null || gallery.length <= 1 || controller == null) {
+      return _MediaViewerSinglePage(message: widget.message);
+    }
+    return PageView.builder(
+      controller: controller,
+      itemCount: gallery.length,
+      itemBuilder: (context, index) => _MediaViewerSinglePage(
+        key: ValueKey('viewer_${gallery[index].id}'),
+        message: gallery[index],
+      ),
+    );
+  }
+}
+
+class _MediaViewerSinglePage extends ConsumerStatefulWidget {
+  const _MediaViewerSinglePage({super.key, required this.message});
 
   final Message message;
 
   @override
-  ConsumerState<MediaViewerScreen> createState() => _MediaViewerScreenState();
+  ConsumerState<_MediaViewerSinglePage> createState() =>
+      _MediaViewerSinglePageState();
 }
 
-class _MediaViewerScreenState extends ConsumerState<MediaViewerScreen>
+class _MediaViewerSinglePageState extends ConsumerState<_MediaViewerSinglePage>
     with WidgetsBindingObserver {
   Uint8List? _bytes;
   bool _loading = true;

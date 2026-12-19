@@ -36,6 +36,28 @@ Future<({Uint8List bytes, bool edit})?> showMediaGallerySheet(
   );
 }
 
+Future<({List<Uint8List> items, bool edit})?> showMultiMediaGallerySheet(
+  BuildContext context,
+) async {
+  if (kIsWeb) {
+    final single = await showMediaGallerySheet(context);
+    if (single == null) return null;
+    return (items: <Uint8List>[single.bytes], edit: single.edit);
+  }
+
+  return showModalBottomSheet<({List<Uint8List> items, bool edit})>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    backgroundColor: const Color(0xFF1B1B1D),
+    barrierColor: Colors.black54,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+    ),
+    builder: (_) => const _MediaGallerySheet(allowMultiSelect: true),
+  );
+}
+
 class _WebUploadSheet extends StatefulWidget {
   const _WebUploadSheet();
 
@@ -124,9 +146,13 @@ enum _GalleryView { recents, albums, album }
 enum _SourceAction { recents, allAlbums }
 
 class _MediaGallerySheet extends StatefulWidget {
-  const _MediaGallerySheet({this.pickDirectForEdit = false});
+  const _MediaGallerySheet({
+    this.pickDirectForEdit = false,
+    this.allowMultiSelect = false,
+  });
 
   final bool pickDirectForEdit;
+  final bool allowMultiSelect;
 
   @override
   State<_MediaGallerySheet> createState() => _MediaGallerySheetState();
@@ -148,7 +174,9 @@ class _MediaGallerySheetState extends State<_MediaGallerySheet>
   List<AssetPathEntity> _albums = [];
   List<AssetEntity?> _albumCovers = [];
   List<int> _albumCounts = [];
+  static const int _maxMultiSelect = 10;
   AssetEntity? _selected;
+  final List<AssetEntity> _selectedAssets = [];
   bool _loading = true;
   bool _albumsLoaded = false;
   bool _albumsLoading = false;
@@ -422,9 +450,73 @@ class _MediaGallerySheetState extends State<_MediaGallerySheet>
   }
 
   Future<void> _confirm({required bool edit}) async {
+    if (widget.allowMultiSelect) {
+      if (_selectedAssets.isEmpty || _preparing) return;
+      if (edit) {
+        if (_selectedAssets.length != 1) return;
+        setState(() => _preparing = true);
+        try {
+          final bytes = await _readAssetBytes(_selectedAssets.first);
+          if (bytes != null && mounted) {
+            Navigator.of(context).pop((items: <Uint8List>[bytes], edit: true));
+            return;
+          }
+        } catch (_) {}
+        if (mounted) setState(() => _preparing = false);
+        return;
+      }
+      setState(() => _preparing = true);
+      try {
+        final out = <Uint8List>[];
+        for (final asset in List<AssetEntity>.from(_selectedAssets)) {
+          final bytes = await _readAssetBytes(asset);
+          if (bytes != null && bytes.isNotEmpty) out.add(bytes);
+        }
+        if (out.isNotEmpty && mounted) {
+          Navigator.of(context).pop((items: out, edit: false));
+          return;
+        }
+      } catch (_) {}
+      if (mounted) setState(() => _preparing = false);
+      return;
+    }
+
     final asset = _selected;
     if (asset == null) return;
     await _resolveAndPop(asset, edit: edit);
+  }
+
+  Future<Uint8List?> _readAssetBytes(AssetEntity asset) async {
+    Uint8List? bytes = await asset.originBytes;
+    if (bytes == null) {
+      final file = await asset.file;
+      bytes = await file?.readAsBytes();
+    }
+    return bytes;
+  }
+
+  void _toggleAsset(AssetEntity asset) {
+    final existingIdx = _selectedAssets.indexWhere((a) => a.id == asset.id);
+    if (existingIdx != -1) {
+      setState(() {
+        _selectedAssets.removeAt(existingIdx);
+        _selected = _selectedAssets.isEmpty ? null : _selectedAssets.last;
+      });
+      return;
+    }
+    if (_selectedAssets.length >= _maxMultiSelect) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('You can select up to $_maxMultiSelect photos'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+      return;
+    }
+    setState(() {
+      _selectedAssets.add(asset);
+      _selected = asset;
+    });
   }
 
   Future<void> _resolveAndPop(AssetEntity asset, {required bool edit}) async {
@@ -620,7 +712,10 @@ class _MediaGallerySheetState extends State<_MediaGallerySheet>
                     children: [
                       const Spacer(),
                       GestureDetector(
-                        onTap: _selected == null || _preparing
+                        onTap: (widget.allowMultiSelect
+                                    ? _selectedAssets.length != 1
+                                    : _selected == null) ||
+                                _preparing
                             ? null
                             : () => _confirm(edit: true),
                         child: Container(
@@ -633,7 +728,9 @@ class _MediaGallerySheetState extends State<_MediaGallerySheet>
                           child: Text(
                             'Edit',
                             style: TextStyle(
-                              color: _selected == null
+                              color: (widget.allowMultiSelect
+                                      ? _selectedAssets.length != 1
+                                      : _selected == null)
                                   ? Colors.white38
                                   : Colors.white70,
                               fontSize: 14,
@@ -644,14 +741,19 @@ class _MediaGallerySheetState extends State<_MediaGallerySheet>
                       ),
                       const SizedBox(width: 12),
                       GestureDetector(
-                        onTap: _selected == null || _preparing
+                        onTap: (widget.allowMultiSelect
+                                    ? _selectedAssets.isEmpty
+                                    : _selected == null) ||
+                                _preparing
                             ? null
                             : () => _confirm(edit: false),
                         child: Container(
                           width: 74,
                           height: 42,
                           decoration: BoxDecoration(
-                            color: _selected == null
+                            color: (widget.allowMultiSelect
+                                    ? _selectedAssets.isEmpty
+                                    : _selected == null)
                                 ? Colors.white38
                                 : Colors.white,
                             borderRadius: BorderRadius.circular(21),
@@ -663,10 +765,27 @@ class _MediaGallerySheetState extends State<_MediaGallerySheet>
                                     strokeWidth: 2,
                                     color: Colors.black,
                                   )
-                                : const HugeIcon(
-                                    icon: HugeIcons.strokeRoundedSend,
-                                    color: Colors.black,
-                                    size: 20,
+                                : Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      if (widget.allowMultiSelect &&
+                                          _selectedAssets.length > 1) ...[
+                                        Text(
+                                          '${_selectedAssets.length}',
+                                          style: const TextStyle(
+                                            color: Colors.black,
+                                            fontSize: 14,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 4),
+                                      ],
+                                      const HugeIcon(
+                                        icon: HugeIcons.strokeRoundedSend,
+                                        color: Colors.black,
+                                        size: 20,
+                                      ),
+                                    ],
                                   ),
                           ),
                         ),
@@ -807,13 +926,18 @@ class _MediaGallerySheetState extends State<_MediaGallerySheet>
       itemCount: _assets.length,
       itemBuilder: (context, index) {
         final asset = _assets[index];
-        final isSelected = identical(asset, _selected);
+        final selectionIndex = widget.allowMultiSelect
+            ? _selectedAssets.indexWhere((a) => a.id == asset.id)
+            : (identical(asset, _selected) ? 0 : -1);
+        final isSelected = selectionIndex != -1;
         return GestureDetector(
           onTap: widget.pickDirectForEdit
               ? () => _resolveAndPop(asset, edit: true)
-              : () => setState(
-                    () => _selected = isSelected ? null : asset,
-                  ),
+              : widget.allowMultiSelect
+                  ? () => _toggleAsset(asset)
+                  : () => setState(
+                        () => _selected = isSelected ? null : asset,
+                      ),
           child: Stack(
             fit: StackFit.expand,
             children: [
@@ -846,10 +970,16 @@ class _MediaGallerySheetState extends State<_MediaGallerySheet>
                       ),
                     ),
                     child: isSelected
-                        ? const HugeIcon(
-                            icon: HugeIcons.strokeRoundedCheck,
-                            size: 13,
-                            color: Colors.white,
+                        ? Center(
+                            child: Text(
+                              '${selectionIndex + 1}',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                height: 1,
+                              ),
+                            ),
                           )
                         : null,
                   ),

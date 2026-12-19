@@ -4,6 +4,7 @@ import 'package:flexiyo/core/theme.dart';
 import 'package:flexiyo/models/user_profile.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/services/api_service.dart';
+import 'package:flexiyo/services/profile_media_cache.dart';
 import 'package:flexiyo/services/media/network_media_cache.dart';
 import 'package:flexiyo/widgets/app_popup.dart';
 import 'package:flexiyo/widgets/media/cached_network_image.dart';
@@ -43,7 +44,9 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
   bool _checkingUsername = false;
   bool _saving = false;
   bool _uploadingAvatar = false;
+  bool _removingAvatar = false;
   bool _uploadingBanner = false;
+  bool _removingBanner = false;
 
   static const _presetPronouns = ['he', 'him', 'she', 'her', 'they', 'them'];
 
@@ -428,9 +431,9 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
 
     setState(() {
       if (isAvatar) {
-        _uploadingAvatar = true;
+        _removingAvatar = true;
       } else {
-        _uploadingBanner = true;
+        _removingBanner = true;
       }
     });
 
@@ -439,6 +442,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
       final updated = isAvatar
           ? await api.deleteProfileAvatar(_profile.id)
           : await api.deleteProfileBanner(_profile.id);
+      await ProfileMediaCacheManager.evictUrl(imageUrl);
       if (!mounted) return;
       setState(() => _profile = updated);
       ref.read(authProvider.notifier).updateCachedProfile(updated);
@@ -456,8 +460,11 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     } finally {
       if (mounted) {
         setState(() {
-          _uploadingAvatar = false;
-          _uploadingBanner = false;
+          if (isAvatar) {
+            _removingAvatar = false;
+          } else {
+            _removingBanner = false;
+          }
         });
       }
     }
@@ -654,12 +661,12 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                               ),
                               child: IconButton(
                                 tooltip: 'Remove banner',
-                                onPressed: _uploadingBanner
+                                onPressed: (_uploadingBanner || _removingBanner)
                                     ? null
                                     : () => _removeProfileImage(
                                           isAvatar: false,
                                         ),
-                                icon: _uploadingBanner
+                                icon: _removingBanner
                                     ? const SizedBox(
                                         width: 18,
                                         height: 18,
@@ -678,7 +685,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                           ),
                         Center(
                           child: OutlinedButton.icon(
-                            onPressed: _uploadingBanner
+                            onPressed: (_uploadingBanner || _removingBanner)
                                 ? null
                                 : () => _pickAndUploadImage(isAvatar: false),
                             icon: _uploadingBanner
@@ -725,7 +732,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                                 shape: const CircleBorder(),
                                 child: InkWell(
                                   customBorder: const CircleBorder(),
-                                  onTap: _uploadingAvatar
+                                  onTap: (_uploadingAvatar || _removingAvatar)
                                       ? null
                                       : () => _removeProfileImage(
                                             isAvatar: true,
@@ -736,7 +743,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                                       width: 24,
                                       height: 24,
                                       child: Center(
-                                        child: _uploadingAvatar
+                                        child: _removingAvatar
                                             ? const SizedBox(
                                                 width: 12,
                                                 height: 12,
@@ -762,7 +769,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                     ),
                     const SizedBox(width: 16),
                     OutlinedButton.icon(
-                      onPressed: _uploadingAvatar
+                      onPressed: (_uploadingAvatar || _removingAvatar)
                           ? null
                           : () => _pickAndUploadImage(isAvatar: true),
                       icon: _uploadingAvatar

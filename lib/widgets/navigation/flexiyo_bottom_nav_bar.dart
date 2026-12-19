@@ -1,5 +1,6 @@
 import 'dart:ui';
 
+import 'package:flexiyo/screens/flicks/flicks_overlay_screen.dart';
 import 'package:flexiyo/widgets/profile/cached_profile_media.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:hugeicons/hugeicons.dart';
@@ -9,6 +10,7 @@ class FlexiyoBottomNavBar extends StatelessWidget {
     super.key,
     required this.currentIndex,
     required this.onSelectTab,
+    this.onOpenFlicks,
     this.avatarUrl,
     this.username = 'User',
     this.unreadChatsCount = 0,
@@ -16,6 +18,7 @@ class FlexiyoBottomNavBar extends StatelessWidget {
 
   final int currentIndex;
   final ValueChanged<int> onSelectTab;
+  final VoidCallback? onOpenFlicks;
   final String? avatarUrl;
   final String username;
   final int unreadChatsCount;
@@ -57,7 +60,7 @@ class FlexiyoBottomNavBar extends StatelessWidget {
       child: Center(
         heightFactor: 1,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 260),
+          constraints: const BoxConstraints(maxWidth: 320),
           child: Container(
             height: barHeight,
             decoration: BoxDecoration(
@@ -134,6 +137,21 @@ class FlexiyoBottomNavBar extends StatelessWidget {
                               color: currentIndex == 1
                                   ? activeColor
                                   : inactiveColor,
+                            ),
+                          ),
+                        ),
+                        Expanded(
+                          child: _IosGlassNavItem(
+                            tooltip: 'Flicks',
+                            selected: false,
+                            activePillColor: activePillColor,
+                            onTap: onOpenFlicks ??
+                                () => FlicksOverlayScreen.show(context),
+                            child: HugeIcon(
+                              icon: HugeIcons.strokeRoundedCamera01,
+                              size: iconSize,
+                              strokeWidth: 1.7,
+                              color: inactiveColor,
                             ),
                           ),
                         ),

@@ -908,6 +908,96 @@ class ChatNotifier extends StateNotifier<ChatState> {
 
   // User actions
 
+  Future<void> sendMediaMessage({
+    required Uint8List bytes,
+    required MediaKind kind,
+    ViewPolicy policy = ViewPolicy.unlimited,
+    int? durationMs,
+    String? mimeType,
+  }) async {
+    var conv = state.chat;
+    if (conv == null) {
+      try {
+        conv = await _api.getChat(chatId);
+        if (mounted) state = state.copyWith(chat: conv);
+      } catch (_) {}
+    }
+    if (conv == null) return;
+    if (await _isRestricted()) {
+      if (mounted) {
+        state = state.copyWith(error: 'Unrestrict this chat to send messages');
+      }
+      return;
+    }
+    if (conv.requestStatus == 'pending' && conv.initiatedById != _myProfileId) {
+      return;
+    }
+
+    final msgId = _uuid.v4();
+    final pendingId = 'pending:$msgId';
+    final now = DateTime.now();
+    final replyToId = state.replyTo?.id;
+    final resolvedMime = mimeType ??
+        (kind == MediaKind.voice ? 'audio/mp4' : 'image/jpeg');
+    final placeholder = MediaRef(
+      id: pendingId,
+      kind: kind,
+      policy: policy,
+      key: Uint8List(32),
+      nonce: Uint8List(12),
+      mac: Uint8List(16),
+      mimeType: resolvedMime,
+      durationMs: durationMs,
+      size: bytes.length,
+    );
+    final mediaService = _ref.read(mediaServiceProvider);
+    mediaService.rememberLocalBytes(pendingId, bytes);
+
+    final placeholderPayload = placeholder.toEnvelopeString();
+    final optimistic = Message(
+      id: msgId,
+      chatId: chatId,
+      senderId: _myProfileId,
+      decryptedText: placeholderPayload,
+      messageType: MessageType.signal,
+      version: 1,
+      createdAt: now,
+      status: MessageStatus.sending,
+      replyToId: replyToId,
+      encryptionVersion: 2,
+    );
+
+    _upsertMessage(optimistic);
+    if (mounted) state = state.copyWith(clearReplyTo: true);
+    _ref.read(chatsProvider.notifier).onNewMessage(
+          chatId: chatId,
+          preview: Message.formatPreview(placeholderPayload) ??
+              (kind == MediaKind.voice ? 'Sent a voice note' : 'Sent a photo'),
+          lastMessageAt: now,
+        );
+
+    try {
+      final mediaRef = await mediaService.encryptAndUpload(
+        bytes: bytes,
+        chatId: chatId,
+        kind: kind,
+        policy: policy,
+        durationMs: durationMs,
+        mimeType: mimeType,
+      );
+      if (policy == ViewPolicy.unlimited) {
+        mediaService.rememberLocalBytes(mediaRef.id, bytes);
+      }
+      await sendMessage(mediaRef.toEnvelopeString(), messageId: msgId);
+    } catch (_) {
+      final failed = optimistic.copyWith(status: MessageStatus.failed);
+      _upsertMessage(failed);
+      if (mounted) {
+        state = state.copyWith(error: 'Failed to send media');
+      }
+    }
+  }
+
   Future<void> sendMessage(
     String text, {
     String? messageId,

@@ -9,7 +9,8 @@ import 'package:flexiyo/widgets/chat/avatar.dart';
 import 'package:flexiyo/widgets/confirm_popup.dart';
 import 'package:flexiyo/widgets/context_menu.dart';
 import 'package:flexiyo/widgets/flicks/flick_aperture_clipper.dart';
-import 'package:flutter/material.dart';
+import 'package:flexiyo/widgets/flicks/flick_caption_editor_dialog.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons/hugeicons.dart';
@@ -1118,116 +1119,10 @@ class _YourFlickDetailScreenState
 
   Future<void> _editCaption() async {
     if (_deleting) return;
-    final controller = TextEditingController(text: _caption);
-    final colorScheme = Theme.of(context).colorScheme;
-    final accentBlue = colorScheme.primary;
-    final cancelGrey = colorScheme.onSurfaceVariant;
-    final result = await showGeneralDialog<String>(
-      context: context,
-      barrierDismissible: true,
-      barrierLabel: 'Close caption editor',
-      barrierColor: Colors.black.withValues(alpha: 0.80),
-      transitionDuration: const Duration(milliseconds: 160),
-      pageBuilder: (dialogContext, _, __) {
-        return Scaffold(
-          backgroundColor: Colors.transparent,
-          body: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () => Navigator.of(dialogContext).pop(
-              controller.text.trim().toUpperCase(),
-            ),
-            child: SafeArea(
-              child: Stack(
-                children: [
-                  Positioned(
-                    top: 10,
-                    left: 14,
-                    right: 14,
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        TextButton(
-                          onPressed: () => Navigator.of(dialogContext).pop(),
-                          child: Text(
-                            'Cancel',
-                            style: TextStyle(
-                              color: cancelGrey,
-                              fontSize: 17,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                        TextButton(
-                          onPressed: () => Navigator.of(dialogContext).pop(
-                            controller.text.trim().toUpperCase(),
-                          ),
-                          child: Text(
-                            'Done',
-                            style: TextStyle(
-                              color: accentBlue,
-                              fontSize: 17,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Center(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 28),
-                      child: GestureDetector(
-                        onTap: () {},
-                        child: TextField(
-                          controller: controller,
-                          autofocus: true,
-                          textAlign: TextAlign.center,
-                          textCapitalization: TextCapitalization.characters,
-                          textInputAction: TextInputAction.done,
-                          maxLength: 30,
-                          maxLines: 1,
-                          cursorColor: Colors.white,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 22,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 1.2,
-                          ),
-                          inputFormatters: const [
-                            _DetailCaptionLimitFormatter(
-                              maxChars: 30,
-                              maxWords: 15,
-                            ),
-                          ],
-                          decoration: const InputDecoration(
-                            border: InputBorder.none,
-                            enabledBorder: InputBorder.none,
-                            focusedBorder: InputBorder.none,
-                            filled: false,
-                            counterText: '',
-                            hintText: 'ADD CAPTION',
-                            hintStyle: TextStyle(
-                              color: Colors.white38,
-                              fontSize: 22,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 1.2,
-                            ),
-                          ),
-                          onSubmitted: (val) => Navigator.of(dialogContext).pop(
-                            val.trim().toUpperCase(),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
+    final result = await showFlickCaptionEditor(
+      context,
+      initialCaption: _caption,
     );
-    controller.dispose();
     if (!mounted || result == null) return;
     final normalized = result.isNotEmpty ? result : null;
     setState(() => _caption = result);
@@ -1734,35 +1629,4 @@ class _DetailCurvedCaptionPainter extends CustomPainter {
       oldDelegate.isHint != isHint ||
       oldDelegate.textColor != textColor ||
       oldDelegate.isDark != isDark;
-}
-
-class _DetailCaptionLimitFormatter extends TextInputFormatter {
-  const _DetailCaptionLimitFormatter({
-    required this.maxChars,
-    required this.maxWords,
-  });
-
-  final int maxChars;
-  final int maxWords;
-
-  @override
-  TextEditingValue formatEditUpdate(
-    TextEditingValue oldValue,
-    TextEditingValue newValue,
-  ) {
-    var text = newValue.text.replaceAll('\n', ' ').toUpperCase();
-    final words = text.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty);
-    if (words.length > maxWords) {
-      return oldValue;
-    }
-    if (text.length > maxChars) {
-      text = text.substring(0, maxChars);
-    }
-    return TextEditingValue(
-      text: text,
-      selection: TextSelection.collapsed(
-        offset: newValue.selection.baseOffset.clamp(0, text.length),
-      ),
-    );
-  }
 }

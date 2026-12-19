@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flexiyo/models/message.dart';
+import 'package:flexiyo/providers/chat/chat_room_provider.dart';
 import 'package:flexiyo/screens/media/media_viewer_screen.dart';
 import 'package:flexiyo/services/media/media_service.dart';
 import 'package:flexiyo/widgets/chat/skeleton.dart';
@@ -61,7 +62,10 @@ class _MediaImageBubbleState extends ConsumerState<MediaImageBubble> {
   @override
   void didUpdateWidget(covariant MediaImageBubble oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.message.id == widget.message.id) return;
+    if (oldWidget.message.id == widget.message.id) {
+      _bytes ??= ref.read(mediaServiceProvider).getMemoryCachedBytes(_ref);
+      return;
+    }
     _bytes = ref.read(mediaServiceProvider).getMemoryCachedBytes(_ref);
     _loading = false;
     _expired = false;
@@ -82,6 +86,9 @@ class _MediaImageBubbleState extends ConsumerState<MediaImageBubble> {
   void _onScrollPositionChanged() => _maybeLoadWhenVisible();
 
   void _maybeLoadWhenVisible() {
+    if (_ref.id.startsWith('pending:')) {
+      return;
+    }
     if (!mounted || _locked || _loadStarted || _loading || _bytes != null) {
       return;
     }
@@ -158,10 +165,21 @@ class _MediaImageBubbleState extends ConsumerState<MediaImageBubble> {
       );
       return;
     }
+    final loadedPhotos = ref
+        .read(chatProvider(widget.message.chatId))
+        .messages
+        .where((m) => m.isMedia && !m.isVoiceMedia && !m.isUnsent)
+        .toList();
+    final initialIndex =
+        loadedPhotos.indexWhere((m) => m.id == widget.message.id);
     // A locked tap costs a view: only fetch inside the viewer.
     await Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => MediaViewerScreen(message: widget.message),
+        builder: (_) => MediaViewerScreen(
+          message: widget.message,
+          galleryMessages: loadedPhotos.length > 1 ? loadedPhotos : null,
+          initialIndex: initialIndex >= 0 ? initialIndex : 0,
+        ),
       ),
     );
   }

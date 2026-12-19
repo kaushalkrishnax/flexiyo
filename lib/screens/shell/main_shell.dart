@@ -2,6 +2,7 @@ import 'package:flexiyo/core/back_handler.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/providers/chat/chat_provider.dart';
 import 'package:flexiyo/screens/chats/responsive_chats_shell.dart';
+import 'package:flexiyo/screens/flicks/flicks_overlay_screen.dart';
 import 'package:flexiyo/screens/profile/profile_screen.dart';
 import 'package:flexiyo/screens/search/search_screen.dart';
 import 'package:flexiyo/widgets/navigation/flexiyo_bottom_nav_bar.dart';
@@ -126,6 +127,7 @@ class _MainShellState extends ConsumerState<MainShell> {
             ? FlexiyoBottomNavBar(
                 currentIndex: _currentIndex,
                 onSelectTab: _selectTab,
+                onOpenFlicks: () => FlicksOverlayScreen.show(context),
                 avatarUrl: activeProfile?.avatarUrl,
                 username: activeProfile?.username ?? 'User',
                 unreadChatsCount: unreadCount,

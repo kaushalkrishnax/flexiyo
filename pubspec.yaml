@@ -77,6 +77,8 @@ dependencies:
   flutter_local_notifications: ^23.1.0
   screen_brightness: ^2.1.12
   rive: ^0.14.11
+  device_info_plus: ^13.3.0
+  connectivity_plus: ^7.3.2
 
 dev_dependencies:
   flutter_test:

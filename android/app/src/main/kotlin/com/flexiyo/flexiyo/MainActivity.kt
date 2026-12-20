@@ -88,6 +88,46 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.flexiyo.flexiyo/p2p_transfer")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "startService" -> {
+                        val intent = Intent(this, P2pTransferService::class.java).apply {
+                            action = P2pTransferService.ACTION_START
+                            putExtra(P2pTransferService.EXTRA_TITLE, call.argument<String>("title"))
+                            putExtra(P2pTransferService.EXTRA_MESSAGE, call.argument<String>("message"))
+                        }
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            startForegroundService(intent)
+                        } else {
+                            startService(intent)
+                        }
+                        result.success(null)
+                    }
+
+                    "updateProgress" -> {
+                        val intent = Intent(this, P2pTransferService::class.java).apply {
+                            action = P2pTransferService.ACTION_UPDATE
+                            putExtra(P2pTransferService.EXTRA_TITLE, call.argument<String>("title"))
+                            putExtra(P2pTransferService.EXTRA_MESSAGE, call.argument<String>("message"))
+                            putExtra(P2pTransferService.EXTRA_PROGRESS, call.argument<Int>("progress") ?: 0)
+                        }
+                        startService(intent)
+                        result.success(null)
+                    }
+
+                    "stopService" -> {
+                        val intent = Intent(this, P2pTransferService::class.java).apply {
+                            action = P2pTransferService.ACTION_STOP
+                        }
+                        startService(intent)
+                        result.success(null)
+                    }
+
+                    else -> result.notImplemented()
+                }
+            }
     }
 
     private fun getVersion(): String {

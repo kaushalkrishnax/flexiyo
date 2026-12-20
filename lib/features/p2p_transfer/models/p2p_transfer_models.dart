@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flexiyo/features/p2p_transfer/models/p2p_signal_message.dart';
 import 'package:flutter/foundation.dart';
 
@@ -178,6 +180,7 @@ class P2pTransferSession {
     this.offer,
     this.answer,
     this.localFilePath,
+    this.openReadStream,
     this.savedFilePath,
     this.computedSha256,
     this.sha256Verified,
@@ -200,12 +203,17 @@ class P2pTransferSession {
   final P2pSignalMessage? offer;
   final P2pSignalMessage? answer;
   final String? localFilePath;
+  final Stream<Uint8List> Function()? openReadStream;
   final String? savedFilePath;
   final String? computedSha256;
   final bool? sha256Verified;
   final String? errorMessage;
   final P2pIceDiagnostics diagnostics;
   final bool isChatOpen;
+
+  bool get canRetry =>
+      openReadStream != null ||
+      (localFilePath != null && localFilePath!.isNotEmpty);
 
   double get progress {
     if (file.size <= 0) return status == P2pTransferStatus.completed ? 1.0 : 0.0;
@@ -230,6 +238,7 @@ class P2pTransferSession {
     P2pSignalMessage? offer,
     P2pSignalMessage? answer,
     String? localFilePath,
+    Stream<Uint8List> Function()? openReadStream,
     String? savedFilePath,
     String? computedSha256,
     bool? sha256Verified,
@@ -253,6 +262,7 @@ class P2pTransferSession {
       offer: offer ?? this.offer,
       answer: answer ?? this.answer,
       localFilePath: localFilePath ?? this.localFilePath,
+      openReadStream: openReadStream ?? this.openReadStream,
       savedFilePath: savedFilePath ?? this.savedFilePath,
       computedSha256: computedSha256 ?? this.computedSha256,
       sha256Verified: sha256Verified ?? this.sha256Verified,

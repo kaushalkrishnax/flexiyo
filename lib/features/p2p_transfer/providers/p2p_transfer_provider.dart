@@ -170,7 +170,8 @@ class P2pTransferController extends Notifier<P2pTransferState> {
   Future<void> startSend({
     required String chatId,
     required String peerLabel,
-    required String filePath,
+    required Stream<Uint8List> Function() openReadStream,
+    String? filePath,
     required String fileName,
     required int fileSize,
     required String mime,
@@ -198,6 +199,7 @@ class P2pTransferController extends Notifier<P2pTransferState> {
       createdAt: now,
       updatedAt: now,
       localFilePath: filePath,
+      openReadStream: openReadStream,
     ));
 
     final engine = _createEngine(transferId);
@@ -209,6 +211,7 @@ class P2pTransferController extends Notifier<P2pTransferState> {
         message: 'Preparing direct connection',
       );
       final rtcPayload = await engine.createOffer(
+        openReadStream: openReadStream,
         filePath: filePath,
         fileMeta: fileMeta,
       );
@@ -226,9 +229,7 @@ class P2pTransferController extends Notifier<P2pTransferState> {
           status: P2pTransferStatus.awaitingAccept,
         ));
       }
-      await ref
-          .read(chatProvider(chatId).notifier)
-          .sendMessage(offer.toEnvelopeString());
+      await _sendChatEnvelope(chatId, offer.toEnvelopeString());
     } catch (e) {
       await _cleanupEngine(transferId);
       final current = state.sessions[transferId];
@@ -275,9 +276,7 @@ class P2pTransferController extends Notifier<P2pTransferState> {
           clearError: true,
         ));
       }
-      await ref
-          .read(chatProvider(session.chatId).notifier)
-          .sendMessage(answer.toEnvelopeString());
+      await _sendChatEnvelope(session.chatId, answer.toEnvelopeString());
     } catch (e) {
       await _cleanupEngine(transferId);
       final current = state.sessions[transferId];
@@ -318,9 +317,7 @@ class P2pTransferController extends Notifier<P2pTransferState> {
       transferId: transferId,
       status: 'declined',
     );
-    await ref
-        .read(chatProvider(session.chatId).notifier)
-        .sendMessage(statusMsg.toEnvelopeString());
+    await _sendChatEnvelope(session.chatId, statusMsg.toEnvelopeString());
   }
 
   Future<void> cancelTransfer(String transferId) async {
@@ -336,24 +333,21 @@ class P2pTransferController extends Notifier<P2pTransferState> {
       transferId: transferId,
       status: 'cancelled',
     );
-    await ref
-        .read(chatProvider(session.chatId).notifier)
-        .sendMessage(statusMsg.toEnvelopeString());
+    await _sendChatEnvelope(session.chatId, statusMsg.toEnvelopeString());
   }
 
   Future<void> retryOffer(String transferId) async {
     final session = state.sessions[transferId];
     if (session == null) return;
-    final localPath = session.localFilePath;
-    if (session.direction != P2pTransferDirection.send ||
-        localPath == null ||
-        localPath.isEmpty) {
+    final openStream = session.openReadStream;
+    if (session.direction != P2pTransferDirection.send || openStream == null) {
       return;
     }
     await startSend(
       chatId: session.chatId,
       peerLabel: session.peerLabel,
-      filePath: localPath,
+      openReadStream: openStream,
+      filePath: session.localFilePath,
       fileName: session.file.name,
       fileSize: session.file.size,
       mime: session.file.mime,
@@ -461,10 +455,18 @@ class P2pTransferController extends Notifier<P2pTransferState> {
         reason: reason,
         sha256: sha256,
       );
-      await ref
-          .read(chatProvider(chatId).notifier)
-          .sendMessage(signal.toEnvelopeString());
+      await _sendChatEnvelope(chatId, signal.toEnvelopeString());
     } catch (_) {}
+  }
+
+  // Keeps autoDispose chatProvider alive only until the signaling message finishes sending.
+  Future<void> _sendChatEnvelope(String chatId, String envelope) async {
+    final sub = ref.listen(chatProvider(chatId), (_, __) {});
+    try {
+      await ref.read(chatProvider(chatId).notifier).sendMessage(envelope);
+    } finally {
+      sub.close();
+    }
   }
 
   Future<void> _cleanupEngine(String transferId) async {

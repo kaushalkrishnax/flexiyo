@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:file_picker/file_picker.dart';
 import 'package:flexiyo/features/p2p_transfer/models/p2p_transfer_models.dart';
 import 'package:flexiyo/features/p2p_transfer/providers/p2p_transfer_provider.dart';
@@ -44,11 +42,11 @@ class _P2pTransferScreenState extends ConsumerState<P2pTransferScreen> {
     final files = await FilePicker.pickFiles();
     if (files.isEmpty) return;
     final file = files.first;
-    final filePath = file.path;
-    if (filePath == null || filePath.isEmpty) {
+    final fileSize = await file.length();
+    if (fileSize == null) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not access selected file path.')),
+        const SnackBar(content: Text('Could not read selected file size.')),
       );
       return;
     }
@@ -61,11 +59,11 @@ class _P2pTransferScreenState extends ConsumerState<P2pTransferScreen> {
         ? selectedChat.otherName!
         : '@${selectedChat.otherUsername}';
 
-    final fileSize = await File(filePath).length();
     await ref.read(p2pTransferProvider.notifier).startSend(
           chatId: selectedChat.id,
           peerLabel: peerLabel,
-          filePath: filePath,
+          openReadStream: file.readAsByteStream,
+          filePath: file.path,
           fileName: file.name,
           fileSize: fileSize,
           mime: _guessMime(file.extension),
@@ -658,7 +656,7 @@ class _TransferTile extends StatelessWidget {
               ] else if ((isExpired ||
                       session.status == P2pTransferStatus.failed) &&
                   session.direction == P2pTransferDirection.send &&
-                  session.localFilePath != null &&
+                  session.canRetry &&
                   onRetry != null) ...[
                 FilledButton.tonal(
                   onPressed: onRetry,

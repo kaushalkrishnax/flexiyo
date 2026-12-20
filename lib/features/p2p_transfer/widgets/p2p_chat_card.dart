@@ -252,7 +252,7 @@ class _P2pChatCardState extends ConsumerState<P2pChatCard> {
             ],
             if (widget.isMine &&
                 (isExpired || status == P2pTransferStatus.failed) &&
-                session?.localFilePath != null) ...[
+                session?.canRetry == true) ...[
               const SizedBox(height: 10),
               SizedBox(
                 width: double.infinity,

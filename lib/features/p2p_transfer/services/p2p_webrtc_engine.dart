@@ -1,14 +1,12 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flexiyo/features/p2p_transfer/models/p2p_signal_message.dart';
 import 'package:flexiyo/features/p2p_transfer/models/p2p_transfer_models.dart';
 import 'package:flexiyo/features/p2p_transfer/services/p2p_chunk_protocol.dart';
+import 'package:flexiyo/features/p2p_transfer/services/p2p_file_sink.dart';
 import 'package:flexiyo/features/p2p_transfer/services/p2p_ice_diagnostics.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
-import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 
 typedef P2pProgressCallback = void Function({
   required int bytesTransferred,
@@ -54,12 +52,12 @@ class P2pWebRtcEngine {
   bool _transferFinished = false;
   P2pIceDiagnostics _diagnostics = const P2pIceDiagnostics();
 
+  Stream<Uint8List> Function()? _openReadStream;
   String? _sendFilePath;
   P2pFileMetadata? _fileMeta;
   bool _sendingStarted = false;
 
-  IOSink? _receiveSink;
-  File? _receiveTempFile;
+  P2pFileSink? _receiveSink;
   int _bytesReceived = 0;
   P2pStreamingHasher? _receiveHasher;
   P2pThroughputTracker? _receiveTracker;
@@ -101,8 +99,6 @@ class P2pWebRtcEngine {
       if (_disposed || _transferFinished) return;
       if (state == RTCIceConnectionState.RTCIceConnectionStateFailed) {
         _fail('Direct peer connection failed. Peers may be behind symmetric NAT.');
-      } else if (state == RTCIceConnectionState.RTCIceConnectionStateDisconnected) {
-        _diagnostics = _diagnostics.copyWith(iceState: state.name);
       }
     };
 
@@ -175,11 +171,13 @@ class P2pWebRtcEngine {
     );
   }
 
-  // Sender step 1: create DataChannel, gather full vanilla ICE offer SDP.
+  // Sender step 1: create DataChannel and gather full vanilla ICE offer SDP.
   Future<P2pRtcPayload> createOffer({
-    required String filePath,
+    required Stream<Uint8List> Function() openReadStream,
+    String? filePath,
     required P2pFileMetadata fileMeta,
   }) async {
+    _openReadStream = openReadStream;
     _sendFilePath = filePath;
     _fileMeta = fileMeta;
     onStateChanged(P2pTransferStatus.gatheringIce);
@@ -229,15 +227,13 @@ class P2pWebRtcEngine {
     _receiveTracker = P2pThroughputTracker(totalBytes: fileMeta.size);
     _expectedSenderSha256 = fileMeta.sha256;
 
-    if (!kIsWeb) {
-      final tempDir = await getTemporaryDirectory();
-      final safeName = _sanitizeFileName(fileMeta.name);
-      final tempFile = File(p.join(tempDir.path, 'p2p_${transferId}_$safeName.part'));
-      await tempFile.parent.create(recursive: true);
-      if (await tempFile.exists()) await tempFile.delete();
-      _receiveTempFile = tempFile;
-      _receiveSink = tempFile.openWrite();
-    }
+    final sink = createP2pFileSink();
+    await sink.open(
+      transferId: transferId,
+      fileName: fileMeta.name,
+      mimeType: fileMeta.mime,
+    );
+    _receiveSink = sink;
 
     onStateChanged(P2pTransferStatus.gatheringIce);
     final pc = await _createPeerConnection(offer.config);
@@ -336,21 +332,11 @@ class P2pWebRtcEngine {
   }
 
   Future<void> _streamFileToChannel() async {
-    final filePath = _sendFilePath;
+    final openStream = _openReadStream;
     final meta = _fileMeta;
     final dc = _dc;
-    if (filePath == null || meta == null || dc == null) {
-      _fail('Missing file metadata for transfer.');
-      return;
-    }
-    if (kIsWeb) {
-      _fail('File streaming on Web is not enabled in this Android build.');
-      return;
-    }
-
-    final file = File(filePath);
-    if (!await file.exists()) {
-      _fail('Selected file is no longer accessible.');
+    if (openStream == null || meta == null || dc == null) {
+      _fail('Missing file stream for transfer.');
       return;
     }
 
@@ -361,31 +347,36 @@ class P2pWebRtcEngine {
     var bytesSent = 0;
     var lastProgressMs = 0;
 
-    RandomAccessFile? raf;
     try {
-      raf = await file.open(mode: FileMode.read);
-      while (!_disposed && !_cancelled) {
-        final chunk = await raf.read(chunkSize);
-        if (chunk.isEmpty) break;
-
-        await _waitForBufferSpace(dc);
+      await for (final data in openStream()) {
         if (_disposed || _cancelled) break;
+        var offset = 0;
+        while (offset < data.length && !_disposed && !_cancelled) {
+          final end = (offset + chunkSize < data.length)
+              ? offset + chunkSize
+              : data.length;
+          final chunk = Uint8List.sublistView(data, offset, end);
+          offset = end;
 
-        hasher.add(chunk);
-        final frame = P2pChunkFrame.encode(chunkIndex, chunk);
-        await dc.send(RTCDataChannelMessage.fromBinary(frame));
-        chunkIndex++;
-        bytesSent += chunk.length;
+          await _waitForBufferSpace(dc);
+          if (_disposed || _cancelled) break;
 
-        final nowMs = DateTime.now().millisecondsSinceEpoch;
-        if (nowMs - lastProgressMs >= 120 || bytesSent >= meta.size) {
-          lastProgressMs = nowMs;
-          final stats = tracker.sample(bytesSent);
-          onProgress(
-            bytesTransferred: bytesSent,
-            speedBytesPerSec: stats.speedBytesPerSec,
-            etaSeconds: stats.etaSeconds,
-          );
+          hasher.add(chunk);
+          final frame = P2pChunkFrame.encode(chunkIndex, chunk);
+          await dc.send(RTCDataChannelMessage.fromBinary(frame));
+          chunkIndex++;
+          bytesSent += chunk.length;
+
+          final nowMs = DateTime.now().millisecondsSinceEpoch;
+          if (nowMs - lastProgressMs >= 120 || bytesSent >= meta.size) {
+            lastProgressMs = nowMs;
+            final stats = tracker.sample(bytesSent);
+            onProgress(
+              bytesTransferred: bytesSent,
+              speedBytesPerSec: stats.speedBytesPerSec,
+              etaSeconds: stats.etaSeconds,
+            );
+          }
         }
       }
 
@@ -402,8 +393,6 @@ class P2pWebRtcEngine {
       if (!_disposed && !_cancelled) {
         _fail('Failed while sending file: $e');
       }
-    } finally {
-      await raf?.close();
     }
   }
 
@@ -418,13 +407,10 @@ class P2pWebRtcEngine {
   Future<void> _handleBinaryChunk(Uint8List rawFrame) async {
     final frame = P2pChunkFrame.decode(rawFrame);
     final meta = _fileMeta;
-    final sink = _receiveSink;
     if (frame == null || meta == null) return;
 
     final payload = frame.payload;
-    if (sink != null) {
-      sink.add(payload);
-    }
+    _receiveSink?.addChunk(payload);
     _receiveHasher?.add(payload);
     _bytesReceived += payload.length;
 
@@ -448,30 +434,20 @@ class P2pWebRtcEngine {
     _receiveFinalized = true;
     onStateChanged(P2pTransferStatus.verifying);
 
-    String? finalPath;
     try {
-      await _receiveSink?.flush();
-      await _receiveSink?.close();
-      _receiveSink = null;
-
       final digest = _receiveHasher?.finalizeHex() ?? '';
       final expected = _expectedSenderSha256;
       final verified = expected == null || expected.isEmpty || digest == expected;
 
-      final tempFile = _receiveTempFile;
-      if (tempFile != null && await tempFile.exists()) {
-        final targetDir = await _resolveDownloadDirectory();
-        final safeName = _sanitizeFileName(meta.name);
-        final destFile = _uniqueFile(targetDir, safeName);
-        await tempFile.copy(destFile.path);
-        await tempFile.delete();
-        finalPath = destFile.path;
-      }
-
       if (!verified) {
+        await _receiveSink?.abort();
+        _receiveSink = null;
         _fail('SHA256 verification mismatch. File may be corrupted.');
         return;
       }
+
+      final finalPath = await _receiveSink?.finalize();
+      _receiveSink = null;
 
       _transferFinished = true;
       await _sendControl(P2pControlPacket(
@@ -489,40 +465,6 @@ class P2pWebRtcEngine {
     } catch (e) {
       _fail('Failed to save received file: $e');
     }
-  }
-
-  Future<Directory> _resolveDownloadDirectory() async {
-    if (Platform.isAndroid) {
-      final ext = await getExternalStorageDirectory();
-      if (ext != null) {
-        final dir = Directory(p.join(ext.path, 'FlexiyoTransfers'));
-        await dir.create(recursive: true);
-        return dir;
-      }
-    }
-    final docs = await getApplicationDocumentsDirectory();
-    final dir = Directory(p.join(docs.path, 'FlexiyoTransfers'));
-    await dir.create(recursive: true);
-    return dir;
-  }
-
-  File _uniqueFile(Directory dir, String fileName) {
-    var candidate = File(p.join(dir.path, fileName));
-    if (!candidate.existsSync()) return candidate;
-    final base = p.basenameWithoutExtension(fileName);
-    final ext = p.extension(fileName);
-    var counter = 1;
-    while (candidate.existsSync()) {
-      candidate = File(p.join(dir.path, '${base}_$counter$ext'));
-      counter++;
-    }
-    return candidate;
-  }
-
-  String _sanitizeFileName(String raw) {
-    final base = p.basename(raw.trim());
-    if (base.isEmpty) return 'transfer.bin';
-    return base.replaceAll(RegExp(r'[^a-zA-Z0-9._\- ]'), '_');
   }
 
   void _fail(String message) {
@@ -545,7 +487,7 @@ class P2pWebRtcEngine {
     if (_disposed) return;
     _disposed = true;
     try {
-      await _receiveSink?.close();
+      await _receiveSink?.abort();
     } catch (_) {}
     _receiveSink = null;
     try {

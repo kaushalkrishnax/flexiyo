@@ -2,6 +2,7 @@ import 'package:flexiyo/core/back_handler.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/providers/chat/chat_provider.dart';
 import 'package:flexiyo/providers/flicks_badge_provider.dart';
+import 'package:flexiyo/features/p2p_transfer/screens/p2p_transfer_screen.dart';
 import 'package:flexiyo/screens/chats/responsive_chats_shell.dart';
 import 'package:flexiyo/screens/flicks/flicks_overlay_screen.dart';
 import 'package:flexiyo/screens/profile/profile_screen.dart';
@@ -36,7 +37,7 @@ class _MainShellState extends ConsumerState<MainShell> {
   @override
   void initState() {
     super.initState();
-    _currentIndex = widget.initialTab.clamp(0, 2);
+    _currentIndex = widget.initialTab.clamp(0, 3);
     BackDismissRegistry.instance.addListener(_onBackRegistryChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
@@ -72,7 +73,7 @@ class _MainShellState extends ConsumerState<MainShell> {
       _currentIndex = 0;
     } else if (widget.initialTab != oldWidget.initialTab &&
         widget.chatId == null) {
-      _currentIndex = widget.initialTab.clamp(0, 2);
+      _currentIndex = widget.initialTab.clamp(0, 3);
     }
   }
 
@@ -127,6 +128,7 @@ class _MainShellState extends ConsumerState<MainShell> {
               browseMode: widget.browseMode,
             ),
             const SearchScreen(),
+            const P2pTransferScreen(),
             const ProfileScreen(),
           ],
         ),

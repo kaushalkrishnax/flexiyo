@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flexiyo/core/back_handler.dart';
 import 'package:flexiyo/core/image_picker/platform_image_picker.dart';
+import 'package:flexiyo/features/p2p_transfer/widgets/p2p_chat_card.dart';
 import 'package:flexiyo/models/message.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/providers/chat/chat_provider.dart';
@@ -1242,10 +1243,24 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                                                     () => GlobalKey(),
                                                   ),
                                                   message: message,
-                                                  customContent: photoStackGroup ==
+                                                  customContent: message.p2pSignal !=
                                                           null
-                                                      ? null
-                                                      : MediaPhotoStack(
+                                                      ? P2pChatCard(
+                                                          chatId: widget.chatId,
+                                                          peerLabel: conv?.otherName
+                                                                      ?.isNotEmpty ==
+                                                                  true
+                                                              ? conv!.otherName!
+                                                              : '@${conv?.otherUsername ?? 'peer'}',
+                                                          signal: message
+                                                              .p2pSignal!,
+                                                          isMine: isMine,
+                                                          onOpenDetails: () =>
+                                                              context.go('/p2p'),
+                                                        )
+                                                      : photoStackGroup == null
+                                                          ? null
+                                                          : MediaPhotoStack(
                                                           messages:
                                                               photoStackGroup,
                                                           isMine: isMine,

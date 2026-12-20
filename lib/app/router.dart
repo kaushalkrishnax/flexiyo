@@ -57,6 +57,7 @@ class AppRouterNotifier extends ChangeNotifier {
     const reservedRoots = {
       'chats',
       'search',
+      'p2p',
       'notifications',
       'settings',
       'follow-requests',
@@ -221,6 +222,11 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/search',
         name: 'search',
         builder: (context, state) => const MainShell(initialTab: 1),
+      ),
+      GoRoute(
+        path: '/p2p',
+        name: 'p2p',
+        builder: (context, state) => const MainShell(initialTab: 2),
       ),
       GoRoute(
         path: '/notifications',

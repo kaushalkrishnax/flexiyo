@@ -86,8 +86,8 @@ class SettingsScreen extends ConsumerWidget {
                   leading: const HugeIcon(icon: HugeIcons.strokeRoundedQrCode),
                   title: const Text('Pair device'),
                   subtitle: const Text(
-                      'Link this device using a QR or manual code from a trusted device'),
-                  onTap: () => context.push('/settings/devices/scan'),
+                      'Show a QR code or pairing link to link this device'),
+                  onTap: () => context.push('/settings/devices/pair'),
                 ),
               ],
               ListTile(
@@ -200,10 +200,14 @@ class SettingsScreen extends ConsumerWidget {
                         leading: const HugeIcon(
                             icon: HugeIcons.strokeRoundedNotification01),
                         title: const Text('Receive message notifications'),
-                        trailing: _NotificationDropdown(
-                          value: notifSettings.receiveMode,
-                          enabled: true,
-                          onChanged: notifNotifier.setReceiveMode,
+                        subtitle: Text(
+                          _notificationAudienceLabel(notifSettings.receiveMode),
+                        ),
+                        onTap: () => _showNotificationAudienceDialog(
+                          context,
+                          title: 'Receive message notifications',
+                          currentValue: notifSettings.receiveMode,
+                          onSelected: notifNotifier.setReceiveMode,
                         ),
                       ),
                       Opacity(
@@ -213,11 +217,20 @@ class SettingsScreen extends ConsumerWidget {
                           leading: const HugeIcon(
                               icon: HugeIcons.strokeRoundedMessage02),
                           title: const Text('Show message contents'),
-                          trailing: _NotificationDropdown(
-                            value: notifSettings.showContentMode,
-                            enabled: contentEnabled,
-                            onChanged: notifNotifier.setShowContentMode,
+                          subtitle: Text(
+                            _notificationAudienceLabel(
+                              notifSettings.showContentMode,
+                            ),
                           ),
+                          onTap: contentEnabled
+                              ? () => _showNotificationAudienceDialog(
+                                    context,
+                                    title: 'Show message contents',
+                                    currentValue: notifSettings.showContentMode,
+                                    onSelected:
+                                        notifNotifier.setShowContentMode,
+                                  )
+                              : null,
                         ),
                       ),
                     ],
@@ -280,20 +293,10 @@ class SettingsScreen extends ConsumerWidget {
                     const HugeIcon(icon: HugeIcons.strokeRoundedSystemUpdate01),
                 title: const Text('Check for updates'),
                 subtitle: const Text('Download and install the latest release'),
-                onTap: () async {
-                  final messenger = ScaffoldMessenger.of(context);
-                  final controller =
-                      ref.read(updateControllerProvider.notifier);
-                  await controller.checkManually();
-                  final state = ref.read(updateControllerProvider);
-                  if (!context.mounted) return;
-                  if (state.updateAvailable) {
-                    controller.openUpdateDialog();
-                  } else {
-                    messenger.showSnackBar(
-                      const SnackBar(content: Text('Flexiyo is up to date')),
-                    );
-                  }
+                onTap: () {
+                  ref
+                      .read(updateControllerProvider.notifier)
+                      .openUnifiedDialog();
                 },
               ),
               if (isAuthenticated) ...[
@@ -313,6 +316,58 @@ class SettingsScreen extends ConsumerWidget {
                 ),
               ],
             ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  String _notificationAudienceLabel(NotificationAudience mode) {
+    return switch (mode) {
+      NotificationAudience.everyone => 'From everyone',
+      NotificationAudience.followers => 'From followers',
+      NotificationAudience.disabled => 'Disabled',
+    };
+  }
+
+  void _showNotificationAudienceDialog(
+    BuildContext context, {
+    required String title,
+    required NotificationAudience currentValue,
+    required ValueChanged<NotificationAudience> onSelected,
+  }) {
+    showAppPopup<void>(
+      context: context,
+      maxWidth: 380,
+      builder: (ctx) => AppPopup(
+        title: title,
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+        ],
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: FlexiyoSpacing.s12),
+          child: RadioGroup<NotificationAudience>(
+            groupValue: currentValue,
+            onChanged: (mode) {
+              if (mode != null) {
+                onSelected(mode);
+                Navigator.of(ctx).pop();
+              }
+            },
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: NotificationAudience.values
+                  .map(
+                    (mode) => RadioListTile<NotificationAudience>(
+                      title: Text(_notificationAudienceLabel(mode)),
+                      value: mode,
+                    ),
+                  )
+                  .toList(),
+            ),
           ),
         ),
       ),
@@ -376,56 +431,6 @@ class SettingsScreen extends ConsumerWidget {
       message: 'You will need to sign in again to use Flexiyo.',
       confirmLabel: 'Log out',
       cancelLabel: 'Cancel',
-    );
-  }
-}
-
-class _NotificationDropdown extends StatelessWidget {
-  final NotificationAudience value;
-  final bool enabled;
-  final ValueChanged<NotificationAudience> onChanged;
-
-  const _NotificationDropdown({
-    required this.value,
-    required this.enabled,
-    required this.onChanged,
-  });
-
-  String _label(NotificationAudience mode) {
-    return switch (mode) {
-      NotificationAudience.everyone => 'From everyone',
-      NotificationAudience.followers => 'From followers',
-      NotificationAudience.disabled => 'Disabled',
-    };
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Opacity(
-      opacity: enabled ? 1.0 : 0.45,
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<NotificationAudience>(
-          value: value,
-          isDense: true,
-          style: theme.textTheme.bodyMedium?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
-          onChanged: enabled
-              ? (next) {
-                  if (next != null) onChanged(next);
-                }
-              : null,
-          items: NotificationAudience.values
-              .map(
-                (mode) => DropdownMenuItem<NotificationAudience>(
-                  value: mode,
-                  child: Text(_label(mode)),
-                ),
-              )
-              .toList(),
-        ),
-      ),
     );
   }
 }

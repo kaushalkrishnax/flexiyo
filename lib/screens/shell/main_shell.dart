@@ -7,6 +7,7 @@ import 'package:flexiyo/screens/flicks/flicks_overlay_screen.dart';
 import 'package:flexiyo/screens/profile/profile_screen.dart';
 import 'package:flexiyo/screens/search/search_screen.dart';
 import 'package:flexiyo/widgets/navigation/flexiyo_bottom_nav_bar.dart';
+import 'package:flexiyo/widgets/navigation/flexiyo_side_nav_bar.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -85,8 +86,8 @@ class _MainShellState extends ConsumerState<MainShell> {
         chats.fold<int>(0, (sum, c) => sum + (c.unreadCount > 0 ? 1 : 0));
 
     final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
-    final showBottomBar = !keyboardOpen &&
-        (widget.chatId == null || MediaQuery.sizeOf(context).width >= 740);
+    final isWideScreen = MediaQuery.sizeOf(context).width >= 740;
+    final showBottomBar = !isWideScreen && !keyboardOpen && widget.chatId == null;
     final canPopApp = !BackDismissRegistry.instance.hasActive &&
         widget.chatId == null &&
         _tabHistory.isEmpty &&
@@ -117,17 +118,40 @@ class _MainShellState extends ConsumerState<MainShell> {
         }
       },
       child: Scaffold(
-        extendBody: true,
-        body: IndexedStack(
-          index: _currentIndex,
+        extendBody: !isWideScreen,
+        body: Row(
           children: [
-            ResponsiveChatsShell(
-              chatId: widget.chatId,
-              isMessageRequest: widget.isMessageRequest,
-              browseMode: widget.browseMode,
+            if (isWideScreen)
+              FlexiyoSideNavBar(
+                currentIndex: _currentIndex,
+                onSelectTab: _selectTab,
+                onOpenFlicks: () async {
+                  await FlicksOverlayScreen.show(context);
+                  if (mounted) {
+                    ref.read(flicksBadgeProvider.notifier).refresh();
+                  }
+                },
+                avatarUrl: activeProfile?.avatarUrl,
+                username: activeProfile?.username ?? 'User',
+                unreadChatsCount: unreadCount,
+                flicksUnviewedCount: flicksBadge.unviewedCount,
+                flicksPreviewBytes: flicksBadge.latestPreviewBytes,
+                flicksHasUnseenReactions: flicksBadge.hasUnseenReactions,
+              ),
+            Expanded(
+              child: IndexedStack(
+                index: _currentIndex,
+                children: [
+                  ResponsiveChatsShell(
+                    chatId: widget.chatId,
+                    isMessageRequest: widget.isMessageRequest,
+                    browseMode: widget.browseMode,
+                  ),
+                  const SearchScreen(),
+                  const ProfileScreen(),
+                ],
+              ),
             ),
-            const SearchScreen(),
-            const ProfileScreen(),
           ],
         ),
         bottomNavigationBar: showBottomBar

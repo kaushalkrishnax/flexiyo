@@ -30,8 +30,19 @@ class UpdateService {
 
   final ApiService _api;
 
+  Future<AppUpdateInfo?> fetchLatestRelease() async {
+    try {
+      final data = await _api.getLatestRelease();
+      return AppUpdateInfo.fromJson(data);
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<AppUpdateInfo?> checkForUpdates({bool ignoreThrottle = false}) async {
-    if (!_isAndroid) return null;
+    if (!_isAndroid) {
+      return fetchLatestRelease();
+    }
 
     if (!ignoreThrottle && !await _shouldCheckNow()) return null;
 

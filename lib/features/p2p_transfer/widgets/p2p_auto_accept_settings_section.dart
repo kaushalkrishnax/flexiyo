@@ -1,5 +1,7 @@
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flexiyo/core/theme.dart';
 import 'package:flexiyo/features/p2p_transfer/providers/p2p_auto_accept_provider.dart';
+import 'package:flexiyo/widgets/app_popup.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons/hugeicons.dart';
@@ -102,24 +104,10 @@ class _P2pAutoAcceptSettingsSectionState
                     ? 'Friends only'
                     : 'Off'),
           ),
-          trailing: DropdownButton<P2pAutoAcceptMode>(
-            value: _notificationsEnabled ? settings.mode : P2pAutoAcceptMode.off,
-            underline: const SizedBox.shrink(),
-            onChanged: !_notificationsEnabled
-                ? null
-                : (mode) {
-                    if (mode != null) {
-                      notifier.update(settings.copyWith(mode: mode));
-                    }
-                  },
-            items: const <DropdownMenuItem<P2pAutoAcceptMode>>[
-              DropdownMenuItem(value: P2pAutoAcceptMode.off, child: Text('Off')),
-              DropdownMenuItem(
-                value: P2pAutoAcceptMode.friendsOnly,
-                child: Text('Friends only'),
-              ),
-            ],
-          ),
+          enabled: _notificationsEnabled,
+          onTap: _notificationsEnabled
+              ? () => _showAutoAcceptDialog(context, settings, notifier)
+              : null,
         ),
         if (settings.mode == P2pAutoAcceptMode.friendsOnly) ...[
           ListTile(
@@ -144,6 +132,51 @@ class _P2pAutoAcceptSettingsSectionState
           ),
         ],
       ],
+    );
+  }
+
+  void _showAutoAcceptDialog(
+    BuildContext context,
+    P2pAutoAcceptSettings settings,
+    P2pAutoAcceptController notifier,
+  ) {
+    showAppPopup<void>(
+      context: context,
+      maxWidth: 380,
+      builder: (ctx) => AppPopup(
+        title: 'Auto-accept P2P files',
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+        ],
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: FlexiyoSpacing.s12),
+          child: RadioGroup<P2pAutoAcceptMode>(
+            groupValue: settings.mode,
+            onChanged: (mode) {
+              if (mode != null) {
+                notifier.update(settings.copyWith(mode: mode));
+                Navigator.of(ctx).pop();
+              }
+            },
+            child: const Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                RadioListTile<P2pAutoAcceptMode>(
+                  title: Text('Off'),
+                  value: P2pAutoAcceptMode.off,
+                ),
+                RadioListTile<P2pAutoAcceptMode>(
+                  title: Text('Friends only'),
+                  value: P2pAutoAcceptMode.friendsOnly,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 

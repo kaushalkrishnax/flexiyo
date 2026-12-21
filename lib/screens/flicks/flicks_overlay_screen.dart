@@ -2253,7 +2253,7 @@ class _FlicksActionRow extends StatelessWidget {
           _ActionRowSideButton(
             icon: isPreview
                 ? HugeIcons.strokeRoundedEdit03
-                : HugeIcons.strokeRoundedSwitchCamera,
+                : HugeIcons.strokeRoundedRefreshCcw,
             bgColor: sideBg,
             iconColor: isPreview ? sideDisabledFg : sideFg,
             tooltip: isPreview ? 'Edit (coming soon)' : 'Switch camera',

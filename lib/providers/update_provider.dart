@@ -12,6 +12,7 @@ enum UpdatePrompt { none, installPermission, installPermissionReturn }
 class UpdateState {
   const UpdateState({
     this.visible = false,
+    this.isChecking = false,
     this.updateAvailable = false,
     this.forceUpdate = false,
     this.severity = 'low',
@@ -28,6 +29,7 @@ class UpdateState {
   });
 
   final bool visible;
+  final bool isChecking;
   final bool updateAvailable;
   final bool forceUpdate;
 
@@ -58,8 +60,11 @@ class UpdateState {
   bool get isAlreadySeen =>
       latestVersion != null && latestVersion == seenVersion;
 
+  bool get hasUpdateBadge => updateAvailable && !isAlreadySeen;
+
   UpdateState copyWith({
     bool? visible,
+    bool? isChecking,
     bool? updateAvailable,
     bool? forceUpdate,
     String? severity,
@@ -77,6 +82,7 @@ class UpdateState {
   }) {
     return UpdateState(
       visible: visible ?? this.visible,
+      isChecking: isChecking ?? this.isChecking,
       updateAvailable: updateAvailable ?? this.updateAvailable,
       forceUpdate: forceUpdate ?? this.forceUpdate,
       severity: severity ?? this.severity,
@@ -108,25 +114,67 @@ class UpdateController extends StateNotifier<UpdateState> {
     _handleCheckResponse(info);
   }
 
-  // Manual check (e.g. from Settings); ignores the 24h throttle.
   Future<void> checkManually() async {
+    state = state.copyWith(isChecking: true, clearError: true);
     final info = await _service.checkForUpdates(ignoreThrottle: true);
-    if (info == null) return;
-    _handleCheckResponse(info);
+    if (info == null) {
+      state = state.copyWith(
+        isChecking: false,
+        error: 'Could not fetch the latest release right now.',
+      );
+      return;
+    }
+    _applyReleaseInfo(info, visible: state.visible);
   }
 
-  // Loads the persisted seen version so the dialog never re nags.
+  Future<void> openUnifiedDialog() async {
+    state = state.copyWith(
+      visible: true,
+      isChecking: true,
+      prompt: UpdatePrompt.none,
+      clearError: true,
+    );
+    await loadSeenVersion();
+    final info = await _service.checkForUpdates(ignoreThrottle: true);
+    if (info == null) {
+      state = state.copyWith(
+        isChecking: false,
+        error: 'Could not fetch the latest release right now.',
+      );
+      return;
+    }
+    _applyReleaseInfo(info, visible: true);
+    await markSeen();
+  }
+
   Future<void> loadSeenVersion() async {
     _seenVersion = await _service.getSeenVersion();
     state = state.copyWith(seenVersion: _seenVersion);
   }
 
+  void _applyReleaseInfo(AppUpdateInfo info, {required bool visible}) {
+    state = UpdateState(
+      visible: visible,
+      isChecking: false,
+      updateAvailable: info.updateAvailable,
+      forceUpdate: info.forceUpdate,
+      severity: info.severity,
+      prompt: UpdatePrompt.none,
+      latestVersion: info.latestVersion,
+      apkUrl: info.apkUrl,
+      releaseName: info.releaseName,
+      releaseUrl: info.releaseUrl,
+      releaseNotes: info.releaseNotes,
+      seenVersion: _seenVersion,
+      downloadState: UpdateDownloadState.idle,
+      progress: 0,
+    );
+  }
+
   void _handleCheckResponse(AppUpdateInfo info) {
+    _applyReleaseInfo(info, visible: false);
     if (!info.updateAvailable) return;
 
-    setUpdateAvailable(info);
-
-    // Show every unseen release, including beta and release candidate builds.
     final unseen =
         info.latestVersion != null && info.latestVersion != _seenVersion;
     if (info.isHighSeverity && unseen) {
@@ -151,11 +199,8 @@ class UpdateController extends StateNotifier<UpdateState> {
     );
   }
 
-  // Opens the dialog when an update is available.
   void openUpdateDialog() {
-    if (state.updateAvailable) {
-      state = state.copyWith(visible: true);
-    }
+    state = state.copyWith(visible: true);
   }
 
   // Marks the current version as seen so it is not auto shown again.

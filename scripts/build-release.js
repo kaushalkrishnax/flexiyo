@@ -162,6 +162,7 @@ if (platform === 'android') {
   const outputDir = path.join(ROOT, 'dist', 'android');
   const bundleOutputRoot = path.join(ROOT, 'build', 'app', 'outputs', 'bundle');
   const sourceCandidates = [
+    path.join(bundleOutputRoot, 'productionRelease', 'app-production-release.aab'),
     path.join(bundleOutputRoot, 'production', 'release', 'app-production-release.aab'),
     path.join(bundleOutputRoot, 'release', 'app-release.aab'),
   ];

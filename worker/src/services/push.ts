@@ -366,13 +366,6 @@ export async function sendPushToUser(
   }
 }
 
-function formatMessagePushBody(unreadCount: number): string {
-  if (unreadCount <= 1) return 'Sent a message';
-  if (unreadCount === 2) return '2 new messages';
-  if (unreadCount === 3) return '3 new messages';
-  return '4+ new messages';
-}
-
 export async function sendMessagePush(
   env: Env,
   params: {
@@ -380,9 +373,15 @@ export async function sendMessagePush(
     recipientProfileId: string;
     chatId: string;
     recipientHasActiveSocket: boolean;
+    messageId?: string;
+    ciphertext?: string;
+    nonce?: string;
+    authTag?: string;
+    keyEpoch?: number;
+    senderDeviceId?: number;
+    createdAt?: number;
   },
 ): Promise<void> {
-  // Always dispatch FCM push so backgrounded clients still receive it.
   try {
     const db = getSqlDb(env);
     const recipientUserId = await profileUserId(db, params.recipientProfileId);
@@ -418,46 +417,53 @@ export async function sendMessagePush(
       showContentMode === 'everyone' ||
       (showContentMode === 'followers' && isFollower === true);
 
-    const [sender, unreadRow] = await Promise.all([
-      db
-        .prepare('SELECT username, name FROM user_profiles WHERE id = ? LIMIT 1')
-        .bind(params.senderProfileId)
-        .first<{ username: string; name: string | null }>(),
-      db
-        .prepare(
-          `SELECT COUNT(*) AS cnt
-           FROM messages m
-           LEFT JOIN chat_user_state s
-             ON s.chat_id = m.chat_id AND s.profile_id = ?
-           WHERE m.chat_id = ?
-             AND m.sender_profile_id = ?
-             AND m.created_at > COALESCE(s.last_read_at, 0)`,
-        )
-        .bind(params.recipientProfileId, params.chatId, params.senderProfileId)
-        .first<{ cnt: number }>(),
-    ]);
+    const sender = await db
+      .prepare('SELECT username, name FROM user_profiles WHERE id = ? LIMIT 1')
+      .bind(params.senderProfileId)
+      .first<{ username: string; name: string | null }>();
 
-    const unreadCount = Number(unreadRow?.cnt ?? 1);
     const senderLabel =
       sender?.name && sender.name.trim().length > 0
         ? sender.name.trim()
         : (sender?.username ?? 'New message');
-    const title = allowContent ? senderLabel : 'Flexiyo';
-    const body = allowContent
-      ? formatMessagePushBody(unreadCount)
-      : 'You have a new message';
 
-    await sendPushToUser(env, recipientUserId, {
-      title,
-      body,
-      tag: params.chatId,
-      data: {
-        type: 'message',
-        chatId: params.chatId,
-        unreadCount: String(unreadCount),
-        showContent: allowContent ? '1' : '0',
-      },
-    });
+    const data: Record<string, string> = {
+      type: 'chat_message',
+      chatId: params.chatId,
+      senderId: params.senderProfileId,
+      senderName: senderLabel,
+      showContent: allowContent ? '1' : '0',
+      createdAt: String(params.createdAt ?? Math.floor(Date.now() / 1000)),
+    };
+    if (params.messageId) data.messageId = params.messageId;
+    if (params.ciphertext) data.ciphertext = params.ciphertext;
+    if (params.nonce) data.nonce = params.nonce;
+    if (params.authTag) data.authTag = params.authTag;
+    if (params.keyEpoch !== undefined) data.keyEpoch = String(params.keyEpoch);
+    if (params.senderDeviceId !== undefined) {
+      data.senderDeviceId = String(params.senderDeviceId);
+    }
+
+    await sendDataOnlyPushToUser(env, recipientUserId, data);
+
+    const { results: webRows } = await db
+      .prepare(
+        'SELECT token FROM push_tokens WHERE user_id = ? AND platform = ? ORDER BY updated_at DESC LIMIT ?',
+      )
+      .bind(recipientUserId, 'web', MAX_PUSH_TOKENS_PER_USER)
+      .all<{ token: string }>();
+    if (webRows && webRows.length > 0) {
+      await Promise.allSettled(
+        webRows.map((row) =>
+          sendWebPush(env, db, row.token, {
+            title: allowContent ? senderLabel : 'Flexiyo',
+            body: allowContent ? 'Sent a message' : 'You have a new message',
+            tag: params.chatId,
+            data,
+          }),
+        ),
+      );
+    }
   } catch (error) {
     console.error('Message push dispatch failed', error);
   }

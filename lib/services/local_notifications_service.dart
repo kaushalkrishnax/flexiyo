@@ -1,3 +1,7 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:flexiyo/core/theme/flexiyo_tokens.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
 class LocalNotificationsService {
@@ -6,13 +10,22 @@ class LocalNotificationsService {
   static final LocalNotificationsService instance =
       LocalNotificationsService._();
   static const int mediaNotificationId = 9001;
+  static const int voiceNoteNotificationId = 9002;
+
+  static void Function(String chatId, String? messageId)?
+      onVoiceNoteNotificationTap;
+  static void Function(String chatId)? onChatNotificationTap;
+  static void Function(NotificationResponse response)?
+      onBackgroundActionCallback;
 
   final FlutterLocalNotificationsPlugin _plugin =
       FlutterLocalNotificationsPlugin();
   bool _initialized = false;
   Future<void>? _initFuture;
 
-  Future<void> ensureInitialized() async {
+  Future<void> ensureInitialized({
+    DidReceiveBackgroundNotificationResponseCallback? onBackgroundResponse,
+  }) async {
     if (_initialized) return;
     _initFuture ??= () async {
       const settings = InitializationSettings(
@@ -23,10 +36,98 @@ class LocalNotificationsService {
           defaultActionName: 'Open notification',
         ),
       );
-      await _plugin.initialize(settings: settings);
+      await _plugin.initialize(
+        settings: settings,
+        onDidReceiveNotificationResponse: _handleResponse,
+        onDidReceiveBackgroundNotificationResponse: onBackgroundResponse,
+      );
       _initialized = true;
     }();
     await _initFuture;
+  }
+
+  void _handleResponse(NotificationResponse response) {
+    final payload = response.payload;
+    if (payload == null || payload.isEmpty) return;
+    if (response.actionId != null && response.actionId!.isNotEmpty) {
+      onBackgroundActionCallback?.call(response);
+      return;
+    }
+    try {
+      final decoded = jsonDecode(payload);
+      if (decoded is! Map<String, dynamic>) return;
+      final type = decoded['type'] as String?;
+      final chatId = decoded['chatId'] as String?;
+      final messageId = decoded['messageId'] as String?;
+      if (chatId == null || chatId.isEmpty) return;
+      if (type == 'voice_note') {
+        onVoiceNoteNotificationTap?.call(chatId, messageId);
+      } else if (type == 'chat_message') {
+        onChatNotificationTap?.call(chatId);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> showVoiceNotePlayback({
+    required String title,
+    required int progress,
+    required int maxProgress,
+    required String chatId,
+    required String messageId,
+    Uint8List? avatarBytes,
+  }) async {
+    try {
+      await ensureInitialized();
+      final payload = jsonEncode({
+        'type': 'voice_note',
+        'chatId': chatId,
+        'messageId': messageId,
+      });
+      final details = NotificationDetails(
+        android: AndroidNotificationDetails(
+          'flexiyo_voice_notes',
+          'Voice Note Playback',
+          importance: Importance.low,
+          priority: Priority.low,
+          ongoing: false,
+          autoCancel: true,
+          onlyAlertOnce: true,
+          silent: true,
+          color: FlexiyoColors.cyan,
+          colorized: true,
+          showProgress: true,
+          maxProgress: maxProgress,
+          progress: progress,
+          largeIcon: avatarBytes != null
+              ? ByteArrayAndroidBitmap(avatarBytes)
+              : null,
+        ),
+        iOS: const DarwinNotificationDetails(
+          presentAlert: false,
+          presentBadge: false,
+          presentSound: false,
+        ),
+        macOS: const DarwinNotificationDetails(
+          presentAlert: false,
+          presentBadge: false,
+          presentSound: false,
+        ),
+      );
+      await _plugin.show(
+        id: voiceNoteNotificationId,
+        title: title,
+        body: '',
+        notificationDetails: details,
+        payload: payload,
+      );
+    } catch (_) {}
+  }
+
+  Future<void> cancelVoiceNotePlayback() async {
+    try {
+      await ensureInitialized();
+      await _plugin.cancel(id: voiceNoteNotificationId);
+    } catch (_) {}
   }
 
   Future<void> showMediaPlayback({
@@ -62,6 +163,73 @@ class LocalNotificationsService {
         body: subtitle,
         notificationDetails: details,
       );
+    } catch (_) {}
+  }
+
+  Future<void> showChatMessageNotification({
+    required String chatId,
+    required String messageId,
+    required String senderId,
+    required String title,
+    required String body,
+    required bool showContent,
+    bool silent = false,
+  }) async {
+    try {
+      await ensureInitialized();
+      final payload = jsonEncode({
+        'type': 'chat_message',
+        'chatId': chatId,
+        'messageId': messageId,
+        'senderId': senderId,
+      });
+      final details = NotificationDetails(
+        android: AndroidNotificationDetails(
+          'flexiyo_messages',
+          'Messages',
+          channelDescription: 'Incoming encrypted chat messages',
+          importance: Importance.high,
+          priority: Priority.high,
+          groupKey: 'flexiyo_chat_$chatId',
+          tag: chatId,
+          autoCancel: true,
+          silent: silent,
+          visibility: showContent
+              ? NotificationVisibility.public
+              : NotificationVisibility.private,
+          actions: const [
+            AndroidNotificationAction(
+              'reply',
+              'Reply',
+              inputs: [AndroidNotificationActionInput(label: 'Reply')],
+              showsUserInterface: false,
+              cancelNotification: true,
+            ),
+            AndroidNotificationAction(
+              'like',
+              'Like',
+              showsUserInterface: false,
+              cancelNotification: true,
+            ),
+          ],
+        ),
+        iOS: const DarwinNotificationDetails(),
+        macOS: const DarwinNotificationDetails(),
+      );
+      await _plugin.show(
+        id: chatId.hashCode & 0x7fffffff,
+        title: title,
+        body: body,
+        notificationDetails: details,
+        payload: payload,
+      );
+    } catch (_) {}
+  }
+
+  Future<void> cancelChatNotification(String chatId) async {
+    try {
+      await ensureInitialized();
+      await _plugin.cancel(id: chatId.hashCode & 0x7fffffff, tag: chatId);
     } catch (_) {}
   }
 

@@ -1,6 +1,7 @@
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flexiyo/services/local_notifications_service.dart';
+import 'package:flexiyo/services/web_push_bridge.dart';
 import 'package:flutter/foundation.dart';
 
 // FCM covers offline push delivery while realtime chat uses WebSockets. Android only until iOS Firebase registration and APNs keys are added.
@@ -24,11 +25,30 @@ class PushService {
     }
   }
 
-  // Caller owns auth so PushService stays decoupled from ApiService.
   static Future<void> init({
     required Future<void> Function(String token, String platform) register,
+    Future<String?> Function()? getVapidPublicKey,
   }) async {
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    if (kIsWeb) {
+      if (!WebPushBridge.isSupported) return;
+      WebPushBridge.listenNotificationClicks((path, data) {
+        final chatId = data['chatId'];
+        if (chatId is String && chatId.isNotEmpty) {
+          onChatOpened?.call(chatId);
+        }
+      });
+      if (WebPushBridge.permissionState == 'denied') return;
+      try {
+        final publicKey = await getVapidPublicKey?.call();
+        if (publicKey == null || publicKey.isEmpty) return;
+        final subJson = await WebPushBridge.subscribe(publicKey);
+        if (subJson != null && subJson.isNotEmpty) {
+          await register(subJson, 'web');
+        }
+      } catch (_) {}
+      return;
+    }
+    if (defaultTargetPlatform != TargetPlatform.android) return;
 
     if (!_firebaseReady) {
       try {
@@ -102,11 +122,20 @@ class PushService {
     await LocalNotificationsService.instance.dismissAll();
   }
 
-  // Must be called while the JWT is still valid.
   static Future<void> unregister({
     required Future<void> Function(String token) unregister,
   }) async {
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    if (kIsWeb) {
+      try {
+        final subJson = await WebPushBridge.currentSubscriptionJson();
+        if (subJson != null && subJson.isNotEmpty) {
+          await unregister(subJson);
+        }
+        await WebPushBridge.unsubscribe();
+      } catch (_) {}
+      return;
+    }
+    if (defaultTargetPlatform != TargetPlatform.android) return;
     try {
       // ignore: deprecated_member_use
       final token = await FirebaseMessaging.instance.getToken();

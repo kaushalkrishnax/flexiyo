@@ -351,6 +351,7 @@ class AuthController extends StateNotifier<AuthState> {
             ApiService(_secureKeys, onServerRejected: invalidateSession);
         await service.registerPushToken(token, platform: platform);
       },
+      getVapidPublicKey: () => ApiService(_secureKeys).getVapidPublicKey(),
     );
   }
 

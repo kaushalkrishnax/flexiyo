@@ -1066,6 +1066,13 @@ export class ChatRoom {
           recipientProfileId: expectedRecipient,
           chatId: targetChatId,
           recipientHasActiveSocket: activeUsers.has(recipientUserId),
+          messageId: msgId,
+          ciphertext,
+          nonce,
+          authTag,
+          keyEpoch,
+          senderDeviceId: deviceId,
+          createdAt: now,
         });
       })(),
     );

@@ -6,6 +6,7 @@ import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/providers/notification_settings_provider.dart';
 import 'package:flexiyo/providers/theme_provider.dart';
 import 'package:flexiyo/providers/update_provider.dart';
+import 'package:flexiyo/services/local_notifications_service.dart';
 import 'package:flexiyo/services/push_service.dart';
 import 'package:flexiyo/widgets/app_update_dialog.dart';
 import 'package:material_ui/material_ui.dart';
@@ -31,6 +32,10 @@ class _FlexiyoAppState extends ConsumerState<FlexiyoApp> {
     // Notification taps open the chat the message belongs to.
     PushService.onChatOpened = _openChatFromPush;
     PushService.onForegroundMessage = _showForegroundBanner;
+    LocalNotificationsService.onChatNotificationTap = _openChatFromPush;
+    LocalNotificationsService.onVoiceNoteNotificationTap = (chatId, _) {
+      _openChatFromPush(chatId);
+    };
     // Fire the in app update check once on launch (Android + iOS).
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.read(updateControllerProvider.notifier).checkForUpdates();

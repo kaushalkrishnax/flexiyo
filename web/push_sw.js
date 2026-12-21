@@ -17,7 +17,7 @@ self.addEventListener('push', function (event) {
       const hasVisibleSameChat = clients.some(function (client) {
         if (client.visibilityState !== 'visible') return false;
         if (!chatId) return true;
-        return client.url.indexOf('/chat/' + chatId) !== -1;
+        return client.url.indexOf('/chats/' + chatId) !== -1;
       });
       if (hasVisibleSameChat) return;
 
@@ -37,7 +37,7 @@ self.addEventListener('notificationclick', function (event) {
   const data = event.notification.data || {};
   const targetPath =
     typeof data.chatId === 'string' && data.chatId.length > 0
-      ? '/chat/' + encodeURIComponent(data.chatId)
+      ? '/chats/' + encodeURIComponent(data.chatId)
       : data.type === 'follow_request' || data.type === 'message_request'
         ? '/requests'
         : '/';

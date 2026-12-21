@@ -117,7 +117,11 @@ function ensureTag(version) {
   const tag = `v${version}`;
   const remoteTag = git(['ls-remote', '--tags', 'origin', `refs/tags/${tag}`]).trim();
   if (remoteTag) {
-    console.log(`Remote tag ${tag} already exists. Nothing to do.`);
+    const next = mode === 'release' ? bumpRelease(version) : bumpBeta(version);
+    setVersion(next);
+    console.log(
+      `Commit the version changes manually, then run this command again to push tag v${next}.`,
+    );
     return;
   }
 

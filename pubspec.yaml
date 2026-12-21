@@ -3,7 +3,7 @@ description: Secure one-to-one end-to-end encrypted messaging.
 
 publish_to: "none"
 
-version: 1.0.6-beta.1+10010
+version: 1.0.6-beta.2+10011
 
 environment:
   sdk: ">=3.3.0 <4.0.0"
@@ -38,7 +38,7 @@ dependencies:
   cryptography: ^2.8.0
 
   # Icons
-  hugeicons: ^1.2.0
+  hugeicons: ^4.5.0
   flutter_svg: ^2.0.10+1
   flutter_cache_manager: ^3.4.1
   google_sign_in: ^7.2.0
@@ -55,7 +55,7 @@ dependencies:
   image: ^4.12.0
   shared_preferences_android: ^2.5.5
   qr_flutter: ^4.1.0
-  mobile_scanner: ^7.5.0
+  mobile_scanner: 7.5.0
   webview_flutter: ^4.10.0
   flutter_onnxruntime: ^1.10.0
   image_picker: ^1.2.4

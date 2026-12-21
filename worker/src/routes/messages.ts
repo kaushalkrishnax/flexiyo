@@ -542,6 +542,13 @@ messagesRouter.post(
       recipientProfileId: expectedRecipient,
       chatId,
       recipientHasActiveSocket: activeUsers.has(recipientUserId),
+      messageId: v2.id,
+      ciphertext: v2.ciphertext,
+      nonce: v2.nonce,
+      authTag: v2.authTag,
+      keyEpoch: v2.keyEpoch,
+      senderDeviceId: device.id,
+      createdAt: now,
     });
 
     return new Response(

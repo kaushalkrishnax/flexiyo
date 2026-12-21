@@ -515,3 +515,66 @@ export async function sendRequestPush(
     console.error('Request push dispatch failed', error);
   }
 }
+
+export async function sendDataOnlyPushToUser(
+  env: Env,
+  userId: string,
+  data: Record<string, string>,
+): Promise<void> {
+  const db = getSqlDb(env);
+  try {
+    const { results } = await db
+      .prepare(
+        'SELECT token, platform FROM push_tokens WHERE user_id = ? AND platform != ? ORDER BY updated_at DESC LIMIT ?',
+      )
+      .bind(userId, 'web', MAX_PUSH_TOKENS_PER_USER)
+      .all<{ token: string; platform: string }>();
+    const tokens = (results ?? []).map((row) => row.token);
+    if (tokens.length === 0) return;
+
+    const account = parseServiceAccount(env.FCM_SERVICE_ACCOUNT);
+    if (!account) return;
+    let accessToken: string;
+    try {
+      accessToken = await getAccessToken(account);
+    } catch (error) {
+      console.error('FCM authentication failed for data push', error);
+      return;
+    }
+
+    await Promise.allSettled(
+      tokens.map(async (token) => {
+        const response = await fetch(
+          `https://fcm.googleapis.com/v1/projects/${account.project_id}/messages:send`,
+          {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              message: {
+                token,
+                data,
+                android: {
+                  priority: 'high',
+                },
+              },
+            }),
+          },
+        );
+        if (response.ok) return;
+        const body = await readFcmError(response);
+        const errorCode =
+          body?.error?.details?.find((detail) => detail?.errorCode)?.errorCode ??
+          body?.error?.status;
+        const message = body?.error?.message ?? '';
+        if (isPermanentTokenFailure(response.status, errorCode, message)) {
+          await db.prepare('DELETE FROM push_tokens WHERE token = ?').bind(token).run();
+        }
+      }),
+    );
+  } catch (error) {
+    console.error('Data push dispatch failed', error);
+  }
+}

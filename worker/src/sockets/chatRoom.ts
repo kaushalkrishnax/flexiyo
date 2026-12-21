@@ -539,6 +539,42 @@ export class ChatRoom {
       return;
     }
 
+    if (msg.type === 'p2p_signal') {
+      const retryAfterMs = this.checkSocketBudget(session, 'send');
+      if (retryAfterMs > 0) {
+        this.sendFrame(
+          session.ws,
+          JSON.stringify({
+            type: 'error',
+            requestId,
+            code: 'rate_limited',
+            retryAfterMs,
+          }),
+        );
+        return;
+      }
+      const payload = msg as Record<string, unknown>;
+      const relayEvent = JSON.stringify({
+        type: 'p2p_signal',
+        transferId: typeof payload.transferId === 'string' ? payload.transferId : '',
+        messageId: typeof payload.messageId === 'string' ? payload.messageId : '',
+        signalType: typeof payload.signalType === 'string' ? payload.signalType : '',
+        sdp: typeof payload.sdp === 'string' ? payload.sdp : '',
+        sdpType: typeof payload.sdpType === 'string' ? payload.sdpType : '',
+        iceComplete: payload.iceComplete === true,
+        senderProfileId: session.profileId,
+      });
+      for (const peer of this.state.getWebSockets()) {
+        const meta = this.readMeta(peer);
+        if (!meta || meta.profileId === session.profileId) continue;
+        this.sendFrame(peer, relayEvent);
+      }
+      if (requestId) {
+        this.sendFrame(session.ws, JSON.stringify({ type: 'ack', requestId, ok: true }));
+      }
+      return;
+    }
+
     if (msg.type === 'ping') {
       this.sendFrame(session.ws, JSON.stringify({ type: 'pong', requestId }));
       return;

@@ -4,9 +4,7 @@ class BackDismissRegistry extends ChangeNotifier {
   BackDismissRegistry._();
 
   static final BackDismissRegistry instance = BackDismissRegistry._();
-
   final List<({Object key, VoidCallback onDismiss})> _stack = [];
-
   bool get hasActive => _stack.isNotEmpty;
 
   void register(Object key, VoidCallback onDismiss) {

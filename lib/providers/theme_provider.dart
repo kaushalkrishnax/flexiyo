@@ -20,9 +20,7 @@ class ThemeModeNotifier extends StateNotifier<ThemeMode> {
       } else if (saved == 'system') {
         state = ThemeMode.system;
       }
-    } catch (_) {
-      // Graceful fallback for test environments
-    }
+    } catch (_) {}
   }
 
   Future<void> setThemeMode(ThemeMode mode) async {
@@ -33,9 +31,7 @@ class ThemeModeNotifier extends StateNotifier<ThemeMode> {
       if (mode == ThemeMode.light) val = 'light';
       if (mode == ThemeMode.dark) val = 'dark';
       await prefs.setString(_kThemeModeKey, val);
-    } catch (_) {
-      // Graceful fallback for test environments
-    }
+    } catch (_) {}
   }
 }
 

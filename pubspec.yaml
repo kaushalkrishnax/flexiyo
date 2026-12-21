@@ -1,13 +1,13 @@
 name: flexiyo
 description: Secure one-to-one end-to-end encrypted messaging.
 
-publish_to: 'none'
+publish_to: "none"
 
 version: 1.0.6-beta.1+10010
 
 environment:
-  sdk: '>=3.3.0 <4.0.0'
-  flutter: '>=3.19.0'
+  sdk: ">=3.3.0 <4.0.0"
+  flutter: ">=3.19.0"
 
 dependencies:
   flutter:
@@ -15,24 +15,12 @@ dependencies:
   flutter_web_plugins:
     sdk: flutter
   material_ui: ^1.12.0
-
-  # State management
   flutter_riverpod: ^3.4.3
   riverpod_annotation: ^4.0.7
-
-  # Navigation
   go_router: ^18.1.0
-
-  # HTTP client
   dio: ^5.4.3+1
-
-  # WebSocket (Cloudflare Workers compatible)
   web_socket_channel: ^3.0.1
-
-  # Secure storage for keys/JWT
   flutter_secure_storage: ^11.2.0
-
-  # Local database
   sqflite: ^2.3.3
   path: ^1.9.0
   path_provider: ^2.1.3
@@ -43,8 +31,6 @@ dependencies:
   crypto: ^3.0.6
   flutter_udid: ^4.0.0
   shared_preferences: ^2.5.6
-
-  # Media: camera, gallery, voice notes, AES-GCM for media encryption
   camera: ^0.12.1
   photo_manager: ^3.12.0
   record: ^7.1.2
@@ -62,7 +48,8 @@ dependencies:
   sqflite_common_ffi_web: ^1.2.0
   sqflite_common_ffi: ^2.4.4
   google_fonts: ^9.0.0
-  # Push notifications (Android via Firebase Cloud Messaging)
+
+  # Push notifications
   firebase_core: ^5.0.0
   firebase_messaging: ^17.0.0
   image: ^4.12.0
@@ -103,4 +90,3 @@ flutter:
     - assets/rive_anims/
   config:
     enable-swift-package-manager: false
-

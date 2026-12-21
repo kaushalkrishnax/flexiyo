@@ -20,7 +20,8 @@ class _IoP2pFileSink extends P2pFileSink {
   }) async {
     _fileName = sanitizeP2pFileName(fileName);
     final tempDir = await getTemporaryDirectory();
-    final tempFile = File(p.join(tempDir.path, 'p2p_${transferId}_$_fileName.part'));
+    final tempFile =
+        File(p.join(tempDir.path, 'p2p_${transferId}_$_fileName.part'));
     await tempFile.parent.create(recursive: true);
     if (await tempFile.exists()) await tempFile.delete();
     _tempFile = tempFile;

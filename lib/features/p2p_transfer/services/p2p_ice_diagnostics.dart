@@ -24,8 +24,9 @@ class P2pIceDiagnosticsParser {
       if (parts.length < 8) continue;
       final address = parts[4];
       final typIndex = parts.indexOf('typ');
-      final candidateType =
-          (typIndex != -1 && typIndex + 1 < parts.length) ? parts[typIndex + 1] : '';
+      final candidateType = (typIndex != -1 && typIndex + 1 < parts.length)
+          ? parts[typIndex + 1]
+          : '';
 
       switch (candidateType) {
         case 'host':

@@ -14,12 +14,13 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await RiveNative.init();
   usePathUrlStrategy();
-  // On Web, avoid blocking first frame on sqlite3.wasm download; LocalDb.db awaits lazily.
+
   if (kIsWeb) {
     unawaited(LocalDb.instance.initialize());
   } else {
     await LocalDb.instance.initialize();
   }
+
   final prefs = await SharedPreferences.getInstance();
   final hasSession = prefs.getBool('flexiyo.has_session') ?? false;
 

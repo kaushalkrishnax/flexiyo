@@ -232,8 +232,7 @@ class KlipyMediaDrawerState extends State<KlipyMediaDrawer>
   }
 
   bool _handleScrollNotification(ScrollNotification notification) {
-    if (notification.depth != 0 ||
-        notification.metrics.axis != Axis.vertical) {
+    if (notification.depth != 0 || notification.metrics.axis != Axis.vertical) {
       return false;
     }
 
@@ -683,147 +682,146 @@ class KlipyMediaDrawerState extends State<KlipyMediaDrawer>
     final isSearching = _searchController.text.trim().isNotEmpty;
 
     return CustomScrollView(
-        slivers: [
-          if (!isSearching)
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 16),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                  children: [
-                    _QuickActionTile(
-                      icon: HugeIcons.strokeRoundedVoucher,
-                      label: 'Cutouts',
-                      isDark: isDark,
-                      onTap: _openCutoutCreator,
-                    ),
-                    _QuickActionTile(
-                      icon: HugeIcons.strokeRoundedMusic02,
-                      label: 'Music',
-                      isDark: isDark,
-                      onTap: () => setState(() => _inMusicView = true),
-                    ),
-                  ],
+      slivers: [
+        if (!isSearching)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: [
+                  _QuickActionTile(
+                    icon: HugeIcons.strokeRoundedVoucher,
+                    label: 'Cutouts',
+                    isDark: isDark,
+                    onTap: _openCutoutCreator,
+                  ),
+                  _QuickActionTile(
+                    icon: HugeIcons.strokeRoundedMusic02,
+                    label: 'Music',
+                    isDark: isDark,
+                    onTap: () => setState(() => _inMusicView = true),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        if (!isSearching && (_loadingLocal || _recentStickers.isNotEmpty)) ...[
+          _sectionHeader('Recents', cs),
+          if (_loadingLocal && _recentStickers.isEmpty)
+            _skeletonStickerGrid(6)
+          else
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+              sliver: SliverGrid(
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 3,
+                  mainAxisSpacing: 10,
+                  crossAxisSpacing: 10,
+                  childAspectRatio: 1.0,
+                ),
+                delegate: SliverChildBuilderDelegate(
+                  (context, index) {
+                    final recent = _recentStickers[index];
+                    return switch (recent) {
+                      RecentKlipySticker(:final sticker) => _StickerGridTile(
+                          onTap: () => _pickKlipySticker(sticker),
+                          child: Image.network(
+                            sticker.previewUrl,
+                            fit: BoxFit.contain,
+                            loadingBuilder: (ctx, child, prog) => prog == null
+                                ? child
+                                : SkeletonBox(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                            errorBuilder: (_, __, ___) =>
+                                const Icon(Icons.broken_image),
+                          ),
+                        ),
+                      RecentCutoutSticker(:final cutout) => _StickerGridTile(
+                          onTap: () => _pickCutoutSticker(cutout),
+                          child: Image.network(
+                            cutout.url,
+                            fit: BoxFit.contain,
+                            loadingBuilder: (ctx, child, prog) => prog == null
+                                ? child
+                                : SkeletonBox(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                            errorBuilder: (_, __, ___) =>
+                                const Icon(Icons.broken_image),
+                          ),
+                        ),
+                    };
+                  },
+                  childCount: _recentStickers.length.clamp(0, 6),
                 ),
               ),
             ),
-          if (!isSearching &&
-              (_loadingLocal || _recentStickers.isNotEmpty)) ...[
-            _sectionHeader('Recents', cs),
-            if (_loadingLocal && _recentStickers.isEmpty)
-              _skeletonStickerGrid(6)
-            else
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
-                sliver: SliverGrid(
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 3,
-                    mainAxisSpacing: 10,
-                    crossAxisSpacing: 10,
-                    childAspectRatio: 1.0,
-                  ),
-                  delegate: SliverChildBuilderDelegate(
-                    (context, index) {
-                      final recent = _recentStickers[index];
-                      return switch (recent) {
-                        RecentKlipySticker(:final sticker) => _StickerGridTile(
-                            onTap: () => _pickKlipySticker(sticker),
-                            child: Image.network(
-                              sticker.previewUrl,
-                              fit: BoxFit.contain,
-                              loadingBuilder: (ctx, child, prog) => prog == null
-                                  ? child
-                                  : SkeletonBox(
-                                      borderRadius: BorderRadius.circular(12),
-                                    ),
-                              errorBuilder: (_, __, ___) =>
-                                  const Icon(Icons.broken_image),
-                            ),
-                          ),
-                        RecentCutoutSticker(:final cutout) => _StickerGridTile(
-                            onTap: () => _pickCutoutSticker(cutout),
-                            child: Image.network(
-                              cutout.url,
-                              fit: BoxFit.contain,
-                              loadingBuilder: (ctx, child, prog) => prog == null
-                                  ? child
-                                  : SkeletonBox(
-                                      borderRadius: BorderRadius.circular(12),
-                                    ),
-                              errorBuilder: (_, __, ___) =>
-                                  const Icon(Icons.broken_image),
-                            ),
-                          ),
-                      };
-                    },
-                    childCount: _recentStickers.length.clamp(0, 6),
-                  ),
-                ),
-              ),
-          ],
-          if (!isSearching && (_loadingLocal || _ownCutouts.isNotEmpty)) ...[
-            _sectionHeader('Your Stickers', cs),
-            if (_loadingLocal && _ownCutouts.isEmpty)
-              _skeletonStickerGrid(3)
-            else
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
-                sliver: SliverGrid(
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 3,
-                    mainAxisSpacing: 10,
-                    crossAxisSpacing: 10,
-                    childAspectRatio: 1.0,
-                  ),
-                  delegate: SliverChildBuilderDelegate(
-                    (context, index) {
-                      final st = _ownCutouts[index];
-                      return _StickerGridTile(
-                        onTap: () => _pickCutoutSticker(st),
-                        child: Image.network(
-                          st.url,
-                          fit: BoxFit.contain,
-                          loadingBuilder: (ctx, child, prog) => prog == null
-                              ? child
-                              : SkeletonBox(
-                                  borderRadius: BorderRadius.circular(12),
-                                ),
-                          errorBuilder: (_, __, ___) =>
-                              const Icon(Icons.broken_image),
-                        ),
-                      );
-                    },
-                    childCount: _ownCutouts.length,
-                  ),
-                ),
-              ),
-          ],
-          if (!isSearching && (_loadingKlipy || _stickerItems.isNotEmpty))
-            _sectionHeader('Trending', cs),
-          if (_loadingKlipy && _stickerItems.isEmpty)
-            _skeletonStickerGrid(9)
-          else if (_error != null && _stickerItems.isEmpty)
-            SliverFillRemaining(
-              hasScrollBody: false,
-              child: Center(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  child: Text(
-                    _error!,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: cs.error, fontSize: 13),
-                  ),
-                ),
-              ),
-            )
-          else if (_stickerItems.isEmpty)
-            const SliverFillRemaining(
-              hasScrollBody: false,
-              child: Center(child: Text('No stickers found')),
-            )
-          else
-            ..._buildKlipyStickerSlivers(),
         ],
+        if (!isSearching && (_loadingLocal || _ownCutouts.isNotEmpty)) ...[
+          _sectionHeader('Your Stickers', cs),
+          if (_loadingLocal && _ownCutouts.isEmpty)
+            _skeletonStickerGrid(3)
+          else
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+              sliver: SliverGrid(
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 3,
+                  mainAxisSpacing: 10,
+                  crossAxisSpacing: 10,
+                  childAspectRatio: 1.0,
+                ),
+                delegate: SliverChildBuilderDelegate(
+                  (context, index) {
+                    final st = _ownCutouts[index];
+                    return _StickerGridTile(
+                      onTap: () => _pickCutoutSticker(st),
+                      child: Image.network(
+                        st.url,
+                        fit: BoxFit.contain,
+                        loadingBuilder: (ctx, child, prog) => prog == null
+                            ? child
+                            : SkeletonBox(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                        errorBuilder: (_, __, ___) =>
+                            const Icon(Icons.broken_image),
+                      ),
+                    );
+                  },
+                  childCount: _ownCutouts.length,
+                ),
+              ),
+            ),
+        ],
+        if (!isSearching && (_loadingKlipy || _stickerItems.isNotEmpty))
+          _sectionHeader('Trending', cs),
+        if (_loadingKlipy && _stickerItems.isEmpty)
+          _skeletonStickerGrid(9)
+        else if (_error != null && _stickerItems.isEmpty)
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Text(
+                  _error!,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: cs.error, fontSize: 13),
+                ),
+              ),
+            ),
+          )
+        else if (_stickerItems.isEmpty)
+          const SliverFillRemaining(
+            hasScrollBody: false,
+            child: Center(child: Text('No stickers found')),
+          )
+        else
+          ..._buildKlipyStickerSlivers(),
+      ],
     );
   }
 

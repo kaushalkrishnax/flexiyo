@@ -268,7 +268,8 @@ class FlicksOverlayScreen extends ConsumerStatefulWidget {
   }
 
   @override
-  ConsumerState<FlicksOverlayScreen> createState() => _FlicksOverlayScreenState();
+  ConsumerState<FlicksOverlayScreen> createState() =>
+      _FlicksOverlayScreenState();
 }
 
 class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
@@ -638,8 +639,9 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
     }
     if (!silent && mounted) setState(() => _loadingCurrentImage = true);
     try {
-      final rawBytes =
-          await ref.read(apiServiceProvider).fetchFlickImageBytes(flick.flickUrl);
+      final rawBytes = await ref
+          .read(apiServiceProvider)
+          .fetchFlickImageBytes(flick.flickUrl);
       Uint8List bytes = rawBytes;
       if (flick.isEncrypted) {
         final userId = ref.read(authProvider).user?.id;
@@ -814,12 +816,11 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
     final target = switch (direction) {
       _GenieDirection.upCenter =>
         Offset(stageRect.center.dx, stageRect.top + stageSize.width * 0.24),
-      _GenieDirection.downCenter =>
-        _centerInBackdrop(_uploadButtonKey) ??
+      _GenieDirection.downCenter => _centerInBackdrop(_uploadButtonKey) ??
           Offset(stageRect.center.dx, stageRect.bottom + 90),
-      _GenieDirection.downLeft =>
-        _centerInBackdrop(_deleteButtonKey) ??
-            Offset(stageRect.left + stageSize.width * 0.22, stageRect.bottom + 90),
+      _GenieDirection.downLeft => _centerInBackdrop(_deleteButtonKey) ??
+          Offset(
+              stageRect.left + stageSize.width * 0.22, stageRect.bottom + 90),
     };
     final img = await _renderApertureImage(bytes, stageSize, mirror: mirror);
     if (!mounted) {
@@ -1257,7 +1258,8 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
                     width: 36,
                     height: 4,
                     decoration: BoxDecoration(
-                      color: colorScheme.onSurfaceVariant.withValues(alpha: 0.3),
+                      color:
+                          colorScheme.onSurfaceVariant.withValues(alpha: 0.3),
                       borderRadius: BorderRadius.circular(2),
                     ),
                   ),
@@ -1275,7 +1277,8 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
                 ListTile(
                   contentPadding: const EdgeInsets.symmetric(horizontal: 6),
                   leading: CircleAvatar(
-                    backgroundColor: colorScheme.primary.withValues(alpha: 0.16),
+                    backgroundColor:
+                        colorScheme.primary.withValues(alpha: 0.16),
                     child: HugeIcon(
                       icon: HugeIcons.strokeRoundedUserGroup,
                       color: colorScheme.primary,
@@ -1458,9 +1461,7 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
 
     if (!mounted || saved != true) return;
     try {
-      await ref
-          .read(apiServiceProvider)
-          .setCloseFriends(selectedIds.toList());
+      await ref.read(apiServiceProvider).setCloseFriends(selectedIds.toList());
       setState(() => _audienceScope = FlickAudienceScope.closeFriends);
       await _warmOwnFeedKey(
         scope: FlickAudienceScope.closeFriends,
@@ -1493,7 +1494,8 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
 
   @override
   Widget build(BuildContext context) {
-    WidgetsBinding.instance.addPostFrameCallback((_) => _syncSquircleGeometry());
+    WidgetsBinding.instance
+        .addPostFrameCallback((_) => _syncSquircleGeometry());
 
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
@@ -1527,9 +1529,8 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
         backgroundColor: Colors.transparent,
         body: GestureDetector(
           behavior: HitTestBehavior.translucent,
-          onLongPressStart: canInspectLongPress
-              ? (_) => _setLongPressInspecting(true)
-              : null,
+          onLongPressStart:
+              canInspectLongPress ? (_) => _setLongPressInspecting(true) : null,
           onLongPressEnd: (_) => _setLongPressInspecting(false),
           onLongPressCancel: () => _setLongPressInspecting(false),
           child: Stack(
@@ -1588,8 +1589,8 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
                                 clipBehavior: Clip.none,
                                 children: [
                                   _TopChromeButton(
-                                    icon:
-                                        HugeIcons.strokeRoundedDashboardSquare01,
+                                    icon: HugeIcons
+                                        .strokeRoundedDashboardSquare01,
                                     tooltip: 'Your Flicks',
                                     iconColor: isScreenFlash
                                         ? Colors.black
@@ -2016,9 +2017,8 @@ class _CurvedCaptionPainter extends CustomPainter {
       fontSize: isHint ? 13.0 : 16.5,
       fontWeight: FontWeight.w700,
       letterSpacing: isHint ? 1.2 : 1.8,
-      shadows: isDark
-          ? const [Shadow(color: Colors.black54, blurRadius: 4)]
-          : null,
+      shadows:
+          isDark ? const [Shadow(color: Colors.black54, blurRadius: 4)] : null,
     );
 
     List<TextPainter> layoutChars(TextStyle s) {
@@ -2169,7 +2169,8 @@ class _FlicksActionRow extends StatelessWidget {
                     : HugeIcons.strokeRoundedFlashOff),
             bgColor: sideBg,
             iconColor: isPreview ? const Color(0xFFEF4444) : sideFg,
-          tooltip: isPreview ? 'Discard' : (flashOn ? 'Flash on' : 'Flash off'),
+            tooltip:
+                isPreview ? 'Discard' : (flashOn ? 'Flash on' : 'Flash off'),
             onTap: isPreview ? onDiscard : onToggleFlash,
           ),
           const SizedBox(width: 28),
@@ -2319,8 +2320,7 @@ class _FriendsAudiencePill extends StatelessWidget {
     final isCloseFriends = scope == FlickAudienceScope.closeFriends;
     final accent =
         isCloseFriends ? const Color(0xFF22C55E) : theme.colorScheme.primary;
-    final textColor =
-        isDark ? Colors.white : theme.colorScheme.onSurface;
+    final textColor = isDark ? Colors.white : theme.colorScheme.onSurface;
     return Material(
       color: isDark
           ? const Color(0xFF141418)

@@ -18,10 +18,10 @@ export const users = sqliteTable(
     deletionScheduledAt: integer('deletion_scheduled_at'),
     createdAt: integer('created_at').notNull().default(0),
   },
-  (table) => ({
-    emailIdx: index('idx_users_email').on(table.email),
-    googleIdIdx: index('idx_users_google_id').on(table.googleId),
-  }),
+  (table) => [
+    index('idx_users_email').on(table.email),
+    index('idx_users_google_id').on(table.googleId),
+  ],
 );
 
 export const userProfiles = sqliteTable(
@@ -45,9 +45,9 @@ export const userProfiles = sqliteTable(
     createdAt: integer('created_at').notNull().default(0),
     updatedAt: integer('updated_at').notNull().default(0),
   },
-  (table) => ({
-    userIdIdx: index('idx_user_profiles_user_id').on(table.userId, table.profileNumber),
-  }),
+  (table) => [
+    index('idx_user_profiles_user_id').on(table.userId, table.profileNumber),
+  ],
 );
 
 export const tokenRevocations = sqliteTable(
@@ -57,8 +57,8 @@ export const tokenRevocations = sqliteTable(
     userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
     expiresAt: integer('expires_at').notNull(),
   },
-  (table) => ({
-    expiresIdx: index('idx_token_revocations_expires').on(table.expiresAt),
-    userIdx: index('idx_token_revocations_user').on(table.userId),
-  }),
+  (table) => [
+    index('idx_token_revocations_expires').on(table.expiresAt),
+    index('idx_token_revocations_user').on(table.userId),
+  ],
 );

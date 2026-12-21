@@ -78,7 +78,8 @@ class _P2pTransferScreenState extends ConsumerState<P2pTransferScreen> {
         .toList();
     if (chats.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Start a chat first to send a file directly.')),
+        const SnackBar(
+            content: Text('Start a chat first to send a file directly.')),
       );
       return null;
     }
@@ -296,8 +297,7 @@ class _P2pTransferScreenState extends ConsumerState<P2pTransferScreen> {
                   'Completed, expired, and failed direct transfers appear here.',
                   textAlign: TextAlign.center,
                   style: theme.textTheme.bodySmall?.copyWith(
-                    color:
-                        theme.colorScheme.onSurface.withValues(alpha: 0.58),
+                    color: theme.colorScheme.onSurface.withValues(alpha: 0.58),
                   ),
                 ),
               )
@@ -400,7 +400,8 @@ class _P2pTransferScreenState extends ConsumerState<P2pTransferScreen> {
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('Diagnostic TURN relay'),
-              subtitle: const Text('Off by default. Used only for diagnostics.'),
+              subtitle:
+                  const Text('Off by default. Used only for diagnostics.'),
               value: tuning.useTurn,
               onChanged: (val) =>
                   notifier.updateTuning(tuning.copyWith(useTurn: val)),

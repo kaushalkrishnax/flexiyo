@@ -65,7 +65,8 @@ class P2pWebRtcEngine {
   bool _senderSignaledComplete = false;
   bool _receiveFinalized = false;
 
-  Future<Map<String, dynamic>> _buildRtcConfig(P2pIceConfig? offerConfig) async {
+  Future<Map<String, dynamic>> _buildRtcConfig(
+      P2pIceConfig? offerConfig) async {
     final stunList = offerConfig?.stunServers ?? kDefaultStunServers;
     final iceServers = <Map<String, dynamic>>[
       <String, dynamic>{'urls': stunList},
@@ -89,7 +90,8 @@ class P2pWebRtcEngine {
     };
   }
 
-  Future<RTCPeerConnection> _createPeerConnection(P2pIceConfig? offerConfig) async {
+  Future<RTCPeerConnection> _createPeerConnection(
+      P2pIceConfig? offerConfig) async {
     final config = await _buildRtcConfig(offerConfig);
     final pc = await createPeerConnection(config);
 
@@ -98,7 +100,8 @@ class P2pWebRtcEngine {
       onDiagnostics(_diagnostics);
       if (_disposed || _transferFinished) return;
       if (state == RTCIceConnectionState.RTCIceConnectionStateFailed) {
-        _fail('Direct peer connection failed. Peers may be behind symmetric NAT.');
+        _fail(
+            'Direct peer connection failed. Peers may be behind symmetric NAT.');
       }
     };
 
@@ -120,7 +123,8 @@ class P2pWebRtcEngine {
   }
 
   // Gathers all ICE candidates locally before returning the full SDP payload.
-  Future<P2pRtcPayload> _waitForIceComplete(RTCPeerConnection pc, String sdpType) async {
+  Future<P2pRtcPayload> _waitForIceComplete(
+      RTCPeerConnection pc, String sdpType) async {
     final started = DateTime.now();
     final completer = Completer<void>();
 
@@ -342,7 +346,8 @@ class P2pWebRtcEngine {
 
     final hasher = P2pStreamingHasher();
     final tracker = P2pThroughputTracker(totalBytes: meta.size);
-    final chunkSize = meta.chunkSize > 0 ? meta.chunkSize : kP2pDefaultChunkSize;
+    final chunkSize =
+        meta.chunkSize > 0 ? meta.chunkSize : kP2pDefaultChunkSize;
     var chunkIndex = 0;
     var bytesSent = 0;
     var lastProgressMs = 0;
@@ -437,7 +442,8 @@ class P2pWebRtcEngine {
     try {
       final digest = _receiveHasher?.finalizeHex() ?? '';
       final expected = _expectedSenderSha256;
-      final verified = expected == null || expected.isEmpty || digest == expected;
+      final verified =
+          expected == null || expected.isEmpty || digest == expected;
 
       if (!verified) {
         await _receiveSink?.abort();

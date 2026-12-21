@@ -122,7 +122,8 @@ class P2pThroughputTracker {
     if (deltaMs >= 250) {
       final deltaBytes = bytesTransferred - _lastSampleBytes;
       final instant = deltaBytes > 0 ? (deltaBytes * 1000.0) / deltaMs : 0.0;
-      _emaSpeed = _emaSpeed == 0 ? instant : (_emaSpeed * 0.7) + (instant * 0.3);
+      _emaSpeed =
+          _emaSpeed == 0 ? instant : (_emaSpeed * 0.7) + (instant * 0.3);
       _lastSampleAt = now;
       _lastSampleBytes = bytesTransferred;
     } else if (_emaSpeed == 0) {

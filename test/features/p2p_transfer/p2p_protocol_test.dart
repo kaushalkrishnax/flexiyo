@@ -79,7 +79,8 @@ void main() {
       expect(P2pSignalMessage.tryParse(null), isNull);
       expect(P2pSignalMessage.tryParse('hello'), isNull);
       expect(P2pSignalMessage.tryParse('$kP2pFilePrefix{not-json'), isNull);
-      expect(P2pSignalMessage.tryParse('$kP2pFilePrefix{"type":"offer"}'), isNull);
+      expect(
+          P2pSignalMessage.tryParse('$kP2pFilePrefix{"type":"offer"}'), isNull);
     });
   });
 
@@ -112,7 +113,8 @@ a=candidate:2 1 udp 2122262783 2405:201:1234::1 50001 typ host
 a=candidate:3 1 udp 1686052607 103.10.20.30 50002 typ srflx raddr 192.168.1.10 rport 50000
 a=candidate:4 1 udp 41885439 203.0.113.1 3478 typ relay raddr 103.10.20.30 rport 50002
 ''';
-      final diag = P2pIceDiagnosticsParser.parseFromSdp(sdp, gatheringDurationMs: 420);
+      final diag =
+          P2pIceDiagnosticsParser.parseFromSdp(sdp, gatheringDurationMs: 420);
       expect(diag.hostCount, 2);
       expect(diag.srflxCount, 1);
       expect(diag.relayCount, 1);

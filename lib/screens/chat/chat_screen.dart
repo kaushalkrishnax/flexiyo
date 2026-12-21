@@ -1076,8 +1076,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                                           groupStart--;
                                         }
                                         var groupEnd = msgIndex;
-                                        while (groupEnd <
-                                                messages.length - 1 &&
+                                        while (groupEnd < messages.length - 1 &&
                                             samePhotoGroup(
                                               messages[groupEnd + 1],
                                               message,
@@ -1243,11 +1242,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                                                     () => GlobalKey(),
                                                   ),
                                                   message: message,
-                                                  customContent: message.p2pSignal !=
+                                                  customContent: message
+                                                              .p2pSignal !=
                                                           null
                                                       ? P2pChatCard(
                                                           chatId: widget.chatId,
-                                                          peerLabel: conv?.otherName
+                                                          peerLabel: conv
+                                                                      ?.otherName
                                                                       ?.isNotEmpty ==
                                                                   true
                                                               ? conv!.otherName!
@@ -1256,26 +1257,27 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                                                               .p2pSignal!,
                                                           isMine: isMine,
                                                           onOpenDetails: () =>
-                                                              context.go('/p2p'),
+                                                              context
+                                                                  .go('/p2p'),
                                                         )
                                                       : photoStackGroup == null
                                                           ? null
                                                           : MediaPhotoStack(
-                                                          messages:
-                                                              photoStackGroup,
-                                                          isMine: isMine,
-                                                          chatGalleryMessages:
-                                                              messages
-                                                                  .where((m) =>
-                                                                      m.isMedia &&
-                                                                      !m.isVoiceMedia &&
-                                                                      !m.isUnsent)
-                                                                  .expand(
-                                                                    MediaPhotoStack
-                                                                        .expandGroupMessage,
-                                                                  )
-                                                                  .toList(),
-                                                        ),
+                                                              messages:
+                                                                  photoStackGroup,
+                                                              isMine: isMine,
+                                                              chatGalleryMessages:
+                                                                  messages
+                                                                      .where((m) =>
+                                                                          m.isMedia &&
+                                                                          !m.isVoiceMedia &&
+                                                                          !m.isUnsent)
+                                                                      .expand(
+                                                                        MediaPhotoStack
+                                                                            .expandGroupMessage,
+                                                                      )
+                                                                      .toList(),
+                                                            ),
                                                   isMine: isMine,
                                                   isFirst: isFirst,
                                                   isLast: isLast,
@@ -1650,7 +1652,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                             final viewTop =
                                 MediaQuery.viewPaddingOf(context).top;
                             final padTop = MediaQuery.paddingOf(context).top;
-                            final topInset = viewTop > padTop ? viewTop : padTop;
+                            final topInset =
+                                viewTop > padTop ? viewTop : padTop;
                             final drawerHeight =
                                 (MediaQuery.sizeOf(context).height - topInset) *
                                     0.60;

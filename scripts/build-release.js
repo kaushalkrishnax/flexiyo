@@ -72,7 +72,7 @@ const version = getCurrentVersion();
 
 if (platform === 'android') {
   const architectures = ['arm64-v8a', 'armeabi-v7a', 'x86_64'];
-  const outputDir = path.join(ROOT, 'dist', 'release-apks');
+  const outputDir = path.join(ROOT, 'dist', 'android');
   const apkOutputDirs = [
     path.join(ROOT, 'build', 'app', 'outputs', 'apk', 'production', 'release'),
     path.join(ROOT, 'build', 'app', 'outputs', 'apk', 'release'),
@@ -159,7 +159,7 @@ if (platform === 'android') {
   console.log('\nRelease APKs:');
   for (const archivedApk of archivedApks) console.log(archivedApk);
 } else if (platform === 'aab') {
-  const outputDir = path.join(ROOT, 'dist', 'release-aab');
+  const outputDir = path.join(ROOT, 'dist', 'android');
   const bundleOutputRoot = path.join(ROOT, 'build', 'app', 'outputs', 'bundle');
   const sourceCandidates = [
     path.join(bundleOutputRoot, 'production', 'release', 'app-production-release.aab'),
@@ -190,7 +190,7 @@ if (platform === 'android') {
   fs.copyFileSync(sourceAab, targetAab);
   console.log(`\nRelease AAB:\n${path.relative(ROOT, targetAab)}`);
 } else if (platform === 'ios') {
-  const outputDir = path.join(ROOT, 'dist', 'release-ios');
+  const outputDir = path.join(ROOT, 'dist', 'ios');
   const deviceApp = path.join(ROOT, 'build', 'ios', 'iphoneos', 'Runner.app');
 
   runFlutter(['build', 'ios', '--release', '--no-codesign', ...dartDefines(version)]);
@@ -206,7 +206,7 @@ if (platform === 'android') {
   fs.cpSync(deviceApp, targetApp, { recursive: true });
   console.log(`\nRelease iOS app:\n${path.relative(ROOT, targetApp)}`);
 } else if (platform === 'app') {
-  const outputDir = path.join(ROOT, 'dist', 'release-app');
+  const outputDir = path.join(ROOT, 'dist', 'ios');
   const ipaOutputDir = path.join(ROOT, 'build', 'ios', 'ipa');
 
   runFlutter(['build', 'ipa', '--release', ...dartDefines(version)]);
@@ -283,7 +283,7 @@ if (platform === 'android') {
     process.exit(1);
   }
 
-  const outputDir = path.join(ROOT, 'dist', 'release-macos');
+  const outputDir = path.join(ROOT, 'dist', 'macos');
   fs.rmSync(outputDir, { recursive: true, force: true });
   fs.mkdirSync(outputDir, { recursive: true });
   const targetApp = path.join(outputDir, `Flexiyo-${version}-universal-RELEASE.app`);

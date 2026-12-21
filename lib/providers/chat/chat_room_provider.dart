@@ -434,14 +434,13 @@ class ChatNotifier extends StateNotifier<ChatState> {
     return row != null && (row['is_restricted'] as int? ?? 0) == 1;
   }
 
-  // Best effort local write; a failed cache row must never block rendering, delivery acks, or read receipts.
   Future<void> _cacheMessage(Message message) async {
     try {
       await LocalDb.instance.upsertMessage(message.toJson());
     } catch (_) {}
   }
 
-  // Resolves the renderable copy of a server row: locally cached plaintext when available, otherwise a fresh V2 decrypt.
+  // Resolves the renderable copy of a server row
   Future<Message> _hydrateFromServer(
     Message msg,
     ChatCryptoService crypto,
@@ -907,7 +906,6 @@ class ChatNotifier extends StateNotifier<ChatState> {
   }
 
   // User actions
-
   Future<void> sendMediaGroupMessage({
     required List<Uint8List> items,
     ViewPolicy policy = ViewPolicy.unlimited,
@@ -1043,8 +1041,8 @@ class ChatNotifier extends StateNotifier<ChatState> {
     final pendingId = 'pending:$msgId';
     final now = DateTime.now();
     final replyToId = state.replyTo?.id;
-    final resolvedMime = mimeType ??
-        (kind == MediaKind.voice ? 'audio/mp4' : 'image/jpeg');
+    final resolvedMime =
+        mimeType ?? (kind == MediaKind.voice ? 'audio/mp4' : 'image/jpeg');
     final placeholder = MediaRef(
       id: pendingId,
       kind: kind,
@@ -1477,7 +1475,6 @@ class ChatNotifier extends StateNotifier<ChatState> {
   }
 
   // Typing indicator (outgoing)
-
   Timer? _outgoingTypingTimer;
   bool _outgoingTyping = false;
 
@@ -1580,7 +1577,6 @@ class ChatNotifier extends StateNotifier<ChatState> {
   }
 
   // Dispose
-
   @override
   void dispose() {
     _ws?.onConnectionChanged = null;

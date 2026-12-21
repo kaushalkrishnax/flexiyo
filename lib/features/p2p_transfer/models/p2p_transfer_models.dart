@@ -81,8 +81,7 @@ class P2pNetworkTuning {
   final String turnCredential;
   final int offerTtlSeconds;
 
-  bool get hasValidTurn =>
-      useTurn && turnUrl.trim().isNotEmpty;
+  bool get hasValidTurn => useTurn && turnUrl.trim().isNotEmpty;
 
   P2pNetworkTuning copyWith({
     int? iceGatheringTimeoutSeconds,
@@ -216,7 +215,8 @@ class P2pTransferSession {
       (localFilePath != null && localFilePath!.isNotEmpty);
 
   double get progress {
-    if (file.size <= 0) return status == P2pTransferStatus.completed ? 1.0 : 0.0;
+    if (file.size <= 0)
+      return status == P2pTransferStatus.completed ? 1.0 : 0.0;
     return (bytesTransferred / file.size).clamp(0.0, 1.0);
   }
 

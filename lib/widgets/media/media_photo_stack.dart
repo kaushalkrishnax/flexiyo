@@ -189,7 +189,8 @@ class _MediaPhotoStackState extends ConsumerState<MediaPhotoStack> {
     final poses = _posesForCount(visible.length);
     final cardHeight = _resolvedCardHeight();
     final total = widget.messages.length;
-    final label = widget.isMine ? 'You sent $total photos' : 'Sent $total photos';
+    final label =
+        widget.isMine ? 'You sent $total photos' : 'Sent $total photos';
     final isSending = widget.isMine &&
         widget.messages.any((m) => m.status == MessageStatus.sending);
     final hasFailed = widget.isMine &&

@@ -40,7 +40,8 @@ void main() {
             'type': 'ad',
             'width': 0,
             'height': -10,
-            'content': '<html><body><span class="PubAPIAd" id="abc"></span></body></html>',
+            'content':
+                '<html><body><span class="PubAPIAd" id="abc"></span></body></html>',
           },
           {
             'type': 'gif',
@@ -77,7 +78,8 @@ void main() {
     expect(secondAd.height, 180);
   });
 
-  test('buildQueryParameters includes hashed customer_id and device metrics', () {
+  test('buildQueryParameters includes hashed customer_id and device metrics',
+      () {
     final params = KlipyService.buildQueryParameters(
       userId: 'raw-user-id-123',
       page: 2,
@@ -103,7 +105,8 @@ void main() {
     );
 
     expect(params['customer_id'], isNot('raw-user-id-123'));
-    expect(params['customer_id'], KlipyService.customerIdForUser('raw-user-id-123'));
+    expect(params['customer_id'],
+        KlipyService.customerIdForUser('raw-user-id-123'));
     expect(params['page'], 2);
     expect(params['per_page'], 24);
     expect(params['q'], 'cats');

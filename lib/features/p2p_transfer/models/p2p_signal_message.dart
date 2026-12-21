@@ -62,18 +62,17 @@ class P2pFileMetadata {
     final chunkSize = raw['chunkSize'];
     final totalChunks = raw['totalChunks'];
     if (name is! String || size is! num || chunkSize is! num) return null;
-    final safeChunk = chunkSize.toInt() > 0
-        ? chunkSize.toInt()
-        : kP2pDefaultChunkSize;
+    final safeChunk =
+        chunkSize.toInt() > 0 ? chunkSize.toInt() : kP2pDefaultChunkSize;
     final safeSize = size.toInt() < 0 ? 0 : size.toInt();
-    final computedChunks = safeSize == 0 ? 0 : (safeSize + safeChunk - 1) ~/ safeChunk;
+    final computedChunks =
+        safeSize == 0 ? 0 : (safeSize + safeChunk - 1) ~/ safeChunk;
     final rawSha = raw['sha256'];
     return P2pFileMetadata(
       name: name,
       size: safeSize,
-      mime: mime is String && mime.isNotEmpty
-          ? mime
-          : 'application/octet-stream',
+      mime:
+          mime is String && mime.isNotEmpty ? mime : 'application/octet-stream',
       chunkSize: safeChunk,
       totalChunks: totalChunks is num ? totalChunks.toInt() : computedChunks,
       sha256: rawSha is String && rawSha.isNotEmpty ? rawSha : null,

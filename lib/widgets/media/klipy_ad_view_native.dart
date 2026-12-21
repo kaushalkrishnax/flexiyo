@@ -147,8 +147,8 @@ class _KlipyAdViewState extends State<KlipyAdView> {
                 height: adH,
                 child: WebViewWidget(
                   controller: controller,
-                  gestureRecognizers:
-                      const <Factory<OneSequenceGestureRecognizer>>{},
+                  gestureRecognizers: const <Factory<
+                      OneSequenceGestureRecognizer>>{},
                 ),
               ),
             ),

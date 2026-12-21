@@ -83,9 +83,8 @@ class _P2pChatCardState extends ConsumerState<P2pChatCard> {
     final isExpired = status == P2pTransferStatus.expired ||
         (status == P2pTransferStatus.awaitingAccept && widget.signal.isExpired);
 
-    final surfaceColor = isDark
-        ? const Color(0xFF191D28)
-        : const Color(0xFFF3F5F8);
+    final surfaceColor =
+        isDark ? const Color(0xFF191D28) : const Color(0xFFF3F5F8);
     final borderColor = isDark
         ? Colors.white.withValues(alpha: 0.12)
         : Colors.black.withValues(alpha: 0.08);

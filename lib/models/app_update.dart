@@ -28,7 +28,6 @@ class AppUpdateInfo {
   final Map<String, List<String>> changelog;
 
   bool get isInstallable => apkUrl != null && apkUrl!.isNotEmpty;
-
   bool get isHighSeverity => severity == 'high';
 
   // Changelog rendered as a single markdown ish string for display.

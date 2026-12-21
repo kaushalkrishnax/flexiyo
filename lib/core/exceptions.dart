@@ -41,11 +41,12 @@ class StorageException extends FlexiyoException {
   const StorageException(super.message);
 }
 
-// Thrown when message decryption fails (possibly tampered or out of order).
+// Thrown when message decryption fails
 class DecryptionException extends CryptoException {
   const DecryptionException(super.message);
 }
 
+// Thrown when rate limiting is enforced by the server
 class RateLimitException extends FlexiyoException {
   const RateLimitException(super.message, {required this.retryAfterMs})
       : super(statusCode: 429);
@@ -53,6 +54,7 @@ class RateLimitException extends FlexiyoException {
   final int retryAfterMs;
 }
 
+// Thrown when the user is required to verify their email before proceeding.
 class EmailVerificationRequiredException extends FlexiyoException {
   const EmailVerificationRequiredException([
     super.message = 'Verify your email to use this feature.',

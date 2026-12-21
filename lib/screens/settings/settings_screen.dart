@@ -1,4 +1,5 @@
 import 'package:flexiyo/core/theme.dart';
+import 'package:flexiyo/features/p2p_transfer/widgets/p2p_auto_accept_settings_section.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/providers/notification_settings_provider.dart';
 import 'package:flexiyo/providers/theme_provider.dart';
@@ -78,6 +79,8 @@ class SettingsScreen extends ConsumerWidget {
                   subtitle: const Text('Pair a device or revoke access'),
                   onTap: () => context.push('/settings/devices'),
                 ),
+                const Divider(),
+                const P2pAutoAcceptSettingsSection(),
               ] else ...[
                 ListTile(
                   leading: const HugeIcon(icon: HugeIcons.strokeRoundedQrCode),

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flexiyo/core/exceptions.dart';
+import 'package:flexiyo/features/p2p_transfer/providers/p2p_transfer_provider.dart';
 import 'package:flexiyo/models/chat.dart';
 import 'package:flexiyo/models/message.dart';
 import 'package:flutter/foundation.dart';
@@ -484,6 +485,10 @@ class ChatNotifier extends StateNotifier<ChatState> {
       } catch (_) {}
       _ws = WsService(chatId: chatId, wsUrl: finalUrl);
       _wsSub = _ws!.events.listen((event) => _handleWsEvent(event));
+      _ref.read(p2pTransferProvider.notifier).registerWsSender(
+        chatId,
+        (frame) => _ws?.send(frame),
+      );
       await _ws!.connect();
     } catch (_) {
       debugPrint('[WS] chat connection setup failed');
@@ -518,6 +523,10 @@ class ChatNotifier extends StateNotifier<ChatState> {
         _onRemoteMessageReaction(event);
       case 'disappearing_timer_changed':
         _onDisappearingTimerChanged(event);
+      case 'p2p_state':
+        _ref.read(p2pTransferProvider.notifier).handleServerStateEvent(event);
+      case 'p2p_signal':
+        _ref.read(p2pTransferProvider.notifier).handleEphemeralSignal(event);
       default:
         break;
     }
@@ -1583,6 +1592,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
     _outgoingTypingTimer?.cancel();
     _typingTimer?.cancel();
     _expiryTimer?.cancel();
+    _ref.read(p2pTransferProvider.notifier).unregisterWsSender(chatId);
     _wsSub?.cancel();
     _ws?.dispose();
     super.dispose();

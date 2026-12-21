@@ -1,6 +1,7 @@
 import 'package:flexiyo/models/message.dart';
 import 'package:flexiyo/providers/chat/chat_room_provider.dart';
 import 'package:flexiyo/widgets/chat/message_effects.dart';
+import 'package:flexiyo/widgets/context_menu.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons/hugeicons.dart';
@@ -25,6 +26,8 @@ class ChatComposerBar extends ConsumerWidget {
     required this.onCameraTap,
     required this.onGalleryTap,
     required this.onMicTap,
+    this.onPickFileTap,
+    this.pendingFilePreview,
     required this.onCancelReply,
     required this.onCancelEdit,
   });
@@ -46,8 +49,34 @@ class ChatComposerBar extends ConsumerWidget {
   final VoidCallback onCameraTap;
   final VoidCallback onGalleryTap;
   final VoidCallback onMicTap;
+  final VoidCallback? onPickFileTap;
+  final Widget? pendingFilePreview;
   final VoidCallback onCancelReply;
   final VoidCallback onCancelEdit;
+
+  Future<void> _showMoreMenu(BuildContext btnContext) async {
+    final selected = await showFlexiyoContextMenu(
+      context: btnContext,
+      anchor: FlexiyoContextMenuAnchor.fromContext(btnContext),
+      align: FlexiyoContextMenuAlign.right,
+      items: const <FlexiyoContextMenuItem>[
+        FlexiyoContextMenuItem(
+          id: 'p2p',
+          label: 'Share a File',
+          icon: HugeIcons.strokeRoundedPeerToPeer02,
+        ),
+        FlexiyoContextMenuItem(
+          id: 'draw',
+          label: 'Draw',
+          icon: HugeIcons.strokeRoundedCanvas,
+          disabled: true,
+        ),
+      ],
+    );
+    if (selected == 'p2p') {
+      onPickFileTap?.call();
+    }
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -74,6 +103,7 @@ class ChatComposerBar extends ConsumerWidget {
                 onDismiss: onCancelEdit,
                 colorScheme: colorScheme,
               ),
+            if (pendingFilePreview != null) pendingFilePreview!,
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
               child: ValueListenableBuilder<TextEditingValue>(
@@ -201,10 +231,22 @@ class ChatComposerBar extends ConsumerWidget {
                                 _ComposerIconButton(
                                   icon: HugeIcons.strokeRoundedSticker,
                                   color: isDark ? Colors.white : Colors.black,
-                                  extraRight: 8,
+                                  extraRight: onPickFileTap == null ? 8 : 0,
                                   tooltip: 'Stickers & GIFs',
                                   onTap: onStickerTap,
                                 ),
+                                if (onPickFileTap != null) ...[
+                                  const SizedBox(width: 4),
+                                  Builder(
+                                    builder: (btnContext) => _ComposerIconButton(
+                                      icon: HugeIcons.strokeRoundedPlusSignCircle,
+                                      color: isDark ? Colors.white : Colors.black,
+                                      extraRight: 8,
+                                      tooltip: 'More',
+                                      onTap: () => _showMoreMenu(btnContext),
+                                    ),
+                                  ),
+                                ],
                               ] else ...[
                                 _ComposerSendPillButton(
                                   color:

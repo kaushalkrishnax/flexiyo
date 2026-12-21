@@ -139,26 +139,10 @@ class FlexiyoBottomNavBar extends StatelessWidget {
                         ),
                         Expanded(
                           child: _IosGlassNavItem(
-                            tooltip: 'Direct Share',
+                            tooltip: 'Profile',
                             selected: currentIndex == 2,
                             activePillColor: activePillColor,
                             onTap: () => onSelectTab(2),
-                            child: HugeIcon(
-                              icon: HugeIcons.strokeRoundedPeerToPeer02,
-                              size: iconSize,
-                              strokeWidth: currentIndex == 2 ? 2.4 : 1.7,
-                              color: currentIndex == 2
-                                  ? activeColor
-                                  : inactiveColor,
-                            ),
-                          ),
-                        ),
-                        Expanded(
-                          child: _IosGlassNavItem(
-                            tooltip: 'Profile',
-                            selected: currentIndex == 3,
-                            activePillColor: activePillColor,
-                            onTap: () => onSelectTab(3),
                             child: CachedAvatar(
                               url: avatarUrl,
                               size: 34,

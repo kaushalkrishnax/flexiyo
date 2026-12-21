@@ -221,24 +221,25 @@ class _LinkedDevicesScreenState extends ConsumerState<LinkedDevicesScreen> {
                 ),
               ),
               ListTile(
-                leading: const Icon(Icons.add_link),
-                title: const Text('Pair a new device'),
-                subtitle: const Text('Show a QR code from this device'),
-                trailing: const HugeIcon(
-                  icon: HugeIcons.strokeRoundedArrowRight01,
-                  size: 20,
-                ),
-                onTap: _pairNewDevice,
-              ),
-              ListTile(
                 leading: const Icon(Icons.qr_code_scanner),
-                title: const Text('Link this device'),
-                subtitle: const Text('Scan a QR code from a linked device'),
+                title: const Text('Link a device'),
+                subtitle: const Text(
+                    'Scan the QR code or enter a pairing link from your new device'),
                 trailing: const HugeIcon(
                   icon: HugeIcons.strokeRoundedArrowRight01,
                   size: 20,
                 ),
                 onTap: _linkThisDevice,
+              ),
+              ListTile(
+                leading: const Icon(Icons.add_link),
+                title: const Text('Show pairing QR'),
+                subtitle: const Text('Display a QR code and pairing link'),
+                trailing: const HugeIcon(
+                  icon: HugeIcons.strokeRoundedArrowRight01,
+                  size: 20,
+                ),
+                onTap: _pairNewDevice,
               ),
               const Divider(height: 24),
               Padding(

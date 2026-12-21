@@ -895,31 +895,28 @@ pairingRouter.put(
 
 pairingRouter.get(
   '/companion/:id/history',
-  (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
+  (req: IRequest, _env: Env) =>
+    rateLimitMiddleware({ limit: 20, windowMs: 60_000 })(req as unknown as Request),
+  // @ts-ignore
   async (request: IRequest, env: Env): Promise<Response> => {
-    const userId = (request as unknown as AuthenticatedRequest).user.sub;
     const { id } = request.params as { id: string };
     const db = getSqlDb(env, request as unknown as Request);
-    const device = await resolveRequestDevice(request, env, userId);
 
     const row = await db
       .prepare(
-        `SELECT id, user_id, approved_device_id, history_r2_key
+        `SELECT id, user_id, status, history_r2_key
          FROM companion_pairing_requests WHERE id = ? LIMIT 1`,
       )
       .bind(id)
       .first<{
         id: string;
         user_id: string | null;
-        approved_device_id: number | null;
+        status: string;
         history_r2_key: string | null;
       }>();
 
-    if (!row || row.user_id !== userId || !row.history_r2_key) {
+    if (!row || !row.history_r2_key || (row.status !== 'approved' && row.status !== 'claimed')) {
       return json({ error: 'History transfer not found' }, 404);
-    }
-    if (device && row.approved_device_id && device.id !== row.approved_device_id) {
-      return json({ error: 'History transfer belongs to a different device' }, 403);
     }
 
     const obj = await env.MEDIA.get(row.history_r2_key);

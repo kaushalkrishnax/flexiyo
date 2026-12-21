@@ -51,8 +51,9 @@ class AppRouterNotifier extends ChangeNotifier {
     final location = state.matchedLocation;
     final uri = state.uri.toString();
     final isAuthRoute = location == '/login' || location == '/register';
-    final isPublicSettingsRoute =
-        location == '/settings' || location == '/settings/devices/scan';
+    final isPublicSettingsRoute = location == '/settings' ||
+        location == '/settings/devices/scan' ||
+        location == '/settings/devices/pair';
     final segments = Uri.parse(location).pathSegments;
     const reservedRoots = {
       'chats',

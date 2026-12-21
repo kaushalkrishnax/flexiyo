@@ -29,6 +29,29 @@ class PairingTokenInitResult {
       ).toUriString();
 }
 
+class CompanionPairingInitResult {
+  const CompanionPairingInitResult({
+    required this.sessionId,
+    required this.manualCode,
+    required this.pairingSecret,
+    required this.ephemeralPrivateSeed,
+    required this.ephemeralPublicKey,
+    required this.expiresAt,
+  });
+
+  final String sessionId;
+  final String manualCode;
+  final String pairingSecret;
+  final Uint8List ephemeralPrivateSeed;
+  final String ephemeralPublicKey;
+  final int expiresAt;
+
+  String get qrUri => PairingTokenUri(
+        pairingId: sessionId,
+        pairingSecret: pairingSecret,
+      ).toUriString();
+}
+
 class ClaimedPairingResult {
   const ClaimedPairingResult({
     required this.token,
@@ -182,6 +205,228 @@ class DevicePairingService {
     await _crypto.importAccountIdentityKeyPair(
       userId: user.id,
       privateSeed: Uint8List.fromList(decryptedSeed),
+      deviceId: deviceId,
+    );
+
+    return ClaimedPairingResult(token: token, user: user, deviceId: deviceId);
+  }
+
+  List<int> _companionAad(String sessionId) =>
+      utf8.encode('flexiyo-companion-transfer-v1:$sessionId');
+
+  Future<SecretKey> _deriveCompanionKey({
+    required KeyPair localEphemeral,
+    required Uint8List remoteEphemeralPublic,
+    required Uint8List pairingSecret,
+    required String sessionId,
+  }) async {
+    final shared = await _x25519.sharedSecretKey(
+      keyPair: localEphemeral,
+      remotePublicKey: SimplePublicKey(
+        remoteEphemeralPublic,
+        type: KeyPairType.x25519,
+      ),
+    );
+    return _hkdf.deriveKey(
+      secretKey: shared,
+      nonce: pairingSecret,
+      info: _companionAad(sessionId),
+    );
+  }
+
+  Uint8List _decodeBase64Url(String raw) {
+    final normalized = raw.trim();
+    final padded = normalized.padRight(
+      (normalized.length + 3) ~/ 4 * 4,
+      '=',
+    );
+    return Uint8List.fromList(base64Url.decode(padded));
+  }
+
+  Future<CompanionPairingInitResult> initCompanionPairing({
+    String? deviceName,
+    String? platform,
+  }) async {
+    final installationId = await _store.getOrCreateInstallationId();
+    final identityPair = await _x25519.newKeyPair();
+    final identityPub =
+        base64Encode((await identityPair.extractPublicKey()).bytes);
+    final ephemeralPair = await _x25519.newKeyPair();
+    final ephemeralSeed =
+        Uint8List.fromList(await ephemeralPair.extractPrivateKeyBytes());
+    final ephemeralPub =
+        base64Encode((await ephemeralPair.extractPublicKey()).bytes);
+    final secretBytes = _randomBytes(32);
+    final pairingSecret = base64UrlEncode(secretBytes).replaceAll('=', '');
+
+    final resp = await _api.initCompanionPairing(
+      installationId: installationId,
+      identityPublicKey: identityPub,
+      ephemeralPublicKey: ephemeralPub,
+      deviceName: deviceName,
+      platform: platform,
+    );
+
+    final sessionId = resp['sessionId'] as String;
+    final manualCode = resp['manualCode'] as String;
+    final expiresAt = (resp['expiresAt'] as num).toInt();
+
+    return CompanionPairingInitResult(
+      sessionId: sessionId,
+      manualCode: manualCode,
+      pairingSecret: pairingSecret,
+      ephemeralPrivateSeed: ephemeralSeed,
+      ephemeralPublicKey: ephemeralPub,
+      expiresAt: expiresAt,
+    );
+  }
+
+  Future<int> approveCompanionPairingAndTransferKeys({
+    String? sessionId,
+    String? manualCode,
+    required String pairingSecret,
+    required User currentUser,
+  }) async {
+    final secretBytes = _decodeBase64Url(pairingSecret);
+    if (secretBytes.length != 32) {
+      throw const FormatException('Invalid pairing secret');
+    }
+
+    await _crypto.ensureDeviceRegistered(userId: currentUser.id);
+    final identitySeed =
+        await _crypto.exportAccountIdentitySeed(currentUser.id);
+
+    final preview = await _api.previewCompanionPairing(
+      sessionId: sessionId,
+      manualCode: manualCode,
+    );
+    final resolvedId = preview['sessionId'] as String;
+    final companionEphemeralPub =
+        base64Decode(preview['ephemeralPublicKey'] as String);
+    final companionIdentityPub = preview['identityPublicKey'] as String;
+
+    final approverEphemeral = await _x25519.newKeyPair();
+    final approverEphemeralPub =
+        base64Encode((await approverEphemeral.extractPublicKey()).bytes);
+
+    final wrappingKey = await _deriveCompanionKey(
+      localEphemeral: approverEphemeral,
+      remoteEphemeralPublic: companionEphemeralPub,
+      pairingSecret: secretBytes,
+      sessionId: resolvedId,
+    );
+
+    final aad = _companionAad(resolvedId);
+    final ackNonce = _randomBytes(24);
+    final ackBox = await _aead.encrypt(
+      identitySeed,
+      secretKey: wrappingKey,
+      nonce: ackNonce,
+      aad: aad,
+    );
+
+    final approved = await _api.approveCompanionPairing(
+      sessionId: resolvedId,
+      approverEphemeralPublic: approverEphemeralPub,
+      encryptedSessionNonce: base64Encode(ackBox.nonce),
+      encryptedSessionCiphertext: base64Encode(ackBox.cipherText),
+      encryptedSessionMac: base64Encode(ackBox.mac.bytes),
+    );
+
+    final deviceId = (approved['deviceId'] as num?)?.toInt();
+    final companionToken = approved['companionToken'] as String?;
+    if (deviceId == null || deviceId <= 0 || companionToken == null) {
+      throw StateError('Incomplete approval response from server');
+    }
+
+    final bundleJson = utf8.encode(jsonEncode({
+      'v': 1,
+      'token': companionToken,
+      'deviceId': deviceId,
+      'user': currentUser.toJson(),
+      'identitySeed': base64Encode(identitySeed),
+    }));
+    final bundleNonce = _randomBytes(24);
+    final bundleBox = await _aead.encrypt(
+      bundleJson,
+      secretKey: wrappingKey,
+      nonce: bundleNonce,
+      aad: aad,
+    );
+    final serializedBundle = utf8.encode(jsonEncode({
+      'n': base64Encode(bundleBox.nonce),
+      'c': base64Encode(bundleBox.cipherText),
+      'm': base64Encode(bundleBox.mac.bytes),
+    }));
+    await _api.uploadCompanionHistory(resolvedId, serializedBundle);
+
+    final chats = await _api.getChats(scope: 'all');
+    for (final chat in chats) {
+      await _crypto.provisionCurrentEpochForDevice(
+        chatId: chat.id,
+        myUserId: currentUser.id,
+        peerUserId: chat.otherProfileId,
+        newDeviceId: deviceId,
+        newIdentityPublicKey: companionIdentityPub,
+      );
+    }
+
+    return deviceId;
+  }
+
+  Future<ClaimedPairingResult?> tryCompleteCompanionPairing(
+    CompanionPairingInitResult init,
+  ) async {
+    final statusResp = await _api.getCompanionPairingStatus(init.sessionId);
+    final status = statusResp['status'] as String?;
+    if (status == 'pending') return null;
+    if (status == 'expired') {
+      throw StateError('This pairing session has expired.');
+    }
+    if (status != 'approved') {
+      return null;
+    }
+
+    final approverPubRaw = statusResp['approverEphemeralPublic'] as String?;
+    final hasHistory = statusResp['hasHistory'] == true;
+    if (approverPubRaw == null || approverPubRaw.isEmpty || !hasHistory) {
+      return null;
+    }
+
+    final secretBytes = _decodeBase64Url(init.pairingSecret);
+    final localPair =
+        await _x25519.newKeyPairFromSeed(init.ephemeralPrivateSeed);
+    final wrappingKey = await _deriveCompanionKey(
+      localEphemeral: localPair,
+      remoteEphemeralPublic: base64Decode(approverPubRaw),
+      pairingSecret: secretBytes,
+      sessionId: init.sessionId,
+    );
+    final aad = _companionAad(init.sessionId);
+
+    final encryptedBytes = await _api.downloadCompanionHistory(init.sessionId);
+    final envelope =
+        jsonDecode(utf8.decode(encryptedBytes)) as Map<String, dynamic>;
+    final box = SecretBox(
+      base64Decode(envelope['c'] as String),
+      nonce: base64Decode(envelope['n'] as String),
+      mac: Mac(base64Decode(envelope['m'] as String)),
+    );
+    final decrypted = await _aead.decrypt(
+      box,
+      secretKey: wrappingKey,
+      aad: aad,
+    );
+    final payload = jsonDecode(utf8.decode(decrypted)) as Map<String, dynamic>;
+    final token = payload['token'] as String;
+    final deviceId = (payload['deviceId'] as num).toInt();
+    final user = User.fromJson(payload['user'] as Map<String, dynamic>);
+    final seed = base64Decode(payload['identitySeed'] as String);
+
+    await _api.claimCompanionPairing(init.sessionId);
+    await _crypto.importAccountIdentityKeyPair(
+      userId: user.id,
+      privateSeed: Uint8List.fromList(seed),
       deviceId: deviceId,
     );
 

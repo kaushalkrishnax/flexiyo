@@ -3,14 +3,15 @@ import 'dart:async';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/providers/chat_crypto_provider.dart';
 import 'package:flexiyo/services/device_pairing_service.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons/hugeicons.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
-enum _PairingPhase { creating, ready, expired, failed }
+enum _PairingPhase { creating, ready, linking, expired, failed }
 
 class PairDeviceScreen extends ConsumerStatefulWidget {
   const PairDeviceScreen({super.key});
@@ -22,13 +23,13 @@ class PairDeviceScreen extends ConsumerStatefulWidget {
 class _PairDeviceScreenState extends ConsumerState<PairDeviceScreen> {
   late final DevicePairingService _pairing;
   _PairingPhase _phase = _PairingPhase.creating;
-  PairingTokenInitResult? _tokenResult;
+  CompanionPairingInitResult? _session;
   String? _error;
   DateTime? _expiresAt;
   Duration _remaining = Duration.zero;
   Timer? _ticker;
-
-  String? get _userId => ref.read(authProvider).user?.id;
+  Timer? _poller;
+  bool _pollBusy = false;
 
   @override
   void initState() {
@@ -40,38 +41,42 @@ class _PairDeviceScreenState extends ConsumerState<PairDeviceScreen> {
   @override
   void dispose() {
     _ticker?.cancel();
+    _poller?.cancel();
     super.dispose();
+  }
+
+  String _platformName() {
+    if (kIsWeb) return 'web';
+    return switch (defaultTargetPlatform) {
+      TargetPlatform.android => 'android',
+      TargetPlatform.iOS => 'ios',
+      _ => 'desktop',
+    };
   }
 
   Future<void> _start() async {
     _ticker?.cancel();
-    final userId = _userId;
-    if (userId == null) {
-      if (!mounted) return;
-      setState(() {
-        _phase = _PairingPhase.failed;
-        _error = 'Sign in to pair a device.';
-      });
-      return;
-    }
-
+    _poller?.cancel();
     setState(() {
       _phase = _PairingPhase.creating;
       _error = null;
     });
 
     try {
-      final result = await _pairing.initTokenPairing(userId);
+      final result = await _pairing.initCompanionPairing(
+        platform: _platformName(),
+      );
       if (!mounted) return;
       final expiry =
           DateTime.fromMillisecondsSinceEpoch(result.expiresAt * 1000);
       setState(() {
-        _tokenResult = result;
+        _session = result;
         _expiresAt = expiry;
         _remaining = expiry.difference(DateTime.now());
         _phase = _PairingPhase.ready;
       });
       _ticker = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
+      _poller = Timer.periodic(const Duration(seconds: 2), (_) => _poll());
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -87,6 +92,7 @@ class _PairDeviceScreenState extends ConsumerState<PairDeviceScreen> {
     final left = expiry.difference(DateTime.now());
     if (left.isNegative || left == Duration.zero) {
       _ticker?.cancel();
+      _poller?.cancel();
       setState(() {
         _remaining = Duration.zero;
         _phase = _PairingPhase.expired;
@@ -94,6 +100,35 @@ class _PairDeviceScreenState extends ConsumerState<PairDeviceScreen> {
       return;
     }
     setState(() => _remaining = left);
+  }
+
+  Future<void> _poll() async {
+    final session = _session;
+    if (session == null || _pollBusy || !mounted) return;
+    _pollBusy = true;
+    try {
+      final claimed = await _pairing.tryCompleteCompanionPairing(session);
+      if (claimed == null || !mounted) return;
+      _ticker?.cancel();
+      _poller?.cancel();
+      setState(() => _phase = _PairingPhase.linking);
+      await ref.read(authProvider.notifier).completePairedLogin(
+            token: claimed.token,
+            user: claimed.user,
+          );
+      if (!mounted) return;
+      context.go('/chats');
+    } catch (e) {
+      if (!mounted) return;
+      _ticker?.cancel();
+      _poller?.cancel();
+      setState(() {
+        _phase = _PairingPhase.failed;
+        _error = e.toString().replaceFirst(RegExp(r'^Exception:\s*'), '');
+      });
+    } finally {
+      _pollBusy = false;
+    }
   }
 
   String _formatCountdown(Duration d) {
@@ -125,7 +160,7 @@ class _PairDeviceScreenState extends ConsumerState<PairDeviceScreen> {
             if (context.canPop()) {
               context.pop();
             } else {
-              context.go('/settings/devices');
+              context.go('/settings');
             }
           },
           tooltip: 'Back',
@@ -141,20 +176,31 @@ class _PairDeviceScreenState extends ConsumerState<PairDeviceScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   Text(
-                    'Scan this QR code or enter the manual code on your new device (Login screen → Settings → Pair device).',
+                    'Scan this QR code or paste the pairing link on your primary logged-in device (Settings → Linked devices → Link a device).',
                     textAlign: TextAlign.center,
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: cs.onSurfaceVariant,
                     ),
                   ),
                   const SizedBox(height: 20),
-                  if (_phase == _PairingPhase.creating)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 48),
-                      child: Center(child: CircularProgressIndicator()),
+                  if (_phase == _PairingPhase.creating ||
+                      _phase == _PairingPhase.linking)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 48),
+                      child: Column(
+                        children: [
+                          const CircularProgressIndicator(),
+                          const SizedBox(height: 16),
+                          Text(
+                            _phase == _PairingPhase.linking
+                                ? 'Decrypting and saving encryption keys...'
+                                : 'Creating secure pairing session...',
+                          ),
+                        ],
+                      ),
                     )
                   else if (_phase == _PairingPhase.ready &&
-                      _tokenResult != null) ...[
+                      _session != null) ...[
                     Center(
                       child: Container(
                         padding: const EdgeInsets.all(16),
@@ -163,7 +209,7 @@ class _PairDeviceScreenState extends ConsumerState<PairDeviceScreen> {
                           borderRadius: BorderRadius.circular(16),
                         ),
                         child: QrImageView(
-                          data: _tokenResult!.qrUri,
+                          data: _session!.qrUri,
                           size: 220,
                           backgroundColor: Colors.white,
                         ),
@@ -196,7 +242,7 @@ class _PairDeviceScreenState extends ConsumerState<PairDeviceScreen> {
                               children: [
                                 Expanded(
                                   child: SelectableText(
-                                    _tokenResult!.manualCode,
+                                    _session!.manualCode,
                                     style: theme.textTheme.titleLarge?.copyWith(
                                       fontWeight: FontWeight.w700,
                                       letterSpacing: 1.5,
@@ -205,9 +251,10 @@ class _PairDeviceScreenState extends ConsumerState<PairDeviceScreen> {
                                 ),
                                 IconButton(
                                   icon: const HugeIcon(
-                                      icon: HugeIcons.strokeRoundedCopy01),
+                                    icon: HugeIcons.strokeRoundedCopy01,
+                                  ),
                                   onPressed: () => _copyText(
-                                    _tokenResult!.manualCode,
+                                    _session!.manualCode,
                                     'Manual code',
                                   ),
                                 ),
@@ -225,7 +272,7 @@ class _PairDeviceScreenState extends ConsumerState<PairDeviceScreen> {
                               children: [
                                 Expanded(
                                   child: SelectableText(
-                                    _tokenResult!.pairingSecret,
+                                    _session!.pairingSecret,
                                     style: theme.textTheme.bodySmall?.copyWith(
                                       fontFamily: 'monospace',
                                     ),
@@ -233,9 +280,10 @@ class _PairDeviceScreenState extends ConsumerState<PairDeviceScreen> {
                                 ),
                                 IconButton(
                                   icon: const HugeIcon(
-                                      icon: HugeIcons.strokeRoundedCopy01),
+                                    icon: HugeIcons.strokeRoundedCopy01,
+                                  ),
                                   onPressed: () => _copyText(
-                                    _tokenResult!.pairingSecret,
+                                    _session!.pairingSecret,
                                     'Pairing secret',
                                   ),
                                 ),
@@ -248,7 +296,7 @@ class _PairDeviceScreenState extends ConsumerState<PairDeviceScreen> {
                     const SizedBox(height: 12),
                     OutlinedButton.icon(
                       onPressed: () => _copyText(
-                        _tokenResult!.qrUri,
+                        _session!.qrUri,
                         'Pairing link',
                       ),
                       icon: const HugeIcon(icon: HugeIcons.strokeRoundedCopy01),

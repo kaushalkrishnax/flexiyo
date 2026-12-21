@@ -3,7 +3,6 @@ import 'dart:convert';
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:dio/dio.dart';
-import 'package:flexiyo/services/local_notifications_service.dart';
 import 'package:flexiyo/services/music/itunes_audio_cache.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -230,8 +229,6 @@ class MusicPlaybackController {
       final cur = state.value;
       if (s == PlayerState.completed || s == PlayerState.stopped) {
         if (cur.trackId != null && !cur.isLoading) {
-          _currentTrack = null;
-          _showSystemNotification = false;
           _syncNotification(playing: false);
           state.value = const MusicPlaybackState();
         }
@@ -263,30 +260,13 @@ class MusicPlaybackController {
   final ValueNotifier<MusicPlaybackState> state =
       ValueNotifier<MusicPlaybackState>(const MusicPlaybackState());
   int _playSeq = 0;
-  MusicTrackRef? _currentTrack;
-  bool _showSystemNotification = false;
 
-  void _syncNotification({required bool playing}) {
-    final track = _currentTrack;
-    if (playing && _showSystemNotification && track != null) {
-      unawaited(
-        LocalNotificationsService.instance.showMediaPlayback(
-          title: track.title,
-          subtitle: track.artist,
-        ),
-      );
-    } else {
-      unawaited(LocalNotificationsService.instance.cancelMediaPlayback());
-    }
-  }
+  void _syncNotification({required bool playing}) {}
 
-  // Plays [track] from 0:00, restarting if it is already loaded.
   Future<void> playOrRestart(
     MusicTrackRef track, {
     bool showSystemNotification = false,
   }) async {
-    _showSystemNotification = showSystemNotification;
-    _currentTrack = track;
     final cur = state.value;
     if (cur.trackId == track.trackId && !cur.isLoading) {
       try {
@@ -308,8 +288,6 @@ class MusicPlaybackController {
     MusicTrackRef track, {
     bool showSystemNotification = false,
   }) async {
-    _showSystemNotification = showSystemNotification;
-    _currentTrack = track;
     final cur = state.value;
     if (cur.trackId == track.trackId) {
       if (cur.isActive) {
@@ -375,9 +353,6 @@ class MusicPlaybackController {
       }
     } catch (_) {
       if (seq == _playSeq) {
-        _currentTrack = null;
-        _showSystemNotification = false;
-        _syncNotification(playing: false);
         state.value = const MusicPlaybackState();
       }
     }
@@ -385,9 +360,6 @@ class MusicPlaybackController {
 
   Future<void> stop() async {
     _playSeq++;
-    _currentTrack = null;
-    _showSystemNotification = false;
-    _syncNotification(playing: false);
     try {
       await _player.stop();
     } catch (_) {}

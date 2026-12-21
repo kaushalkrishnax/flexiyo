@@ -1,5 +1,17 @@
+import 'package:flexiyo/core/theme.dart';
 import 'package:flexiyo/features/p2p_transfer/models/p2p_transfer_models.dart';
 import 'package:material_ui/material_ui.dart';
+
+IconData p2pMediaIconForMime(String mime) {
+  if (mime.startsWith('video/')) return Icons.videocam_outlined;
+  if (mime.startsWith('image/')) return Icons.image_outlined;
+  if (mime.startsWith('audio/')) return Icons.audiotrack_outlined;
+  if (mime == 'application/pdf') return Icons.picture_as_pdf_outlined;
+  if (mime.contains('zip') || mime.contains('archive')) {
+    return Icons.folder_zip_outlined;
+  }
+  return Icons.insert_drive_file_outlined;
+}
 
 class P2pFilePreviewStrip extends StatelessWidget {
   const P2pFilePreviewStrip({
@@ -28,16 +40,7 @@ class P2pFilePreviewStrip extends StatelessWidget {
     return 'File';
   }
 
-  IconData _typeIcon() {
-    if (mime.startsWith('video/')) return Icons.videocam_outlined;
-    if (mime.startsWith('image/')) return Icons.image_outlined;
-    if (mime.startsWith('audio/')) return Icons.audiotrack_outlined;
-    if (mime == 'application/pdf') return Icons.picture_as_pdf_outlined;
-    if (mime.contains('zip') || mime.contains('archive')) {
-      return Icons.folder_zip_outlined;
-    }
-    return Icons.insert_drive_file_outlined;
-  }
+  IconData _typeIcon() => p2pMediaIconForMime(mime);
 
   @override
   Widget build(BuildContext context) {
@@ -49,10 +52,14 @@ class P2pFilePreviewStrip extends StatelessWidget {
       margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
       padding: const EdgeInsets.fromLTRB(12, 8, 8, 12),
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF1A202C) : const Color(0xFFF3F6FA),
+        color: isDark
+            ? FlexiyoColors.bgDarkElevated
+            : FlexiyoColors.bgLightElevated,
         borderRadius: BorderRadius.circular(18),
         border: Border.all(
-          color: cs.outlineVariant.withValues(alpha: 0.6),
+          color: isDark
+              ? FlexiyoColors.borderDefault
+              : FlexiyoColors.borderLightDefault,
         ),
       ),
       child: Column(
@@ -65,8 +72,9 @@ class P2pFilePreviewStrip extends StatelessWidget {
                   'Share a File over P2P',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.labelMedium?.copyWith(
+                  style: theme.textTheme.labelSmall?.copyWith(
                     color: cs.onSurface.withValues(alpha: 0.72),
+                    fontSize: 11,
                     fontWeight: FontWeight.w600,
                   ),
                 ),

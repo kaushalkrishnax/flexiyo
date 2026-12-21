@@ -94,6 +94,48 @@ Future<String?> showFlexiyoContextMenu({
   );
 }
 
+double computeFlexiyoContextMenuWidth(
+  BuildContext context, {
+  required List<FlexiyoContextMenuItem> items,
+  required double availableWidth,
+  double maxWidth = 320.0,
+  double fontSize = 16.5,
+  FontWeight fontWeight = FontWeight.w700,
+  double iconColumn = 26.0,
+  double iconGap = 16.0,
+  double horizontalPadding = 20.0,
+}) {
+  final textScaler = MediaQuery.textScalerOf(context);
+  final textDirection = Directionality.of(context);
+  final baseStyle = DefaultTextStyle.of(context).style.merge(
+        TextStyle(
+          fontSize: fontSize,
+          fontWeight: fontWeight,
+          height: 1.2,
+        ),
+      );
+  var widest = 0.0;
+  for (final item in items) {
+    final painter = TextPainter(
+      text: TextSpan(text: item.label, style: baseStyle),
+      maxLines: 1,
+      textDirection: textDirection,
+      textScaler: textScaler,
+    )..layout();
+    var width = painter.width + horizontalPadding * 2 + 12.0;
+    painter.dispose();
+    if (item.icon != null) {
+      width += iconColumn + iconGap;
+    }
+    if (item.trailingIcon != null) {
+      width += iconColumn + iconGap;
+    }
+    widest = math.max(widest, width);
+  }
+  final cap = math.min(maxWidth, availableWidth);
+  return widest.ceilToDouble().clamp(0.0, cap).toDouble();
+}
+
 class _MenuMetrics {
   static const double maxWidth = 320.0;
   static const double itemHeight = 50.0;
@@ -170,35 +212,17 @@ class _FlexiyoContextMenuOverlayState extends State<_FlexiyoContextMenuOverlay>
     super.dispose();
   }
 
-  double _intrinsicWidth(BuildContext context) {
-    final textScaler = MediaQuery.textScalerOf(context);
-    final textDirection = Directionality.of(context);
-    final baseStyle = DefaultTextStyle.of(context).style.merge(
-          const TextStyle(
-            fontSize: _MenuMetrics.fontSize,
-            fontWeight: FontWeight.w700,
-            height: 1.2,
-          ),
-        );
-    var widest = 0.0;
-    for (final item in widget.items) {
-      final painter = TextPainter(
-        text: TextSpan(text: item.label, style: baseStyle),
-        maxLines: 1,
-        textDirection: textDirection,
-        textScaler: textScaler,
-      )..layout();
-      var width = painter.width + _MenuMetrics.horizontalPadding * 2 + 4.0;
-      painter.dispose();
-      if (item.icon != null) {
-        width += _MenuMetrics.iconColumn + _MenuMetrics.iconGap;
-      }
-      if (item.trailingIcon != null) {
-        width += _MenuMetrics.iconColumn + _MenuMetrics.iconGap;
-      }
-      widest = math.max(widest, width);
-    }
-    return widest.ceilToDouble();
+  double _intrinsicWidth(BuildContext context, double availableWidth) {
+    return computeFlexiyoContextMenuWidth(
+      context,
+      items: widget.items,
+      availableWidth: availableWidth,
+      maxWidth: _MenuMetrics.maxWidth,
+      fontSize: _MenuMetrics.fontSize,
+      iconColumn: _MenuMetrics.iconColumn,
+      iconGap: _MenuMetrics.iconGap,
+      horizontalPadding: _MenuMetrics.horizontalPadding,
+    );
   }
 
   @override
@@ -226,10 +250,7 @@ class _FlexiyoContextMenuOverlayState extends State<_FlexiyoContextMenuOverlay>
     final availableWidth = bounds == null
         ? screen.width - insets.left - insets.right - margin * 2
         : math.max(0.0, panelRight! - panelLeft!);
-    final maxWidth = math.min(_MenuMetrics.maxWidth, availableWidth);
-    final minWidth = math.min(120.0, maxWidth);
-    final menuWidth = widget.width ??
-        _intrinsicWidth(context).clamp(minWidth, maxWidth).toDouble();
+    final menuWidth = widget.width ?? _intrinsicWidth(context, availableWidth);
 
     double left;
     if (bounds != null) {
@@ -442,7 +463,8 @@ class _FlexiyoMenuItemRow extends StatelessWidget {
               child: Text(
                 item.label,
                 maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                softWrap: false,
+                overflow: TextOverflow.visible,
                 style: TextStyle(
                   color: textColor,
                   fontSize: _MenuMetrics.fontSize,

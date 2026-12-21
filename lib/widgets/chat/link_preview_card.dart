@@ -1,7 +1,6 @@
 import 'package:flexiyo/services/link_preview_service.dart';
 import 'package:flexiyo/widgets/chat/skeleton.dart';
 import 'package:flexiyo/widgets/external_link_dialog.dart';
-import 'package:flexiyo/widgets/media/cached_network_image.dart';
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -193,12 +192,21 @@ class _BubbleLinkPreviewState extends State<BubbleLinkPreview> {
                   SizedBox(
                     height: 165,
                     width: double.infinity,
-                    child: CachedNetworkImageView(
-                      url: meta.imageUrl!,
+                    child: Image.network(
+                      meta.imageUrl!,
                       width: widget.maxWidth,
                       height: 165,
                       fit: BoxFit.cover,
-                      errorWidget: const SizedBox.shrink(),
+                      gaplessPlayback: true,
+                      loadingBuilder: (ctx, child, progress) =>
+                          progress == null
+                              ? child
+                              : SkeletonBox(
+                                  width: widget.maxWidth,
+                                  height: 165,
+                                  borderRadius: BorderRadius.zero,
+                                ),
+                      errorBuilder: (_, __, ___) => const SizedBox.shrink(),
                     ),
                   ),
                 Padding(

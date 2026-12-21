@@ -2,9 +2,9 @@ import 'package:flexiyo/features/p2p_transfer/models/p2p_signal_message.dart';
 import 'package:flexiyo/features/p2p_transfer/models/p2p_transfer_models.dart';
 import 'package:flexiyo/features/p2p_transfer/providers/p2p_transfer_provider.dart';
 import 'package:flexiyo/features/p2p_transfer/services/p2p_local_store.dart';
+import 'package:flexiyo/features/p2p_transfer/widgets/p2p_file_preview_strip.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 
@@ -132,11 +132,11 @@ class _P2pChatCardState extends ConsumerState<P2pChatCard> {
                   color: const Color(0xFF1572DB).withValues(alpha: 0.14),
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: const Center(
-                  child: HugeIcon(
-                    icon: HugeIcons.strokeRoundedPeerToPeer02,
+                child: Center(
+                  child: Icon(
+                    p2pMediaIconForMime(file?.mime ?? ''),
                     size: 20,
-                    color: Color(0xFF1572DB),
+                    color: const Color(0xFF1572DB),
                   ),
                 ),
               ),
@@ -237,32 +237,37 @@ class _P2pChatCardState extends ConsumerState<P2pChatCard> {
               ),
             ),
           ] else if (status == P2pTransferStatus.completed) ...[
-            Row(
-              children: [
-                const Icon(
-                  Icons.verified_outlined,
-                  size: 16,
-                  color: Color(0xFF16A34A),
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  widget.isMine ? 'Sent' : 'Received',
-                  style: theme.textTheme.labelMedium?.copyWith(
-                    color: const Color(0xFF16A34A),
-                    fontWeight: FontWeight.w600,
+            SizedBox(
+              height: 32,
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.verified_outlined,
+                    size: 16,
+                    color: Color(0xFF16A34A),
                   ),
-                ),
-                const Spacer(),
-                if (!widget.isMine)
-                  FilledButton.tonal(
-                    onPressed: () => _openReceivedFile(session),
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size(0, 32),
-                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                  const SizedBox(width: 6),
+                  Text(
+                    widget.isMine ? 'Sent' : 'Received',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: const Color(0xFF16A34A),
+                      fontWeight: FontWeight.w600,
                     ),
-                    child: const Text('Open'),
                   ),
-              ],
+                  const Spacer(),
+                  if (!widget.isMine)
+                    FilledButton.tonal(
+                      onPressed: () => _openReceivedFile(session),
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(0, 30),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        visualDensity: VisualDensity.compact,
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                      ),
+                      child: const Text('Open'),
+                    ),
+                ],
+              ),
             ),
           ] else if (status == P2pTransferStatus.awaitingAccept &&
               !isExpired) ...[
@@ -326,21 +331,6 @@ class _P2pChatCardState extends ConsumerState<P2pChatCard> {
                     : textSecondary,
               ),
             ),
-            if (widget.isMine && session?.canRetry == true) ...[
-              const SizedBox(height: 8),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton.tonal(
-                  onPressed: () => ref
-                      .read(p2pTransferProvider.notifier)
-                      .retryInvite(widget.signal.transferId),
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size(0, 32),
-                  ),
-                  child: const Text('Retry'),
-                ),
-              ),
-            ],
           ],
         ],
       ),

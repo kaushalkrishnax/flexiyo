@@ -391,11 +391,38 @@ class LocalDb {
 
   Future<void> upsertMessage(Map<String, dynamic> row) async {
     final database = await db;
+    final id = row['id'];
+    if (id is String && id.isNotEmpty) {
+      final existing = await database.query(
+        'messages',
+        columns: ['is_locally_deleted'],
+        where: 'id = ?',
+        whereArgs: [id],
+        limit: 1,
+      );
+      if (existing.isNotEmpty &&
+          (existing.first['is_locally_deleted'] as int? ?? 0) == 1) {
+        return;
+      }
+    }
     await database.insert(
       'messages',
       row,
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
+  }
+
+  Future<Set<String>> getLocallyDeletedMessageIds(List<String> ids) async {
+    if (ids.isEmpty) return const {};
+    final database = await db;
+    final placeholders = List.filled(ids.length, '?').join(', ');
+    final rows = await database.query(
+      'messages',
+      columns: ['id'],
+      where: 'id IN ($placeholders) AND is_locally_deleted = 1',
+      whereArgs: ids,
+    );
+    return {for (final row in rows) row['id'] as String};
   }
 
   Future<List<Map<String, dynamic>>> getMessages(

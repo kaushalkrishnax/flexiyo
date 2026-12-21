@@ -70,7 +70,7 @@ class _VinylMusicCardState extends State<VinylMusicCard>
           onTap: widget.onTapOverride ??
               () => _playback.togglePlay(
                     widget.track,
-                    showSystemNotification: true,
+                    showSystemNotification: false,
                   ),
           child: SizedBox(
             width: coverSize + (discSize * 0.38),

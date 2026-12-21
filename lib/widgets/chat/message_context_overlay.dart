@@ -176,8 +176,17 @@ class _MessageOverlayBody extends StatelessWidget {
         ),
     ];
 
-    const double menuWidth = 228.0;
     const double margin = 12.0;
+    final double menuWidth = computeFlexiyoContextMenuWidth(
+      context,
+      items: items,
+      availableWidth: math.max(0.0, bounds.width - margin * 2),
+      maxWidth: 320.0,
+      fontSize: 16.0,
+      iconColumn: 24.0,
+      iconGap: 16.0,
+      horizontalPadding: 20.0,
+    );
     const double headerHeight = 42.0;
     const double rowHeight = 48.0;
     const double edgeInset = 8.0;
@@ -422,7 +431,8 @@ class _MenuRow extends StatelessWidget {
               child: Text(
                 item.label,
                 maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                softWrap: false,
+                overflow: TextOverflow.visible,
                 style: TextStyle(
                   color: textColor,
                   fontSize: 16,

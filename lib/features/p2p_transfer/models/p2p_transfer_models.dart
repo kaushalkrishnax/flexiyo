@@ -212,10 +212,6 @@ class P2pTransferSession {
   final P2pIceDiagnostics diagnostics;
   final bool isChatOpen;
 
-  bool get canRetry =>
-      openReadStream != null ||
-      (localFilePath != null && localFilePath!.isNotEmpty);
-
   double get progress {
     if (file.size <= 0)
       return status == P2pTransferStatus.completed ? 1.0 : 0.0;

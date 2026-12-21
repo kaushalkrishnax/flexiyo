@@ -88,25 +88,46 @@ class P2pTransferController extends Notifier<P2pTransferState> {
             signal.type == P2pSignalType.offer) &&
         signal.file != null) {
       if (existing != null) {
+        final incomingTerminal = _statusFromString(signal.status);
+        if (incomingTerminal != null && !existing.status.isTerminal) {
+          _upsertSession(
+            existing.copyWith(
+              messageId: existing.messageId ?? messageId,
+              status: incomingTerminal,
+              bytesTransferred: incomingTerminal == P2pTransferStatus.completed
+                  ? existing.file.size
+                  : existing.bytesTransferred,
+              computedSha256: signal.sha256 ?? existing.computedSha256,
+              errorMessage: signal.reason ?? existing.errorMessage,
+            ),
+            persist: false,
+          );
+          return;
+        }
         if (existing.messageId == null) {
           _upsertSession(existing.copyWith(messageId: messageId));
         }
         return;
       }
       final now = DateTime.fromMillisecondsSinceEpoch(signal.createdAt);
-      _upsertSession(P2pTransferSession(
+      final initialStatus = _statusFromString(signal.status) ??
+          P2pTransferStatus.awaitingAccept;
+      final session = P2pTransferSession(
         transferId: signal.transferId,
         chatId: chatId,
         messageId: messageId,
         peerLabel: peerLabel,
         direction:
             isMine ? P2pTransferDirection.send : P2pTransferDirection.receive,
-        status: P2pTransferStatus.awaitingAccept,
+        status: initialStatus,
+        bytesTransferred:
+            initialStatus == P2pTransferStatus.completed ? signal.file!.size : 0,
         file: signal.file!,
         createdAt: now,
         updatedAt: now,
         offer: signal,
-      ));
+      );
+      _upsertSession(session, persist: false);
       return;
     }
 
@@ -466,24 +487,6 @@ class P2pTransferController extends Notifier<P2pTransferState> {
     await _finishActiveSlot(transferId);
   }
 
-  Future<void> retryInvite(String transferId) async {
-    final session = state.sessions[transferId];
-    if (session == null) return;
-    final openStream = session.openReadStream;
-    if (session.direction != P2pTransferDirection.send || openStream == null) {
-      return;
-    }
-    await sendInvite(
-      chatId: session.chatId,
-      peerLabel: session.peerLabel,
-      openReadStream: openStream,
-      filePath: session.localFilePath,
-      fileName: session.file.name,
-      fileSize: session.file.size,
-      mime: session.file.mime,
-    );
-  }
-
   P2pWebRtcEngine _createEngine(String transferId) {
     return P2pWebRtcEngine(
       transferId: transferId,
@@ -617,10 +620,57 @@ class P2pTransferController extends Notifier<P2pTransferState> {
     }
   }
 
-  void _upsertSession(P2pTransferSession session) {
+  P2pTransferStatus? _statusFromString(String? raw) {
+    return switch (raw) {
+      'completed' => P2pTransferStatus.completed,
+      'cancelled' => P2pTransferStatus.cancelled,
+      'declined' => P2pTransferStatus.declined,
+      'failed' => P2pTransferStatus.failed,
+      'expired' => P2pTransferStatus.expired,
+      _ => null,
+    };
+  }
+
+  final Set<String> _editedTerminalKeys = <String>{};
+
+  void _upsertSession(P2pTransferSession session, {bool persist = true}) {
     final next = Map<String, P2pTransferSession>.from(state.sessions);
     next[session.transferId] = session;
     state = state.copyWith(sessions: next);
+
+    if (persist &&
+        session.direction == P2pTransferDirection.send &&
+        session.status.isTerminal) {
+      final key = '${session.transferId}:${session.status.name}';
+      if (_editedTerminalKeys.add(key)) {
+        unawaited(_editOfferEnvelopeStatus(session));
+      }
+    }
+  }
+
+  Future<void> _editOfferEnvelopeStatus(P2pTransferSession session) async {
+    final messageId = session.messageId;
+    final offer = session.offer;
+    if (messageId == null || offer == null) return;
+    final updatedSignal = P2pSignalMessage(
+      type: offer.type,
+      transferId: offer.transferId,
+      createdAt: offer.createdAt,
+      file: offer.file,
+      status: session.status.name,
+      sha256: session.computedSha256 ?? offer.sha256,
+      reason: session.errorMessage ?? offer.reason,
+    );
+    final sub = ref.listen(chatProvider(session.chatId), (_, __) {});
+    try {
+      await ref
+          .read(chatProvider(session.chatId).notifier)
+          .editMessage(messageId, updatedSignal.toEnvelopeString());
+    } catch (_) {
+      _editedTerminalKeys.remove('${session.transferId}:${session.status.name}');
+    } finally {
+      sub.close();
+    }
   }
 }
 

@@ -1278,6 +1278,22 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                                                           _onMessageSwipeEnd(
                                                               message.id)
                                                       : null,
+                                              onSecondaryTapUp: (details) {
+                                                if (chatState.isSelectionMode) {
+                                                  ref
+                                                      .read(chatProvider(
+                                                              widget.chatId)
+                                                          .notifier)
+                                                      .toggleSelection(
+                                                          message.id);
+                                                } else {
+                                                  _showContextMenu(
+                                                    context,
+                                                    message,
+                                                    details.globalPosition,
+                                                  );
+                                                }
+                                              },
                                               onLongPressStart: (details) {
                                                 if (chatState.isSelectionMode) {
                                                   ref
@@ -1302,6 +1318,18 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                                                     () => GlobalKey(),
                                                   ),
                                                   message: message,
+                                                  onDoubleTap: message.isUnsent
+                                                      ? null
+                                                      : () => ref
+                                                          .read(chatProvider(
+                                                                  widget.chatId)
+                                                              .notifier)
+                                                          .reactToMessage(
+                                                            message.id,
+                                                            '❤️',
+                                                          ),
+                                                  speakerAvatarUrl:
+                                                      conv?.otherAvatarUrl,
                                                   customContent: message
                                                               .p2pSignal !=
                                                           null
@@ -1512,10 +1540,17 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                                             itemBuilder: (context, index) {
                                               if (chatState.isTyping &&
                                                   index == newerCount) {
-                                                return const Padding(
-                                                  padding: EdgeInsets.only(
-                                                      bottom: 8),
-                                                  child: TypingIndicator(),
+                                                return Padding(
+                                                  padding:
+                                                      const EdgeInsets.only(
+                                                          bottom: 8),
+                                                  child: TypingIndicator(
+                                                    avatarUrl:
+                                                        conv?.otherAvatarUrl,
+                                                    fallbackText:
+                                                        conv?.otherUsername ??
+                                                            '?',
+                                                  ),
                                                 );
                                               }
                                               return buildMessageAt(

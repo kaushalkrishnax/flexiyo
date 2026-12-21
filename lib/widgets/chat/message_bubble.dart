@@ -36,7 +36,10 @@ class MessageBubble extends StatelessWidget {
     required this.otherUsername,
     this.onLongPress,
     this.onLongPressStart,
+    this.onSecondaryTapUp,
+    this.onDoubleTap,
     this.onTap,
+    this.speakerAvatarUrl,
     this.onReactionTap,
     this.onAvatarTap,
     required this.isSelected,
@@ -75,7 +78,10 @@ class MessageBubble extends StatelessWidget {
 
   final VoidCallback? onLongPress;
   final ValueChanged<LongPressStartDetails>? onLongPressStart;
+  final GestureTapUpCallback? onSecondaryTapUp;
+  final VoidCallback? onDoubleTap;
   final VoidCallback? onTap;
+  final String? speakerAvatarUrl;
 
   // Whether this bubble is currently selected (multi select mode).
   final bool isSelected;
@@ -236,7 +242,7 @@ class MessageBubble extends StatelessWidget {
     final screenWidth = MediaQuery.sizeOf(context).width;
 
     final effectiveTopPad =
-        (topPad ?? (isFirst ? 5.5 : 1.0)) + (replyToMessage == null ? 0 : 4);
+        (topPad ?? (isFirst ? 5.5 : 1.0)) + (replyToMessage == null ? 0 : 6);
     final effectiveBottomPad = bottomPad ?? (isLast ? 5.5 : 1.0);
 
     final isMediaMessage = message.isMedia;
@@ -301,8 +307,10 @@ class MessageBubble extends StatelessWidget {
 
     final bubbleCore = GestureDetector(
       onTap: onTap,
+      onDoubleTap: onDoubleTap,
       onLongPress: onLongPress,
       onLongPressStart: onLongPressStart,
+      onSecondaryTapUp: onSecondaryTapUp,
       child: Stack(
         clipBehavior: Clip.none,
         children: [
@@ -326,7 +334,12 @@ class MessageBubble extends StatelessWidget {
                       customContent!
                     else if (isMediaMessage)
                       message.isVoiceMedia
-                          ? MediaVoiceBubble(message: message, isMine: isMine)
+                          ? MediaVoiceBubble(
+                              message: message,
+                              isMine: isMine,
+                              speakerName: isMine ? 'You' : otherUsername,
+                              speakerAvatarUrl: speakerAvatarUrl,
+                            )
                           : MediaImageBubble(message: message, isMine: isMine)
                     else if (isMusicMessage)
                       VinylMusicCard(track: musicRef, onTapOverride: onTap)
@@ -586,7 +599,7 @@ class MessageBubble extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: 11,
                     height: 1.2,
                     fontWeight: FontWeight.w500,
                     color: Colors.grey[500],
@@ -626,7 +639,7 @@ class MessageBubble extends StatelessWidget {
                   ),
                 ],
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: 6),
               bubbleWithPreview,
             ],
           );

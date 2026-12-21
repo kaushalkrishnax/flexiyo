@@ -1,7 +1,11 @@
 import 'dart:async';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flexiyo/core/back_handler.dart';
 import 'package:flexiyo/core/image_picker/platform_image_picker.dart';
+import 'package:flexiyo/features/p2p_transfer/providers/p2p_transfer_provider.dart';
+import 'package:flexiyo/features/p2p_transfer/widgets/p2p_chat_card.dart';
+import 'package:flexiyo/features/p2p_transfer/widgets/p2p_file_preview_strip.dart';
 import 'package:flexiyo/models/message.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/providers/chat/chat_provider.dart';
@@ -73,6 +77,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   bool _mediaDrawerExpanded = false;
   final Set<String> _inFlightStickerIds = <String>{};
   String? _selectedEffectId;
+  PlatformFile? _pendingP2pFile;
+  int _pendingP2pFileSize = 0;
   final Set<String> _unseenMessageIds = <String>{};
   bool _loadingOlderFromTop = false;
   bool _userScrolled = false;
@@ -489,6 +495,61 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       final notifier = ref.read(chatProvider(widget.chatId).notifier);
       notifier.resetNewIncomingMessages();
       await notifier.markLatestMessagesRead();
+    }
+  }
+
+  Future<void> _pickGenericFile() async {
+    final files = await FilePicker.pickFiles();
+    if (files.isEmpty) return;
+    final file = files.first;
+    final fileSize = await file.length();
+    if (fileSize == null || !mounted) return;
+    setState(() {
+      _pendingP2pFile = file;
+      _pendingP2pFileSize = fileSize;
+    });
+  }
+
+  Future<void> _sendPendingP2pFile() async {
+    final file = _pendingP2pFile;
+    if (file == null) return;
+    final fileSize = _pendingP2pFileSize;
+    final conv = ref.read(chatProvider(widget.chatId)).chat;
+    final peerLabel = conv?.otherName?.isNotEmpty == true
+        ? conv!.otherName!
+        : '@${conv?.otherUsername ?? 'peer'}';
+    setState(() {
+      _pendingP2pFile = null;
+      _pendingP2pFileSize = 0;
+    });
+    await ref.read(p2pTransferProvider.notifier).sendInvite(
+          chatId: widget.chatId,
+          peerLabel: peerLabel,
+          openReadStream: file.readAsByteStream,
+          filePath: file.path,
+          fileName: file.name,
+          fileSize: fileSize,
+          mime: _guessP2pMime(file.extension),
+        );
+  }
+
+  String _guessP2pMime(String? ext) {
+    switch (ext?.toLowerCase()) {
+      case 'mp4':
+      case 'mov':
+      case 'mkv':
+        return 'video/${ext!.toLowerCase() == 'mov' ? 'quicktime' : ext.toLowerCase()}';
+      case 'jpg':
+      case 'jpeg':
+        return 'image/jpeg';
+      case 'png':
+        return 'image/png';
+      case 'pdf':
+        return 'application/pdf';
+      case 'zip':
+        return 'application/zip';
+      default:
+        return 'application/octet-stream';
     }
   }
 
@@ -1075,8 +1136,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                                           groupStart--;
                                         }
                                         var groupEnd = msgIndex;
-                                        while (groupEnd <
-                                                messages.length - 1 &&
+                                        while (groupEnd < messages.length - 1 &&
                                             samePhotoGroup(
                                               messages[groupEnd + 1],
                                               message,
@@ -1242,25 +1302,40 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                                                     () => GlobalKey(),
                                                   ),
                                                   message: message,
-                                                  customContent: photoStackGroup ==
+                                                  customContent: message
+                                                              .p2pSignal !=
                                                           null
-                                                      ? null
-                                                      : MediaPhotoStack(
-                                                          messages:
-                                                              photoStackGroup,
+                                                      ? P2pChatCard(
+                                                          chatId: widget.chatId,
+                                                          messageId: message.id,
+                                                          peerLabel: conv
+                                                                      ?.otherName
+                                                                      ?.isNotEmpty ==
+                                                                  true
+                                                              ? conv!.otherName!
+                                                              : '@${conv?.otherUsername ?? 'peer'}',
+                                                          signal: message
+                                                              .p2pSignal!,
                                                           isMine: isMine,
-                                                          chatGalleryMessages:
-                                                              messages
-                                                                  .where((m) =>
-                                                                      m.isMedia &&
-                                                                      !m.isVoiceMedia &&
-                                                                      !m.isUnsent)
-                                                                  .expand(
-                                                                    MediaPhotoStack
-                                                                        .expandGroupMessage,
-                                                                  )
-                                                                  .toList(),
-                                                        ),
+                                                        )
+                                                      : photoStackGroup == null
+                                                          ? null
+                                                          : MediaPhotoStack(
+                                                              messages:
+                                                                  photoStackGroup,
+                                                              isMine: isMine,
+                                                              chatGalleryMessages:
+                                                                  messages
+                                                                      .where((m) =>
+                                                                          m.isMedia &&
+                                                                          !m.isVoiceMedia &&
+                                                                          !m.isUnsent)
+                                                                      .expand(
+                                                                        MediaPhotoStack
+                                                                            .expandGroupMessage,
+                                                                      )
+                                                                      .toList(),
+                                                            ),
                                                   isMine: isMine,
                                                   isFirst: isFirst,
                                                   isLast: isLast,
@@ -1603,6 +1678,20 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                     onMoreTap: _openEffectsPicker,
                     onCameraTap: _openCamera,
                     onGalleryTap: _openGallery,
+                    onPickFileTap: _pickGenericFile,
+                    pendingFilePreview: _pendingP2pFile == null
+                        ? null
+                        : P2pFilePreviewStrip(
+                            fileName: _pendingP2pFile!.name,
+                            fileSize: _pendingP2pFileSize,
+                            mime: _guessP2pMime(_pendingP2pFile!.extension),
+                            onClear: () => setState(() {
+                              _pendingP2pFile = null;
+                              _pendingP2pFileSize = 0;
+                            }),
+                            onSend: _sendPendingP2pFile,
+                            isSending: chatState.isSending,
+                          ),
                     onMicTap: () {
                       if (!_requireVerifiedEmail('voice notes')) return;
                       if (_showMediaDrawer) {
@@ -1635,7 +1724,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                             final viewTop =
                                 MediaQuery.viewPaddingOf(context).top;
                             final padTop = MediaQuery.paddingOf(context).top;
-                            final topInset = viewTop > padTop ? viewTop : padTop;
+                            final topInset =
+                                viewTop > padTop ? viewTop : padTop;
                             final drawerHeight =
                                 (MediaQuery.sizeOf(context).height - topInset) *
                                     0.60;

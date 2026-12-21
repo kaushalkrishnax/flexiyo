@@ -10,16 +10,13 @@ class AppConstants {
     defaultValue: 'https://flexiyo.pages.dev',
   );
 
-  // Override via dart define is API_BASE_URL is http://localhost:8787 for local dev.
   static const String apiBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
     defaultValue: productionApiUrl,
   );
 
-  static const String klipyApiKey = String.fromEnvironment('KLIPY_API_KEY');
-
   static const String appName = 'Flexiyo';
-
+  static const String klipyApiKey = String.fromEnvironment('KLIPY_API_KEY');
   static const int maxMessageLength = 4000;
 
   // Disappearing timer options in seconds. 1 means immediately after read.
@@ -32,8 +29,6 @@ class AppConstants {
   ];
 
   static const int defaultDeviceId = 1;
-
-  // SQLite DB name.
   static const String dbName = 'flexiyo.db';
   static const int dbVersion = 1;
 }

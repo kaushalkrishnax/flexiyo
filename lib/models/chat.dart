@@ -28,7 +28,7 @@ class Chat {
   final String? otherName;
   final String? otherAvatarUrl;
 
-  // Timer after a recipient reads a message; 1 means immediately, 0 disabled.
+  // Timer after a recipient reads a message, after which the message will be deleted. 0 means no timer.
   final int disappearingTimer;
   final DateTime? lastMessageAt;
   final String? lastMessagePreview;
@@ -41,8 +41,6 @@ class Chat {
 
   // When the other user last read a message of mine; drives "Seen …".
   final DateTime? peerSeenAt;
-
-  // Whether the newest message in the chat is mine.
   final bool lastMessageIsMine;
 
   factory Chat.fromJson(Map<String, dynamic> json) {

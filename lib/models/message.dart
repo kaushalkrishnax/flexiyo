@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flexiyo/features/p2p_transfer/models/p2p_signal_message.dart';
 import 'package:flexiyo/services/cutout/sticker_cutout_service.dart';
 import 'package:flexiyo/services/klipy_service.dart';
 import 'package:flexiyo/services/link_preview_service.dart';
@@ -87,6 +88,7 @@ class Message {
       StickerCutoutRef.tryParsePayload(decryptedText);
   MusicTrackRef? get musicRef => MusicTrackRef.tryParsePayload(decryptedText);
   LinkMessageRef? get linkRef => LinkMessageRef.tryParsePayload(decryptedText);
+  P2pSignalMessage? get p2pSignal => P2pSignalMessage.tryParse(decryptedText);
 
   // True when this message carries a camera/gallery image or voice note.
   bool get isMedia => mediaRef != null || isMediaGroup;
@@ -94,19 +96,23 @@ class Message {
   bool get isVoiceMedia => mediaRef?.kind == MediaKind.voice;
   bool get isGifOrSticker =>
       gifRef != null || stickerRef != null || musicRef != null;
-  bool get isSpecialMessage => isMedia || isGifOrSticker || linkRef != null;
+  bool get isSpecialMessage =>
+      isMedia || isGifOrSticker || linkRef != null || p2pSignal != null;
 
   // Plaintext that can be copied via the context menu (only text & links).
   String? get copyableText {
     if (isUnsent || isMedia || isGifOrSticker) return null;
     final link = linkRef;
     if (link != null) return link.text.isNotEmpty ? link.text : link.url;
+    final p2p = p2pSignal;
+    if (p2p != null) return p2p.previewLabel;
     final text = decryptedText;
     if (text == null || text.trim().isEmpty) return null;
     if (text.startsWith('FYGIF:') ||
         text.startsWith('FYSTK:') ||
         text.startsWith('FYMUS:') ||
-        text.startsWith('FYMEDIA:')) {
+        text.startsWith('FYMEDIA:') ||
+        text.startsWith(kP2pFilePrefix)) {
       return null;
     }
     return text;
@@ -125,6 +131,8 @@ class Message {
     if (gif != null) return gif.isSticker ? 'Sticker' : 'GIF';
     final link = linkRef;
     if (link != null) return link.text.isNotEmpty ? link.text : link.url;
+    final p2p = p2pSignal;
+    if (p2p != null) return p2p.previewLabel;
     final text = decryptedText?.trim() ?? '';
     if (text.isEmpty ||
         text.startsWith('FYGIF:') ||
@@ -151,6 +159,8 @@ class Message {
     if (music != null) return 'Sent a song';
     final link = LinkMessageRef.tryParsePayload(text);
     if (link != null) return link.text.isNotEmpty ? link.text : link.url;
+    final p2p = P2pSignalMessage.tryParse(text);
+    if (p2p != null) return p2p.previewLabel;
     return text;
   }
 

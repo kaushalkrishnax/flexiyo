@@ -1,0 +1,484 @@
+import 'dart:async';
+
+import 'package:flexiyo/features/p2p_transfer/models/p2p_signal_message.dart';
+import 'package:flexiyo/features/p2p_transfer/models/p2p_transfer_models.dart';
+import 'package:flexiyo/features/p2p_transfer/services/p2p_chunk_protocol.dart';
+import 'package:flexiyo/features/p2p_transfer/services/p2p_file_sink.dart';
+import 'package:flexiyo/features/p2p_transfer/services/p2p_ice_config.dart';
+import 'package:flexiyo/features/p2p_transfer/services/p2p_ice_diagnostics.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart';
+
+typedef P2pProgressCallback = void Function({
+  required int bytesTransferred,
+  required double speedBytesPerSec,
+  int? etaSeconds,
+});
+
+typedef P2pStateCallback = void Function(P2pTransferStatus status);
+typedef P2pDiagnosticsCallback = void Function(P2pIceDiagnostics diagnostics);
+typedef P2pCompleteCallback = void Function({
+  String? savedPath,
+  required String sha256,
+  required bool verified,
+});
+typedef P2pErrorCallback = void Function(String message);
+
+const String kDirectP2pFailureMessage =
+    "Couldn't establish a direct connection. Try again after switching Wi-Fi or mobile data.";
+
+class P2pWebRtcEngine {
+  P2pWebRtcEngine({
+    required this.transferId,
+    required this.onStateChanged,
+    required this.onDiagnostics,
+    required this.onProgress,
+    required this.onCompleted,
+    required this.onError,
+  });
+
+  final String transferId;
+  final P2pStateCallback onStateChanged;
+  final P2pDiagnosticsCallback onDiagnostics;
+  final P2pProgressCallback onProgress;
+  final P2pCompleteCallback onCompleted;
+  final P2pErrorCallback onError;
+
+  RTCPeerConnection? _pc;
+  RTCDataChannel? _dc;
+  bool _disposed = false;
+  bool _cancelled = false;
+  bool _transferFinished = false;
+  P2pIceDiagnostics _diagnostics = const P2pIceDiagnostics();
+
+  Stream<Uint8List> Function()? _openReadStream;
+  String? _sendFilePath;
+  P2pFileMetadata? _fileMeta;
+  bool _sendingStarted = false;
+
+  P2pFileSink? _receiveSink;
+  int _bytesReceived = 0;
+  P2pStreamingHasher? _receiveHasher;
+  P2pThroughputTracker? _receiveTracker;
+  String? _expectedSenderSha256;
+  bool _senderSignaledComplete = false;
+  bool _receiveFinalized = false;
+
+  Future<RTCPeerConnection> _createPeerConnection() async {
+    final pc = await createPeerConnection(buildFileTransferIceConfig());
+
+    pc.onIceConnectionState = (RTCIceConnectionState state) {
+      _diagnostics = _diagnostics.copyWith(iceState: state.name);
+      onDiagnostics(_diagnostics);
+      if (_disposed || _transferFinished) return;
+      if (state == RTCIceConnectionState.RTCIceConnectionStateFailed) {
+        _fail(kDirectP2pFailureMessage);
+      }
+    };
+
+    pc.onConnectionState = (RTCPeerConnectionState state) {
+      _diagnostics = _diagnostics.copyWith(peerState: state.name);
+      onDiagnostics(_diagnostics);
+      if (_disposed || _transferFinished) return;
+      if (state == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
+        _fail(kDirectP2pFailureMessage);
+      }
+    };
+
+    pc.onDataChannel = (RTCDataChannel channel) {
+      if (_dc != null) return;
+      _attachDataChannel(channel, isSender: false);
+    };
+
+    return pc;
+  }
+
+  Future<P2pRtcPayload> _waitForIceComplete(
+    RTCPeerConnection pc,
+    String sdpType,
+  ) async {
+    final started = DateTime.now();
+    final completer = Completer<void>();
+
+    pc.onIceGatheringState = (RTCIceGatheringState state) {
+      if (state == RTCIceGatheringState.RTCIceGatheringStateComplete &&
+          !completer.isCompleted) {
+        completer.complete();
+      }
+    };
+
+    final current = await pc.getLocalDescription();
+    if (current != null &&
+        current.sdp != null &&
+        await pc.getIceGatheringState() ==
+            RTCIceGatheringState.RTCIceGatheringStateComplete) {
+      completer.complete();
+    }
+
+    var iceComplete = false;
+    try {
+      await completer.future.timeout(
+        const Duration(seconds: kFileTransferIceGatheringTimeoutSeconds),
+      );
+      iceComplete = true;
+    } on TimeoutException {
+      iceComplete = false;
+    }
+
+    final durationMs = DateTime.now().difference(started).inMilliseconds;
+    final localDesc = await pc.getLocalDescription();
+    final sdp = localDesc?.sdp ?? '';
+    if (sdp.isEmpty) {
+      throw StateError('Failed to generate local SDP description.');
+    }
+
+    _diagnostics = P2pIceDiagnosticsParser.parseFromSdp(
+      sdp,
+      gatheringDurationMs: durationMs,
+      iceState: _diagnostics.iceState,
+      peerState: _diagnostics.peerState,
+    );
+    onDiagnostics(_diagnostics);
+
+    return P2pRtcPayload(
+      sdp: sdp,
+      sdpType: sdpType,
+      iceComplete: iceComplete,
+    );
+  }
+
+  Future<P2pRtcPayload> createOffer({
+    required Stream<Uint8List> Function() openReadStream,
+    String? filePath,
+    required P2pFileMetadata fileMeta,
+  }) async {
+    _openReadStream = openReadStream;
+    _sendFilePath = filePath;
+    _fileMeta = fileMeta;
+    onStateChanged(P2pTransferStatus.gatheringIce);
+
+    final pc = await _createPeerConnection();
+    _pc = pc;
+
+    final init = RTCDataChannelInit()
+      ..ordered = kFileTransferOrdered
+      ..binaryType = 'binary';
+    final channel = await pc.createDataChannel('flexiyo_p2p_file', init);
+    _attachDataChannel(channel, isSender: true);
+
+    final offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    final payload = await _waitForIceComplete(pc, 'offer');
+    onStateChanged(P2pTransferStatus.connecting);
+    return payload;
+  }
+
+  Future<void> applyAnswer(P2pRtcPayload answer) async {
+    final pc = _pc;
+    if (pc == null || _disposed) {
+      throw StateError('PeerConnection is no longer active.');
+    }
+    onStateChanged(P2pTransferStatus.connecting);
+    await pc.setRemoteDescription(
+      RTCSessionDescription(answer.sdp, answer.sdpType),
+    );
+  }
+
+  Future<P2pRtcPayload> acceptOffer({
+    required P2pFileMetadata fileMeta,
+    required P2pRtcPayload offerRtc,
+  }) async {
+    _fileMeta = fileMeta;
+    _bytesReceived = 0;
+    _receiveHasher = P2pStreamingHasher();
+    _receiveTracker = P2pThroughputTracker(totalBytes: fileMeta.size);
+    _expectedSenderSha256 = fileMeta.sha256;
+
+    final sink = createP2pFileSink();
+    await sink.open(
+      transferId: transferId,
+      fileName: fileMeta.name,
+      mimeType: fileMeta.mime,
+    );
+    _receiveSink = sink;
+
+    onStateChanged(P2pTransferStatus.gatheringIce);
+    final pc = await _createPeerConnection();
+    _pc = pc;
+
+    await pc.setRemoteDescription(
+      RTCSessionDescription(offerRtc.sdp, offerRtc.sdpType),
+    );
+    final answer = await pc.createAnswer();
+    await pc.setLocalDescription(answer);
+    final payload = await _waitForIceComplete(pc, 'answer');
+    onStateChanged(P2pTransferStatus.connecting);
+    return payload;
+  }
+
+  void _attachDataChannel(RTCDataChannel channel, {required bool isSender}) {
+    _dc = channel;
+    channel.bufferedAmountLowThreshold = kFileTransferLowBufferThreshold;
+
+    channel.onDataChannelState = (RTCDataChannelState state) {
+      if (_disposed) return;
+      if (state == RTCDataChannelState.RTCDataChannelOpen) {
+        onStateChanged(P2pTransferStatus.transferring);
+        final pc = _pc;
+        if (pc != null) {
+          unawaited(P2pIceDiagnosticsParser.inspectSelectedPair(pc));
+        }
+        if (isSender && !_sendingStarted) {
+          _sendingStarted = true;
+          unawaited(_streamFileToChannel());
+        } else if (!isSender) {
+          _sendControl(const P2pControlPacket(type: 'ready'));
+        }
+      } else if (state == RTCDataChannelState.RTCDataChannelClosed &&
+          !_transferFinished &&
+          !_cancelled) {
+        _fail(kDirectP2pFailureMessage);
+      }
+    };
+
+    channel.onMessage = (RTCDataChannelMessage message) {
+      if (_disposed || _cancelled) return;
+      if (message.isBinary) {
+        if (!isSender) {
+          unawaited(_handleBinaryChunk(message.binary));
+        }
+      } else {
+        final control = P2pControlPacket.tryDecode(message.text);
+        if (control != null) {
+          unawaited(_handleControl(control, isSender: isSender));
+        }
+      }
+    };
+  }
+
+  Future<void> _sendControl(P2pControlPacket packet) async {
+    final dc = _dc;
+    if (dc == null || _disposed) return;
+    try {
+      await dc.send(RTCDataChannelMessage(packet.encode()));
+    } catch (_) {}
+  }
+
+  Future<void> _handleControl(
+    P2pControlPacket control, {
+    required bool isSender,
+  }) async {
+    switch (control.type) {
+      case 'ready':
+        if (isSender && !_sendingStarted) {
+          _sendingStarted = true;
+          unawaited(_streamFileToChannel());
+        }
+        break;
+      case 'cancel':
+        _cancelled = true;
+        onStateChanged(P2pTransferStatus.cancelled);
+        await dispose();
+        break;
+      case 'complete':
+        if (!isSender) {
+          _expectedSenderSha256 = control.sha256 ?? _expectedSenderSha256;
+          _senderSignaledComplete = true;
+          await _tryFinalizeReceive();
+        }
+        break;
+      case 'ack':
+        if (isSender && !_transferFinished) {
+          _transferFinished = true;
+          onStateChanged(P2pTransferStatus.completed);
+          onCompleted(
+            savedPath: _sendFilePath,
+            sha256: control.sha256 ?? '',
+            verified: true,
+          );
+          await dispose();
+        }
+        break;
+    }
+  }
+
+  Future<void> _streamFileToChannel() async {
+    final openStream = _openReadStream;
+    final meta = _fileMeta;
+    final dc = _dc;
+    if (openStream == null || meta == null || dc == null) {
+      _fail('Missing file stream for transfer.');
+      return;
+    }
+
+    final hasher = P2pStreamingHasher();
+    final tracker = P2pThroughputTracker(totalBytes: meta.size);
+    var chunkSize = kFileTransferChunkSize;
+    var chunkIndex = 0;
+    var bytesSent = 0;
+    var lastProgressMs = 0;
+
+    try {
+      await for (final data in openStream()) {
+        if (_disposed || _cancelled) break;
+        var offset = 0;
+        while (offset < data.length && !_disposed && !_cancelled) {
+          final end = (offset + chunkSize < data.length)
+              ? offset + chunkSize
+              : data.length;
+          final chunk = Uint8List.sublistView(data, offset, end);
+
+          await _waitForBufferSpace(dc);
+          if (_disposed || _cancelled) break;
+
+          final frame = P2pChunkFrame.encode(chunkIndex, chunk);
+          try {
+            await dc.send(RTCDataChannelMessage.fromBinary(frame));
+          } catch (_) {
+            if (chunkSize > kFileTransferChunkSizeFallback) {
+              chunkSize = kFileTransferChunkSizeFallback;
+              continue;
+            }
+            rethrow;
+          }
+
+          hasher.add(chunk);
+          offset = end;
+          chunkIndex++;
+          bytesSent += chunk.length;
+
+          final nowMs = DateTime.now().millisecondsSinceEpoch;
+          if (nowMs - lastProgressMs >= 120 || bytesSent >= meta.size) {
+            lastProgressMs = nowMs;
+            final stats = tracker.sample(bytesSent);
+            onProgress(
+              bytesTransferred: bytesSent,
+              speedBytesPerSec: stats.speedBytesPerSec,
+              etaSeconds: stats.etaSeconds,
+            );
+          }
+        }
+      }
+
+      if (_disposed || _cancelled) return;
+
+      final digest = hasher.finalizeHex();
+      onStateChanged(P2pTransferStatus.verifying);
+      await _sendControl(P2pControlPacket(
+        type: 'complete',
+        sha256: digest,
+        bytesReceived: bytesSent,
+      ));
+    } catch (_) {
+      if (!_disposed && !_cancelled) {
+        _fail(kDirectP2pFailureMessage);
+      }
+    }
+  }
+
+  Future<void> _waitForBufferSpace(RTCDataChannel dc) async {
+    while (!_disposed && !_cancelled) {
+      final buffered = dc.bufferedAmount ?? 0;
+      if (buffered < kFileTransferMaxBufferedBytes) return;
+      await Future<void>.delayed(const Duration(milliseconds: 16));
+    }
+  }
+
+  Future<void> _handleBinaryChunk(Uint8List rawFrame) async {
+    final frame = P2pChunkFrame.decode(rawFrame);
+    final meta = _fileMeta;
+    if (frame == null || meta == null) return;
+
+    final payload = frame.payload;
+    _receiveSink?.addChunk(payload);
+    _receiveHasher?.add(payload);
+    _bytesReceived += payload.length;
+
+    final stats = _receiveTracker?.sample(_bytesReceived);
+    onProgress(
+      bytesTransferred: _bytesReceived,
+      speedBytesPerSec: stats?.speedBytesPerSec ?? 0,
+      etaSeconds: stats?.etaSeconds,
+    );
+
+    if (_senderSignaledComplete && _bytesReceived >= meta.size) {
+      await _tryFinalizeReceive();
+    }
+  }
+
+  Future<void> _tryFinalizeReceive() async {
+    if (_receiveFinalized || _disposed || _cancelled) return;
+    final meta = _fileMeta;
+    if (meta == null) return;
+    if (_bytesReceived < meta.size) return;
+    _receiveFinalized = true;
+    onStateChanged(P2pTransferStatus.verifying);
+
+    try {
+      final digest = _receiveHasher?.finalizeHex() ?? '';
+      final expected = _expectedSenderSha256;
+      final sizeMatched = _bytesReceived == meta.size;
+      final verified = sizeMatched &&
+          (expected == null || expected.isEmpty || digest == expected);
+
+      if (!verified) {
+        await _receiveSink?.abort();
+        _receiveSink = null;
+        _fail('File verification failed. Please ask the sender to retry.');
+        return;
+      }
+
+      final finalPath = await _receiveSink?.finalize();
+      _receiveSink = null;
+
+      _transferFinished = true;
+      await _sendControl(P2pControlPacket(
+        type: 'ack',
+        sha256: digest,
+        bytesReceived: _bytesReceived,
+      ));
+      onStateChanged(P2pTransferStatus.completed);
+      onCompleted(
+        savedPath: finalPath,
+        sha256: digest,
+        verified: verified,
+      );
+      await dispose();
+    } catch (_) {
+      _fail('Failed to save received file.');
+    }
+  }
+
+  void _fail(String message) {
+    if (_disposed || _transferFinished) return;
+    _transferFinished = true;
+    onStateChanged(P2pTransferStatus.failed);
+    onError(message);
+    unawaited(dispose());
+  }
+
+  Future<void> cancel() async {
+    if (_disposed) return;
+    _cancelled = true;
+    await _sendControl(const P2pControlPacket(type: 'cancel'));
+    onStateChanged(P2pTransferStatus.cancelled);
+    await dispose();
+  }
+
+  Future<void> dispose() async {
+    if (_disposed) return;
+    _disposed = true;
+    try {
+      await _receiveSink?.abort();
+    } catch (_) {}
+    _receiveSink = null;
+    try {
+      await _dc?.close();
+    } catch (_) {}
+    _dc = null;
+    try {
+      await _pc?.close();
+    } catch (_) {}
+    _pc = null;
+  }
+}

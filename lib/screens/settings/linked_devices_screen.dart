@@ -176,7 +176,8 @@ class _LinkedDevicesScreenState extends ConsumerState<LinkedDevicesScreen> {
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not log out devices: ${_describe(error)}')),
+        SnackBar(
+            content: Text('Could not log out devices: ${_describe(error)}')),
       );
     } finally {
       if (mounted) setState(() => _revoking = false);
@@ -272,8 +273,9 @@ class _LinkedDevicesScreenState extends ConsumerState<LinkedDevicesScreen> {
                     return _DeviceTile(
                       device: device,
                       current: device.id == _currentDeviceId,
-                      canTransferPrimary:
-                          currentIsPrimary && device.isActive && !device.isPrimary,
+                      canTransferPrimary: currentIsPrimary &&
+                          device.isActive &&
+                          !device.isPrimary,
                       busy: _revoking,
                       onTransferPrimary: () => _transferPrimary(device),
                       onRevoke: () => _revoke(device),

@@ -19,7 +19,8 @@ class _WebAndroidDownloadButtonState
   static const String _dismissKey = 'android_web_download_badge_dismissed';
   bool _showBadge = true;
 
-  bool get _visible => kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+  bool get _visible =>
+      kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
   @override
   void initState() {

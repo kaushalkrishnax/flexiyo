@@ -38,8 +38,6 @@ class UpdateState {
   final String? apkUrl;
   final String? releaseName;
   final String? releaseUrl;
-
-  // Formatted release notes for display.
   final String releaseNotes;
 
   // Last version the user has already been shown.

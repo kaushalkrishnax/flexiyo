@@ -33,8 +33,6 @@ class ChatsState {
   final bool isLoadingMore;
   final bool hasMore;
   final String? error;
-
-  // True once the first server seed (or a failed attempt) has been applied, so empty states are not flashed while the initial load is in flight.
   final bool hasLoaded;
 
   ChatsState copyWith({
@@ -72,8 +70,6 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
   DateTime? _lastSyncAt;
   WsService? _inboxWs;
   StreamSubscription<Map<String, dynamic>>? _inboxWsSub;
-
-  // Chat currently on screen; incoming messages for it must not bump the unread badge the user is already looking at.
   String? _activeChatId;
 
   static DateTime? _laterOf(DateTime? a, DateTime? b) {
@@ -580,7 +576,6 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
     await LocalDb.instance.upsertChat(_chatToDbRow(chat));
   }
 
-  // resurrecting it.
   Future<void> removeChat(String chatId) async {
     final messageIds = await LocalDb.instance.deleteChatData(chatId);
     await LocalDb.instance.applyChatState(chatId, isDeleted: true);
@@ -767,7 +762,6 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
     return null;
   }
 
-  // Marks [chatId] as on screen so incoming messages are counted as already read, and clears any pending badge for it.
   void setActiveChat(String chatId) {
     _activeChatId = chatId;
     markRead(chatId);
@@ -802,7 +796,6 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
     LocalDb.instance.clearUnreadCount(chatId);
   }
 
-  // Records that the other user saw my messages up to [seenAt].
   void markPeerSeen(String chatId, DateTime seenAt) {
     bool touched = false;
     List<Chat> update(List<Chat> list) {

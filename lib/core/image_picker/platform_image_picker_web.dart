@@ -4,7 +4,7 @@ import 'dart:typed_data';
 
 import 'package:web/web.dart' as web;
 
-// Opens the browser's file chooser and resolves with the chosen image bytes, or null if the user cancels or the file can't be read. With [fromCamera] the input hints a direct capture on devices that support it.
+// Opens the browser's file chooser and resolves with the chosen image bytes
 Future<Uint8List?> pickImageBytes({bool fromCamera = false}) {
   final completer = Completer<Uint8List?>();
   final input = web.HTMLInputElement()
@@ -20,7 +20,6 @@ Future<Uint8List?> pickImageBytes({bool fromCamera = false}) {
     completer.complete(bytes);
   }
 
-  // The handler must be synchronous: a function converted with `toJS` cannot return a Future, so the async read is chained here instead.
   input.addEventListener(
     'change',
     ((web.Event _) {

@@ -148,7 +148,8 @@ class ApiService {
   }
 
   Future<String?> getVapidPublicKey() async {
-    final data = await _get('/api/push/vapid-public-key') as Map<String, dynamic>;
+    final data =
+        await _get('/api/push/vapid-public-key') as Map<String, dynamic>;
     final key = data['publicKey'];
     return key is String && key.isNotEmpty ? key : null;
   }
@@ -338,9 +339,9 @@ class ApiService {
         'encryptedSessionMac': encryptedSessionMac,
       });
 
-  Future<Map<String, dynamic>> getCompanionPairingStatus(String sessionId) async {
-    final data =
-        await _get('/api/devices/pairing/companion/$sessionId/status');
+  Future<Map<String, dynamic>> getCompanionPairingStatus(
+      String sessionId) async {
+    final data = await _get('/api/devices/pairing/companion/$sessionId/status');
     return data as Map<String, dynamic>;
   }
 
@@ -1176,8 +1177,7 @@ class ApiService {
           'keyEpoch': keyEpoch.toString(),
           if (mediaNonce != null) 'mediaNonce': mediaNonce,
           if (mediaAuthTag != null) 'mediaAuthTag': mediaAuthTag,
-          if (captionCiphertext != null)
-            'captionCiphertext': captionCiphertext,
+          if (captionCiphertext != null) 'captionCiphertext': captionCiphertext,
           if (captionNonce != null) 'captionNonce': captionNonce,
           if (captionAuthTag != null) 'captionAuthTag': captionAuthTag,
         });

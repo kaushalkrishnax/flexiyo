@@ -698,9 +698,8 @@ class _MediaGallerySheetState extends State<_MediaGallerySheet>
             ),
             const SizedBox(height: 12),
             Expanded(
-              child: _view == _GalleryView.albums
-                  ? _buildAlbums()
-                  : _buildGrid(),
+              child:
+                  _view == _GalleryView.albums ? _buildAlbums() : _buildGrid(),
             ),
             if (!widget.pickDirectForEdit)
               Container(

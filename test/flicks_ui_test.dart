@@ -108,7 +108,8 @@ void main() {
       }
     });
 
-    test('buildFlickBottomCaptionPath follows parallel offset below canvas', () {
+    test('buildFlickBottomCaptionPath follows parallel offset below canvas',
+        () {
       const size = Size(400, 496);
       final bounds = flickSquircleBounds(size);
       final captionPath = buildFlickBottomCaptionPath(size);
@@ -139,13 +140,16 @@ void main() {
   });
 
   group('FlicksBackdropPalette & FlicksAmbientBackdrop', () {
-    test('dark and light palettes show vivid gradient bands and converge cleanly on long press', () {
+    test(
+        'dark and light palettes show vivid gradient bands and converge cleanly on long press',
+        () {
       final dark = FlicksBackdropPalette.forBrightness(Brightness.dark);
       expect(dark.sampleBandColor(0.5), const Color(0xFF000000));
       expect(dark.sampleBandColor(3.0), const Color(0xFF000000));
       expect(dark.sampleBandColor(1.26), dark.pinkBand);
       expect(dark.sampleBandColor(1.88), dark.blueBand);
-      expect(dark.sampleBandColor(1.26, longPressProgress: 1.0), const Color(0xFF000000));
+      expect(dark.sampleBandColor(1.26, longPressProgress: 1.0),
+          const Color(0xFF000000));
       expect(dark.pinkBand.computeLuminance(), greaterThan(0.008));
       expect(dark.pinkBand.computeLuminance(), lessThan(0.08));
       expect(dark.blueBand.computeLuminance(), greaterThan(0.008));
@@ -156,12 +160,15 @@ void main() {
       expect(light.sampleBandColor(3.0), const Color(0xFFFFFFFF));
       expect(light.sampleBandColor(1.26), light.pinkBand);
       expect(light.sampleBandColor(1.88), light.blueBand);
-      expect(light.sampleBandColor(1.26, longPressProgress: 1.0), const Color(0xFFFFFFFF));
+      expect(light.sampleBandColor(1.26, longPressProgress: 1.0),
+          const Color(0xFFFFFFFF));
       expect(light.pinkBand.computeLuminance(), greaterThan(0.75));
       expect(light.blueBand.computeLuminance(), greaterThan(0.75));
     });
 
-    testWidgets('renders glass BackdropFilter and animates water-ripple controller', (tester) async {
+    testWidgets(
+        'renders glass BackdropFilter and animates water-ripple controller',
+        (tester) async {
       final controller = FlicksRippleController();
       addTearDown(controller.dispose);
 
@@ -186,7 +193,8 @@ void main() {
 
       await tester.pump(const Duration(milliseconds: 250));
       await tester.pump(const Duration(milliseconds: 400));
-      expect(controller.activeWaveSeconds(const Duration(milliseconds: 450)), isNotEmpty);
+      expect(controller.activeWaveSeconds(const Duration(milliseconds: 450)),
+          isNotEmpty);
 
       await tester.pump(const Duration(milliseconds: 1000));
       expect(controller.hasActiveWaves, isFalse);

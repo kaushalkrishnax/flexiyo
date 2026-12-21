@@ -320,11 +320,14 @@ class KlipyService {
     final connection = overrides?.connectionType ?? await _readConnectionType();
     final platformLocale = PlatformDispatcher.instance.locale;
     final country = platformLocale.countryCode?.toLowerCase();
-    final fallbackLocale =
-        (country != null && country.isNotEmpty) ? country : platformLocale.languageCode.toLowerCase();
+    final fallbackLocale = (country != null && country.isNotEmpty)
+        ? country
+        : platformLocale.languageCode.toLowerCase();
     return KlipyDeviceMetrics(
-      locale: _nonEmptyOrNull(overrides?.locale) ?? _nonEmptyOrNull(fallbackLocale),
-      language: _nonEmptyOrNull(overrides?.language) ?? _nonEmptyOrNull(platformLocale.languageCode),
+      locale:
+          _nonEmptyOrNull(overrides?.locale) ?? _nonEmptyOrNull(fallbackLocale),
+      language: _nonEmptyOrNull(overrides?.language) ??
+          _nonEmptyOrNull(platformLocale.languageCode),
       deviceWidth: overrides?.deviceWidth,
       deviceHeight: overrides?.deviceHeight,
       pixelRatio: overrides?.pixelRatio,

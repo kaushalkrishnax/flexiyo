@@ -48,7 +48,8 @@ class _PhotoStackGridScreenState extends ConsumerState<PhotoStackGridScreen> {
 
   Future<void> _fetchOne(String msgId, MediaRef mediaRef) async {
     try {
-      final bytes = await ref.read(mediaServiceProvider).fetchAndDecrypt(mediaRef);
+      final bytes =
+          await ref.read(mediaServiceProvider).fetchAndDecrypt(mediaRef);
       if (!mounted || bytes.isEmpty) return;
       setState(() => _bytesById[msgId] = bytes);
     } catch (_) {}

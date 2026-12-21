@@ -1148,11 +1148,12 @@ class _YourFlickDetailScreenState
                   captionAuthTag: null,
                 );
           } else {
-            final enc = await ref.read(flickCryptoProvider).encryptCaptionUpdate(
-                  userId: userId,
-                  item: widget.item,
-                  caption: normalized,
-                );
+            final enc =
+                await ref.read(flickCryptoProvider).encryptCaptionUpdate(
+                      userId: userId,
+                      item: widget.item,
+                      caption: normalized,
+                    );
             await ref.read(apiServiceProvider).updateFlickCaption(
                   widget.item.id,
                   normalized,
@@ -1267,8 +1268,7 @@ class _YourFlickDetailScreenState
     final dateText = _formatDateLabel(created, now);
     final timeText = _formatTimeLabel(created);
     final reactions = widget.item.reactions;
-    final canEditCaption =
-        now.difference(created) <= const Duration(hours: 24);
+    final canEditCaption = now.difference(created) <= const Duration(hours: 24);
     final displayCaption = _caption.isNotEmpty
         ? _caption
         : (canEditCaption ? 'TAP TO ADD CAPTION' : '');
@@ -1584,9 +1584,8 @@ class _DetailCurvedCaptionPainter extends CustomPainter {
       fontSize: isHint ? 13.0 : 16.5,
       fontWeight: FontWeight.w700,
       letterSpacing: isHint ? 1.2 : 1.8,
-      shadows: isDark
-          ? const [Shadow(color: Colors.black54, blurRadius: 4)]
-          : null,
+      shadows:
+          isDark ? const [Shadow(color: Colors.black54, blurRadius: 4)] : null,
     );
 
     List<TextPainter> layoutChars(TextStyle s) {

@@ -140,9 +140,9 @@ class MediaGroupRef {
       items.length == 1 ? items.first.label : 'Sent ${items.length} photos';
 
   String toEnvelopeString() => '$groupPrefix${jsonEncode({
-        'v': currentVersion,
-        'items': items.map((item) => item.toJson()).toList(),
-      })}';
+            'v': currentVersion,
+            'items': items.map((item) => item.toJson()).toList(),
+          })}';
 
   static MediaGroupRef? parse(String? text) {
     if (text == null || !text.startsWith(groupPrefix)) return null;

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flexiyo/core/exceptions.dart';
+import 'package:flexiyo/features/p2p_transfer/providers/p2p_transfer_provider.dart';
 import 'package:flexiyo/models/chat.dart';
 import 'package:flexiyo/models/message.dart';
 import 'package:flutter/foundation.dart';
@@ -434,14 +435,13 @@ class ChatNotifier extends StateNotifier<ChatState> {
     return row != null && (row['is_restricted'] as int? ?? 0) == 1;
   }
 
-  // Best effort local write; a failed cache row must never block rendering, delivery acks, or read receipts.
   Future<void> _cacheMessage(Message message) async {
     try {
       await LocalDb.instance.upsertMessage(message.toJson());
     } catch (_) {}
   }
 
-  // Resolves the renderable copy of a server row: locally cached plaintext when available, otherwise a fresh V2 decrypt.
+  // Resolves the renderable copy of a server row
   Future<Message> _hydrateFromServer(
     Message msg,
     ChatCryptoService crypto,
@@ -485,6 +485,10 @@ class ChatNotifier extends StateNotifier<ChatState> {
       } catch (_) {}
       _ws = WsService(chatId: chatId, wsUrl: finalUrl);
       _wsSub = _ws!.events.listen((event) => _handleWsEvent(event));
+      _ref.read(p2pTransferProvider.notifier).registerWsSender(
+        chatId,
+        (frame) => _ws?.send(frame),
+      );
       await _ws!.connect();
     } catch (_) {
       debugPrint('[WS] chat connection setup failed');
@@ -519,6 +523,10 @@ class ChatNotifier extends StateNotifier<ChatState> {
         _onRemoteMessageReaction(event);
       case 'disappearing_timer_changed':
         _onDisappearingTimerChanged(event);
+      case 'p2p_state':
+        _ref.read(p2pTransferProvider.notifier).handleServerStateEvent(event);
+      case 'p2p_signal':
+        _ref.read(p2pTransferProvider.notifier).handleEphemeralSignal(event);
       default:
         break;
     }
@@ -907,7 +915,6 @@ class ChatNotifier extends StateNotifier<ChatState> {
   }
 
   // User actions
-
   Future<void> sendMediaGroupMessage({
     required List<Uint8List> items,
     ViewPolicy policy = ViewPolicy.unlimited,
@@ -1043,8 +1050,8 @@ class ChatNotifier extends StateNotifier<ChatState> {
     final pendingId = 'pending:$msgId';
     final now = DateTime.now();
     final replyToId = state.replyTo?.id;
-    final resolvedMime = mimeType ??
-        (kind == MediaKind.voice ? 'audio/mp4' : 'image/jpeg');
+    final resolvedMime =
+        mimeType ?? (kind == MediaKind.voice ? 'audio/mp4' : 'image/jpeg');
     final placeholder = MediaRef(
       id: pendingId,
       kind: kind,
@@ -1477,7 +1484,6 @@ class ChatNotifier extends StateNotifier<ChatState> {
   }
 
   // Typing indicator (outgoing)
-
   Timer? _outgoingTypingTimer;
   bool _outgoingTyping = false;
 
@@ -1580,13 +1586,13 @@ class ChatNotifier extends StateNotifier<ChatState> {
   }
 
   // Dispose
-
   @override
   void dispose() {
     _ws?.onConnectionChanged = null;
     _outgoingTypingTimer?.cancel();
     _typingTimer?.cancel();
     _expiryTimer?.cancel();
+    _ref.read(p2pTransferProvider.notifier).unregisterWsSender(chatId);
     _wsSub?.cancel();
     _ws?.dispose();
     super.dispose();

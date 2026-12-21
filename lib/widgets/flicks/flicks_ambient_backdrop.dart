@@ -305,8 +305,8 @@ class _FlicksAmbientBackdropPainter extends CustomPainter {
           final rFactor = 0.88 + eased * 1.78;
           final envelope =
               math.sin(math.pi * math.pow(local, 0.72)) * (1.0 - local * 0.24);
-          final strength = (envelope * _ringAttenuations[i] * (1.0 - press))
-              .clamp(0.0, 1.0);
+          final strength =
+              (envelope * _ringAttenuations[i] * (1.0 - press)).clamp(0.0, 1.0);
 
           if (strength > 0.005) {
             rings.add(

@@ -7,6 +7,33 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   group('P2pSignalMessage', () {
+    test('serializes and parses lightweight invite without ICE or timeout', () {
+      final invite = P2pSignalMessage.createInvite(
+        transferId: 'inv-123',
+        nowMs: 1766335000000,
+        file: const P2pFileMetadata(
+          name: 'archive.zip',
+          size: 1073741824,
+          mime: 'application/zip',
+          sha256: null,
+        ),
+      );
+      final envelope = invite.toEnvelopeString();
+      expect(envelope.startsWith(kP2pFilePrefix), isTrue);
+      expect(envelope.contains('"rtc"'), isFalse);
+      expect(envelope.contains('"expiresAt"'), isFalse);
+
+      final parsed = P2pSignalMessage.tryParse(envelope);
+      expect(parsed, isNotNull);
+      expect(parsed!.type, P2pSignalType.invite);
+      expect(parsed.transferId, 'inv-123');
+      expect(parsed.createdAt, 1766335000000);
+      expect(parsed.expiresAt, isNull);
+      expect(parsed.file?.name, 'archive.zip');
+      expect(parsed.file?.size, 1073741824);
+      expect(parsed.rtc, isNull);
+    });
+
     test('serializes and parses offer matching schema v1', () {
       final offer = P2pSignalMessage.createOffer(
         transferId: 'abc-123',

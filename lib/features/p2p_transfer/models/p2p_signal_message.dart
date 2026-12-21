@@ -3,19 +3,21 @@ import 'dart:convert';
 const String kP2pFilePrefix = 'FY_P2P_FILE:';
 const int kP2pProtocolVersion = 1;
 const int kP2pDefaultChunkSize = 65536;
-const int kP2pDefaultOfferTtlMs = 180000;
 const List<String> kDefaultStunServers = <String>[
+  'stun:stun.cloudflare.com:3478',
   'stun:stun.l.google.com:19302',
-  'stun:stun1.l.google.com:19302',
 ];
 
 enum P2pSignalType {
+  invite,
   offer,
   answer,
   status;
 
   static P2pSignalType? fromString(String? raw) {
     switch (raw) {
+      case 'invite':
+        return P2pSignalType.invite;
       case 'offer':
         return P2pSignalType.offer;
       case 'answer':
@@ -33,8 +35,8 @@ class P2pFileMetadata {
     required this.name,
     required this.size,
     required this.mime,
-    required this.chunkSize,
-    required this.totalChunks,
+    this.chunkSize = kP2pDefaultChunkSize,
+    this.totalChunks = 0,
     this.sha256,
   });
 
@@ -44,6 +46,13 @@ class P2pFileMetadata {
   final int chunkSize;
   final int totalChunks;
   final String? sha256;
+
+  Map<String, dynamic> toInviteJson() => <String, dynamic>{
+        'name': name,
+        'size': size,
+        'mime': mime,
+        'sha256': sha256,
+      };
 
   Map<String, dynamic> toJson() => <String, dynamic>{
         'name': name,
@@ -61,9 +70,10 @@ class P2pFileMetadata {
     final mime = raw['mime'];
     final chunkSize = raw['chunkSize'];
     final totalChunks = raw['totalChunks'];
-    if (name is! String || size is! num || chunkSize is! num) return null;
-    final safeChunk =
-        chunkSize.toInt() > 0 ? chunkSize.toInt() : kP2pDefaultChunkSize;
+    if (name is! String || size is! num) return null;
+    final safeChunk = chunkSize is num && chunkSize.toInt() > 0
+        ? chunkSize.toInt()
+        : kP2pDefaultChunkSize;
     final safeSize = size.toInt() < 0 ? 0 : size.toInt();
     final computedChunks =
         safeSize == 0 ? 0 : (safeSize + safeChunk - 1) ~/ safeChunk;
@@ -71,8 +81,9 @@ class P2pFileMetadata {
     return P2pFileMetadata(
       name: name,
       size: safeSize,
-      mime:
-          mime is String && mime.isNotEmpty ? mime : 'application/octet-stream',
+      mime: mime is String && mime.isNotEmpty
+          ? mime
+          : 'application/octet-stream',
       chunkSize: safeChunk,
       totalChunks: totalChunks is num ? totalChunks.toInt() : computedChunks,
       sha256: rawSha is String && rawSha.isNotEmpty ? rawSha : null,
@@ -176,9 +187,13 @@ class P2pSignalMessage {
 
   bool get isExpired => isExpiredAt(DateTime.now().millisecondsSinceEpoch);
 
+  bool get isRequestBubble =>
+      type == P2pSignalType.invite || type == P2pSignalType.offer;
+
   String get previewLabel {
     final name = file?.name;
     switch (type) {
+      case P2pSignalType.invite:
       case P2pSignalType.offer:
         return name != null && name.isNotEmpty
             ? 'Direct file: $name'
@@ -202,7 +217,11 @@ class P2pSignalMessage {
       'createdAt': createdAt,
     };
     if (expiresAt != null) map['expiresAt'] = expiresAt;
-    if (file != null) map['file'] = file!.toJson();
+    if (file != null) {
+      map['file'] = type == P2pSignalType.invite
+          ? file!.toInviteJson()
+          : file!.toJson();
+    }
     if (rtc != null) map['rtc'] = rtc!.toJson();
     if (config != null) map['config'] = config!.toJson();
     if (status != null) map['status'] = status;
@@ -252,12 +271,26 @@ class P2pSignalMessage {
     }
   }
 
+  static P2pSignalMessage createInvite({
+    required String transferId,
+    required P2pFileMetadata file,
+    int? nowMs,
+  }) {
+    final created = nowMs ?? DateTime.now().millisecondsSinceEpoch;
+    return P2pSignalMessage(
+      type: P2pSignalType.invite,
+      transferId: transferId,
+      createdAt: created,
+      file: file,
+    );
+  }
+
   static P2pSignalMessage createOffer({
     required String transferId,
     required P2pFileMetadata file,
     required P2pRtcPayload rtc,
     P2pIceConfig config = const P2pIceConfig(),
-    int ttlMs = kP2pDefaultOfferTtlMs,
+    int? ttlMs,
     int? nowMs,
   }) {
     final created = nowMs ?? DateTime.now().millisecondsSinceEpoch;
@@ -265,7 +298,7 @@ class P2pSignalMessage {
       type: P2pSignalType.offer,
       transferId: transferId,
       createdAt: created,
-      expiresAt: created + ttlMs,
+      expiresAt: ttlMs != null ? created + ttlMs : null,
       file: file,
       rtc: rtc,
       config: config,

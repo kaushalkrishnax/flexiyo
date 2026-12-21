@@ -1,25 +1,28 @@
 import 'package:flexiyo/features/p2p_transfer/models/p2p_signal_message.dart';
 import 'package:flexiyo/features/p2p_transfer/models/p2p_transfer_models.dart';
 import 'package:flexiyo/features/p2p_transfer/providers/p2p_transfer_provider.dart';
+import 'package:flexiyo/features/p2p_transfer/services/p2p_local_store.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:share_plus/share_plus.dart';
 
 class P2pChatCard extends ConsumerStatefulWidget {
   const P2pChatCard({
     super.key,
     required this.chatId,
+    required this.messageId,
     required this.peerLabel,
     required this.signal,
     required this.isMine,
-    this.onOpenDetails,
   });
 
   final String chatId;
+  final String messageId;
   final String peerLabel;
   final P2pSignalMessage signal;
   final bool isMine;
-  final VoidCallback? onOpenDetails;
 
   @override
   ConsumerState<P2pChatCard> createState() => _P2pChatCardState();
@@ -29,15 +32,7 @@ class _P2pChatCardState extends ConsumerState<P2pChatCard> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      ref.read(p2pTransferProvider.notifier).syncFromSignal(
-            chatId: widget.chatId,
-            peerLabel: widget.peerLabel,
-            signal: widget.signal,
-            isMine: widget.isMine,
-          );
-    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _sync());
   }
 
   @override
@@ -46,15 +41,48 @@ class _P2pChatCardState extends ConsumerState<P2pChatCard> {
     if (oldWidget.signal.transferId != widget.signal.transferId ||
         oldWidget.signal.type != widget.signal.type ||
         oldWidget.signal.status != widget.signal.status) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        ref.read(p2pTransferProvider.notifier).syncFromSignal(
-              chatId: widget.chatId,
-              peerLabel: widget.peerLabel,
-              signal: widget.signal,
-              isMine: widget.isMine,
-            );
-      });
+      WidgetsBinding.instance.addPostFrameCallback((_) => _sync());
+    }
+  }
+
+  void _sync() {
+    if (!mounted) return;
+    ref.read(p2pTransferProvider.notifier).syncFromSignal(
+          chatId: widget.chatId,
+          messageId: widget.messageId,
+          peerLabel: widget.peerLabel,
+          signal: widget.signal,
+          isMine: widget.isMine,
+        );
+  }
+
+  Future<void> _openReceivedFile(P2pTransferSession? session) async {
+    if (kIsWeb) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('File saved to your browser Downloads folder.')),
+      );
+      return;
+    }
+    final stored = session?.savedFilePath ??
+        await P2pLocalStore.instance
+            .getReceivedFilePath(widget.signal.transferId);
+    if (stored == null || stored.isEmpty) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('File not on device')),
+      );
+      return;
+    }
+    try {
+      await SharePlus.instance.share(
+        ShareParams(files: <XFile>[XFile(stored)]),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('File not on device')),
+      );
     }
   }
 
@@ -65,23 +93,15 @@ class _P2pChatCardState extends ConsumerState<P2pChatCard> {
     final state = ref.watch(p2pTransferProvider);
     final session = state.sessions[widget.signal.transferId];
 
-    if (widget.signal.type != P2pSignalType.offer) {
-      return _CompactStatusPill(
-        signal: widget.signal,
-        isMine: widget.isMine,
-        isDark: isDark,
-      );
+    if (!widget.signal.isRequestBubble) {
+      return const SizedBox.shrink();
     }
 
     final file = session?.file ?? widget.signal.file;
     final fileName = file?.name ?? 'Direct file';
-    final fileSize = file != null ? formatBytesCompact(file.size) : '';
-    final status = session?.status ??
-        (widget.signal.isExpired
-            ? P2pTransferStatus.expired
-            : P2pTransferStatus.awaitingAccept);
-    final isExpired = status == P2pTransferStatus.expired ||
-        (status == P2pTransferStatus.awaitingAccept && widget.signal.isExpired);
+    final totalSize = file?.size ?? 0;
+    final status = session?.status ?? P2pTransferStatus.awaitingAccept;
+    final isExpired = status == P2pTransferStatus.expired;
 
     final surfaceColor =
         isDark ? const Color(0xFF191D28) : const Color(0xFFF3F5F8);
@@ -91,144 +111,191 @@ class _P2pChatCardState extends ConsumerState<P2pChatCard> {
     final textPrimary = isDark ? Colors.white : const Color(0xFF0B1220);
     final textSecondary = textPrimary.withValues(alpha: 0.65);
 
-    return GestureDetector(
-      onTap: () {
-        ref
-            .read(p2pTransferProvider.notifier)
-            .selectTransfer(widget.signal.transferId);
-        widget.onOpenDetails?.call();
-      },
-      child: Container(
-        constraints: const BoxConstraints(maxWidth: 270),
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: surfaceColor,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: borderColor, width: 1),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              children: [
-                Container(
-                  width: 38,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF1572DB).withValues(alpha: 0.14),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: const Center(
-                    child: HugeIcon(
-                      icon: HugeIcons.strokeRoundedPeerToPeer02,
-                      size: 20,
-                      color: Color(0xFF1572DB),
-                    ),
+    return Container(
+      constraints: const BoxConstraints(maxWidth: 278),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: surfaceColor,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: borderColor, width: 1),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: const Color(0xFF1572DB).withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Center(
+                  child: HugeIcon(
+                    icon: HugeIcons.strokeRoundedPeerToPeer02,
+                    size: 20,
+                    color: Color(0xFF1572DB),
                   ),
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        fileName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: textPrimary,
-                          fontWeight: FontWeight.w600,
-                        ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      fileName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: textPrimary,
+                        fontWeight: FontWeight.w600,
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        fileSize.isNotEmpty
-                            ? '$fileSize  Direct P2P'
-                            : 'Direct P2P',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: textSecondary,
-                        ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '${formatBytesCompact(totalSize)}  Direct P2P',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: textSecondary,
                       ),
-                    ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          if (status == P2pTransferStatus.connecting ||
+              status == P2pTransferStatus.gatheringIce) ...[
+            Row(
+              children: [
+                const SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  'Connecting devices...',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: textSecondary,
+                    fontWeight: FontWeight.w500,
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 10),
-            if (status == P2pTransferStatus.transferring ||
-                status == P2pTransferStatus.verifying) ...[
-              ClipRRect(
-                borderRadius: BorderRadius.circular(999),
-                child: LinearProgressIndicator(
-                  value: session?.progress,
-                  minHeight: 6,
+          ] else if (status == P2pTransferStatus.transferring ||
+              status == P2pTransferStatus.verifying) ...[
+            ClipRRect(
+              borderRadius: BorderRadius.circular(999),
+              child: LinearProgressIndicator(
+                value: session?.progress,
+                minHeight: 6,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  '${formatBytesCompact(session?.bytesTransferred ?? 0)} / ${formatBytesCompact(totalSize)}',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: textSecondary,
+                  ),
+                ),
+                Text(
+                  '${((session?.speedBytesPerSec ?? 0) / (1024 * 1024)).toStringAsFixed(1)} MB/s',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: textSecondary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+            if (session?.etaSeconds != null) ...[
+              const SizedBox(height: 2),
+              Text(
+                formatEtaCompact(session!.etaSeconds),
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: textSecondary,
                 ),
               ),
-              const SizedBox(height: 6),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    '${((session?.progress ?? 0) * 100).round()}%',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: textSecondary,
-                      fontWeight: FontWeight.w600,
-                    ),
+            ],
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton(
+                onPressed: () => ref
+                    .read(p2pTransferProvider.notifier)
+                    .cancelTransfer(widget.signal.transferId),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(0, 32),
+                ),
+                child: const Text('Cancel'),
+              ),
+            ),
+          ] else if (status == P2pTransferStatus.completed) ...[
+            Row(
+              children: [
+                const Icon(
+                  Icons.verified_outlined,
+                  size: 16,
+                  color: Color(0xFF16A34A),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  widget.isMine ? 'Sent' : 'Received',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: const Color(0xFF16A34A),
+                    fontWeight: FontWeight.w600,
                   ),
-                  Text(
-                    formatSpeedCompact(session?.speedBytesPerSec ?? 0),
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: textSecondary,
+                ),
+                const Spacer(),
+                if (!widget.isMine)
+                  FilledButton.tonal(
+                    onPressed: () => _openReceivedFile(session),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 32),
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
                     ),
+                    child: const Text('Open'),
                   ),
-                ],
+              ],
+            ),
+          ] else if (status == P2pTransferStatus.awaitingAccept &&
+              !isExpired) ...[
+            if (widget.isMine) ...[
+              Text(
+                'Waiting for recipient...',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: textSecondary,
+                ),
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton(
+                  onPressed: () => ref
+                      .read(p2pTransferProvider.notifier)
+                      .cancelTransfer(widget.signal.transferId),
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 32),
+                  ),
+                  child: const Text('Cancel'),
+                ),
               ),
             ] else ...[
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: _statusColor(status, isExpired)
-                          .withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Text(
-                      isExpired ? 'Expired' : status.label,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: _statusColor(status, isExpired),
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                  const Spacer(),
-                  if (session?.sha256Verified == true)
-                    const Icon(
-                      Icons.verified_outlined,
-                      size: 16,
-                      color: Color(0xFF16A34A),
-                    ),
-                ],
-              ),
-            ],
-            if (!widget.isMine &&
-                status == P2pTransferStatus.awaitingAccept &&
-                !isExpired) ...[
-              const SizedBox(height: 10),
               Row(
                 children: [
                   Expanded(
                     child: OutlinedButton(
                       onPressed: () => ref
                           .read(p2pTransferProvider.notifier)
-                          .declineOffer(widget.signal.transferId),
+                          .declineInvite(widget.signal.transferId),
                       style: OutlinedButton.styleFrom(
                         minimumSize: const Size(0, 34),
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
                       ),
                       child: const Text('Decline'),
                     ),
@@ -238,10 +305,9 @@ class _P2pChatCardState extends ConsumerState<P2pChatCard> {
                     child: FilledButton(
                       onPressed: () => ref
                           .read(p2pTransferProvider.notifier)
-                          .acceptOffer(widget.signal.transferId),
+                          .acceptInvite(widget.signal.transferId),
                       style: FilledButton.styleFrom(
                         minimumSize: const Size(0, 34),
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
                       ),
                       child: const Text('Accept'),
                     ),
@@ -249,88 +315,33 @@ class _P2pChatCardState extends ConsumerState<P2pChatCard> {
                 ],
               ),
             ],
-            if (widget.isMine &&
-                (isExpired || status == P2pTransferStatus.failed) &&
-                session?.canRetry == true) ...[
-              const SizedBox(height: 10),
+          ] else ...[
+            Text(
+              isExpired
+                  ? 'Expired'
+                  : (session?.errorMessage ?? status.label),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: status == P2pTransferStatus.failed || isExpired
+                    ? const Color(0xFFDC2626)
+                    : textSecondary,
+              ),
+            ),
+            if (widget.isMine && session?.canRetry == true) ...[
+              const SizedBox(height: 8),
               SizedBox(
                 width: double.infinity,
                 child: FilledButton.tonal(
                   onPressed: () => ref
                       .read(p2pTransferProvider.notifier)
-                      .retryOffer(widget.signal.transferId),
+                      .retryInvite(widget.signal.transferId),
                   style: FilledButton.styleFrom(
-                    minimumSize: const Size(0, 34),
+                    minimumSize: const Size(0, 32),
                   ),
-                  child: const Text('Send new offer'),
+                  child: const Text('Retry'),
                 ),
               ),
             ],
           ],
-        ),
-      ),
-    );
-  }
-
-  Color _statusColor(P2pTransferStatus status, bool isExpired) {
-    if (isExpired || status == P2pTransferStatus.failed) {
-      return const Color(0xFFDC2626);
-    }
-    if (status == P2pTransferStatus.completed) {
-      return const Color(0xFF16A34A);
-    }
-    if (status == P2pTransferStatus.cancelled ||
-        status == P2pTransferStatus.declined) {
-      return const Color(0xFF6B7280);
-    }
-    return const Color(0xFF1572DB);
-  }
-}
-
-class _CompactStatusPill extends StatelessWidget {
-  const _CompactStatusPill({
-    required this.signal,
-    required this.isMine,
-    required this.isDark,
-  });
-
-  final P2pSignalMessage signal;
-  final bool isMine;
-  final bool isDark;
-
-  @override
-  Widget build(BuildContext context) {
-    final bg = isMine
-        ? const Color(0xFF1572DB).withValues(alpha: 0.16)
-        : (isDark
-            ? Colors.white.withValues(alpha: 0.08)
-            : Colors.black.withValues(alpha: 0.06));
-    final fg = isDark ? Colors.white : const Color(0xFF0B1220);
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          HugeIcon(
-            icon: HugeIcons.strokeRoundedPeerToPeer02,
-            size: 16,
-            color: fg.withValues(alpha: 0.8),
-          ),
-          const SizedBox(width: 8),
-          Flexible(
-            child: Text(
-              signal.previewLabel,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: fg.withValues(alpha: 0.88),
-                    fontWeight: FontWeight.w500,
-                  ),
-            ),
-          ),
         ],
       ),
     );

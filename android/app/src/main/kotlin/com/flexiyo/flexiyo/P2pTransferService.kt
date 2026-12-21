@@ -98,7 +98,16 @@ class P2pTransferService : Service() {
         } else {
             null
         }
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        val cancelIntent = Intent(this, P2pTransferService::class.java).apply {
+            action = ACTION_STOP
+        }
+        val cancelPending = PendingIntent.getService(
+            this,
+            1,
+            cancelIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
             .setContentText(message)
@@ -107,7 +116,10 @@ class P2pTransferService : Service() {
             .setProgress(100, progress, indeterminate)
             .setContentIntent(pendingIntent)
             .setPriority(NotificationCompat.PRIORITY_LOW)
-            .build()
+        if (!indeterminate && progress < 100) {
+            builder.addAction(0, "Cancel", cancelPending)
+        }
+        return builder.build()
     }
 
     private fun acquireWakeLock() {

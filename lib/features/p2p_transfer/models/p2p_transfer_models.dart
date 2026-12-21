@@ -167,6 +167,7 @@ class P2pTransferSession {
   const P2pTransferSession({
     required this.transferId,
     required this.chatId,
+    this.messageId,
     required this.peerLabel,
     required this.direction,
     required this.status,
@@ -190,6 +191,7 @@ class P2pTransferSession {
 
   final String transferId;
   final String chatId;
+  final String? messageId;
   final String peerLabel;
   final P2pTransferDirection direction;
   final P2pTransferStatus status;
@@ -227,6 +229,7 @@ class P2pTransferSession {
   }
 
   P2pTransferSession copyWith({
+    String? messageId,
     String? peerLabel,
     P2pTransferStatus? status,
     P2pFileMetadata? file,
@@ -250,6 +253,7 @@ class P2pTransferSession {
     return P2pTransferSession(
       transferId: transferId,
       chatId: chatId,
+      messageId: messageId ?? this.messageId,
       peerLabel: peerLabel ?? this.peerLabel,
       direction: direction,
       status: status ?? this.status,

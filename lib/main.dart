@@ -1,9 +1,11 @@
 import 'dart:async';
 
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flexiyo/app/app.dart';
 import 'package:flexiyo/app/router.dart';
+import 'package:flexiyo/features/p2p_transfer/services/p2p_background_handler.dart';
 import 'package:flexiyo/storage/local_db.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform, TargetPlatform;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_web_plugins/url_strategy.dart';
@@ -18,6 +20,9 @@ void main() async {
   if (kIsWeb) {
     unawaited(LocalDb.instance.initialize());
   } else {
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      FirebaseMessaging.onBackgroundMessage(p2pFirebaseBackgroundHandler);
+    }
     await LocalDb.instance.initialize();
   }
 

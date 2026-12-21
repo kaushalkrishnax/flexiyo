@@ -4,6 +4,7 @@ import 'package:flexiyo/features/p2p_transfer/models/p2p_signal_message.dart';
 import 'package:flexiyo/features/p2p_transfer/models/p2p_transfer_models.dart';
 import 'package:flexiyo/features/p2p_transfer/services/p2p_chunk_protocol.dart';
 import 'package:flexiyo/features/p2p_transfer/services/p2p_file_sink.dart';
+import 'package:flexiyo/features/p2p_transfer/services/p2p_ice_config.dart';
 import 'package:flexiyo/features/p2p_transfer/services/p2p_ice_diagnostics.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
@@ -23,10 +24,12 @@ typedef P2pCompleteCallback = void Function({
 });
 typedef P2pErrorCallback = void Function(String message);
 
+const String kDirectP2pFailureMessage =
+    "Couldn't establish a direct connection. Try again after switching Wi-Fi or mobile data.";
+
 class P2pWebRtcEngine {
   P2pWebRtcEngine({
     required this.transferId,
-    required this.tuning,
     required this.onStateChanged,
     required this.onDiagnostics,
     required this.onProgress,
@@ -35,15 +38,11 @@ class P2pWebRtcEngine {
   });
 
   final String transferId;
-  final P2pNetworkTuning tuning;
   final P2pStateCallback onStateChanged;
   final P2pDiagnosticsCallback onDiagnostics;
   final P2pProgressCallback onProgress;
   final P2pCompleteCallback onCompleted;
   final P2pErrorCallback onError;
-
-  static const int _maxBufferedBytes = 4 * 1024 * 1024;
-  static const int _lowBufferThreshold = 512 * 1024;
 
   RTCPeerConnection? _pc;
   RTCDataChannel? _dc;
@@ -65,43 +64,15 @@ class P2pWebRtcEngine {
   bool _senderSignaledComplete = false;
   bool _receiveFinalized = false;
 
-  Future<Map<String, dynamic>> _buildRtcConfig(
-      P2pIceConfig? offerConfig) async {
-    final stunList = offerConfig?.stunServers ?? kDefaultStunServers;
-    final iceServers = <Map<String, dynamic>>[
-      <String, dynamic>{'urls': stunList},
-    ];
-    if (tuning.hasValidTurn) {
-      final turn = <String, dynamic>{
-        'urls': <String>[tuning.turnUrl.trim()],
-      };
-      if (tuning.turnUsername.trim().isNotEmpty) {
-        turn['username'] = tuning.turnUsername.trim();
-      }
-      if (tuning.turnCredential.trim().isNotEmpty) {
-        turn['credential'] = tuning.turnCredential.trim();
-      }
-      iceServers.add(turn);
-    }
-    return <String, dynamic>{
-      'iceServers': iceServers,
-      'sdpSemantics': 'unified-plan',
-      'iceCandidatePoolSize': 0,
-    };
-  }
-
-  Future<RTCPeerConnection> _createPeerConnection(
-      P2pIceConfig? offerConfig) async {
-    final config = await _buildRtcConfig(offerConfig);
-    final pc = await createPeerConnection(config);
+  Future<RTCPeerConnection> _createPeerConnection() async {
+    final pc = await createPeerConnection(buildFileTransferIceConfig());
 
     pc.onIceConnectionState = (RTCIceConnectionState state) {
       _diagnostics = _diagnostics.copyWith(iceState: state.name);
       onDiagnostics(_diagnostics);
       if (_disposed || _transferFinished) return;
       if (state == RTCIceConnectionState.RTCIceConnectionStateFailed) {
-        _fail(
-            'Direct peer connection failed. Peers may be behind symmetric NAT.');
+        _fail(kDirectP2pFailureMessage);
       }
     };
 
@@ -110,7 +81,7 @@ class P2pWebRtcEngine {
       onDiagnostics(_diagnostics);
       if (_disposed || _transferFinished) return;
       if (state == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
-        _fail('WebRTC peer connection failed.');
+        _fail(kDirectP2pFailureMessage);
       }
     };
 
@@ -122,9 +93,10 @@ class P2pWebRtcEngine {
     return pc;
   }
 
-  // Gathers all ICE candidates locally before returning the full SDP payload.
   Future<P2pRtcPayload> _waitForIceComplete(
-      RTCPeerConnection pc, String sdpType) async {
+    RTCPeerConnection pc,
+    String sdpType,
+  ) async {
     final started = DateTime.now();
     final completer = Completer<void>();
 
@@ -146,7 +118,7 @@ class P2pWebRtcEngine {
     var iceComplete = false;
     try {
       await completer.future.timeout(
-        Duration(seconds: tuning.iceGatheringTimeoutSeconds.clamp(2, 30)),
+        const Duration(seconds: kFileTransferIceGatheringTimeoutSeconds),
       );
       iceComplete = true;
     } on TimeoutException {
@@ -175,7 +147,6 @@ class P2pWebRtcEngine {
     );
   }
 
-  // Sender step 1: create DataChannel and gather full vanilla ICE offer SDP.
   Future<P2pRtcPayload> createOffer({
     required Stream<Uint8List> Function() openReadStream,
     String? filePath,
@@ -186,13 +157,11 @@ class P2pWebRtcEngine {
     _fileMeta = fileMeta;
     onStateChanged(P2pTransferStatus.gatheringIce);
 
-    final pc = await _createPeerConnection(
-      P2pIceConfig(ordered: tuning.ordered),
-    );
+    final pc = await _createPeerConnection();
     _pc = pc;
 
     final init = RTCDataChannelInit()
-      ..ordered = tuning.ordered
+      ..ordered = kFileTransferOrdered
       ..binaryType = 'binary';
     final channel = await pc.createDataChannel('flexiyo_p2p_file', init);
     _attachDataChannel(channel, isSender: true);
@@ -200,11 +169,10 @@ class P2pWebRtcEngine {
     final offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
     final payload = await _waitForIceComplete(pc, 'offer');
-    onStateChanged(P2pTransferStatus.awaitingAccept);
+    onStateChanged(P2pTransferStatus.connecting);
     return payload;
   }
 
-  // Sender step 2: apply receiver answer SDP and wait for DataChannel open.
   Future<void> applyAnswer(P2pRtcPayload answer) async {
     final pc = _pc;
     if (pc == null || _disposed) {
@@ -216,15 +184,10 @@ class P2pWebRtcEngine {
     );
   }
 
-  // Receiver step: apply sender offer SDP and gather full vanilla ICE answer SDP.
   Future<P2pRtcPayload> acceptOffer({
-    required P2pSignalMessage offer,
+    required P2pFileMetadata fileMeta,
+    required P2pRtcPayload offerRtc,
   }) async {
-    final fileMeta = offer.file;
-    final offerRtc = offer.rtc;
-    if (fileMeta == null || offerRtc == null) {
-      throw StateError('Invalid P2P offer payload.');
-    }
     _fileMeta = fileMeta;
     _bytesReceived = 0;
     _receiveHasher = P2pStreamingHasher();
@@ -240,7 +203,7 @@ class P2pWebRtcEngine {
     _receiveSink = sink;
 
     onStateChanged(P2pTransferStatus.gatheringIce);
-    final pc = await _createPeerConnection(offer.config);
+    final pc = await _createPeerConnection();
     _pc = pc;
 
     await pc.setRemoteDescription(
@@ -255,12 +218,16 @@ class P2pWebRtcEngine {
 
   void _attachDataChannel(RTCDataChannel channel, {required bool isSender}) {
     _dc = channel;
-    channel.bufferedAmountLowThreshold = _lowBufferThreshold;
+    channel.bufferedAmountLowThreshold = kFileTransferLowBufferThreshold;
 
     channel.onDataChannelState = (RTCDataChannelState state) {
       if (_disposed) return;
       if (state == RTCDataChannelState.RTCDataChannelOpen) {
         onStateChanged(P2pTransferStatus.transferring);
+        final pc = _pc;
+        if (pc != null) {
+          unawaited(P2pIceDiagnosticsParser.inspectSelectedPair(pc));
+        }
         if (isSender && !_sendingStarted) {
           _sendingStarted = true;
           unawaited(_streamFileToChannel());
@@ -270,7 +237,7 @@ class P2pWebRtcEngine {
       } else if (state == RTCDataChannelState.RTCDataChannelClosed &&
           !_transferFinished &&
           !_cancelled) {
-        _fail('DataChannel closed before transfer completed.');
+        _fail(kDirectP2pFailureMessage);
       }
     };
 
@@ -346,8 +313,7 @@ class P2pWebRtcEngine {
 
     final hasher = P2pStreamingHasher();
     final tracker = P2pThroughputTracker(totalBytes: meta.size);
-    final chunkSize =
-        meta.chunkSize > 0 ? meta.chunkSize : kP2pDefaultChunkSize;
+    var chunkSize = kFileTransferChunkSize;
     var chunkIndex = 0;
     var bytesSent = 0;
     var lastProgressMs = 0;
@@ -361,14 +327,23 @@ class P2pWebRtcEngine {
               ? offset + chunkSize
               : data.length;
           final chunk = Uint8List.sublistView(data, offset, end);
-          offset = end;
 
           await _waitForBufferSpace(dc);
           if (_disposed || _cancelled) break;
 
-          hasher.add(chunk);
           final frame = P2pChunkFrame.encode(chunkIndex, chunk);
-          await dc.send(RTCDataChannelMessage.fromBinary(frame));
+          try {
+            await dc.send(RTCDataChannelMessage.fromBinary(frame));
+          } catch (_) {
+            if (chunkSize > kFileTransferChunkSizeFallback) {
+              chunkSize = kFileTransferChunkSizeFallback;
+              continue;
+            }
+            rethrow;
+          }
+
+          hasher.add(chunk);
+          offset = end;
           chunkIndex++;
           bytesSent += chunk.length;
 
@@ -394,9 +369,9 @@ class P2pWebRtcEngine {
         sha256: digest,
         bytesReceived: bytesSent,
       ));
-    } catch (e) {
+    } catch (_) {
       if (!_disposed && !_cancelled) {
-        _fail('Failed while sending file: $e');
+        _fail(kDirectP2pFailureMessage);
       }
     }
   }
@@ -404,7 +379,7 @@ class P2pWebRtcEngine {
   Future<void> _waitForBufferSpace(RTCDataChannel dc) async {
     while (!_disposed && !_cancelled) {
       final buffered = dc.bufferedAmount ?? 0;
-      if (buffered < _maxBufferedBytes) return;
+      if (buffered < kFileTransferMaxBufferedBytes) return;
       await Future<void>.delayed(const Duration(milliseconds: 16));
     }
   }
@@ -442,13 +417,14 @@ class P2pWebRtcEngine {
     try {
       final digest = _receiveHasher?.finalizeHex() ?? '';
       final expected = _expectedSenderSha256;
-      final verified =
-          expected == null || expected.isEmpty || digest == expected;
+      final sizeMatched = _bytesReceived == meta.size;
+      final verified = sizeMatched &&
+          (expected == null || expected.isEmpty || digest == expected);
 
       if (!verified) {
         await _receiveSink?.abort();
         _receiveSink = null;
-        _fail('SHA256 verification mismatch. File may be corrupted.');
+        _fail('File verification failed. Please ask the sender to retry.');
         return;
       }
 
@@ -468,8 +444,8 @@ class P2pWebRtcEngine {
         verified: verified,
       );
       await dispose();
-    } catch (e) {
-      _fail('Failed to save received file: $e');
+    } catch (_) {
+      _fail('Failed to save received file.');
     }
   }
 

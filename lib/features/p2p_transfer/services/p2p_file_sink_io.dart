@@ -64,6 +64,13 @@ class _IoP2pFileSink extends P2pFileSink {
 
   Future<Directory> _resolveDownloadDirectory() async {
     if (Platform.isAndroid) {
+      const publicPath = '/storage/emulated/0/FlexiyoTransfers';
+      final publicDir = Directory(publicPath);
+      try {
+        await publicDir.create(recursive: true);
+        return publicDir;
+      } catch (_) {}
+
       final ext = await getExternalStorageDirectory();
       if (ext != null) {
         final dir = Directory(p.join(ext.path, 'FlexiyoTransfers'));

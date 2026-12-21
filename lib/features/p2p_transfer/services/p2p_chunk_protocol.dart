@@ -12,12 +12,13 @@ class P2pChunkFrame {
   final int index;
   final Uint8List payload;
 
-  static const int headerSize = 4;
+  static const int headerSize = 8;
 
   static Uint8List encode(int index, Uint8List payload) {
     final frame = Uint8List(headerSize + payload.length);
     final header = ByteData.sublistView(frame, 0, headerSize);
     header.setUint32(0, index, Endian.big);
+    header.setUint32(4, payload.length, Endian.big);
     frame.setRange(headerSize, frame.length, payload);
     return frame;
   }
@@ -26,7 +27,9 @@ class P2pChunkFrame {
     if (frame.length < headerSize) return null;
     final header = ByteData.sublistView(frame, 0, headerSize);
     final index = header.getUint32(0, Endian.big);
-    final payload = Uint8List.sublistView(frame, headerSize);
+    final length = header.getUint32(4, Endian.big);
+    if (frame.length < headerSize + length) return null;
+    final payload = Uint8List.sublistView(frame, headerSize, headerSize + length);
     return P2pChunkFrame(index: index, payload: payload);
   }
 }

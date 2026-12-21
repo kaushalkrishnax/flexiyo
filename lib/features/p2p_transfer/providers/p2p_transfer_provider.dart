@@ -1,55 +1,35 @@
 import 'dart:async';
+import 'dart:collection';
 
 import 'package:flexiyo/features/p2p_transfer/models/p2p_signal_message.dart';
 import 'package:flexiyo/features/p2p_transfer/models/p2p_transfer_models.dart';
 import 'package:flexiyo/features/p2p_transfer/services/p2p_foreground_service.dart';
+import 'package:flexiyo/features/p2p_transfer/services/p2p_local_store.dart';
+import 'package:flexiyo/features/p2p_transfer/services/p2p_state_api.dart';
 import 'package:flexiyo/features/p2p_transfer/services/p2p_webrtc_engine.dart';
 import 'package:flexiyo/providers/chat/chat_room_provider.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
+typedef P2pSignalSender = void Function(Map<String, dynamic> frame);
+
 @immutable
 class P2pTransferState {
   const P2pTransferState({
     this.sessions = const <String, P2pTransferSession>{},
-    this.tuning = const P2pNetworkTuning(),
-    this.selectedTransferId,
     this.openChatIds = const <String>{},
   });
 
   final Map<String, P2pTransferSession> sessions;
-  final P2pNetworkTuning tuning;
-  final String? selectedTransferId;
   final Set<String> openChatIds;
-
-  List<P2pTransferSession> get orderedSessions {
-    final list = sessions.values.toList()
-      ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
-    return list;
-  }
-
-  List<P2pTransferSession> get activeSessions => orderedSessions
-      .where((s) =>
-          s.status.isActive || s.status == P2pTransferStatus.awaitingAccept)
-      .toList();
-
-  List<P2pTransferSession> get historySessions =>
-      orderedSessions.where((s) => s.status.isTerminal).toList();
 
   P2pTransferState copyWith({
     Map<String, P2pTransferSession>? sessions,
-    P2pNetworkTuning? tuning,
-    String? selectedTransferId,
-    bool clearSelected = false,
     Set<String>? openChatIds,
   }) {
     return P2pTransferState(
       sessions: sessions ?? this.sessions,
-      tuning: tuning ?? this.tuning,
-      selectedTransferId: clearSelected
-          ? null
-          : (selectedTransferId ?? this.selectedTransferId),
       openChatIds: openChatIds ?? this.openChatIds,
     );
   }
@@ -57,9 +37,12 @@ class P2pTransferState {
 
 class P2pTransferController extends Notifier<P2pTransferState> {
   final Map<String, P2pWebRtcEngine> _engines = <String, P2pWebRtcEngine>{};
-  final Set<String> _appliedAnswerIds = <String>{};
+  final Map<String, P2pSignalSender> _wsSenders = <String, P2pSignalSender>{};
   final Map<String, int> _lastNotificationPercent = <String, int>{};
+  final Queue<String> _pendingQueue = Queue<String>();
+  final P2pStateApi _stateApi = P2pStateApi();
   final _uuid = const Uuid();
+  String? _activeTransferId;
 
   @override
   P2pTransferState build() {
@@ -68,18 +51,18 @@ class P2pTransferController extends Notifier<P2pTransferState> {
         unawaited(engine.dispose());
       }
       _engines.clear();
+      _wsSenders.clear();
+      _pendingQueue.clear();
     });
     return const P2pTransferState();
   }
 
-  void updateTuning(P2pNetworkTuning tuning) {
-    state = state.copyWith(tuning: tuning);
+  void registerWsSender(String chatId, P2pSignalSender sender) {
+    _wsSenders[chatId] = sender;
   }
 
-  void selectTransfer(String? transferId) {
-    state = transferId == null
-        ? state.copyWith(clearSelected: true)
-        : state.copyWith(selectedTransferId: transferId);
+  void unregisterWsSender(String chatId) {
+    _wsSenders.remove(chatId);
   }
 
   void markChatOpen(String chatId, bool isOpen) {
@@ -94,50 +77,36 @@ class P2pTransferController extends Notifier<P2pTransferState> {
 
   void syncFromSignal({
     required String chatId,
+    required String messageId,
     required String peerLabel,
     required P2pSignalMessage signal,
     required bool isMine,
   }) {
     final existing = state.sessions[signal.transferId];
 
-    if (signal.type == P2pSignalType.offer && signal.file != null) {
+    if ((signal.type == P2pSignalType.invite ||
+            signal.type == P2pSignalType.offer) &&
+        signal.file != null) {
       if (existing != null) {
-        if (existing.status == P2pTransferStatus.awaitingAccept &&
-            signal.isExpired) {
-          _upsertSession(existing.copyWith(status: P2pTransferStatus.expired));
+        if (existing.messageId == null) {
+          _upsertSession(existing.copyWith(messageId: messageId));
         }
         return;
       }
       final now = DateTime.fromMillisecondsSinceEpoch(signal.createdAt);
-      final initialStatus = signal.isExpired
-          ? P2pTransferStatus.expired
-          : P2pTransferStatus.awaitingAccept;
       _upsertSession(P2pTransferSession(
         transferId: signal.transferId,
         chatId: chatId,
+        messageId: messageId,
         peerLabel: peerLabel,
         direction:
             isMine ? P2pTransferDirection.send : P2pTransferDirection.receive,
-        status: initialStatus,
+        status: P2pTransferStatus.awaitingAccept,
         file: signal.file!,
         createdAt: now,
         updatedAt: now,
         offer: signal,
       ));
-      return;
-    }
-
-    if (signal.type == P2pSignalType.answer && signal.rtc != null) {
-      if (existing == null) return;
-      final updated = existing.copyWith(answer: signal);
-      _upsertSession(updated);
-      if (!isMine &&
-          existing.direction == P2pTransferDirection.send &&
-          _engines.containsKey(signal.transferId) &&
-          !_appliedAnswerIds.contains(signal.transferId)) {
-        _appliedAnswerIds.add(signal.transferId);
-        unawaited(_applyIncomingAnswer(signal.transferId, signal.rtc!));
-      }
       return;
     }
 
@@ -152,7 +121,7 @@ class P2pTransferController extends Notifier<P2pTransferState> {
       } else if (status == 'failed' && !existing.status.isTerminal) {
         _upsertSession(existing.copyWith(
           status: P2pTransferStatus.failed,
-          errorMessage: signal.reason ?? 'Peer reported transfer failure.',
+          errorMessage: signal.reason ?? kDirectP2pFailureMessage,
         ));
         unawaited(_cleanupEngine(signal.transferId));
       } else if (status == 'completed' && !existing.status.isTerminal) {
@@ -167,7 +136,99 @@ class P2pTransferController extends Notifier<P2pTransferState> {
     }
   }
 
-  Future<void> startSend({
+  // Handles server broadcast milestone events from POST /api/p2p/transfers/:messageId/state.
+  void handleServerStateEvent(Map<String, dynamic> event) {
+    final transferId = event['transferId'] as String?;
+    final status = event['status'] as String?;
+    final messageId = event['messageId'] as String?;
+    if (transferId == null || status == null) return;
+    final session = state.sessions[transferId];
+    if (session == null) return;
+
+    if (status == 'accepted' &&
+        session.direction == P2pTransferDirection.send &&
+        !session.status.isTerminal &&
+        !_engines.containsKey(transferId)) {
+      _upsertSession(session.copyWith(
+        messageId: messageId ?? session.messageId,
+        status: P2pTransferStatus.connecting,
+      ));
+      unawaited(_enqueueOrStartSenderIce(transferId));
+      return;
+    }
+
+    if (status == 'declined' && !session.status.isTerminal) {
+      _upsertSession(session.copyWith(status: P2pTransferStatus.declined));
+      unawaited(_cleanupEngine(transferId));
+    } else if (status == 'cancelled' && !session.status.isTerminal) {
+      _upsertSession(session.copyWith(status: P2pTransferStatus.cancelled));
+      unawaited(_cleanupEngine(transferId));
+    } else if (status == 'expired' && !session.status.isTerminal) {
+      _upsertSession(session.copyWith(status: P2pTransferStatus.expired));
+      unawaited(_cleanupEngine(transferId));
+    } else if (status == 'failed' && !session.status.isTerminal) {
+      final meta = event['meta'];
+      final reason = meta is Map ? meta['reason']?.toString() : null;
+      _upsertSession(session.copyWith(
+        status: P2pTransferStatus.failed,
+        errorMessage: reason == 'sender_file_missing'
+            ? 'Sender no longer has this file.'
+            : kDirectP2pFailureMessage,
+      ));
+      unawaited(_cleanupEngine(transferId));
+    } else if (status == 'completed' && !session.status.isTerminal) {
+      _upsertSession(session.copyWith(
+        status: P2pTransferStatus.completed,
+        bytesTransferred: session.file.size,
+        sha256Verified: true,
+      ));
+      unawaited(_cleanupEngine(transferId));
+    }
+  }
+
+  // Handles ephemeral SDP offer/answer frames relayed over the ChatRoom WebSocket.
+  void handleEphemeralSignal(Map<String, dynamic> event) {
+    final transferId = event['transferId'] as String?;
+    final signalType = event['signalType'] as String?;
+    if (transferId == null || signalType == null) return;
+
+    final session = state.sessions[transferId];
+    if (session == null) return;
+
+    if (signalType == 'accept' &&
+        session.direction == P2pTransferDirection.send &&
+        !session.status.isTerminal &&
+        !_engines.containsKey(transferId)) {
+      _upsertSession(session.copyWith(status: P2pTransferStatus.connecting));
+      unawaited(_enqueueOrStartSenderIce(transferId));
+      return;
+    }
+
+    final sdp = event['sdp'] as String?;
+    final sdpType = event['sdpType'] as String?;
+    final iceComplete = event['iceComplete'] == true;
+    if (sdp == null || sdp.isEmpty || sdpType == null) return;
+
+    final rtc = P2pRtcPayload(
+      sdp: sdp,
+      sdpType: sdpType,
+      iceComplete: iceComplete,
+    );
+
+    if (signalType == 'offer' &&
+        session.direction == P2pTransferDirection.receive) {
+      unawaited(_handleReceiverGotOffer(transferId, rtc));
+    } else if (signalType == 'answer' &&
+        session.direction == P2pTransferDirection.send) {
+      final engine = _engines[transferId];
+      if (engine != null) {
+        unawaited(engine.applyAnswer(rtc));
+      }
+    }
+  }
+
+  // Step 1: send lightweight invite message with no ICE candidates yet.
+  Future<void> sendInvite({
     required String chatId,
     required String peerLabel,
     required Stream<Uint8List> Function() openReadStream,
@@ -177,81 +238,128 @@ class P2pTransferController extends Notifier<P2pTransferState> {
     required String mime,
   }) async {
     final transferId = _uuid.v4();
-    final chunkSize = state.tuning.chunkSize;
-    final totalChunks =
-        fileSize == 0 ? 0 : (fileSize + chunkSize - 1) ~/ chunkSize;
+    final messageId = _uuid.v4();
     final fileMeta = P2pFileMetadata(
       name: fileName,
       size: fileSize,
       mime: mime.isEmpty ? 'application/octet-stream' : mime,
-      chunkSize: chunkSize,
-      totalChunks: totalChunks,
+    );
+    final invite = P2pSignalMessage.createInvite(
+      transferId: transferId,
+      file: fileMeta,
     );
     final now = DateTime.now();
 
     _upsertSession(P2pTransferSession(
       transferId: transferId,
       chatId: chatId,
+      messageId: messageId,
       peerLabel: peerLabel,
       direction: P2pTransferDirection.send,
-      status: P2pTransferStatus.gatheringIce,
+      status: P2pTransferStatus.awaitingAccept,
       file: fileMeta,
       createdAt: now,
       updatedAt: now,
+      offer: invite,
       localFilePath: filePath,
       openReadStream: openReadStream,
     ));
 
-    final engine = _createEngine(transferId);
-    _engines[transferId] = engine;
-
-    try {
-      await P2pForegroundService.start(
-        title: 'Sending $fileName',
-        message: 'Preparing direct connection',
-      );
-      final rtcPayload = await engine.createOffer(
-        openReadStream: openReadStream,
-        filePath: filePath,
-        fileMeta: fileMeta,
-      );
-      final offer = P2pSignalMessage.createOffer(
+    if (filePath != null && filePath.isNotEmpty) {
+      await P2pLocalStore.instance.savePendingFile(P2pPendingFileRecord(
         transferId: transferId,
-        file: fileMeta,
-        rtc: rtcPayload,
-        config: P2pIceConfig(ordered: state.tuning.ordered),
-        ttlMs: state.tuning.offerTtlSeconds * 1000,
+        messageId: messageId,
+        chatId: chatId,
+        filePath: filePath,
+        fileName: fileName,
+        fileSize: fileSize,
+        mime: fileMeta.mime,
+      ));
+    }
+
+    await _sendChatEnvelope(
+      chatId,
+      invite.toEnvelopeString(),
+      messageId: messageId,
+    );
+  }
+
+  // Step 2 (receiver): mark accepted on backend and wait for fresh ephemeral offer.
+  Future<void> acceptInvite(String transferId) async {
+    final session = state.sessions[transferId];
+    final invite = session?.offer;
+    if (session == null || invite == null) return;
+
+    _upsertSession(session.copyWith(
+      status: P2pTransferStatus.connecting,
+      clearError: true,
+    ));
+
+    await P2pForegroundService.start(
+      title: 'Connecting direct',
+      message: 'Preparing to receive ${session.file.name}',
+    );
+
+    final wsSender = _wsSenders[session.chatId];
+    if (wsSender != null) {
+      wsSender(<String, dynamic>{
+        'type': 'p2p_signal',
+        'transferId': transferId,
+        'messageId': session.messageId ?? '',
+        'signalType': 'accept',
+      });
+    }
+
+    var stateSynced = false;
+    if (session.messageId != null) {
+      stateSynced = await _stateApi.updateMilestone(
+        messageId: session.messageId!,
+        transferId: transferId,
+        status: 'accepted',
       );
-      final current = state.sessions[transferId];
-      if (current != null) {
-        _upsertSession(current.copyWith(
-          offer: offer,
-          status: P2pTransferStatus.awaitingAccept,
-        ));
-      }
-      await _sendChatEnvelope(chatId, offer.toEnvelopeString());
-    } catch (e) {
+    }
+
+    if (!stateSynced && wsSender == null && invite.rtc == null) {
       await _cleanupEngine(transferId);
-      final current = state.sessions[transferId];
-      if (current != null) {
-        _upsertSession(current.copyWith(
-          status: P2pTransferStatus.failed,
-          errorMessage: 'Could not create direct offer: $e',
-        ));
-      }
+      _upsertSession(session.copyWith(
+        status: P2pTransferStatus.failed,
+        errorMessage: kDirectP2pFailureMessage,
+      ));
+      return;
+    }
+
+    // Legacy offers that already carried an SDP can answer immediately.
+    if (invite.rtc != null) {
+      await _handleReceiverGotOffer(transferId, invite.rtc!);
     }
   }
 
-  Future<void> acceptOffer(String transferId) async {
+  Future<void> _enqueueOrStartSenderIce(String transferId) async {
+    if (_activeTransferId != null && _activeTransferId != transferId) {
+      if (!_pendingQueue.contains(transferId)) {
+        _pendingQueue.add(transferId);
+      }
+      return;
+    }
+    _activeTransferId = transferId;
     final session = state.sessions[transferId];
-    final offer = session?.offer;
-    if (session == null || offer == null) return;
+    if (session == null) return;
 
-    if (offer.isExpired) {
+    final openStream = session.openReadStream;
+    if (openStream == null) {
       _upsertSession(session.copyWith(
-        status: P2pTransferStatus.expired,
-        errorMessage: 'This offer has expired. Ask the sender to retry.',
+        status: P2pTransferStatus.failed,
+        errorMessage: 'Sender no longer has this file.',
       ));
+      if (session.messageId != null) {
+        unawaited(_stateApi.updateMilestone(
+          messageId: session.messageId!,
+          transferId: transferId,
+          status: 'failed',
+          reason: 'sender_file_missing',
+        ));
+      }
+      _activeTransferId = null;
       return;
     }
 
@@ -260,90 +368,112 @@ class P2pTransferController extends Notifier<P2pTransferState> {
 
     try {
       await P2pForegroundService.start(
-        title: 'Receiving ${session.file.name}',
-        message: 'Gathering direct connection candidates',
+        title: 'Connecting direct',
+        message: 'Sending ${session.file.name}',
       );
-      final answerRtc = await engine.acceptOffer(offer: offer);
-      final answer = P2pSignalMessage.createAnswer(
-        transferId: transferId,
-        rtc: answerRtc,
+      final offerRtc = await engine.createOffer(
+        openReadStream: openStream,
+        filePath: session.localFilePath,
+        fileMeta: session.file,
       );
-      final current = state.sessions[transferId];
-      if (current != null) {
-        _upsertSession(current.copyWith(
-          answer: answer,
-          status: P2pTransferStatus.connecting,
-          clearError: true,
-        ));
-      }
-      await _sendChatEnvelope(session.chatId, answer.toEnvelopeString());
-    } catch (e) {
+      _wsSenders[session.chatId]?.call(<String, dynamic>{
+        'type': 'p2p_signal',
+        'transferId': transferId,
+        'messageId': session.messageId ?? '',
+        'signalType': 'offer',
+        'sdp': offerRtc.sdp,
+        'sdpType': offerRtc.sdpType,
+        'iceComplete': offerRtc.iceComplete,
+      });
+    } catch (_) {
       await _cleanupEngine(transferId);
       final current = state.sessions[transferId];
       if (current != null) {
         _upsertSession(current.copyWith(
           status: P2pTransferStatus.failed,
-          errorMessage: 'Could not accept offer: $e',
+          errorMessage: kDirectP2pFailureMessage,
         ));
       }
     }
   }
 
-  Future<void> _applyIncomingAnswer(
+  Future<void> _handleReceiverGotOffer(
     String transferId,
-    P2pRtcPayload answer,
+    P2pRtcPayload offerRtc,
   ) async {
-    final engine = _engines[transferId];
-    if (engine == null) return;
+    final session = state.sessions[transferId];
+    if (session == null || _engines.containsKey(transferId)) return;
+
+    _activeTransferId = transferId;
+    final engine = _createEngine(transferId);
+    _engines[transferId] = engine;
+
     try {
-      await engine.applyAnswer(answer);
-    } catch (e) {
+      final answerRtc = await engine.acceptOffer(
+        fileMeta: session.file,
+        offerRtc: offerRtc,
+      );
+      _wsSenders[session.chatId]?.call(<String, dynamic>{
+        'type': 'p2p_signal',
+        'transferId': transferId,
+        'messageId': session.messageId ?? '',
+        'signalType': 'answer',
+        'sdp': answerRtc.sdp,
+        'sdpType': answerRtc.sdpType,
+        'iceComplete': answerRtc.iceComplete,
+      });
+    } catch (_) {
       await _cleanupEngine(transferId);
       final current = state.sessions[transferId];
       if (current != null) {
         _upsertSession(current.copyWith(
           status: P2pTransferStatus.failed,
-          errorMessage: 'Failed to apply peer answer: $e',
+          errorMessage: kDirectP2pFailureMessage,
         ));
       }
     }
   }
 
-  Future<void> declineOffer(String transferId) async {
+  Future<void> declineInvite(String transferId) async {
     final session = state.sessions[transferId];
     if (session == null) return;
     _upsertSession(session.copyWith(status: P2pTransferStatus.declined));
-    final statusMsg = P2pSignalMessage.createStatus(
-      transferId: transferId,
-      status: 'declined',
-    );
-    await _sendChatEnvelope(session.chatId, statusMsg.toEnvelopeString());
+    if (session.messageId != null) {
+      await _stateApi.updateMilestone(
+        messageId: session.messageId!,
+        transferId: transferId,
+        status: 'declined',
+      );
+    }
   }
 
   Future<void> cancelTransfer(String transferId) async {
     final session = state.sessions[transferId];
     if (session == null) return;
+    _pendingQueue.remove(transferId);
     final engine = _engines.remove(transferId);
     if (engine != null) {
       await engine.cancel();
     }
     _upsertSession(session.copyWith(status: P2pTransferStatus.cancelled));
-    await _maybeStopForegroundService();
-    final statusMsg = P2pSignalMessage.createStatus(
-      transferId: transferId,
-      status: 'cancelled',
-    );
-    await _sendChatEnvelope(session.chatId, statusMsg.toEnvelopeString());
+    if (session.messageId != null) {
+      unawaited(_stateApi.updateMilestone(
+        messageId: session.messageId!,
+        transferId: transferId,
+        status: 'cancelled',
+      ));
+    }
+    await _finishActiveSlot(transferId);
   }
 
-  Future<void> retryOffer(String transferId) async {
+  Future<void> retryInvite(String transferId) async {
     final session = state.sessions[transferId];
     if (session == null) return;
     final openStream = session.openReadStream;
     if (session.direction != P2pTransferDirection.send || openStream == null) {
       return;
     }
-    await startSend(
+    await sendInvite(
       chatId: session.chatId,
       peerLabel: session.peerLabel,
       openReadStream: openStream,
@@ -357,7 +487,6 @@ class P2pTransferController extends Notifier<P2pTransferState> {
   P2pWebRtcEngine _createEngine(String transferId) {
     return P2pWebRtcEngine(
       transferId: transferId,
-      tuning: state.tuning,
       onStateChanged: (status) {
         final current = state.sessions[transferId];
         if (current == null) return;
@@ -381,9 +510,7 @@ class P2pTransferController extends Notifier<P2pTransferState> {
           etaSeconds: etaSeconds,
         ));
         final pct = current.file.size > 0
-            ? ((bytesTransferred / current.file.size) * 100)
-                .round()
-                .clamp(0, 100)
+            ? ((bytesTransferred / current.file.size) * 100).round().clamp(0, 100)
             : 0;
         final prevPct = _lastNotificationPercent[transferId] ?? -1;
         if (pct != prevPct && (pct % 2 == 0 || pct == 100)) {
@@ -391,9 +518,10 @@ class P2pTransferController extends Notifier<P2pTransferState> {
           final verb = current.direction == P2pTransferDirection.send
               ? 'Sending'
               : 'Receiving';
+          final mbps = (speedBytesPerSec / (1024 * 1024)).toStringAsFixed(1);
           unawaited(P2pForegroundService.updateProgress(
             title: '$verb ${current.file.name}',
-            message: '$pct%  ${formatSpeedCompact(speedBytesPerSec)}',
+            message: '$pct%  $mbps MB/s',
             progressPercent: pct,
           ));
         }
@@ -413,12 +541,19 @@ class P2pTransferController extends Notifier<P2pTransferState> {
             sha256Verified: verified,
             clearEta: true,
           ));
-          unawaited(_notifyChatStatusIfClosed(
-            current.chatId,
-            transferId,
-            status: 'completed',
-            sha256: sha256,
-          ));
+          if (savedPath != null && savedPath.isNotEmpty) {
+            unawaited(P2pLocalStore.instance
+                .saveReceivedFilePath(transferId, savedPath));
+          }
+          if (current.messageId != null) {
+            unawaited(_stateApi.updateMilestone(
+              messageId: current.messageId!,
+              transferId: transferId,
+              status: 'completed',
+              bytesTransferred: current.file.size,
+              sha256: sha256,
+            ));
+          }
         }
         unawaited(_cleanupEngine(transferId));
       },
@@ -430,45 +565,18 @@ class P2pTransferController extends Notifier<P2pTransferState> {
             errorMessage: message,
             clearEta: true,
           ));
-          unawaited(_notifyChatStatusIfClosed(
-            current.chatId,
-            transferId,
-            status: 'failed',
-            reason: message,
-          ));
+          if (current.messageId != null) {
+            unawaited(_stateApi.updateMilestone(
+              messageId: current.messageId!,
+              transferId: transferId,
+              status: 'failed',
+              reason: 'direct_connection_failed',
+            ));
+          }
         }
         unawaited(_cleanupEngine(transferId));
       },
     );
-  }
-
-  Future<void> _notifyChatStatusIfClosed(
-    String chatId,
-    String transferId, {
-    required String status,
-    String? reason,
-    String? sha256,
-  }) async {
-    if (state.openChatIds.contains(chatId)) return;
-    try {
-      final signal = P2pSignalMessage.createStatus(
-        transferId: transferId,
-        status: status,
-        reason: reason,
-        sha256: sha256,
-      );
-      await _sendChatEnvelope(chatId, signal.toEnvelopeString());
-    } catch (_) {}
-  }
-
-  // Keeps autoDispose chatProvider alive only until the signaling message finishes sending.
-  Future<void> _sendChatEnvelope(String chatId, String envelope) async {
-    final sub = ref.listen(chatProvider(chatId), (_, __) {});
-    try {
-      await ref.read(chatProvider(chatId).notifier).sendMessage(envelope);
-    } finally {
-      sub.close();
-    }
   }
 
   Future<void> _cleanupEngine(String transferId) async {
@@ -477,12 +585,35 @@ class P2pTransferController extends Notifier<P2pTransferState> {
     if (engine != null) {
       await engine.dispose();
     }
-    await _maybeStopForegroundService();
+    await _finishActiveSlot(transferId);
   }
 
-  Future<void> _maybeStopForegroundService() async {
+  Future<void> _finishActiveSlot(String transferId) async {
+    if (_activeTransferId == transferId) {
+      _activeTransferId = null;
+    }
     if (_engines.isEmpty) {
       await P2pForegroundService.stop();
+    }
+    if (_activeTransferId == null && _pendingQueue.isNotEmpty) {
+      final next = _pendingQueue.removeFirst();
+      unawaited(_enqueueOrStartSenderIce(next));
+    }
+  }
+
+  // Keeps autoDispose chatProvider alive only while the invite message sends.
+  Future<void> _sendChatEnvelope(
+    String chatId,
+    String envelope, {
+    String? messageId,
+  }) async {
+    final sub = ref.listen(chatProvider(chatId), (_, __) {});
+    try {
+      await ref
+          .read(chatProvider(chatId).notifier)
+          .sendMessage(envelope, messageId: messageId);
+    } finally {
+      sub.close();
     }
   }
 

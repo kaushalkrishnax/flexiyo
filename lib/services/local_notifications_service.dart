@@ -72,6 +72,33 @@ class LocalNotificationsService {
     } catch (_) {}
   }
 
+  Future<void> showP2pInvite({
+    required String title,
+    required String body,
+    required String tag,
+  }) async {
+    try {
+      await ensureInitialized();
+      final details = NotificationDetails(
+        android: AndroidNotificationDetails(
+          'flexiyo_p2p_invites',
+          'Direct File Requests',
+          importance: Importance.high,
+          priority: Priority.high,
+          tag: tag,
+        ),
+        iOS: const DarwinNotificationDetails(),
+        macOS: const DarwinNotificationDetails(),
+      );
+      await _plugin.show(
+        id: tag.hashCode & 0x7fffffff,
+        title: title,
+        body: body,
+        notificationDetails: details,
+      );
+    } catch (_) {}
+  }
+
   Future<void> dismissByTag(String tag) async {
     if (tag.isEmpty) return;
     try {

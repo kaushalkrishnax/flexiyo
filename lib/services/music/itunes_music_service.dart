@@ -5,6 +5,7 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:dio/dio.dart';
 import 'package:flexiyo/services/music/itunes_audio_cache.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 enum ItunesSearchFilter { artist, title }
@@ -121,7 +122,54 @@ class ItunesMusicService {
   static const String _recentsKey = 'flexiyo.music_recents.v1';
   static const int _maxRecents = 20;
 
-  Future<List<MusicTrackRef>> fetchTrending() => search('trending songs');
+  Future<List<MusicTrackRef>> fetchTrending() async {
+    try {
+      final rssResp = await _dio.get<dynamic>('/in/rss/topsongs/limit=25/json');
+      final dynamic rssData = rssResp.data is String
+          ? jsonDecode(rssResp.data as String)
+          : rssResp.data;
+      if (rssData is Map<String, dynamic>) {
+        final feed = rssData['feed'];
+        final entries = feed is Map<String, dynamic> ? feed['entry'] : null;
+        if (entries is List && entries.isNotEmpty) {
+          final orderedIds = <String>[];
+          for (final entry in entries) {
+            if (entry is! Map<String, dynamic>) continue;
+            final idObj = entry['id'];
+            final attrs = idObj is Map<String, dynamic> ? idObj['attributes'] : null;
+            final trackId = attrs is Map<String, dynamic>
+                ? attrs['im:id']?.toString() ?? ''
+                : '';
+            if (trackId.isNotEmpty) orderedIds.add(trackId);
+          }
+          if (orderedIds.isNotEmpty) {
+            final lookupResp = await _dio.get<dynamic>(
+              '/lookup',
+              queryParameters: {
+                'id': orderedIds.join(','),
+                'country': 'IN',
+              },
+            );
+            final dynamic lookupData = lookupResp.data is String
+                ? jsonDecode(lookupResp.data as String)
+                : lookupResp.data;
+            if (lookupData is Map<String, dynamic>) {
+              final tracks = parseSearchResults(lookupData);
+              if (tracks.isNotEmpty) {
+                final byId = {for (final t in tracks) t.trackId: t};
+                final ordered = <MusicTrackRef>[
+                  for (final id in orderedIds)
+                    if (byId.containsKey(id)) byId[id]!,
+                ];
+                if (ordered.isNotEmpty) return ordered;
+              }
+            }
+          }
+        }
+      }
+    } catch (_) {}
+    return search('trending songs');
+  }
 
   Future<List<MusicTrackRef>> search(
     String query, {
@@ -223,8 +271,17 @@ class MusicPlaybackState {
   bool get isActive => isPlaying || isLoading;
 }
 
-class MusicPlaybackController {
+class MusicPlaybackController with WidgetsBindingObserver {
   MusicPlaybackController._() {
+    WidgetsBinding.instance.addObserver(this);
+    _player.onDurationChanged.listen((d) {
+      if (d.inMilliseconds > 0) _durationMs = d.inMilliseconds;
+    });
+    _player.onPositionChanged.listen((p) {
+      if (_durationMs > 0) {
+        progress.value = (p.inMilliseconds / _durationMs).clamp(0.0, 1.0);
+      }
+    });
     _player.onPlayerStateChanged.listen((s) {
       final cur = state.value;
       if (s == PlayerState.completed || s == PlayerState.stopped) {
@@ -259,6 +316,8 @@ class MusicPlaybackController {
   final AudioPlayer _player = AudioPlayer();
   final ValueNotifier<MusicPlaybackState> state =
       ValueNotifier<MusicPlaybackState>(const MusicPlaybackState());
+  final ValueNotifier<double> progress = ValueNotifier<double>(0.0);
+  int _durationMs = 0;
   int _playSeq = 0;
 
   void _syncNotification({required bool playing}) {}
@@ -266,10 +325,14 @@ class MusicPlaybackController {
   Future<void> playOrRestart(
     MusicTrackRef track, {
     bool showSystemNotification = false,
+    bool loop = false,
   }) async {
+    _durationMs = track.durationMs > 0 ? track.durationMs : 30000;
+    progress.value = 0.0;
     final cur = state.value;
     if (cur.trackId == track.trackId && !cur.isLoading) {
       try {
+        await _player.setReleaseMode(loop ? ReleaseMode.loop : ReleaseMode.stop);
         await _player.seek(Duration.zero);
         await _player.resume();
         _syncNotification(playing: true);
@@ -281,7 +344,7 @@ class MusicPlaybackController {
         return;
       } catch (_) {}
     }
-    await _startTrack(track);
+    await _startTrack(track, loop: loop);
   }
 
   Future<void> togglePlay(
@@ -321,8 +384,10 @@ class MusicPlaybackController {
     await _startTrack(track);
   }
 
-  Future<void> _startTrack(MusicTrackRef track) async {
+  Future<void> _startTrack(MusicTrackRef track, {bool loop = false}) async {
     final seq = ++_playSeq;
+    _durationMs = track.durationMs > 0 ? track.durationMs : 30000;
+    progress.value = 0.0;
     state.value = MusicPlaybackState(
       trackId: track.trackId,
       isPlaying: false,
@@ -332,6 +397,7 @@ class MusicPlaybackController {
     try {
       await _player.stop();
       if (seq != _playSeq) return;
+      await _player.setReleaseMode(loop ? ReleaseMode.loop : ReleaseMode.stop);
       final cachedPath =
           !kIsWeb ? await getCachedPreviewFilePath(track.trackId) : null;
       if (seq != _playSeq) return;
@@ -358,8 +424,16 @@ class MusicPlaybackController {
     }
   }
 
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed && this.state.value.isActive) {
+      unawaited(stop());
+    }
+  }
+
   Future<void> stop() async {
     _playSeq++;
+    progress.value = 0.0;
     try {
       await _player.stop();
     } catch (_) {}

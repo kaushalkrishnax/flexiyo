@@ -318,6 +318,10 @@ class _MusicBrowserViewState extends State<MusicBrowserView> {
                                       isCurrent: isCurrent,
                                       isPlaying: isActive,
                                       onTap: () => _onTrackTap(track),
+                                      onDoubleTap: () {
+                                        unawaited(_service.recordRecent(track));
+                                        widget.onSend(track);
+                                      },
                                     );
                                   },
                                 );
@@ -411,6 +415,7 @@ class _TrackRow extends StatelessWidget {
     required this.isCurrent,
     required this.isPlaying,
     required this.onTap,
+    required this.onDoubleTap,
   });
 
   final MusicTrackRef track;
@@ -418,6 +423,7 @@ class _TrackRow extends StatelessWidget {
   final bool isCurrent;
   final bool isPlaying;
   final VoidCallback onTap;
+  final VoidCallback onDoubleTap;
 
   @override
   Widget build(BuildContext context) {
@@ -436,6 +442,7 @@ class _TrackRow extends StatelessWidget {
       ),
       child: InkWell(
         onTap: onTap,
+        onDoubleTap: onDoubleTap,
         borderRadius: BorderRadius.circular(10),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
@@ -615,7 +622,7 @@ class _EqualizerBarsState extends State<_EqualizerBars>
       );
 }
 
-class _MiniPlayerBar extends StatelessWidget {
+class _MiniPlayerBar extends StatefulWidget {
   const _MiniPlayerBar({
     required this.track,
     required this.tint,
@@ -631,7 +638,44 @@ class _MiniPlayerBar extends StatelessWidget {
   final VoidCallback onSend;
 
   @override
+  State<_MiniPlayerBar> createState() => _MiniPlayerBarState();
+}
+
+class _MiniPlayerBarState extends State<_MiniPlayerBar>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _spin = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 6),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.isPlaying) _spin.repeat();
+  }
+
+  @override
+  void didUpdateWidget(covariant _MiniPlayerBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isPlaying && !_spin.isAnimating) {
+      _spin.repeat();
+    } else if (!widget.isPlaying && _spin.isAnimating) {
+      _spin.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    _spin.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final track = widget.track;
+    final isPlaying = widget.isPlaying;
+    final onTogglePlay = widget.onTogglePlay;
+    final onSend = widget.onSend;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final glassColor = isDark
         ? const Color(0xFF1C1C1E).withValues(alpha: 0.54)
@@ -673,18 +717,21 @@ class _MiniPlayerBar extends StatelessWidget {
             ),
             child: Row(
               children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(20),
-                  child: Image.network(
-                    track.coverUrl,
-                    width: 40,
-                    height: 40,
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, __, ___) => Container(
+                RotationTransition(
+                  turns: _spin,
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(20),
+                    child: Image.network(
+                      track.coverUrl,
                       width: 40,
                       height: 40,
-                      color: isDark ? Colors.white12 : Colors.black12,
-                      child: Icon(Icons.music_note_rounded, color: titleColor),
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => Container(
+                        width: 40,
+                        height: 40,
+                        color: isDark ? Colors.white12 : Colors.black12,
+                        child: Icon(Icons.music_note_rounded, color: titleColor),
+                      ),
                     ),
                   ),
                 ),

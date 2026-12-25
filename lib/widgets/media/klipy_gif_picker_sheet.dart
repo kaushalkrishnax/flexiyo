@@ -232,7 +232,10 @@ class KlipyMediaDrawerState extends State<KlipyMediaDrawer>
   }
 
   bool _handleScrollNotification(ScrollNotification notification) {
-    if (notification.depth != 0 || notification.metrics.axis != Axis.vertical) {
+    if (notification.metrics.axis != Axis.vertical) {
+      return false;
+    }
+    if (!_inMusicView && notification.depth != 0) {
       return false;
     }
 

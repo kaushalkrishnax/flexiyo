@@ -1,0 +1,174 @@
+import 'package:flexiyo/models/note.dart';
+import 'package:flexiyo/providers/auth_provider.dart';
+import 'package:flexiyo/services/api_service.dart';
+import 'package:flexiyo/services/music/itunes_music_service.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+class NotesState {
+  const NotesState({
+    this.notes = const [],
+    this.loading = false,
+    this.hasLoaded = false,
+    this.error,
+  });
+
+  final List<NoteItem> notes;
+  final bool loading;
+  final bool hasLoaded;
+  final String? error;
+
+  NotesState copyWith({
+    List<NoteItem>? notes,
+    bool? loading,
+    bool? hasLoaded,
+    String? error,
+    bool clearError = false,
+  }) {
+    return NotesState(
+      notes: notes ?? this.notes,
+      loading: loading ?? this.loading,
+      hasLoaded: hasLoaded ?? this.hasLoaded,
+      error: clearError ? null : (error ?? this.error),
+    );
+  }
+}
+
+class NotesNotifier extends Notifier<NotesState> {
+  final Map<String, NotePreview?> _previewCache = {};
+
+  @override
+  NotesState build() {
+    ref.watch(authProvider.select((s) => s.activeProfile?.id));
+    return const NotesState();
+  }
+
+  Future<void> load({bool forceRefresh = false}) async {
+    final profile = ref.read(authProvider).activeProfile;
+    if (profile == null) return;
+    if (state.loading && !forceRefresh) return;
+
+    state = state.copyWith(loading: true, clearError: true);
+    try {
+      final fetched = await ref.read(apiServiceProvider).getNotes();
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final active = fetched.where((n) => n.expiresAt > now).toList();
+      state = state.copyWith(
+        notes: active,
+        loading: false,
+        hasLoaded: true,
+        clearError: true,
+      );
+    } catch (e) {
+      state = state.copyWith(
+        loading: false,
+        hasLoaded: true,
+        error: e.toString(),
+      );
+    }
+  }
+
+  Future<NoteItem> createOrReplace({
+    String? text,
+    String? color,
+    MusicTrackRef? music,
+    required NoteAudience audience,
+  }) async {
+    final profile = ref.read(authProvider).activeProfile;
+    final musicMap = music == null
+        ? null
+        : <String, dynamic>{
+            'trackId': music.trackId,
+            'title': music.title,
+            'artist': music.artist,
+            'artworkUrl': music.coverUrl,
+            'previewUrl': music.previewUrl,
+            'durationMs': music.durationMs,
+          };
+
+    final created = await ref.read(apiServiceProvider).createNote(
+          text: text?.trim().isEmpty ?? true ? null : text!.trim(),
+          color: color,
+          music: musicMap,
+          audience: audience.apiValue,
+        );
+
+    final hydrated = NoteItem(
+      id: created.id,
+      userId: created.userId.isNotEmpty ? created.userId : (profile?.id ?? ''),
+      username: created.username.isNotEmpty
+          ? created.username
+          : (profile?.username ?? ''),
+      name: created.name ?? profile?.name,
+      avatarUrl: created.avatarUrl ?? profile?.avatarUrl,
+      audience: created.audience,
+      text: created.text,
+      color: created.color,
+      music: created.music,
+      createdAt: created.createdAt,
+      expiresAt: created.expiresAt,
+      likeCount: created.likeCount ?? 0,
+      likedByMe: false,
+    );
+
+    final myId = profile?.id ?? hydrated.userId;
+    final others = state.notes.where((n) => n.userId != myId).toList();
+    state = state.copyWith(notes: [hydrated, ...others], hasLoaded: true);
+    return hydrated;
+  }
+
+  Future<void> deleteNote(String noteId) async {
+    await ref.read(apiServiceProvider).deleteNote(noteId);
+    _previewCache.remove(noteId);
+    state = state.copyWith(
+      notes: state.notes.where((n) => n.id != noteId).toList(),
+    );
+  }
+
+  Future<void> toggleLike(NoteItem note) async {
+    final nextLiked = !note.likedByMe;
+    final previous = state.notes;
+    state = state.copyWith(
+      notes: state.notes
+          .map((n) => n.id == note.id ? n.copyWith(likedByMe: nextLiked) : n)
+          .toList(),
+    );
+    try {
+      final api = ref.read(apiServiceProvider);
+      final serverLiked =
+          nextLiked ? await api.likeNote(note.id) : await api.unlikeNote(note.id);
+      state = state.copyWith(
+        notes: state.notes
+            .map((n) => n.id == note.id ? n.copyWith(likedByMe: serverLiked) : n)
+            .toList(),
+      );
+    } catch (_) {
+      state = state.copyWith(notes: previous);
+      rethrow;
+    }
+  }
+
+  Future<NotePreview?> fetchPreview(String noteId, {required int expiresAt}) async {
+    if (DateTime.now().millisecondsSinceEpoch > expiresAt) {
+      _previewCache.remove(noteId);
+      return null;
+    }
+    if (_previewCache.containsKey(noteId)) {
+      final cached = _previewCache[noteId];
+      if (cached == null || cached.isExpired) {
+        _previewCache.remove(noteId);
+        return null;
+      }
+      return cached;
+    }
+    final fetched = await ref.read(apiServiceProvider).getNotePreview(noteId);
+    if (fetched != null && !fetched.isExpired) {
+      _previewCache[noteId] = fetched;
+      return fetched;
+    }
+    return null;
+  }
+}
+
+final notesProvider = NotifierProvider<NotesNotifier, NotesState>(
+  NotesNotifier.new,
+);

@@ -8,6 +8,7 @@ import 'package:flexiyo/core/exceptions.dart';
 import 'package:flexiyo/models/chat.dart';
 import 'package:flexiyo/models/flick.dart';
 import 'package:flexiyo/models/message.dart';
+import 'package:flexiyo/models/note.dart';
 import 'package:flexiyo/models/pending_request.dart';
 import 'package:flexiyo/models/user.dart';
 import 'package:flexiyo/models/user_profile.dart';
@@ -1252,6 +1253,99 @@ class ApiService {
         options: Options(responseType: ResponseType.bytes),
       );
       return Uint8List.fromList(resp.data ?? const []);
+    } on DioException catch (e) {
+      throw _mapDioError(e);
+    }
+  }
+
+  Future<List<NoteItem>> getNotes() async {
+    try {
+      final resp = await _dio.get<dynamic>('/api/notes');
+      final data = _unwrap(resp);
+      final raw = data['notes'];
+      if (raw is! List) return const [];
+      return raw
+          .whereType<Map<String, dynamic>>()
+          .map(NoteItem.fromJson)
+          .toList();
+    } on DioException catch (e) {
+      throw _mapDioError(e);
+    }
+  }
+
+  Future<NoteItem> createNote({
+    String? text,
+    String? color,
+    Map<String, dynamic>? music,
+    String audience = 'friends',
+  }) async {
+    try {
+      final resp = await _dio.post<dynamic>(
+        '/api/notes',
+        data: <String, dynamic>{
+          'text': text,
+          'color': color,
+          'music': music,
+          'audience': audience,
+        },
+      );
+      final data = _unwrap(resp);
+      return NoteItem.fromJson(data);
+    } on DioException catch (e) {
+      throw _mapDioError(e);
+    }
+  }
+
+  Future<NotePreview?> getNotePreview(String noteId) async {
+    try {
+      final resp = await _dio.get<dynamic>('/api/notes/$noteId');
+      final data = _unwrap(resp);
+      return NotePreview.fromJson(data);
+    } on DioException catch (e) {
+      final status = e.response?.statusCode;
+      if (status == 404 || status == 403 || status == 410) return null;
+      throw _mapDioError(e);
+    }
+  }
+
+  Future<void> deleteNote(String noteId) async {
+    try {
+      await _dio.delete<dynamic>('/api/notes/$noteId');
+    } on DioException catch (e) {
+      throw _mapDioError(e);
+    }
+  }
+
+  Future<bool> likeNote(String noteId) async {
+    try {
+      final resp = await _dio.post<dynamic>('/api/notes/$noteId/like');
+      final data = _unwrap(resp);
+      return data['likedByMe'] == true;
+    } on DioException catch (e) {
+      throw _mapDioError(e);
+    }
+  }
+
+  Future<bool> unlikeNote(String noteId) async {
+    try {
+      final resp = await _dio.delete<dynamic>('/api/notes/$noteId/like');
+      final data = _unwrap(resp);
+      return data['likedByMe'] == true;
+    } on DioException catch (e) {
+      throw _mapDioError(e);
+    }
+  }
+
+  Future<List<NoteLiker>> getNoteLikes(String noteId) async {
+    try {
+      final resp = await _dio.get<dynamic>('/api/notes/$noteId/likes');
+      final data = _unwrap(resp);
+      final raw = data['likes'];
+      if (raw is! List) return const [];
+      return raw
+          .whereType<Map<String, dynamic>>()
+          .map(NoteLiker.fromJson)
+          .toList();
     } on DioException catch (e) {
       throw _mapDioError(e);
     }

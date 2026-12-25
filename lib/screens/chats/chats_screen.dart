@@ -6,6 +6,7 @@ import 'package:flexiyo/models/user_profile.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/providers/chat/chat_provider.dart';
 import 'package:flexiyo/providers/chat_crypto_provider.dart';
+import 'package:flexiyo/providers/notes_provider.dart';
 import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/services/profile_media_cache.dart';
 import 'package:flexiyo/widgets/chat/app_popup_menu.dart';
@@ -14,8 +15,11 @@ import 'package:flexiyo/widgets/chats/inbox_tiles.dart';
 import 'package:flexiyo/widgets/chat/skeleton.dart';
 import 'package:flexiyo/widgets/common/flexiyo_spinner.dart';
 import 'package:flexiyo/widgets/media/compact_search_bar.dart';
+import 'package:flexiyo/widgets/notes/add_note_screen.dart';
+import 'package:flexiyo/widgets/notes/notes_tray.dart';
+import 'package:flexiyo/widgets/notes/owner_note_sheet.dart';
+import 'package:flexiyo/widgets/notes/view_note_sheet.dart';
 import 'package:flexiyo/widgets/web_android_download_button.dart';
-import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -48,6 +52,7 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.read(chatsProvider.notifier).load();
+      ref.read(notesProvider.notifier).load();
     });
   }
 
@@ -65,6 +70,7 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
     // Inbox WebSocket already streams updates; avoid polling chats on every window focus.
     if (lifecycle == AppLifecycleState.resumed) {
       ref.read(chatsProvider.notifier).load();
+      ref.read(notesProvider.notifier).load();
     }
   }
 
@@ -184,6 +190,7 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
               final urls = chats.map((c) => c.otherAvatarUrl).toList();
               await ProfileMediaCacheManager.evictUrls(urls);
               await ref.read(chatsProvider.notifier).load(forceRefresh: true);
+              await ref.read(notesProvider.notifier).load(forceRefresh: true);
             },
             child: CustomScrollView(
               slivers: [
@@ -195,17 +202,6 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
                       height: 58,
                       child: Row(
                         children: [
-                          if (context.canPop() &&
-                              !(kIsWeb && widget.selectedChatId != null)) ...[
-                            IconButton(
-                              onPressed: () => context.pop(),
-                              icon: const HugeIcon(
-                                  icon: HugeIcons.strokeRoundedArrowLeft02,
-                                  size: 24),
-                              visualDensity: VisualDensity.compact,
-                            ),
-                            const SizedBox(width: 4),
-                          ],
                           ClipRRect(
                             borderRadius: BorderRadius.circular(10),
                             child: Image.asset(
@@ -277,7 +273,7 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
                 ),
                 SliverToBoxAdapter(
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
                     child: CompactSearchBar(
                       controller: _searchController,
                       focusNode: _searchFocus,
@@ -290,19 +286,23 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
                 if (_searchQuery.isEmpty)
                   SliverToBoxAdapter(
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 8),
-                      child: InboxNotesRail(
+                      padding: const EdgeInsets.only(top: 2, bottom: 8),
+                      child: NotesTray(
+                        myProfileId: authState.activeProfile?.id ?? '',
                         myUsername: authState.activeProfile?.username ?? 'You',
                         myAvatarUrl: authState.activeProfile?.avatarUrl,
-                        chats: chatsState.chats,
-                        onSelectChat: (conv) => context.go('/chats/${conv.id}'),
+                        notes: ref.watch(notesProvider).notes,
+                        onTapMyEmptyWithHint: (hint) =>
+                            AddNoteScreen.show(context, initialPlaceholder: hint),
+                        onTapMyNote: (note) => OwnerNoteSheet.show(context, note),
+                        onTapFriendNote: (note) => ViewNoteSheet.show(context, note),
                       ),
                     ),
                   ),
                 if (_searchQuery.isEmpty)
                   SliverToBoxAdapter(
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                       child: Row(
                         children: [
                           Text(

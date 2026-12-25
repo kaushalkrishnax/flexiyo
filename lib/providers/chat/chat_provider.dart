@@ -4,6 +4,7 @@ import 'package:flexiyo/models/chat.dart';
 import 'package:flexiyo/models/message.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/providers/chat_crypto_provider.dart';
+import 'package:flexiyo/providers/notes_provider.dart';
 import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/services/push_service.dart';
 import 'package:flexiyo/services/ws_service.dart';
@@ -327,8 +328,17 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
       }
 
       try {
-        final seed =
-            await _api.getChatSeed(limit: 10, offset: 0, includeMessages: true);
+        final seed = await _api.getChatSeed(
+          limit: 10,
+          offset: 0,
+          includeMessages: true,
+          includeNotes: true,
+        );
+        _ref.read(notesProvider.notifier).hydrateFromBatch(
+              notes: seed.notes,
+              hasMore: seed.notesHasMore,
+              nextOffset: seed.notesNextOffset,
+            );
         final blockedServer = await _api.getChats(scope: 'blocked');
         await _applySeed(
           seed.chats,

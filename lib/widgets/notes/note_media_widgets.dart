@@ -74,16 +74,18 @@ class _NoteMarqueeTextState extends State<NoteMarqueeText> {
 
   @override
   Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      controller: _scrollController,
-      scrollDirection: Axis.horizontal,
-      physics: const NeverScrollableScrollPhysics(),
-      child: Text(
-        widget.text,
-        style: widget.style,
-        maxLines: 1,
-        softWrap: false,
-        textAlign: widget.textAlign,
+    return ClipRect(
+      child: SingleChildScrollView(
+        controller: _scrollController,
+        scrollDirection: Axis.horizontal,
+        physics: const NeverScrollableScrollPhysics(),
+        child: Text(
+          widget.text,
+          style: widget.style,
+          maxLines: 1,
+          softWrap: false,
+          textAlign: widget.textAlign,
+        ),
       ),
     );
   }
@@ -283,7 +285,7 @@ class NoteMusicHeader extends StatelessWidget {
     final titleStyle = TextStyle(
       color: color,
       fontSize: titleSize,
-      fontWeight: FontWeight.w700,
+      fontWeight: FontWeight.w800,
     );
 
     return Column(
@@ -292,32 +294,24 @@ class NoteMusicHeader extends StatelessWidget {
           centered ? CrossAxisAlignment.center : CrossAxisAlignment.start,
       children: [
         if (centered)
-          SizedBox(
-            width: double.infinity,
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                Center(
-                  child: NoteMarqueeText(
-                    text: title,
-                    textAlign: TextAlign.center,
-                    style: titleStyle,
-                  ),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              HugeIcon(
+                icon: HugeIcons.strokeRoundedAudioWave01,
+                size: iconSize,
+                color: color,
+              ),
+              const SizedBox(width: 5),
+              Flexible(
+                child: NoteMarqueeText(
+                  text: title,
+                  textAlign: TextAlign.center,
+                  style: titleStyle,
                 ),
-                Positioned(
-                  left: 0,
-                  child: Container(
-                    color: iconBackgroundColor,
-                    padding: const EdgeInsets.only(right: 4),
-                    child: HugeIcon(
-                      icon: HugeIcons.strokeRoundedAudioWave01,
-                      size: iconSize,
-                      color: color,
-                    ),
-                  ),
-                ),
-              ],
-            ),
+              ),
+            ],
           )
         else
           Row(

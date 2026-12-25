@@ -1109,7 +1109,7 @@ class _AssetThumbState extends State<_AssetThumb> {
 
   Future<Uint8List?> _loadThumb() => widget.asset.thumbnailDataWithSize(
         const ThumbnailSize.square(300),
-        quality: 82,
+        quality: 80,
       );
 
   @override

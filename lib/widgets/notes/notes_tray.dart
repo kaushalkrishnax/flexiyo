@@ -15,6 +15,7 @@ class NotesTray extends StatefulWidget {
     this.onTapMyEmptyWithHint,
     required this.onTapMyNote,
     required this.onTapFriendNote,
+    this.onLoadMore,
   });
 
   final String myProfileId;
@@ -25,6 +26,7 @@ class NotesTray extends StatefulWidget {
   final ValueChanged<String>? onTapMyEmptyWithHint;
   final ValueChanged<NoteItem> onTapMyNote;
   final ValueChanged<NoteItem> onTapFriendNote;
+  final VoidCallback? onLoadMore;
 
   @override
   State<NotesTray> createState() => _NotesTrayState();
@@ -48,8 +50,17 @@ class _NotesTrayState extends State<NotesTray> {
     }
 
     return SizedBox(
-      height: 161,
-      child: ListView.separated(
+      height: 167,
+      child: NotificationListener<ScrollNotification>(
+        onNotification: (notification) {
+          if (widget.onLoadMore != null &&
+              notification.metrics.pixels >=
+                  notification.metrics.maxScrollExtent - 120) {
+            widget.onLoadMore!();
+          }
+          return false;
+        },
+        child: ListView.separated(
         padding: const EdgeInsets.symmetric(horizontal: 16),
         scrollDirection: Axis.horizontal,
         itemCount: 1 + friendNotes.length,
@@ -86,6 +97,7 @@ class _NotesTrayState extends State<NotesTray> {
           );
         },
       ),
+      ),
     );
   }
 }
@@ -118,7 +130,7 @@ class _EmptyMyNoteTile extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.end,
           children: [
             SizedBox(
-              height: 136,
+              height: 142,
               child: Stack(
                 alignment: Alignment.bottomCenter,
                 children: [
@@ -165,7 +177,7 @@ class _EmptyMyNoteTile extends StatelessWidget {
                     child: _BubbleWithTail(
                       backgroundColor: bubbleBg,
                       child: Text(
-                        placeholder.replaceAll('\n', ' '),
+                        placeholder.replaceAll(RegExp(r'\s*\n+\s*'), ' ').trim(),
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           fontSize: 13,
@@ -174,6 +186,7 @@ class _EmptyMyNoteTile extends StatelessWidget {
                           color: bubbleFg,
                         ),
                         maxLines: 2,
+                        softWrap: true,
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
@@ -230,7 +243,7 @@ class _ActiveNoteTile extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.end,
           children: [
             SizedBox(
-              height: 136,
+              height: 142,
               child: Stack(
                 alignment: Alignment.bottomCenter,
                 children: [
@@ -282,14 +295,14 @@ class _ActiveNoteTile extends StatelessWidget {
                               artist: note.music!.artist,
                               color: bubbleFg,
                               iconBackgroundColor: bubbleBg,
-                              iconSize: 11,
-                              titleSize: 10.5,
-                              artistSize: 9.5,
+                              iconSize: 10,
+                              titleSize: 9.5,
+                              artistSize: 8.5,
                               centered: true,
                             ),
                           if (hasText)
                             Text(
-                              note.text!,
+                              note.text!.replaceAll(RegExp(r'\s*\n+\s*'), ' ').trim(),
                               textAlign: TextAlign.center,
                               style: TextStyle(
                                 fontSize: 12.5,
@@ -298,6 +311,7 @@ class _ActiveNoteTile extends StatelessWidget {
                                 color: bubbleFg,
                               ),
                               maxLines: 2,
+                              softWrap: true,
                               overflow: TextOverflow.ellipsis,
                             ),
                         ],
@@ -348,7 +362,7 @@ class _BubbleWithTail extends StatelessWidget {
           constraints: const BoxConstraints(
             maxWidth: kNoteBubbleMaxWidth,
             minWidth: 56,
-            minHeight: 38,
+            minHeight: 45,
           ),
           padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
           decoration: BoxDecoration(

@@ -645,16 +645,21 @@ class ApiService {
         List<Chat> requests,
         bool hasMore,
         Map<String, List<Message>> initialMessages,
+        List<NoteItem> notes,
+        bool notesHasMore,
+        int notesNextOffset,
       })> getChatSeed({
     int limit = 10,
     int offset = 0,
     bool includeMessages = true,
+    bool includeNotes = false,
   }) async {
     final data = await _get('/api/chats', params: {
       'scope': 'all',
       'limit': limit,
       'offset': offset,
       if (includeMessages) 'includeMessages': '1',
+      if (includeNotes) 'includeNotes': '1',
     });
     final map = data as Map<String, dynamic>;
     final chats = ((map['chats'] as List<dynamic>?) ?? const [])
@@ -674,11 +679,21 @@ class ApiService {
             .toList();
       }
     });
+    final rawNotes = (map['notes'] as List<dynamic>?) ?? const [];
+    final notes = rawNotes
+        .whereType<Map<String, dynamic>>()
+        .map(NoteItem.fromJson)
+        .toList();
+    final notesHasMore = map['notesHasMore'] == true;
+    final notesNextOffset = (map['notesNextOffset'] as num?)?.toInt() ?? notes.length;
     return (
       chats: chats,
       requests: requests,
       hasMore: hasMore,
       initialMessages: initialMessages,
+      notes: notes,
+      notesHasMore: notesHasMore,
+      notesNextOffset: notesNextOffset,
     );
   }
 
@@ -1258,20 +1273,34 @@ class ApiService {
     }
   }
 
-  Future<List<NoteItem>> getNotes() async {
+  Future<({List<NoteItem> notes, bool hasMore, int nextOffset})> getNotesPage({
+    int limit = 5,
+    int offset = 0,
+  }) async {
     try {
-      final resp = await _dio.get<dynamic>('/api/notes');
+      final resp = await _dio.get<dynamic>(
+        '/api/notes',
+        queryParameters: {'limit': limit, 'offset': offset},
+      );
       final data = _unwrap(resp);
       final raw = data['notes'];
-      if (raw is! List) return const [];
-      return raw
-          .whereType<Map<String, dynamic>>()
-          .map(NoteItem.fromJson)
-          .toList();
+      final notes = raw is List
+          ? raw
+              .whereType<Map<String, dynamic>>()
+              .map(NoteItem.fromJson)
+              .toList()
+          : const <NoteItem>[];
+      return (
+        notes: notes,
+        hasMore: data['hasMore'] == true,
+        nextOffset: (data['nextOffset'] as num?)?.toInt() ?? (offset + notes.length),
+      );
     } on DioException catch (e) {
       throw _mapDioError(e);
     }
   }
+
+  Future<List<NoteItem>> getNotes() async => (await getNotesPage()).notes;
 
   Future<NoteItem> createNote({
     String? text,
@@ -1336,20 +1365,38 @@ class ApiService {
     }
   }
 
-  Future<List<NoteLiker>> getNoteLikes(String noteId) async {
+  Future<({List<NoteLiker> likes, bool hasMore, int nextOffset})>
+      getNoteLikesPage(
+    String noteId, {
+    int limit = 10,
+    int offset = 0,
+  }) async {
     try {
-      final resp = await _dio.get<dynamic>('/api/notes/$noteId/likes');
+      final resp = await _dio.get<dynamic>(
+        '/api/notes/$noteId/likes',
+        queryParameters: {'limit': limit, 'offset': offset},
+      );
       final data = _unwrap(resp);
       final raw = data['likes'];
-      if (raw is! List) return const [];
-      return raw
-          .whereType<Map<String, dynamic>>()
-          .map(NoteLiker.fromJson)
-          .toList();
+      final likes = raw is List
+          ? raw
+              .whereType<Map<String, dynamic>>()
+              .map(NoteLiker.fromJson)
+              .toList()
+          : const <NoteLiker>[];
+      return (
+        likes: likes,
+        hasMore: data['hasMore'] == true,
+        nextOffset:
+            (data['nextOffset'] as num?)?.toInt() ?? (offset + likes.length),
+      );
     } on DioException catch (e) {
       throw _mapDioError(e);
     }
   }
+
+  Future<List<NoteLiker>> getNoteLikes(String noteId) async =>
+      (await getNoteLikesPage(noteId)).likes;
 }
 
 final apiServiceProvider = Provider<ApiService>((ref) {

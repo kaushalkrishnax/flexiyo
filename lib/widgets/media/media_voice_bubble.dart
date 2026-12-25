@@ -235,10 +235,9 @@ class _MediaVoiceBubbleState extends ConsumerState<MediaVoiceBubble> {
                                         unawaited(_controller.cycleSpeed()),
                                     child: Container(
                                       padding: const EdgeInsets.symmetric(
-                                        horizontal: 10,
-                                        vertical: 3,
+                                        horizontal: 6,
+                                        vertical: 2,
                                       ),
-                                      alignment: Alignment.center,
                                       decoration: BoxDecoration(
                                         color: Colors.white
                                             .withValues(alpha: 0.22),

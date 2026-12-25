@@ -1101,7 +1101,11 @@ class ChatNotifier extends StateNotifier<ChatState> {
       if (policy == ViewPolicy.unlimited) {
         mediaService.rememberLocalBytes(mediaRef.id, bytes);
       }
-      await sendMessage(mediaRef.toEnvelopeString(), messageId: msgId);
+      await sendMessage(
+        mediaRef.toEnvelopeString(),
+        messageId: msgId,
+        replyToId: replyToId,
+      );
     } catch (_) {
       final failed = optimistic.copyWith(status: MessageStatus.failed);
       _upsertMessage(failed);
@@ -1116,6 +1120,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
     String? messageId,
     String? effectId,
     String? declaredType,
+    String? replyToId,
   }) async {
     var conv = state.chat;
     if (conv == null) {
@@ -1163,10 +1168,9 @@ class ChatNotifier extends StateNotifier<ChatState> {
         ).toMessagePayload();
       }
     }
-
     final msgId = messageId ?? _uuid.v4();
     final now = DateTime.now();
-    final replyToId = state.replyTo?.id;
+    final effectiveReplyToId = replyToId ?? state.replyTo?.id;
     final optimistic = Message(
       id: msgId,
       chatId: chatId,
@@ -1176,13 +1180,13 @@ class ChatNotifier extends StateNotifier<ChatState> {
       version: 1,
       createdAt: now,
       status: MessageStatus.sending,
-      replyToId: replyToId,
+      replyToId: effectiveReplyToId,
       effectId: effectId,
       encryptionVersion: 2,
     );
 
     _upsertMessage(optimistic);
-    await _cacheMessage(optimistic);
+    unawaited(_cacheMessage(optimistic));
     state = state.copyWith(clearReplyTo: true);
     _ref.read(chatsProvider.notifier).onNewMessage(
           chatId: chatId,
@@ -1193,18 +1197,25 @@ class ChatNotifier extends StateNotifier<ChatState> {
 
     try {
       final crypto = _ref.read(chatCryptoProvider);
-      var encrypted = await crypto.encryptMessage(
+      final encryptFuture = crypto.encryptMessage(
         chatId: chatId,
         messageId: msgId,
         myUserId: _myUserId,
         peerUserId: conv.otherProfileId,
         plaintext: payloadText,
       );
-      final deviceId = await crypto.ensureDeviceRegistered(userId: _myUserId);
-      if (_ws == null) await _connectWs();
-      final ws = _ws;
-      if (ws == null) throw StateError('WebSocket unavailable');
-      await ws.ensureConnected();
+      final deviceFuture = crypto.ensureDeviceRegistered(userId: _myUserId);
+      final wsFuture = () async {
+        if (_ws == null) await _connectWs();
+        final ws = _ws;
+        if (ws == null) throw StateError('WebSocket unavailable');
+        await ws.ensureConnected();
+        return ws;
+      }();
+      await Future.wait<void>([encryptFuture, deviceFuture, wsFuture]);
+      var encrypted = await encryptFuture;
+      final deviceId = await deviceFuture;
+      final ws = await wsFuture;
 
       final recipientProfileId = conv.otherProfileId;
       final singleMedia = MediaRef.parse(payloadText);
@@ -1218,7 +1229,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
             ...payload,
             if (singleMedia != null) 'mediaId': singleMedia.id,
             if (mediaIds != null && mediaIds.isNotEmpty) 'mediaIds': mediaIds,
-            'replyToId': replyToId,
+            'replyToId': effectiveReplyToId,
             if (effectId != null) 'effectId': effectId,
             if (declaredType != null) 'messageType': declaredType,
           };

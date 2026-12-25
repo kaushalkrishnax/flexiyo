@@ -43,7 +43,9 @@ String formatNotificationPreview(String plaintext) {
     return 'Sent a sticker';
   }
   if (trimmed.startsWith('FYMEDIA:')) {
-    if (trimmed.contains('"audio"')) return 'Sent a voice note';
+    if (trimmed.contains('"voice"') || trimmed.contains('"audio"')) {
+      return 'Sent a voice note';
+    }
     if (trimmed.contains('"video"')) return 'Sent a video';
     return 'Sent a photo';
   }
@@ -178,10 +180,17 @@ Future<void> notificationActionBackgroundHandler(
   final userId = await _readStoredUserId(token);
   if (userId == null || userId.isEmpty) return;
 
+  final activeProfileId = await SecureKeys.instance.getActiveProfileId();
   final dio = Dio(
     BaseOptions(
       baseUrl: AppConstants.apiBaseUrl,
-      headers: {'Authorization': 'Bearer $token'},
+      connectTimeout: const Duration(seconds: 10),
+      receiveTimeout: const Duration(seconds: 15),
+      headers: {
+        'Authorization': 'Bearer $token',
+        if (activeProfileId != null && activeProfileId.isNotEmpty)
+          'X-Profile-Id': activeProfileId,
+      },
     ),
   );
 
@@ -193,6 +202,7 @@ Future<void> notificationActionBackgroundHandler(
         '/api/chats/$chatId/messages/$messageId/react',
         data: {'emoji': '❤️'},
       );
+      await LocalNotificationsService.instance.cancelChatNotification(chatId);
     } else if (response.actionId == 'reply') {
       final replyText = response.input?.trim() ?? '';
       if (replyText.isNotEmpty && senderId != null && senderId.isNotEmpty) {
@@ -200,6 +210,10 @@ Future<void> notificationActionBackgroundHandler(
         final api = ApiService(SecureKeys.instance);
         final crypto = ChatCryptoService(api: api, store: store);
         final newMessageId = const Uuid().v4();
+        final myProfileId =
+            (activeProfileId != null && activeProfileId.isNotEmpty)
+                ? activeProfileId
+                : userId;
         final encrypted = await crypto.encryptMessage(
           chatId: chatId,
           messageId: newMessageId,
@@ -212,12 +226,14 @@ Future<void> notificationActionBackgroundHandler(
           data: {
             'id': newMessageId,
             'messageType': 'signal',
+            'recipientId': senderId,
+            if (messageId != null && messageId.isNotEmpty)
+              'replyToId': messageId,
+            'senderProfileId': myProfileId,
             ...encrypted,
           },
         );
       }
     }
   } catch (_) {}
-
-  await LocalNotificationsService.instance.cancelChatNotification(chatId);
 }

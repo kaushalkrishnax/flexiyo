@@ -235,6 +235,151 @@ notesRouter.post(
   },
 );
 
+export interface NotesPageResult {
+  notes: Array<Record<string, unknown>>;
+  hasMore: boolean;
+  nextOffset: number;
+}
+
+export async function fetchActiveNotesPage(
+  db: SqlDatabase,
+  callerId: string,
+  options: { limit?: number; offset?: number } = {},
+): Promise<NotesPageResult> {
+  const limit = Math.min(Math.max(1, Math.floor(options.limit ?? 5)), 20);
+  const offset = Math.max(0, Math.floor(options.offset ?? 0));
+  const now = Date.now();
+
+  const { results } = await db
+    .prepare(
+      `SELECT
+         n.id,
+         n.user_id,
+         n.audience,
+         n.text,
+         n.color,
+         n.music_json,
+         n.created_at,
+         n.expires_at,
+         up.username,
+         up.name,
+         up.avatar_url,
+         CASE WHEN n.user_id = ? THEN (
+           SELECT COUNT(*) FROM note_likes nl_cnt WHERE nl_cnt.note_id = n.id
+         ) ELSE 0 END AS like_count,
+         CASE WHEN n.user_id != ? AND EXISTS (
+           SELECT 1 FROM note_likes nl_me WHERE nl_me.note_id = n.id AND nl_me.user_id = ?
+         ) THEN 1 ELSE 0 END AS liked_by_me
+       FROM notes n
+       INNER JOIN user_profiles up
+         ON up.id = n.user_id
+       LEFT JOIN followers f1
+         ON f1.follower_profile_id = ?
+        AND f1.following_profile_id = n.user_id
+       LEFT JOIN followers f2
+         ON f2.follower_profile_id = n.user_id
+        AND f2.following_profile_id = ?
+       LEFT JOIN close_friends cf
+         ON cf.profile_id = n.user_id
+        AND cf.friend_profile_id = ?
+       WHERE n.expires_at > ?
+         AND (
+           n.user_id = ?
+           OR (
+             f1.follower_profile_id IS NOT NULL
+             AND f2.follower_profile_id IS NOT NULL
+             AND (n.audience = 'friends' OR cf.friend_profile_id IS NOT NULL)
+           )
+         )
+       ORDER BY CASE WHEN n.user_id = ? THEN 0 ELSE 1 END, n.created_at DESC
+       LIMIT ? OFFSET ?`,
+    )
+    .bind(
+      callerId,
+      callerId,
+      callerId,
+      callerId,
+      callerId,
+      callerId,
+      now,
+      callerId,
+      callerId,
+      limit + 1,
+      offset,
+    )
+    .all<ActiveNoteQueryRow>();
+
+  const hasMore = results.length > limit;
+  const pageRows = hasMore ? results.slice(0, limit) : results;
+
+  let ownRecentLikers: Array<{
+    userId: string;
+    username: string;
+    name: string | null;
+    avatarUrl: string | null;
+    likedAt: number;
+  }> = [];
+  const ownRow = pageRows.find((row) => row.user_id === callerId);
+  if (ownRow && Number(ownRow.like_count ?? 0) > 0) {
+    const { results: likerRows } = await db
+      .prepare(
+        `SELECT
+           nl.user_id,
+           up.username,
+           up.name,
+           up.avatar_url,
+           nl.created_at AS liked_at
+         FROM note_likes nl
+         INNER JOIN user_profiles up
+           ON up.id = nl.user_id
+         WHERE nl.note_id = ?
+         ORDER BY nl.created_at DESC
+         LIMIT 3`,
+      )
+      .bind(ownRow.id)
+      .all<NoteLikerRow>();
+    ownRecentLikers = likerRows.map((row) => ({
+      userId: row.user_id,
+      username: row.username,
+      name: row.name,
+      avatarUrl: row.avatar_url,
+      likedAt: row.liked_at,
+    }));
+  }
+
+  const notes = pageRows.map((row) => {
+    const isMine = row.user_id === callerId;
+    const base = {
+      id: row.id,
+      userId: row.user_id,
+      username: row.username,
+      displayName: row.name,
+      name: row.name,
+      avatarUrl: row.avatar_url,
+      audience: row.audience,
+      text: row.text,
+      color: row.color,
+      music: parseStoredMusic(row.music_json),
+      createdAt: row.created_at,
+      expiresAt: row.expires_at,
+    };
+    if (isMine) {
+      return {
+        ...base,
+        likeCount: Number(row.like_count ?? 0),
+        recentLikers: ownRecentLikers,
+      };
+    }
+    return { ...base, likedByMe: row.liked_by_me === 1 };
+  });
+
+  return {
+    notes,
+    hasMore,
+    nextOffset: offset + pageRows.length,
+  };
+}
+
 notesRouter.get(
   '/notes',
   (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
@@ -242,127 +387,16 @@ notesRouter.get(
     const authReq = request as unknown as AuthenticatedRequest;
     const callerId = authReq.profileId;
     const db = getSqlDb(env, request as unknown as Request);
-    const now = Date.now();
+    const url = new URL(request.url);
+    const limit = Number(url.searchParams.get('limit') ?? '5');
+    const offset = Number(url.searchParams.get('offset') ?? '0');
 
-    const { results } = await db
-      .prepare(
-        `SELECT
-           n.id,
-           n.user_id,
-           n.audience,
-           n.text,
-           n.color,
-           n.music_json,
-           n.created_at,
-           n.expires_at,
-           up.username,
-           up.name,
-           up.avatar_url,
-           CASE WHEN n.user_id = ? THEN (
-             SELECT COUNT(*) FROM note_likes nl_cnt WHERE nl_cnt.note_id = n.id
-           ) ELSE 0 END AS like_count,
-           CASE WHEN n.user_id != ? AND EXISTS (
-             SELECT 1 FROM note_likes nl_me WHERE nl_me.note_id = n.id AND nl_me.user_id = ?
-           ) THEN 1 ELSE 0 END AS liked_by_me
-         FROM notes n
-         INNER JOIN user_profiles up
-           ON up.id = n.user_id
-         LEFT JOIN followers f1
-           ON f1.follower_profile_id = ?
-          AND f1.following_profile_id = n.user_id
-         LEFT JOIN followers f2
-           ON f2.follower_profile_id = n.user_id
-          AND f2.following_profile_id = ?
-         LEFT JOIN close_friends cf
-           ON cf.profile_id = n.user_id
-          AND cf.friend_profile_id = ?
-         WHERE n.expires_at > ?
-           AND (
-             n.user_id = ?
-             OR (
-               f1.follower_profile_id IS NOT NULL
-               AND f2.follower_profile_id IS NOT NULL
-               AND (n.audience = 'friends' OR cf.friend_profile_id IS NOT NULL)
-             )
-           )
-         ORDER BY CASE WHEN n.user_id = ? THEN 0 ELSE 1 END, n.created_at DESC`,
-      )
-      .bind(
-        callerId,
-        callerId,
-        callerId,
-        callerId,
-        callerId,
-        callerId,
-        now,
-        callerId,
-        callerId,
-      )
-      .all<ActiveNoteQueryRow>();
-
-    let ownRecentLikers: Array<{
-      userId: string;
-      username: string;
-      name: string | null;
-      avatarUrl: string | null;
-      likedAt: number;
-    }> = [];
-    const ownRow = results.find((row) => row.user_id === callerId);
-    if (ownRow && Number(ownRow.like_count ?? 0) > 0) {
-      const { results: likerRows } = await db
-        .prepare(
-          `SELECT
-             nl.user_id,
-             up.username,
-             up.name,
-             up.avatar_url,
-             nl.created_at AS liked_at
-           FROM note_likes nl
-           INNER JOIN user_profiles up
-             ON up.id = nl.user_id
-           WHERE nl.note_id = ?
-           ORDER BY nl.created_at DESC
-           LIMIT 3`,
-        )
-        .bind(ownRow.id)
-        .all<NoteLikerRow>();
-      ownRecentLikers = likerRows.map((row) => ({
-        userId: row.user_id,
-        username: row.username,
-        name: row.name,
-        avatarUrl: row.avatar_url,
-        likedAt: row.liked_at,
-      }));
-    }
-
-    const notes = results.map((row) => {
-      const isMine = row.user_id === callerId;
-      const base = {
-        id: row.id,
-        userId: row.user_id,
-        username: row.username,
-        displayName: row.name,
-        name: row.name,
-        avatarUrl: row.avatar_url,
-        audience: row.audience,
-        text: row.text,
-        color: row.color,
-        music: parseStoredMusic(row.music_json),
-        createdAt: row.created_at,
-        expiresAt: row.expires_at,
-      };
-      // Expose counts and recent likers only to the owner.
-      if (isMine) {
-        return {
-          ...base,
-          likeCount: Number(row.like_count ?? 0),
-          recentLikers: ownRecentLikers,
-        };
-      }
-      return { ...base, likedByMe: row.liked_by_me === 1 };
+    const page = await fetchActiveNotesPage(db, callerId, {
+      limit: Number.isFinite(limit) ? limit : 5,
+      offset: Number.isFinite(offset) ? offset : 0,
     });
 
-    return jsonResponse({ notes });
+    return jsonResponse(page);
   },
 );
 
@@ -544,6 +578,12 @@ notesRouter.get(
       return jsonResponse({ error: 'Forbidden' }, 403);
     }
 
+    const url = new URL(request.url);
+    const rawLimit = Number(url.searchParams.get('limit') ?? '10');
+    const rawOffset = Number(url.searchParams.get('offset') ?? '0');
+    const limit = Math.min(Math.max(1, Number.isFinite(rawLimit) ? Math.floor(rawLimit) : 10), 10);
+    const offset = Math.max(0, Number.isFinite(rawOffset) ? Math.floor(rawOffset) : 0);
+
     const { results } = await db
       .prepare(
         `SELECT
@@ -556,19 +596,25 @@ notesRouter.get(
          INNER JOIN user_profiles up
            ON up.id = nl.user_id
          WHERE nl.note_id = ?
-         ORDER BY nl.created_at DESC`,
+         ORDER BY nl.created_at DESC
+         LIMIT ? OFFSET ?`,
       )
-      .bind(noteId)
+      .bind(noteId, limit + 1, offset)
       .all<NoteLikerRow>();
 
+    const hasMore = results.length > limit;
+    const pageRows = hasMore ? results.slice(0, limit) : results;
+
     return jsonResponse({
-      likes: results.map((row) => ({
+      likes: pageRows.map((row) => ({
         userId: row.user_id,
         username: row.username,
         name: row.name,
         avatarUrl: row.avatar_url,
         likedAt: row.liked_at,
       })),
+      hasMore,
+      nextOffset: offset + pageRows.length,
     });
   },
 );

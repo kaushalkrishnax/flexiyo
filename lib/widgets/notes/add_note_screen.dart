@@ -418,102 +418,101 @@ class _AddNoteScreenState extends ConsumerState<AddNoteScreen> {
                                             mainAxisSize: MainAxisSize.min,
                                             children: [
                                                 if (_selectedMusic != null) ...[
-                                                  SizedBox(
-                                                    width: double.infinity,
-                                                    child: Stack(
-                                                      alignment:
-                                                          Alignment.center,
-                                                      children: [
-                                                        Center(
-                                                          child: NoteMarqueeText(
-                                                            text:
-                                                                _selectedMusic!
-                                                                    .title,
-                                                            textAlign: TextAlign
-                                                                .center,
-                                                            style: TextStyle(
-                                                              color: bubbleFg,
-                                                              fontSize: 12,
-                                                              fontWeight:
-                                                                  FontWeight
-                                                                      .w700,
-                                                            ),
-                                                          ),
-                                                        ),
-                                                        Positioned(
-                                                          left: 0,
-                                                          child: Container(
-                                                            color: bubbleBg,
-                                                            padding:
-                                                                const EdgeInsets
-                                                                    .only(
-                                                              right: 4,
-                                                            ),
-                                                            child: ValueListenableBuilder<
-                                                                MusicPlaybackState>(
-                                                              valueListenable:
-                                                                  _playback
-                                                                      .state,
-                                                              builder: (context,
-                                                                  pbState, _) {
-                                                                final isPlaying = pbState
+                                                  Row(
+                                                    crossAxisAlignment:
+                                                        CrossAxisAlignment
+                                                            .center,
+                                                    children: [
+                                                      ValueListenableBuilder<
+                                                          MusicPlaybackState>(
+                                                        valueListenable:
+                                                            _playback.state,
+                                                        builder: (context,
+                                                            pbState, _) {
+                                                          final isPlaying = pbState
+                                                                      .trackId ==
+                                                                  _selectedMusic!
+                                                                      .trackId &&
+                                                              pbState.isActive;
+                                                          return ValueListenableBuilder<
+                                                              double>(
+                                                            valueListenable:
+                                                                _playback
+                                                                    .progress,
+                                                            builder: (context,
+                                                                prog, _) {
+                                                              return NoteProgressPlayButton(
+                                                                isPlaying:
+                                                                    isPlaying,
+                                                                progress: pbState
                                                                             .trackId ==
                                                                         _selectedMusic!
-                                                                            .trackId &&
-                                                                    pbState
-                                                                        .isActive;
-                                                                return ValueListenableBuilder<
-                                                                    double>(
-                                                                  valueListenable:
-                                                                      _playback
-                                                                          .progress,
-                                                                  builder:
-                                                                      (context,
-                                                                          prog,
-                                                                          _) {
-                                                                    return NoteProgressPlayButton(
-                                                                      isPlaying:
-                                                                          isPlaying,
-                                                                      progress: pbState.trackId ==
-                                                                              _selectedMusic!.trackId
-                                                                          ? prog
-                                                                          : 0.0,
-                                                                      size: 18,
-                                                                      iconColor:
-                                                                          bubbleFg,
-                                                                      onTap: () =>
-                                                                          _playback
-                                                                              .togglePlay(
-                                                                        _selectedMusic!,
-                                                                      ),
-                                                                    );
-                                                                  },
-                                                                );
-                                                              },
-                                                            ),
-                                                          ),
-                                                        ),
-                                                      ],
-                                                    ),
-                                                  ),
-                                                  if (_selectedMusic!
-                                                      .artist.isNotEmpty) ...[
-                                                    const SizedBox(height: 1.5),
-                                                    Text(
-                                                      _selectedMusic!.artist,
-                                                      textAlign:
-                                                          TextAlign.center,
-                                                      maxLines: 1,
-                                                      overflow:
-                                                          TextOverflow.ellipsis,
-                                                      style: TextStyle(
-                                                        color: artistFg,
-                                                        fontSize: 10.5,
-                                                        fontWeight:
-                                                            FontWeight.w600,
+                                                                            .trackId
+                                                                    ? prog
+                                                                    : 0.0,
+                                                                size: 18,
+                                                                iconColor:
+                                                                    bubbleFg,
+                                                                onTap: () =>
+                                                                    _playback
+                                                                        .togglePlay(
+                                                                  _selectedMusic!,
+                                                                ),
+                                                              );
+                                                            },
+                                                          );
+                                                        },
                                                       ),
-                                                    ),
-                                                  ],
+                                                      const SizedBox(width: 6),
+                                                      Expanded(
+                                                        child: Column(
+                                                          mainAxisSize:
+                                                              MainAxisSize.min,
+                                                          crossAxisAlignment:
+                                                              CrossAxisAlignment
+                                                                  .start,
+                                                          children: [
+                                                            NoteMarqueeText(
+                                                              text:
+                                                                  _selectedMusic!
+                                                                      .title,
+                                                              style: TextStyle(
+                                                                color: bubbleFg,
+                                                                fontSize: 12,
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .w700,
+                                                              ),
+                                                            ),
+                                                            if (_selectedMusic!
+                                                                .artist
+                                                                .isNotEmpty) ...[
+                                                              const SizedBox(
+                                                                  height: 1),
+                                                              Text(
+                                                                _selectedMusic!
+                                                                    .artist,
+                                                                maxLines: 1,
+                                                                overflow:
+                                                                    TextOverflow
+                                                                        .ellipsis,
+                                                                style:
+                                                                    TextStyle(
+                                                                  color:
+                                                                      artistFg,
+                                                                  fontSize:
+                                                                      10.5,
+                                                                  fontWeight:
+                                                                      FontWeight
+                                                                          .w600,
+                                                                ),
+                                                              ),
+                                                            ],
+                                                          ],
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
                                                   const SizedBox(height: 4),
                                                 ],
                                                 IgnorePointer(

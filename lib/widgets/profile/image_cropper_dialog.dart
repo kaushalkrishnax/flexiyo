@@ -101,7 +101,7 @@ class _ImageCropperDialogState extends State<ImageCropperDialog> {
         );
       }
 
-      final webpBytes = img.encodeWebP(cropped, lossless: false, quality: 82);
+      final webpBytes = img.encodeWebP(cropped, lossless: false, quality: 80);
       if (!mounted) return;
       Navigator.of(context).pop(webpBytes);
     } catch (_) {

@@ -10,7 +10,7 @@ CREATE TABLE IF NOT EXISTS notes (
 );
 
 CREATE INDEX IF NOT EXISTS idx_notes_expires_at
-  ON notes(expires_at);
+  ON notes(expires_at, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS note_likes (
   note_id TEXT NOT NULL,
@@ -19,3 +19,6 @@ CREATE TABLE IF NOT EXISTS note_likes (
   PRIMARY KEY (note_id, user_id),
   FOREIGN KEY (note_id) REFERENCES notes(id) ON DELETE CASCADE
 );
+
+CREATE INDEX IF NOT EXISTS idx_note_likes_note_created
+  ON note_likes(note_id, created_at DESC);

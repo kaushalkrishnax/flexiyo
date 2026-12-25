@@ -8,18 +8,27 @@ class NotesState {
   const NotesState({
     this.notes = const [],
     this.loading = false,
+    this.loadingMore = false,
+    this.hasMore = false,
+    this.nextOffset = 0,
     this.hasLoaded = false,
     this.error,
   });
 
   final List<NoteItem> notes;
   final bool loading;
+  final bool loadingMore;
+  final bool hasMore;
+  final int nextOffset;
   final bool hasLoaded;
   final String? error;
 
   NotesState copyWith({
     List<NoteItem>? notes,
     bool? loading,
+    bool? loadingMore,
+    bool? hasMore,
+    int? nextOffset,
     bool? hasLoaded,
     String? error,
     bool clearError = false,
@@ -27,6 +36,9 @@ class NotesState {
     return NotesState(
       notes: notes ?? this.notes,
       loading: loading ?? this.loading,
+      loadingMore: loadingMore ?? this.loadingMore,
+      hasMore: hasMore ?? this.hasMore,
+      nextOffset: nextOffset ?? this.nextOffset,
       hasLoaded: hasLoaded ?? this.hasLoaded,
       error: clearError ? null : (error ?? this.error),
     );
@@ -42,6 +54,24 @@ class NotesNotifier extends Notifier<NotesState> {
     return const NotesState();
   }
 
+  void hydrateFromBatch({
+    required List<NoteItem> notes,
+    required bool hasMore,
+    required int nextOffset,
+  }) {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final active = notes.where((n) => n.expiresAt > now).toList();
+    state = state.copyWith(
+      notes: active,
+      loading: false,
+      loadingMore: false,
+      hasMore: hasMore,
+      nextOffset: nextOffset,
+      hasLoaded: true,
+      clearError: true,
+    );
+  }
+
   Future<void> load({bool forceRefresh = false}) async {
     final profile = ref.read(authProvider).activeProfile;
     if (profile == null) return;
@@ -49,14 +79,12 @@ class NotesNotifier extends Notifier<NotesState> {
 
     state = state.copyWith(loading: true, clearError: true);
     try {
-      final fetched = await ref.read(apiServiceProvider).getNotes();
-      final now = DateTime.now().millisecondsSinceEpoch;
-      final active = fetched.where((n) => n.expiresAt > now).toList();
-      state = state.copyWith(
-        notes: active,
-        loading: false,
-        hasLoaded: true,
-        clearError: true,
+      final page =
+          await ref.read(apiServiceProvider).getNotesPage(limit: 5, offset: 0);
+      hydrateFromBatch(
+        notes: page.notes,
+        hasMore: page.hasMore,
+        nextOffset: page.nextOffset,
       );
     } catch (e) {
       state = state.copyWith(
@@ -64,6 +92,29 @@ class NotesNotifier extends Notifier<NotesState> {
         hasLoaded: true,
         error: e.toString(),
       );
+    }
+  }
+
+  Future<void> loadMore() async {
+    if (state.loading || state.loadingMore || !state.hasMore) return;
+    state = state.copyWith(loadingMore: true);
+    try {
+      final page = await ref
+          .read(apiServiceProvider)
+          .getNotesPage(limit: 5, offset: state.nextOffset);
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final existingIds = state.notes.map((n) => n.id).toSet();
+      final incoming = page.notes
+          .where((n) => n.expiresAt > now && !existingIds.contains(n.id))
+          .toList();
+      state = state.copyWith(
+        notes: [...state.notes, ...incoming],
+        loadingMore: false,
+        hasMore: page.hasMore,
+        nextOffset: page.nextOffset,
+      );
+    } catch (_) {
+      state = state.copyWith(loadingMore: false);
     }
   }
 

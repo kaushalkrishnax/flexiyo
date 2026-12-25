@@ -50,7 +50,15 @@ Uint8List _processSquareCapture(({Uint8List bytes, bool mirror}) input) {
         height: side,
       );
     }
-    return Uint8List.fromList(img.encodeJpg(processed, quality: 94));
+    if (side > 1080) {
+      processed = img.copyResize(
+        processed,
+        width: 1080,
+        height: 1080,
+        interpolation: img.Interpolation.average,
+      );
+    }
+    return Uint8List.fromList(img.encodeJpg(processed, quality: 90));
   } catch (_) {
     return input.bytes;
   }

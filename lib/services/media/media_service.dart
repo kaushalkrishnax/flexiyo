@@ -499,6 +499,11 @@ class MediaService {
     final suffix = ref.kind == MediaKind.voice ? 'm4a' : 'img';
     final cache = await getCacheFile(ref.id, suffix);
     if (await cache.exists() && await cache.length() > 0) return cache;
+    final mem = _memCache[ref.id];
+    if (mem != null && mem.isNotEmpty) {
+      await cache.writeAsBytes(mem, flush: true);
+      return cache;
+    }
     final bytes = await fetchAndDecrypt(ref, useCache: false);
     await cache.writeAsBytes(bytes, flush: true);
     return cache;

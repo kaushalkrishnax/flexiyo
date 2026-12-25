@@ -41,6 +41,9 @@ class _OwnerNoteSheetState extends ConsumerState<OwnerNoteSheet>
   final _playback = MusicPlaybackController.instance;
   List<NoteLiker> _likes = const [];
   bool _loadingLikes = true;
+  bool _loadingMoreLikes = false;
+  bool _hasMoreLikes = false;
+  int _likesNextOffset = 0;
   bool _deleting = false;
 
   @override
@@ -72,16 +75,42 @@ class _OwnerNoteSheetState extends ConsumerState<OwnerNoteSheet>
 
   Future<void> _loadLikes() async {
     try {
-      final fetched =
-          await ref.read(apiServiceProvider).getNoteLikes(widget.note.id);
+      final page = await ref
+          .read(apiServiceProvider)
+          .getNoteLikesPage(widget.note.id, limit: 10, offset: 0);
       if (!mounted) return;
       setState(() {
-        _likes = fetched;
+        _likes = page.likes;
+        _hasMoreLikes = page.hasMore;
+        _likesNextOffset = page.nextOffset;
         _loadingLikes = false;
       });
     } catch (_) {
       if (!mounted) return;
       setState(() => _loadingLikes = false);
+    }
+  }
+
+  Future<void> _loadMoreLikes() async {
+    if (_loadingLikes || _loadingMoreLikes || !_hasMoreLikes) return;
+    setState(() => _loadingMoreLikes = true);
+    try {
+      final page = await ref
+          .read(apiServiceProvider)
+          .getNoteLikesPage(widget.note.id, limit: 10, offset: _likesNextOffset);
+      if (!mounted) return;
+      final existing = _likes.map((l) => l.userId).toSet();
+      final incoming =
+          page.likes.where((l) => !existing.contains(l.userId)).toList();
+      setState(() {
+        _likes = [..._likes, ...incoming];
+        _hasMoreLikes = page.hasMore;
+        _likesNextOffset = page.nextOffset;
+        _loadingMoreLikes = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _loadingMoreLikes = false);
     }
   }
 
@@ -149,6 +178,7 @@ class _OwnerNoteSheetState extends ConsumerState<OwnerNoteSheet>
                   title: note.music!.title,
                   artist: note.music!.artist,
                   color: Colors.white,
+                  iconBackgroundColor: kNoteSheetBackground,
                   iconSize: 16,
                   titleSize: 13.5,
                   artistSize: 12.5,
@@ -198,11 +228,34 @@ class _OwnerNoteSheetState extends ConsumerState<OwnerNoteSheet>
               )
             else
               Flexible(
-                child: ListView.builder(
+                child: NotificationListener<ScrollNotification>(
+                  onNotification: (notification) {
+                    if (notification.metrics.pixels >=
+                        notification.metrics.maxScrollExtent - 80) {
+                      _loadMoreLikes();
+                    }
+                    return false;
+                  },
+                  child: ListView.builder(
                   shrinkWrap: true,
-                  itemCount: _likes.length,
+                  itemCount: _likes.length + (_loadingMoreLikes ? 1 : 0),
                   padding: const EdgeInsets.symmetric(vertical: 8),
                   itemBuilder: (context, index) {
+                    if (index >= _likes.length) {
+                      return const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 12),
+                        child: Center(
+                          child: SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white54,
+                            ),
+                          ),
+                        ),
+                      );
+                    }
                     final liker = _likes[index];
                     return Padding(
                       padding: const EdgeInsets.symmetric(vertical: 6),
@@ -276,6 +329,7 @@ class _OwnerNoteSheetState extends ConsumerState<OwnerNoteSheet>
                       ),
                     );
                   },
+                ),
                 ),
               ),
             const SizedBox(height: 12),

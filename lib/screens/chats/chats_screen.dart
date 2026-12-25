@@ -52,7 +52,6 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.read(chatsProvider.notifier).load();
-      ref.read(notesProvider.notifier).load();
     });
   }
 
@@ -70,7 +69,6 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
     // Inbox WebSocket already streams updates; avoid polling chats on every window focus.
     if (lifecycle == AppLifecycleState.resumed) {
       ref.read(chatsProvider.notifier).load();
-      ref.read(notesProvider.notifier).load();
     }
   }
 
@@ -190,7 +188,6 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
               final urls = chats.map((c) => c.otherAvatarUrl).toList();
               await ProfileMediaCacheManager.evictUrls(urls);
               await ref.read(chatsProvider.notifier).load(forceRefresh: true);
-              await ref.read(notesProvider.notifier).load(forceRefresh: true);
             },
             child: CustomScrollView(
               slivers: [
@@ -286,7 +283,7 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
                 if (_searchQuery.isEmpty)
                   SliverToBoxAdapter(
                     child: Padding(
-                      padding: const EdgeInsets.only(top: 2, bottom: 8),
+                      padding: const EdgeInsets.only(top: 6, bottom: 10),
                       child: NotesTray(
                         myProfileId: authState.activeProfile?.id ?? '',
                         myUsername: authState.activeProfile?.username ?? 'You',
@@ -296,6 +293,8 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
                             AddNoteScreen.show(context, initialPlaceholder: hint),
                         onTapMyNote: (note) => OwnerNoteSheet.show(context, note),
                         onTapFriendNote: (note) => ViewNoteSheet.show(context, note),
+                        onLoadMore: () =>
+                            ref.read(notesProvider.notifier).loadMore(),
                       ),
                     ),
                   ),

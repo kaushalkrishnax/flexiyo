@@ -4,5 +4,5 @@ compatibility_flags = ["nodejs_compat"]
 pages_build_output_dir = "build/web"
 
 [vars]
-HOST = "flexiyo.pages.dev"
+HOST = "flexiyo.kkrx.dev"
 ENVIRONMENT = "production"

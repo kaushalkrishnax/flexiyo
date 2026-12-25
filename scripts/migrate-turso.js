@@ -36,11 +36,11 @@ const envVars = {
 
 let dbUrl = envVars.TURSO_DB_URL;
 if (!dbUrl) {
-  const wranglerPath = path.join(rootDir, 'worker', 'wrangler.toml');
-  if (fs.existsSync(wranglerPath)) {
+  const configPath = path.join(rootDir, 'worker', 'cloudflare.config.ts');
+  if (fs.existsSync(configPath)) {
     const match = fs
-      .readFileSync(wranglerPath, 'utf8')
-      .match(/TURSO_DB_URL\s*=\s*"([^"]+)"/);
+      .readFileSync(configPath, 'utf8')
+      .match(/TURSO_DB_URL:\s*bindings\.text\("([^"]+)"\)/);
     if (match) dbUrl = match[1];
   }
 }

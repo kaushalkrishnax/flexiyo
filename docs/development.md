@@ -7,7 +7,7 @@
 | Flutter | ≥ 3.19.0 | https://docs.flutter.dev/get-started/install |
 | Dart | ≥ 3.3.0 | Included with Flutter |
 | Bun | ≥ 1.0.0 | `curl -fsSL https://bun.sh/install \| bash` |
-| Wrangler | ≥ 4.0.0 | `bun add -g wrangler` |
+| `cf` CLI | ≥ 1.0.0 | `bun add -g cf` (or installed via `worker/package.json`) |
 | Cloudflare account | — | https://dash.cloudflare.com/sign-up |
 
 ---
@@ -65,13 +65,13 @@ See [`.env.example`](.env.example) for the full template.
 
 | Variable | Target Location | Description |
 |---|---|---|
-| `JWT_SECRET` | `worker/.dev.vars` (local) / Wrangler secret (prod) | HS256 secret key for signing auth tokens |
-| `TURSO_DB_URL` | `worker/wrangler.toml` (`[vars]`) / `.env` | Turso libSQL database URL (e.g. `libsql://org/db.region.turso.io`) |
-| `TURSO_DB_TOKEN` | `worker/.dev.vars` / Wrangler secret / `.env` | Turso auth token; required for all DB operations |
-| `BREVO_API_KEY` | `worker/.dev.vars` / Wrangler secret | Brevo transactional email API key |
-| `BREVO_SENDER_EMAIL` | `worker/wrangler.toml` (`[vars]`) | Verified Brevo sender email |
-| `BREVO_SENDER_NAME` | `worker/wrangler.toml` (`[vars]`) | Verified Brevo sender name |
-| `CORS_ORIGIN` | `worker/wrangler.toml` (`[vars]`) | Allowed CORS origin |
+| `JWT_SECRET` | `worker/.dev.vars` (local) / Worker secret (prod) | HS256 secret key for signing auth tokens |
+| `TURSO_DB_URL` | `worker/cloudflare.config.ts` / `.env` | Turso libSQL database URL (e.g. `libsql://org/db.region.turso.io`) |
+| `TURSO_DB_TOKEN` | `worker/.dev.vars` / Worker secret / `.env` | Turso auth token; required for all DB operations |
+| `BREVO_API_KEY` | `worker/.dev.vars` / Worker secret | Brevo transactional email API key |
+| `BREVO_SENDER_EMAIL` | `worker/cloudflare.config.ts` | Verified Brevo sender email |
+| `BREVO_SENDER_NAME` | `worker/cloudflare.config.ts` | Verified Brevo sender name |
+| `CORS_ORIGIN` | `worker/cloudflare.config.ts` | Allowed CORS origin |
 | `KLIPY_API_KEY` | `.env` (`--dart-define-from-file=.env`) | KLIPY GIF API key (client-side only) |
 | `API_BASE_URL` | Flutter `--dart-define` | Optional API base URL override for dev |
 
@@ -82,7 +82,7 @@ See [`.env.example`](.env.example) for the full template.
 | Task | Command | Description |
 |---|---|---|
 | Dependencies | `bun install` | Install JS dependencies |
-| Backend Dev | `bun run dev` | Start local Worker dev server via Wrangler |
+| Backend Dev | `bun run dev` | Start local Worker dev server via `cf` |
 | Backend Deploy | `bun run worker:deploy` | Deploy Cloudflare Worker |
 | Backend Types | `bun run type-check` | Run TypeScript compiler checks |
 | Turso Migrate | `bun run db:migrate:remote` | Apply `worker/migrations/*.sql` to Turso libSQL |
@@ -216,7 +216,7 @@ bun run db:migrate:remote
 
 This runs `scripts/migrate-turso.js`, which reads `worker/migrations/*.sql` and
 applies them to the Turso database configured by `TURSO_DB_URL` and `TURSO_DB_TOKEN`
-in `worker/wrangler.toml` or environment variables. Migrations are tracked in the
+in `worker/cloudflare.config.ts` or environment variables. Migrations are tracked in the
 `_turso_migrations` table; only unapplied migrations run.
 
 ### Inspect the Turso database
@@ -239,12 +239,12 @@ migrations must be forward-only (no DROP of existing columns/tables).
 
 ---
 
-## Wrangler Authentication
+## Cloudflare CLI Authentication
 
-To deploy or apply remote migrations, log in first:
+To deploy or manage Worker secrets, log in first:
 
 ```bash
-bunx wrangler login
+bunx cf auth login
 ```
 
 This opens a browser for OAuth with your Cloudflare account.

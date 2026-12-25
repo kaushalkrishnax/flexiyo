@@ -98,7 +98,7 @@ The Worker cannot see:
 
 - Passwords are never logged or stored in plaintext.
 - PBKDF2-SHA256 with 100,000 iterations, 16-byte random salt, 32-byte output.
-- JWTs are HS256, signed with a secret stored as a Wrangler secret (not in source control).
+- JWTs are HS256, signed with a secret stored as a Cloudflare Worker secret (not in source control).
 - JWT expiry: 7 days. Longer sessions require re-authentication.
 - Logout revokes the token by storing the `jti` in Turso/libSQL (`token_revocations` table).
 - Revoked tokens are rejected on all subsequent requests.

@@ -13,6 +13,7 @@ Screenshot_*.png
 # Node / Bun
 node_modules/
 .wrangler/
+.cloudflare/
 dist/
 .output/
 

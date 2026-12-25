@@ -331,12 +331,15 @@ class ApiService {
     required String encryptedSessionNonce,
     required String encryptedSessionCiphertext,
     required String encryptedSessionMac,
+    String? companionIdentityPublicKey,
   }) =>
       _post('/api/devices/pairing/companion/$sessionId/approve', {
         'approverEphemeralPublic': approverEphemeralPublic,
         'encryptedSessionNonce': encryptedSessionNonce,
         'encryptedSessionCiphertext': encryptedSessionCiphertext,
         'encryptedSessionMac': encryptedSessionMac,
+        if (companionIdentityPublicKey != null)
+          'companionIdentityPublicKey': companionIdentityPublicKey,
       });
 
   Future<Map<String, dynamic>> getCompanionPairingStatus(

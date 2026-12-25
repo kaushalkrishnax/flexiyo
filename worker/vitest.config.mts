@@ -19,7 +19,7 @@ function testServiceAccount(): string {
 export default defineConfig({
   plugins: [
     cloudflareTest(async () => ({
-      wrangler: { configPath: './wrangler.toml' },
+      config: './cloudflare.config.ts',
       remoteBindings: false,
       miniflare: {
         // Production uses Turso; tests exercise the D1 schema locally.

@@ -3,8 +3,8 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "dev": "wrangler dev",
-    "deploy": "wrangler deploy",
+    "dev": "cf dev",
+    "deploy": "cf deploy",
     "type-check": "tsc --noEmit",
     "test": "vitest run --max-workers=1",
     "test:watch": "vitest --max-workers=1",
@@ -22,6 +22,7 @@
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.11.3",
     "@cloudflare/workers-types": "^5.20261013.1",
+    "cf": "^1.4.0",
     "drizzle-kit": "^0.31.11",
     "typescript": "^5.4.5",
     "vitest": "^4.1.12",

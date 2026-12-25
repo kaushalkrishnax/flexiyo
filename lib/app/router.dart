@@ -70,7 +70,7 @@ class AppRouterNotifier extends ChangeNotifier {
     // Normalize custom scheme deep links like flexiyo://chats/123
     if (state.uri.scheme == 'flexiyo' &&
         state.uri.host.isNotEmpty &&
-        state.uri.host != 'flexiyo.pages.dev') {
+        state.uri.host != 'flexiyo.kkrx.dev') {
       final host = state.uri.host;
       final path = state.uri.path;
       final query = state.uri.query.isNotEmpty ? '?${state.uri.query}' : '';

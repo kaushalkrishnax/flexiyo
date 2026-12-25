@@ -537,6 +537,7 @@ const companionApproveSchema = z.object({
   encryptedSessionNonce: z.string().min(1).max(128),
   encryptedSessionCiphertext: z.string().min(1).max(8192),
   encryptedSessionMac: z.string().min(1).max(128),
+  companionIdentityPublicKey: z.string().min(1).max(128).optional(),
 });
 
 pairingRouter.post(
@@ -642,7 +643,12 @@ pairingRouter.post(
     const bodyResult = await readJsonBody(request);
     if (!bodyResult.ok) return bodyResult.response;
     const parsed = companionApproveSchema.safeParse(bodyResult.body);
-    if (!parsed.success || !validatePublicKey(parsed.data.approverEphemeralPublic)) {
+    if (
+      !parsed.success ||
+      !validatePublicKey(parsed.data.approverEphemeralPublic) ||
+      (parsed.data.companionIdentityPublicKey !== undefined &&
+        !validatePublicKey(parsed.data.companionIdentityPublicKey))
+    ) {
       return json({ error: 'Invalid companion approval payload' }, 400);
     }
 
@@ -678,6 +684,9 @@ pairingRouter.post(
       );
     }
 
+    const companionIdentityPublicKey =
+      parsed.data.companionIdentityPublicKey ?? pending.identity_public_key;
+
     const deviceRow = await db
       .prepare(
         `INSERT INTO user_sessions (
@@ -701,7 +710,7 @@ pairingRouter.post(
         pending.platform,
         now,
         now,
-        pending.identity_public_key,
+        companionIdentityPublicKey,
       )
       .first<{ id: number }>();
 
@@ -772,7 +781,7 @@ pairingRouter.post(
       approved: true,
       deviceId: deviceRow.id,
       companionToken,
-      companionIdentityPublicKey: pending.identity_public_key,
+      companionIdentityPublicKey,
     });
   },
 );

@@ -1,3 +1,7 @@
+ALTER TABLE user_sessions ADD COLUMN role TEXT NOT NULL DEFAULT 'companion' CHECK (role IN ('primary', 'companion'));
+ALTER TABLE user_sessions ADD COLUMN device_name TEXT;
+ALTER TABLE user_sessions ADD COLUMN platform TEXT;
+
 UPDATE user_sessions
 SET last_seen_at = created_at
 WHERE last_seen_at IS NULL;

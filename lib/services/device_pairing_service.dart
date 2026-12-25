@@ -1,8 +1,8 @@
 import 'dart:convert';
 import 'dart:math';
-import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flexiyo/models/user.dart';
 import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/services/chat_crypto_service.dart';
@@ -303,7 +303,8 @@ class DevicePairingService {
     final resolvedId = preview['sessionId'] as String;
     final companionEphemeralPub =
         base64Decode(preview['ephemeralPublicKey'] as String);
-    final companionIdentityPub = preview['identityPublicKey'] as String;
+    final accountIdentityPub =
+        await _crypto.getIdentityPublicKey(currentUser.id);
 
     final approverEphemeral = await _x25519.newKeyPair();
     final approverEphemeralPub =
@@ -331,12 +332,31 @@ class DevicePairingService {
       encryptedSessionNonce: base64Encode(ackBox.nonce),
       encryptedSessionCiphertext: base64Encode(ackBox.cipherText),
       encryptedSessionMac: base64Encode(ackBox.mac.bytes),
+      companionIdentityPublicKey: accountIdentityPub,
     );
 
     final deviceId = (approved['deviceId'] as num?)?.toInt();
     final companionToken = approved['companionToken'] as String?;
     if (deviceId == null || deviceId <= 0 || companionToken == null) {
       throw StateError('Incomplete approval response from server');
+    }
+
+    // Provision envelopes to the transferred account identity key before marking history ready.
+    final chats = await _api.getChats(scope: 'all');
+    for (final chat in chats) {
+      try {
+        await _crypto.provisionCurrentEpochForDevice(
+          chatId: chat.id,
+          myUserId: currentUser.id,
+          peerUserId: chat.otherProfileId,
+          newDeviceId: deviceId,
+          newIdentityPublicKey: accountIdentityPub,
+        );
+      } catch (error) {
+        debugPrint(
+          'Companion key provisioning failed for chat ${chat.id}: $error',
+        );
+      }
     }
 
     final bundleJson = utf8.encode(jsonEncode({
@@ -359,17 +379,6 @@ class DevicePairingService {
       'm': base64Encode(bundleBox.mac.bytes),
     }));
     await _api.uploadCompanionHistory(resolvedId, serializedBundle);
-
-    final chats = await _api.getChats(scope: 'all');
-    for (final chat in chats) {
-      await _crypto.provisionCurrentEpochForDevice(
-        chatId: chat.id,
-        myUserId: currentUser.id,
-        peerUserId: chat.otherProfileId,
-        newDeviceId: deviceId,
-        newIdentityPublicKey: companionIdentityPub,
-      );
-    }
 
     return deviceId;
   }

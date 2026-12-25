@@ -14,9 +14,10 @@ import { requestsRouter } from './routes/requests.js';
 import { updateRouter } from './routes/update.js';
 import { pushRouter } from './routes/push.js';
 import { flicksRouter } from './routes/flicks.js';
+import { notesRouter } from './routes/notes.js';
 import { p2pRouter } from './routes/p2p.js';
 import { handlePreflight, withCors } from './middleware/cors.js';
-import { cleanExpiredMessages } from './services/expiry.js';
+import { cleanExpiredMessages, cleanExpiredNotes } from './services/expiry.js';
 import { purgeExpiredMedia } from './services/media_purge.js';
 import { pruneOperationalData } from './services/maintenance.js';
 import { ChatRoom } from './sockets/chatRoom.js';
@@ -37,7 +38,7 @@ router.get('/api/health', () => new Response(JSON.stringify({ ok: true }), {
   headers: { 'Content-Type': 'application/json' },
 }));
 
-const routers = [authRouter, usersRouter, accountsRouter, profilesRouter, requestsRouter, chatsRouter, messagesRouter, keysRouter, pairingRouter, mediaRouter, stickersRouter, devicesRouter, updateRouter, pushRouter, flicksRouter, p2pRouter];
+const routers = [authRouter, usersRouter, accountsRouter, profilesRouter, requestsRouter, chatsRouter, messagesRouter, keysRouter, pairingRouter, mediaRouter, stickersRouter, devicesRouter, updateRouter, pushRouter, flicksRouter, notesRouter, p2pRouter];
 
 export default {
   async fetch(request: Request, env: Env, _ctx: ExecutionContext): Promise<Response> {
@@ -190,6 +191,7 @@ export default {
     await ensureTursoIndexes(db);
     const tasks: Array<() => Promise<void>> = [
       () => cleanExpiredMessages(env),
+      () => cleanExpiredNotes(env),
       () => purgeExpiredMedia(db, env),
       () => pruneOperationalData(env),
     ];

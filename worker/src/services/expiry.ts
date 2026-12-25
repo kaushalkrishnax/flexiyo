@@ -43,3 +43,18 @@ export async function cleanExpiredMessages(env: Env): Promise<void> {
     await deleteMessages(env, chatId, ids);
   }
 }
+
+export async function cleanExpiredNotes(env: Env): Promise<void> {
+  const db = getSqlDb(env);
+  const nowMs = Date.now();
+  await db.batch([
+    db
+      .prepare(
+        'DELETE FROM note_likes WHERE note_id IN (SELECT id FROM notes WHERE expires_at <= ?)',
+      )
+      .bind(nowMs),
+    db
+      .prepare('DELETE FROM notes WHERE expires_at <= ?')
+      .bind(nowMs),
+  ]);
+}

@@ -248,7 +248,7 @@ class ChatComposerBar extends ConsumerWidget {
                                   ),
                                 ],
                               ] else ...[
-                                _ComposerSendPillButton(
+                                ComposerSendPillButton(
                                   color:
                                       canSend ? Colors.white : Colors.white54,
                                   backgroundColor: canSend
@@ -275,8 +275,9 @@ class ChatComposerBar extends ConsumerWidget {
   }
 }
 
-class _ComposerSendPillButton extends StatelessWidget {
-  const _ComposerSendPillButton({
+class ComposerSendPillButton extends StatelessWidget {
+  const ComposerSendPillButton({
+    super.key,
     required this.color,
     required this.backgroundColor,
     required this.tooltip,

@@ -12,6 +12,7 @@ import 'package:flexiyo/services/link_preview_service.dart';
 import 'package:flexiyo/widgets/chat/avatar.dart';
 import 'package:flexiyo/widgets/chat/link_preview_card.dart';
 import 'package:flexiyo/widgets/chat/message_effects.dart';
+import 'package:flexiyo/widgets/chat/private_feed_reply_bubble.dart';
 import 'package:flexiyo/widgets/chat/skeleton.dart';
 import 'package:flexiyo/widgets/media/media_image_bubble.dart';
 import 'package:flexiyo/widgets/media/media_voice_bubble.dart';
@@ -252,6 +253,7 @@ class MessageBubble extends StatelessWidget {
     final isStickerMessage = stickerRef != null;
     final musicRef = message.musicRef;
     final isMusicMessage = musicRef != null;
+    final privateFeedReply = message.privateFeedReply;
     final linkRef = message.linkRef;
     final isTransparentVisual = customContent != null ||
         isMediaMessage ||
@@ -332,6 +334,12 @@ class MessageBubble extends StatelessWidget {
                   children: [
                     if (customContent != null)
                       customContent!
+                    else if (privateFeedReply != null)
+                      PrivateFeedReplyBubble(
+                        payload: privateFeedReply,
+                        isMine: isMine,
+                        textColor: textColor,
+                      )
                     else if (isMediaMessage)
                       message.isVoiceMedia
                           ? MediaVoiceBubble(

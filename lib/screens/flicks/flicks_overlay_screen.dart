@@ -10,7 +10,10 @@ import 'package:flexiyo/providers/flicks_badge_provider.dart';
 import 'package:flexiyo/providers/chat_crypto_provider.dart';
 import 'package:flexiyo/screens/flicks/your_flicks_screen.dart';
 import 'package:flexiyo/services/api_service.dart';
+import 'package:flexiyo/services/private_feed_reply_sender.dart';
 import 'package:flexiyo/widgets/chat/avatar.dart';
+import 'package:flexiyo/widgets/common/private_feed_reply_composer.dart';
+import 'package:flexiyo/widgets/common/share_with_audience_sheet.dart';
 import 'package:flexiyo/widgets/context_menu.dart';
 import 'package:flexiyo/widgets/emoji_reactions_drawer.dart';
 import 'package:flexiyo/widgets/flicks/flick_aperture_clipper.dart';
@@ -364,11 +367,15 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
     unawaited(_bootstrapFlicks());
   }
 
+  final TextEditingController _flickReplyController = TextEditingController();
+  bool _sendingFlickReply = false;
+
   @override
   void dispose() {
     unawaited(ScreenSecurity.setMaxBrightness(false));
     unawaited(ScreenSecurity.setSecure(false));
     _bladesController = null;
+    _flickReplyController.dispose();
     _fileLoader.dispose();
     _cameraController?.dispose();
     _slideOutController.dispose();
@@ -484,6 +491,39 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
     try {
       await ref.read(apiServiceProvider).reactToFlick(flick.id, emoji);
     } catch (_) {}
+  }
+
+  Future<void> _sendFlickReply(FlickItem flick) async {
+    final text = _flickReplyController.text.trim();
+    if (text.isEmpty || _sendingFlickReply) return;
+    setState(() => _sendingFlickReply = true);
+    try {
+      final createdAtMs = flick.createdAt > 1000000000000
+          ? flick.createdAt
+          : flick.createdAt * 1000;
+      await sendPrivateFeedReply(
+        ref: ref,
+        recipientProfileId: flick.profileId,
+        type: 'flick',
+        contentId: flick.id,
+        createdAt: createdAtMs,
+        expiresAt: createdAtMs + 86400000,
+        replyText: text,
+      );
+      if (!mounted) return;
+      _flickReplyController.clear();
+      FocusScope.of(context).unfocus();
+      setState(() => _sendingFlickReply = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Replied to ${flick.username}')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _sendingFlickReply = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not send reply: $e')),
+      );
+    }
   }
 
   Future<void> _openFullEmojiPicker(FlickItem flick) async {
@@ -1237,240 +1277,21 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
 
   Future<void> _openAudienceSelector() async {
     if (_uploading) return;
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
-    final selected = await showModalBottomSheet<String>(
-      context: context,
-      backgroundColor: colorScheme.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-      ),
-      builder: (sheetCtx) {
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Center(
-                  child: Container(
-                    width: 36,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color:
-                          colorScheme.onSurfaceVariant.withValues(alpha: 0.3),
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                Text(
-                  'Share Flick with',
-                  style: TextStyle(
-                    color: colorScheme.onSurface,
-                    fontSize: 17,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                ListTile(
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 6),
-                  leading: CircleAvatar(
-                    backgroundColor:
-                        colorScheme.primary.withValues(alpha: 0.16),
-                    child: HugeIcon(
-                      icon: HugeIcons.strokeRoundedUserGroup,
-                      color: colorScheme.primary,
-                      size: 20,
-                    ),
-                  ),
-                  title: const Text(
-                    'Friends',
-                    style: TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                  subtitle: const Text('Mutual followers'),
-                  trailing: _audienceScope == FlickAudienceScope.friends
-                      ? Icon(Icons.check_circle, color: colorScheme.primary)
-                      : null,
-                  onTap: () => Navigator.of(sheetCtx).pop('friends'),
-                ),
-                ListTile(
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 6),
-                  leading: CircleAvatar(
-                    backgroundColor:
-                        const Color(0xFF22C55E).withValues(alpha: 0.16),
-                    child: const HugeIcon(
-                      icon: HugeIcons.strokeRoundedStar,
-                      color: Color(0xFF22C55E),
-                      size: 20,
-                    ),
-                  ),
-                  title: const Text(
-                    'Close Friends',
-                    style: TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                  subtitle: const Text('Only your close friends list'),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      TextButton(
-                        onPressed: () =>
-                            Navigator.of(sheetCtx).pop('edit_close_friends'),
-                        child: const Text('Edit'),
-                      ),
-                      if (_audienceScope == FlickAudienceScope.closeFriends)
-                        const Icon(
-                          Icons.check_circle,
-                          color: Color(0xFF22C55E),
-                        ),
-                    ],
-                  ),
-                  onTap: () => Navigator.of(sheetCtx).pop('close_friends'),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
+    final result = await ShareWithAudienceSheet.show(
+      context,
+      initialAudience: _audienceScope.apiValue,
     );
-
-    if (!mounted || selected == null) return;
-    if (selected == 'friends') {
-      setState(() => _audienceScope = FlickAudienceScope.friends);
-      unawaited(_warmOwnFeedKey(scope: FlickAudienceScope.friends));
-    } else if (selected == 'close_friends') {
-      setState(() => _audienceScope = FlickAudienceScope.closeFriends);
-      unawaited(_warmOwnFeedKey(scope: FlickAudienceScope.closeFriends));
-    } else if (selected == 'edit_close_friends') {
-      await _openCloseFriendsEditor();
-    }
-  }
-
-  Future<void> _openCloseFriendsEditor() async {
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    List<CloseFriendCandidate> candidates = const [];
-    try {
-      candidates = await ref.read(apiServiceProvider).getCloseFriends();
-    } catch (e) {
-      messenger?.showSnackBar(
-        SnackBar(content: Text('Could not load mutual followers: $e')),
-      );
-      return;
-    }
-    if (!mounted) return;
-    final selectedIds = {
-      for (final c in candidates)
-        if (c.isCloseFriend) c.profileId,
-    };
-
-    final saved = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Theme.of(context).colorScheme.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-      ),
-      builder: (sheetCtx) {
-        final cs = Theme.of(sheetCtx).colorScheme;
-        return StatefulBuilder(
-          builder: (ctx, setModalState) {
-            return SafeArea(
-              child: SizedBox(
-                height: MediaQuery.sizeOf(ctx).height * 0.62,
-                child: Column(
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 12, 12, 8),
-                      child: Row(
-                        children: [
-                          const Expanded(
-                            child: Text(
-                              'Close Friends',
-                              style: TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                          TextButton(
-                            onPressed: () => Navigator.of(sheetCtx).pop(true),
-                            child: Text(
-                              'Done',
-                              style: TextStyle(
-                                color: cs.primary,
-                                fontWeight: FontWeight.w700,
-                                fontSize: 16,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const Divider(height: 1),
-                    Expanded(
-                      child: candidates.isEmpty
-                          ? Center(
-                              child: Text(
-                                'No mutual followers yet',
-                                style: TextStyle(color: cs.onSurfaceVariant),
-                              ),
-                            )
-                          : ListView.builder(
-                              itemCount: candidates.length,
-                              itemBuilder: (_, index) {
-                                final friend = candidates[index];
-                                final checked =
-                                    selectedIds.contains(friend.profileId);
-                                return CheckboxListTile(
-                                  value: checked,
-                                  activeColor: const Color(0xFF22C55E),
-                                  secondary: UserAvatar(
-                                    username: friend.username,
-                                    avatarUrl: friend.avatarUrl,
-                                    radius: 20,
-                                  ),
-                                  title: Text(
-                                    friend.displayName,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                  subtitle: Text('@${friend.username}'),
-                                  onChanged: (val) {
-                                    setModalState(() {
-                                      if (val == true) {
-                                        selectedIds.add(friend.profileId);
-                                      } else {
-                                        selectedIds.remove(friend.profileId);
-                                      }
-                                    });
-                                  },
-                                );
-                              },
-                            ),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        );
-      },
-    );
-
-    if (!mounted || saved != true) return;
-    try {
-      await ref.read(apiServiceProvider).setCloseFriends(selectedIds.toList());
-      setState(() => _audienceScope = FlickAudienceScope.closeFriends);
+    if (!mounted || result == null) return;
+    final nextScope = FlickAudienceScope.fromApi(result.audience);
+    setState(() => _audienceScope = nextScope);
+    if (result.closeFriendsEdited &&
+        nextScope == FlickAudienceScope.closeFriends) {
       await _warmOwnFeedKey(
         scope: FlickAudienceScope.closeFriends,
         forceRotate: true,
       );
-    } catch (e) {
-      messenger?.showSnackBar(
-        SnackBar(content: Text('Could not save close friends: $e')),
-      );
+    } else {
+      unawaited(_warmOwnFeedKey(scope: nextScope));
     }
   }
 
@@ -1678,7 +1499,21 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
                                     onOpenPicker: () =>
                                         _openFullEmojiPicker(currentFlick),
                                   ),
-                                  const SizedBox(height: 16),
+                                  const SizedBox(height: 14),
+                                  Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 16,
+                                    ),
+                                    child: PrivateFeedReplyComposer(
+                                      controller: _flickReplyController,
+                                      hintText:
+                                          'Reply to ${currentFlick.username}...',
+                                      isSending: _sendingFlickReply,
+                                      onSend: () =>
+                                          _sendFlickReply(currentFlick),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 12),
                                 ],
                               )
                             : IgnorePointer(
@@ -2543,7 +2378,7 @@ class _BrowsingReactionCluster extends StatelessWidget {
           children: [
             emojiBtn('😍'),
             const SizedBox(width: 18),
-            emojiBtn('💅'),
+            emojiBtn('✨'),
           ],
         ),
       ],

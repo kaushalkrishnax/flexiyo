@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flexiyo/features/p2p_transfer/models/p2p_signal_message.dart';
+import 'package:flexiyo/models/private_feed_reply.dart';
 import 'package:flexiyo/services/cutout/sticker_cutout_service.dart';
 import 'package:flexiyo/services/klipy_service.dart';
 import 'package:flexiyo/services/link_preview_service.dart';
@@ -89,6 +90,8 @@ class Message {
   MusicTrackRef? get musicRef => MusicTrackRef.tryParsePayload(decryptedText);
   LinkMessageRef? get linkRef => LinkMessageRef.tryParsePayload(decryptedText);
   P2pSignalMessage? get p2pSignal => P2pSignalMessage.tryParse(decryptedText);
+  PrivateFeedReplyPayload? get privateFeedReply =>
+      PrivateFeedReplyPayload.tryParse(decryptedText);
 
   // True when this message carries a camera/gallery image or voice note.
   bool get isMedia => mediaRef != null || isMediaGroup;
@@ -97,11 +100,19 @@ class Message {
   bool get isGifOrSticker =>
       gifRef != null || stickerRef != null || musicRef != null;
   bool get isSpecialMessage =>
-      isMedia || isGifOrSticker || linkRef != null || p2pSignal != null;
+      isMedia ||
+      isGifOrSticker ||
+      linkRef != null ||
+      p2pSignal != null ||
+      privateFeedReply != null;
 
   // Plaintext that can be copied via the context menu (only text & links).
   String? get copyableText {
     if (isUnsent || isMedia || isGifOrSticker) return null;
+    final feedReply = privateFeedReply;
+    if (feedReply != null) {
+      return feedReply.replyText.isNotEmpty ? feedReply.replyText : null;
+    }
     final link = linkRef;
     if (link != null) return link.text.isNotEmpty ? link.text : link.url;
     final p2p = p2pSignal;
@@ -112,7 +123,8 @@ class Message {
         text.startsWith('FYSTK:') ||
         text.startsWith('FYMUS:') ||
         text.startsWith('FYMEDIA:') ||
-        text.startsWith(kP2pFilePrefix)) {
+        text.startsWith(kP2pFilePrefix) ||
+        text.startsWith(kPrivateFeedReplyPrefix)) {
       return null;
     }
     return text;
@@ -122,6 +134,11 @@ class Message {
   String get replyPreviewLabel {
     final media = mediaRef;
     if (media != null) return media.label;
+    final feedReply = privateFeedReply;
+    if (feedReply != null) {
+      if (feedReply.replyText.isNotEmpty) return feedReply.replyText;
+      return feedReply.isNote ? 'Replied to a note' : 'Replied to a flick';
+    }
     final music = musicRef;
     if (music != null) {
       return music.title.isNotEmpty ? 'Music • ${music.title}' : 'Music';
@@ -139,6 +156,7 @@ class Message {
         text.startsWith('FYSTK:') ||
         text.startsWith('FYMUS:') ||
         text.startsWith('FYLNK:') ||
+        text.startsWith(kPrivateFeedReplyPrefix) ||
         text.startsWith('{')) {
       return 'Message';
     }
@@ -147,6 +165,11 @@ class Message {
 
   static String? formatPreview(String? text) {
     if (text == null) return null;
+    final feedReply = PrivateFeedReplyPayload.tryParse(text);
+    if (feedReply != null) {
+      if (feedReply.replyText.isNotEmpty) return feedReply.replyText;
+      return feedReply.isNote ? 'Replied to a note' : 'Replied to a flick';
+    }
     final mediaGroup = MediaGroupRef.parse(text);
     if (mediaGroup != null) return mediaGroup.label;
     final media = MediaRef.parse(text);

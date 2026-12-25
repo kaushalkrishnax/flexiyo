@@ -24,6 +24,19 @@ String formatNotificationPreview(String plaintext) {
   if (trimmed.isEmpty) return 'New message';
   if (trimmed.startsWith('FYMEDIA_GROUP:')) return 'Sent photos';
   if (trimmed.startsWith('FY_P2P_FILE:')) return 'Sent a file';
+  if (trimmed.startsWith('FY_PVT_FEED_REPLY:')) {
+    try {
+      final parsed = jsonDecode(trimmed.substring('FY_PVT_FEED_REPLY:'.length));
+      if (parsed is Map<String, dynamic>) {
+        final replyText = parsed['replyText']?.toString().trim() ?? '';
+        if (replyText.isNotEmpty) return replyText;
+        return parsed['type'] == 'note'
+            ? 'Replied to a note'
+            : 'Replied to a flick';
+      }
+    } catch (_) {}
+    return 'Replied';
+  }
   if (trimmed.startsWith('FYMUS:')) return 'Sent a song';
   if (trimmed.startsWith('FYGIF:')) return 'Sent a GIF';
   if (trimmed.startsWith('FYSTK:') || trimmed.startsWith('FY_STICKER:')) {

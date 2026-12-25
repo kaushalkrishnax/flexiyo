@@ -180,18 +180,12 @@ class FlexiyoBottomNavBar extends StatelessWidget {
                                 flicksPreviewBytes != null)
                               ClipOval(
                                 child: SizedBox(
-                                  width: 34,
-                                  height: 34,
-                                  child: ImageFiltered(
-                                    imageFilter: ImageFilter.blur(
-                                      sigmaX: 5,
-                                      sigmaY: 5,
-                                    ),
-                                    child: Image.memory(
-                                      flicksPreviewBytes!,
-                                      fit: BoxFit.cover,
-                                      gaplessPlayback: true,
-                                    ),
+                                  width: 46,
+                                  height: 46,
+                                  child: Image.memory(
+                                    flicksPreviewBytes!,
+                                    fit: BoxFit.cover,
+                                    gaplessPlayback: true,
                                   ),
                                 ),
                               )

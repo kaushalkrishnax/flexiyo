@@ -73,7 +73,14 @@ class PrivateFeedReplyComposer extends StatelessWidget {
                         decoration: InputDecoration(
                           hintText: hintText,
                           hintStyle: TextStyle(color: hint, fontSize: 15),
+                          filled: false,
+                          fillColor: Colors.transparent,
                           border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                          disabledBorder: InputBorder.none,
+                          errorBorder: InputBorder.none,
+                          focusedErrorBorder: InputBorder.none,
                           isDense: true,
                           contentPadding: const EdgeInsets.symmetric(
                             horizontal: 18,

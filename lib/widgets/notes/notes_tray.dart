@@ -257,10 +257,51 @@ class _ActiveNoteTile extends StatelessWidget {
                           avatarUrl: note.avatarUrl,
                           radius: kNoteAvatarRadius,
                         ),
+                      ],
+                    ),
+                  ),
+                  Positioned(
+                    bottom: 52,
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        _BubbleWithTail(
+                          backgroundColor: bubbleBg,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (hasMusic)
+                                NoteMusicHeader(
+                                  title: note.music!.title,
+                                  artist: note.music!.artist,
+                                  color: bubbleFg,
+                                  iconBackgroundColor: bubbleBg,
+                                  iconSize: 10,
+                                  titleSize: 9.5,
+                                  artistSize: 8.5,
+                                  centered: true,
+                                ),
+                              if (hasText)
+                                Text(
+                                  note.text!.replaceAll(RegExp(r'\s*\n+\s*'), ' ').trim(),
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    height: 1.15,
+                                    fontWeight: FontWeight.w500,
+                                    color: bubbleFg,
+                                  ),
+                                  maxLines: 2,
+                                  softWrap: true,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                            ],
+                          ),
+                        ),
                         if (!isMine && note.likedByMe)
                           Positioned(
-                            top: 0,
-                            right: -2,
+                            top: -5,
+                            right: -5,
                             child: Container(
                               width: 20,
                               height: 20,
@@ -271,51 +312,15 @@ class _ActiveNoteTile extends StatelessWidget {
                                 shape: BoxShape.circle,
                               ),
                               child: const Center(
-                                child: HugeIcon(
-                                  icon: HugeIcons.strokeRoundedFavourite,
-                                  size: 12,
+                                child: Icon(
+                                  Icons.favorite_rounded,
+                                  size: 13,
                                   color: Color(0xFFFF1E6E),
                                 ),
                               ),
                             ),
                           ),
                       ],
-                    ),
-                  ),
-                  Positioned(
-                    bottom: 52,
-                    child: _BubbleWithTail(
-                      backgroundColor: bubbleBg,
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (hasMusic)
-                            NoteMusicHeader(
-                              title: note.music!.title,
-                              artist: note.music!.artist,
-                              color: bubbleFg,
-                              iconBackgroundColor: bubbleBg,
-                              iconSize: 10,
-                              titleSize: 9.5,
-                              artistSize: 8.5,
-                              centered: true,
-                            ),
-                          if (hasText)
-                            Text(
-                              note.text!.replaceAll(RegExp(r'\s*\n+\s*'), ' ').trim(),
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                height: 1.15,
-                                fontWeight: FontWeight.w500,
-                                color: bubbleFg,
-                              ),
-                              maxLines: 2,
-                              softWrap: true,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                        ],
-                      ),
                     ),
                   ),
                 ],
@@ -444,8 +449,8 @@ class _RecentLikersStrip extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 5),
-          const HugeIcon(
-            icon: HugeIcons.strokeRoundedFavourite,
+          const Icon(
+            Icons.favorite_rounded,
             size: 16,
             color: Color(0xFFFF1E6E),
           ),

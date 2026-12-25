@@ -273,33 +273,48 @@ class AuthController extends StateNotifier<AuthState> {
     unawaited(_registerForPush());
   }
 
+  Future<void>? _syncOwnProfilesInFlight;
+
   Future<void> _syncOwnProfiles({
     String? preferredProfileId,
     bool rethrowErrors = false,
   }) async {
+    final existing = _syncOwnProfilesInFlight;
+    if (existing != null) {
+      await existing;
+      return;
+    }
+    final future = () async {
+      try {
+        final service =
+            ApiService(_secureKeys, onServerRejected: invalidateSession);
+        final profiles = await service.getMyProfiles();
+        if (profiles.isEmpty) return;
+        await LocalDb.instance
+            .upsertUserProfiles(profiles.map((p) => p.toDbRow()).toList());
+
+        final resolvedId = preferredProfileId != null &&
+                profiles.any((p) => p.id == preferredProfileId)
+            ? preferredProfileId
+            : (state.activeProfileId != null &&
+                    profiles.any((p) => p.id == state.activeProfileId)
+                ? state.activeProfileId!
+                : profiles.first.id);
+
+        await _secureKeys.saveActiveProfileId(resolvedId);
+        state = state.copyWith(
+          ownProfiles: profiles,
+          activeProfileId: resolvedId,
+        );
+      } catch (_) {
+        if (rethrowErrors) rethrow;
+      }
+    }();
+    _syncOwnProfilesInFlight = future;
     try {
-      final service =
-          ApiService(_secureKeys, onServerRejected: invalidateSession);
-      final profiles = await service.getMyProfiles();
-      if (profiles.isEmpty) return;
-      await LocalDb.instance
-          .upsertUserProfiles(profiles.map((p) => p.toDbRow()).toList());
-
-      final resolvedId = preferredProfileId != null &&
-              profiles.any((p) => p.id == preferredProfileId)
-          ? preferredProfileId
-          : (state.activeProfileId != null &&
-                  profiles.any((p) => p.id == state.activeProfileId)
-              ? state.activeProfileId!
-              : profiles.first.id);
-
-      await _secureKeys.saveActiveProfileId(resolvedId);
-      state = state.copyWith(
-        ownProfiles: profiles,
-        activeProfileId: resolvedId,
-      );
-    } catch (_) {
-      if (rethrowErrors) rethrow;
+      await future;
+    } finally {
+      _syncOwnProfilesInFlight = null;
     }
   }
 

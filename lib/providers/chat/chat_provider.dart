@@ -4,6 +4,7 @@ import 'package:flexiyo/models/chat.dart';
 import 'package:flexiyo/models/message.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/providers/chat_crypto_provider.dart';
+import 'package:flexiyo/providers/flicks_badge_provider.dart';
 import 'package:flexiyo/providers/notes_provider.dart';
 import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/services/push_service.dart';
@@ -328,24 +329,30 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
       }
 
       try {
-        final seed = await _api.getChatSeed(
-          limit: 10,
-          offset: 0,
-          includeMessages: true,
-          includeNotes: true,
+        final inbox = await _api.getInbox(
+          chatsLimit: 10,
+          chatsOffset: 0,
+          notesLimit: 5,
+          notesOffset: 0,
+          flicksLimit: 5,
         );
         _ref.read(notesProvider.notifier).hydrateFromBatch(
-              notes: seed.notes,
-              hasMore: seed.notesHasMore,
-              nextOffset: seed.notesNextOffset,
+              notes: inbox.notes,
+              hasMore: inbox.notesHasMore,
+              nextOffset: inbox.notesNextOffset,
             );
-        final blockedServer = await _api.getChats(scope: 'blocked');
+        unawaited(
+          _ref.read(flicksBadgeProvider.notifier).hydrateFromInbox(
+                unviewedCount: inbox.flicksUnviewedCount,
+                latestReactionAt: inbox.flicksLatestReactionAt,
+              ),
+        );
         await _applySeed(
-          seed.chats,
-          seed.requests,
-          blockedServer,
-          hasMore: seed.hasMore,
-          initialMessages: seed.initialMessages,
+          inbox.chats,
+          inbox.requests,
+          inbox.blocked,
+          hasMore: inbox.chatsHasMore,
+          initialMessages: inbox.messages,
         );
       } catch (e) {
         if (mounted) {
@@ -364,18 +371,18 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
     state = state.copyWith(isLoadingMore: true);
     try {
       final offset = state.chats.length;
-      final seed = await _api.getChatSeed(
-        limit: 10,
-        offset: offset,
-        includeMessages: true,
+      final page = await _api.getInbox(
+        include: 'chats,messages',
+        chatsLimit: 10,
+        chatsOffset: offset,
       );
       await _applySeed(
-        seed.chats,
-        seed.requests,
+        page.chats,
+        const [],
         state.blockedChats,
-        hasMore: seed.hasMore,
+        hasMore: page.chatsHasMore,
         append: true,
-        initialMessages: seed.initialMessages,
+        initialMessages: page.messages,
       );
     } catch (_) {
       if (mounted) {

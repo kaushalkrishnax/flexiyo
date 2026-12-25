@@ -4,18 +4,44 @@ class ChatKeyRepository {
   ChatKeyRepository(this._api);
 
   final ApiService _api;
+  final Map<String, Future<Map<String, dynamic>>> _envelopesInFlight = {};
+  final Map<String, Future<Map<String, dynamic>>> _epochsInFlight = {};
+  final Map<String, Future<List<Map<String, dynamic>>>> _deviceKeysInFlight = {};
 
-  Future<Map<String, dynamic>> getEpochs(String chatId) =>
-      _api.fetchChatKeyEpochs(chatId);
+  Future<Map<String, dynamic>> getEpochs(String chatId) {
+    final existing = _epochsInFlight[chatId];
+    if (existing != null) return existing;
+    final future = _api.fetchChatKeyEpochs(chatId).whenComplete(() {
+      _epochsInFlight.remove(chatId);
+    });
+    _epochsInFlight[chatId] = future;
+    return future;
+  }
 
-  Future<List<Map<String, dynamic>>> getDeviceKeys(String userId) =>
-      _api.fetchChatDeviceKeys(userId);
+  Future<List<Map<String, dynamic>>> getDeviceKeys(String userId) {
+    final existing = _deviceKeysInFlight[userId];
+    if (existing != null) return existing;
+    final future = _api.fetchChatDeviceKeys(userId).whenComplete(() {
+      _deviceKeysInFlight.remove(userId);
+    });
+    _deviceKeysInFlight[userId] = future;
+    return future;
+  }
 
   Future<Map<String, dynamic>> getEnvelopes(
     String chatId, {
     int? epoch,
-  }) =>
-      _api.fetchChatKeyEnvelopes(chatId, epoch: epoch);
+  }) {
+    final key = '$chatId:${epoch ?? 'latest'}';
+    final existing = _envelopesInFlight[key];
+    if (existing != null) return existing;
+    final future =
+        _api.fetchChatKeyEnvelopes(chatId, epoch: epoch).whenComplete(() {
+      _envelopesInFlight.remove(key);
+    });
+    _envelopesInFlight[key] = future;
+    return future;
+  }
 
   Future<void> publishEpoch({
     required String chatId,

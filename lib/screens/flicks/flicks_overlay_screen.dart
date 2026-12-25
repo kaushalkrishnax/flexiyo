@@ -372,17 +372,30 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
       duration: const Duration(milliseconds: 420),
     );
     _rippleController = FlicksRippleController();
+    _flickReplyFocusNode.addListener(_onReplyFocusChanged);
     unawaited(_bootstrapFlicks());
   }
 
   final TextEditingController _flickReplyController = TextEditingController();
+  final FocusNode _flickReplyFocusNode = FocusNode();
+  bool _replyFocused = false;
   bool _sendingFlickReply = false;
+
+  void _onReplyFocusChanged() {
+    if (!mounted) return;
+    final focused = _flickReplyFocusNode.hasFocus;
+    if (focused != _replyFocused) {
+      setState(() => _replyFocused = focused);
+    }
+  }
 
   @override
   void dispose() {
     unawaited(ScreenSecurity.setMaxBrightness(false));
     unawaited(ScreenSecurity.setSecure(false));
     _bladesController = null;
+    _flickReplyFocusNode.removeListener(_onReplyFocusChanged);
+    _flickReplyFocusNode.dispose();
     _flickReplyController.dispose();
     _fileLoader.dispose();
     _cameraController?.dispose();
@@ -1356,6 +1369,7 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
       },
       child: Scaffold(
         backgroundColor: Colors.transparent,
+        resizeToAvoidBottomInset: false,
         body: GestureDetector(
           behavior: HitTestBehavior.translucent,
           onLongPressStart:
@@ -1414,35 +1428,154 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
                                   letterSpacing: -0.2,
                                 ),
                               ),
-                              Stack(
-                                clipBehavior: Clip.none,
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  _TopChromeButton(
-                                    icon: HugeIcons
-                                        .strokeRoundedDashboardSquare01,
-                                    tooltip: 'Your Flicks',
-                                    iconColor: isScreenFlash
-                                        ? Colors.black
-                                        : colorScheme.onSurface,
-                                    onTap: _openYourFlicks,
-                                  ),
-                                  if (ref
-                                      .watch(flicksBadgeProvider)
-                                      .hasUnseenReactions)
-                                    Positioned(
-                                      top: 6,
-                                      right: 6,
-                                      child: IgnorePointer(
-                                        child: Container(
-                                          width: 9,
-                                          height: 9,
-                                          decoration: const BoxDecoration(
-                                            color: Color(0xFFFF3040),
-                                            shape: BoxShape.circle,
-                                          ),
-                                        ),
+                                  if (_mode == _FlicksMode.browsing) ...[
+                                    _TopChromeButton(
+                                      icon: HugeIcons.strokeRoundedCamera01,
+                                      tooltip: 'Take a Flick',
+                                      iconColor: isScreenFlash
+                                          ? Colors.black
+                                          : colorScheme.onSurface,
+                                      onTap: () => unawaited(
+                                        _enterCameraMode(rerunBladeShake: false),
                                       ),
                                     ),
+                                    const SizedBox(width: 8),
+                                  ] else if (_mode == _FlicksMode.camera &&
+                                      ref
+                                              .watch(flicksBadgeProvider)
+                                              .unviewedCount >
+                                          0) ...[
+                                    Builder(
+                                      builder: (ctx) {
+                                        final badge =
+                                            ref.watch(flicksBadgeProvider);
+                                        return GestureDetector(
+                                          onTap: () {
+                                            if (_flicks.isNotEmpty) {
+                                              setState(() => _mode =
+                                                  _FlicksMode.browsing);
+                                            } else {
+                                              unawaited(_bootstrapFlicks());
+                                            }
+                                          },
+                                          child: Stack(
+                                            clipBehavior: Clip.none,
+                                            children: [
+                                              Container(
+                                                width: 36,
+                                                height: 36,
+                                                decoration: BoxDecoration(
+                                                  color: colorScheme
+                                                      .surfaceContainerHighest,
+                                                  borderRadius:
+                                                      BorderRadius.circular(10),
+                                                  border: Border.all(
+                                                    color: Colors.white
+                                                        .withValues(alpha: 0.2),
+                                                    width: 1,
+                                                  ),
+                                                ),
+                                                child: ClipRRect(
+                                                  borderRadius:
+                                                      BorderRadius.circular(9),
+                                                  child: badge
+                                                              .latestPreviewBytes !=
+                                                          null
+                                                      ? Image.memory(
+                                                          badge
+                                                              .latestPreviewBytes!,
+                                                          fit: BoxFit.cover,
+                                                          gaplessPlayback: true,
+                                                        )
+                                                      : const Center(
+                                                          child: HugeIcon(
+                                                            icon: HugeIcons
+                                                                .strokeRoundedCamera01,
+                                                            size: 18,
+                                                            color: Colors.white,
+                                                          ),
+                                                        ),
+                                                ),
+                                              ),
+                                              Positioned(
+                                                top: -5,
+                                                right: -6,
+                                                child: Container(
+                                                  constraints:
+                                                      const BoxConstraints(
+                                                    minWidth: 18,
+                                                    minHeight: 18,
+                                                  ),
+                                                  padding: const EdgeInsets
+                                                      .symmetric(
+                                                    horizontal: 4,
+                                                    vertical: 1,
+                                                  ),
+                                                  decoration:
+                                                      const BoxDecoration(
+                                                    color: Color(0xFFFF3040),
+                                                    borderRadius:
+                                                        BorderRadius.all(
+                                                      Radius.circular(999),
+                                                    ),
+                                                  ),
+                                                  child: Center(
+                                                    child: Text(
+                                                      badge.unviewedCount >= 4
+                                                          ? '4+'
+                                                          : '${badge.unviewedCount}',
+                                                      style: const TextStyle(
+                                                        color: Colors.white,
+                                                        fontSize: 10,
+                                                        fontWeight:
+                                                            FontWeight.w700,
+                                                        height: 1.1,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                    const SizedBox(width: 8),
+                                  ],
+                                  Stack(
+                                    clipBehavior: Clip.none,
+                                    children: [
+                                      _TopChromeButton(
+                                        icon: HugeIcons
+                                            .strokeRoundedDashboardSquare01,
+                                        tooltip: 'Your Flicks',
+                                        iconColor: isScreenFlash
+                                            ? Colors.black
+                                            : colorScheme.onSurface,
+                                        onTap: _openYourFlicks,
+                                      ),
+                                      if (ref
+                                          .watch(flicksBadgeProvider)
+                                          .hasUnseenReactions)
+                                        Positioned(
+                                          top: 6,
+                                          right: 6,
+                                          child: IgnorePointer(
+                                            child: Container(
+                                              width: 9,
+                                              height: 9,
+                                              decoration: const BoxDecoration(
+                                                color: Color(0xFFFF3040),
+                                                shape: BoxShape.circle,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
                                 ],
                               ),
                             ],
@@ -1490,30 +1623,39 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
                             ? Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  _BrowsingAuthorBar(
-                                    flick: currentFlick,
-                                    onOpenMenu: (btnCtx) =>
-                                        _openBrowsingAuthorMenu(
-                                      btnCtx,
-                                      currentFlick,
+                                  if (!_replyFocused) ...[
+                                    _BrowsingAuthorBar(
+                                      flick: currentFlick,
+                                      onOpenMenu: (btnCtx) =>
+                                          _openBrowsingAuthorMenu(
+                                        btnCtx,
+                                        currentFlick,
+                                      ),
                                     ),
-                                  ),
-                                  const SizedBox(height: 14),
-                                  _BrowsingReactionCluster(
-                                    selectedEmoji:
-                                        _myReactions[currentFlick.id],
-                                    onSelectEmoji: (emoji) =>
-                                        _reactToFlick(currentFlick, emoji),
-                                    onOpenPicker: () =>
-                                        _openFullEmojiPicker(currentFlick),
-                                  ),
-                                  const SizedBox(height: 14),
+                                    const SizedBox(height: 14),
+                                    _BrowsingReactionCluster(
+                                      selectedEmoji:
+                                          _myReactions[currentFlick.id],
+                                      onSelectEmoji: (emoji) =>
+                                          _reactToFlick(currentFlick, emoji),
+                                      onOpenPicker: () =>
+                                          _openFullEmojiPicker(currentFlick),
+                                    ),
+                                    const SizedBox(height: 14),
+                                  ],
                                   Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 16,
+                                    padding: EdgeInsets.fromLTRB(
+                                      16,
+                                      0,
+                                      16,
+                                      _replyFocused
+                                          ? MediaQuery.viewInsetsOf(context)
+                                              .bottom
+                                          : 0,
                                     ),
                                     child: PrivateFeedReplyComposer(
                                       controller: _flickReplyController,
+                                      focusNode: _flickReplyFocusNode,
                                       hintText:
                                           'Reply to ${currentFlick.username}...',
                                       isSending: _sendingFlickReply,

@@ -25,6 +25,7 @@ Future<String> sendPrivateFeedReply({
   required int expiresAt,
   required String replyText,
 }) async {
+  final container = ProviderScope.containerOf(ref.context, listen: false);
   final chatId = await ensureDirectChatId(ref, recipientProfileId);
   final payload = PrivateFeedReplyPayload(
     type: type,
@@ -33,6 +34,14 @@ Future<String> sendPrivateFeedReply({
     expiresAt: expiresAt,
     replyText: replyText.trim(),
   );
-  await ref.read(chatProvider(chatId).notifier).sendMessage(payload.encode());
+  // Keep autoDispose chatProvider alive for the full async send pipeline.
+  final sub = container.listen(chatProvider(chatId), (_, __) {});
+  try {
+    await container
+        .read(chatProvider(chatId).notifier)
+        .sendMessage(payload.encode());
+  } finally {
+    sub.close();
+  }
   return chatId;
 }

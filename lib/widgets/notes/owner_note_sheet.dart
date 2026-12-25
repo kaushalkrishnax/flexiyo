@@ -280,10 +280,10 @@ class _OwnerNoteSheetState extends ConsumerState<OwnerNoteSheet>
                                     shape: BoxShape.circle,
                                   ),
                                   child: const Center(
-                                    child: HugeIcon(
-                                      icon: HugeIcons.strokeRoundedFavourite,
+                                    child: Icon(
+                                      Icons.favorite_rounded,
                                       size: 12,
-                                      color: Color(0xFFFF375F),
+                                      color: Color(0xFFFF1E6E),
                                     ),
                                   ),
                                 ),

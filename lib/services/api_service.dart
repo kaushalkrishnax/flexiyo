@@ -642,24 +642,95 @@ class ApiService {
   Future<
       ({
         List<Chat> chats,
+        bool chatsHasMore,
+        int chatsNextOffset,
         List<Chat> requests,
-        bool hasMore,
-        Map<String, List<Message>> initialMessages,
+        int requestsCount,
+        List<Chat> blocked,
+        Map<String, List<Message>> messages,
         List<NoteItem> notes,
         bool notesHasMore,
         int notesNextOffset,
+        int flicksUnviewedCount,
+        int flicksLatestReactionAt,
+      })> getInbox({
+    int chatsLimit = 10,
+    int chatsOffset = 0,
+    int notesLimit = 5,
+    int notesOffset = 0,
+    int flicksLimit = 5,
+    String? include,
+  }) async {
+    final data = await _get('/api/inbox', params: {
+      'chatsLimit': chatsLimit,
+      'chatsOffset': chatsOffset,
+      'notesLimit': notesLimit,
+      'notesOffset': notesOffset,
+      'flicksLimit': flicksLimit,
+      if (include != null && include.isNotEmpty) 'include': include,
+    });
+    final map = data as Map<String, dynamic>;
+    final chatsObj = map['chats'] as Map<String, dynamic>? ?? const {};
+    final chats = ((chatsObj['items'] as List<dynamic>?) ?? const [])
+        .map((c) => Chat.fromJson(c as Map<String, dynamic>))
+        .toList();
+    final requestsObj = map['requests'] as Map<String, dynamic>? ?? const {};
+    final requests = ((requestsObj['items'] as List<dynamic>?) ?? const [])
+        .map((r) => Chat.fromJson(r as Map<String, dynamic>))
+        .toList();
+    final blockedObj = map['blocked'] as Map<String, dynamic>? ?? const {};
+    final blocked = ((blockedObj['items'] as List<dynamic>?) ?? const [])
+        .map((b) => Chat.fromJson(b as Map<String, dynamic>))
+        .toList();
+    final rawMsgs = map['messages'] as Map<String, dynamic>? ?? const {};
+    final messages = <String, List<Message>>{};
+    rawMsgs.forEach((chatId, rawList) {
+      if (rawList is List) {
+        messages[chatId] = rawList
+            .map((m) => Message.fromJson(m as Map<String, dynamic>))
+            .toList();
+      }
+    });
+    final notesObj = map['notes'] as Map<String, dynamic>? ?? const {};
+    final notes = ((notesObj['items'] as List<dynamic>?) ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(NoteItem.fromJson)
+        .toList();
+    final flicksObj = map['flicks'] as Map<String, dynamic>? ?? const {};
+    return (
+      chats: chats,
+      chatsHasMore: chatsObj['hasMore'] == true,
+      chatsNextOffset:
+          (chatsObj['nextOffset'] as num?)?.toInt() ?? (chatsOffset + chats.length),
+      requests: requests,
+      requestsCount: (requestsObj['count'] as num?)?.toInt() ?? requests.length,
+      blocked: blocked,
+      messages: messages,
+      notes: notes,
+      notesHasMore: notesObj['hasMore'] == true,
+      notesNextOffset:
+          (notesObj['nextOffset'] as num?)?.toInt() ?? (notesOffset + notes.length),
+      flicksUnviewedCount: (flicksObj['unviewedCount'] as num?)?.toInt() ?? 0,
+      flicksLatestReactionAt: (flicksObj['latestReactionAt'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  Future<
+      ({
+        List<Chat> chats,
+        List<Chat> requests,
+        bool hasMore,
+        Map<String, List<Message>> initialMessages,
       })> getChatSeed({
     int limit = 10,
     int offset = 0,
     bool includeMessages = true,
-    bool includeNotes = false,
   }) async {
     final data = await _get('/api/chats', params: {
       'scope': 'all',
       'limit': limit,
       'offset': offset,
       if (includeMessages) 'includeMessages': '1',
-      if (includeNotes) 'includeNotes': '1',
     });
     final map = data as Map<String, dynamic>;
     final chats = ((map['chats'] as List<dynamic>?) ?? const [])
@@ -679,21 +750,11 @@ class ApiService {
             .toList();
       }
     });
-    final rawNotes = (map['notes'] as List<dynamic>?) ?? const [];
-    final notes = rawNotes
-        .whereType<Map<String, dynamic>>()
-        .map(NoteItem.fromJson)
-        .toList();
-    final notesHasMore = map['notesHasMore'] == true;
-    final notesNextOffset = (map['notesNextOffset'] as num?)?.toInt() ?? notes.length;
     return (
       chats: chats,
       requests: requests,
       hasMore: hasMore,
       initialMessages: initialMessages,
-      notes: notes,
-      notesHasMore: notesHasMore,
-      notesNextOffset: notesNextOffset,
     );
   }
 

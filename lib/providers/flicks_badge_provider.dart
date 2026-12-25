@@ -39,6 +39,27 @@ class FlicksBadgeNotifier extends StateNotifier<FlicksBadgeState> {
 
   String _seenKey(String profileId) => 'flicks_last_seen_rxn_$profileId';
 
+  Future<void> hydrateFromInbox({
+    required int unviewedCount,
+    required int latestReactionAt,
+  }) async {
+    final profileId = _ref.read(authProvider).activeProfileId as String?;
+    if (profileId == null) return;
+    final prefs = await SharedPreferences.getInstance();
+    final lastSeen = prefs.getInt(_seenKey(profileId)) ?? 0;
+    final hasUnseen = latestReactionAt > lastSeen;
+    if (!mounted) return;
+    state = FlicksBadgeState(
+      unviewedCount: unviewedCount,
+      latestFlickId: state.latestFlickId,
+      latestPreviewBytes: state.latestPreviewBytes,
+      hasUnseenReactions: hasUnseen,
+      latestReactionAt: latestReactionAt > state.latestReactionAt
+          ? latestReactionAt
+          : state.latestReactionAt,
+    );
+  }
+
   Future<void> refresh() async {
     if (_refreshing) return;
     final auth = _ref.read(authProvider);

@@ -131,6 +131,11 @@ class _MediaViewerSinglePageState extends ConsumerState<_MediaViewerSinglePage>
   Future<void> _loadSenderProfile() async {
     final senderId = widget.message.senderId;
     try {
+      final active = ref.read(authProvider).activeProfile;
+      if (active != null && active.id == senderId) {
+        if (mounted) setState(() => _senderProfile = active);
+        return;
+      }
       final row = await LocalDb.instance.getUserProfile(senderId);
       if (row != null && mounted) {
         setState(() => _senderProfile = UserProfile.fromJson(row));

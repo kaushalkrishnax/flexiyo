@@ -20,7 +20,6 @@ import { readJsonBody } from '../utils/http.js';
 import { postChatRoomJson } from '../utils/durableObject.js';
 import { getSqlDb, type SqlDatabase } from '../database/turso.js';
 import { profileUserMap } from '../services/profileIdentity.js';
-import { fetchActiveNotesPage } from './notes.js';
 
 export const chatsRouter = Router({ base: '/api/chats' });
 
@@ -439,32 +438,22 @@ chatsRouter.get(
       const rawLimit = Number(url.searchParams.get('limit') ?? '0');
       const rawOffset = Number(url.searchParams.get('offset') ?? '0');
       const includeMessages = url.searchParams.get('includeMessages') === '1';
-      const includeNotes = url.searchParams.get('includeNotes') === '1';
-      const db = getSqlDb(env, request as unknown as Request);
-      const [chatsResult, notesPage] = await Promise.all([
-        listAllChats(env, profileId, userId, {
+      const { chats, requests, hasMore, initialMessages } = await listAllChats(
+        env,
+        profileId,
+        userId,
+        {
           limit: Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : undefined,
           offset: Number.isFinite(rawOffset) && rawOffset >= 0 ? rawOffset : 0,
           includeMessages,
-        }),
-        includeNotes
-          ? fetchActiveNotesPage(db, profileId, { limit: 5, offset: 0 })
-          : Promise.resolve(null),
-      ]);
-      const { chats, requests, hasMore, initialMessages } = chatsResult;
+        },
+      );
       return new Response(
         JSON.stringify({
           chats: chats.map((row) => mapChatRow(row)),
           requests: requests.map((row) => mapChatRow(row)),
           hasMore,
           initialMessages,
-          ...(notesPage
-            ? {
-                notes: notesPage.notes,
-                notesHasMore: notesPage.hasMore,
-                notesNextOffset: notesPage.nextOffset,
-              }
-            : {}),
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } },
       );

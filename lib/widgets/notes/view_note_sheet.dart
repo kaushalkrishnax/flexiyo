@@ -6,7 +6,6 @@ import 'package:flexiyo/widgets/chat/avatar.dart';
 import 'package:flexiyo/widgets/common/private_feed_reply_composer.dart';
 import 'package:flexiyo/widgets/notes/note_media_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 
 class ViewNoteSheet extends ConsumerStatefulWidget {
@@ -210,9 +209,11 @@ class _ViewNoteSheetState extends ConsumerState<ViewNoteSheet>
             outsideTrailing: IconButton(
               onPressed: _toggleLike,
               tooltip: _likedByMe ? 'Unlike note' : 'Like note',
-              icon: HugeIcon(
-                icon: HugeIcons.strokeRoundedFavourite,
-                color: _likedByMe ? const Color(0xFFFF375F) : Colors.white,
+              icon: Icon(
+                _likedByMe
+                    ? Icons.favorite_rounded
+                    : Icons.favorite_border_rounded,
+                color: _likedByMe ? const Color(0xFFFF1E6E) : Colors.white,
                 size: 26,
               ),
             ),

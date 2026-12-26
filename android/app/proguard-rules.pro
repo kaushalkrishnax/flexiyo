@@ -1,4 +1,9 @@
 -keep class ai.onnxruntime.** { *; }
 -dontwarn ai.onnxruntime.**
+-keep class com.flexiyo.flexiyo.aipack.AiPackEngine { *; }
+-keep class com.jeppeman.globallydynamic.** { *; }
+-dontwarn com.jeppeman.globallydynamic.generated.DeviceFeatureCondition
+-dontwarn com.jeppeman.globallydynamic.generated.ModuleConditions
+-dontwarn com.jeppeman.globallydynamic.generated.UserCountriesCondition
 -keep class com.dexterous.** { *; }
 -keep class com.flexiyo.flexiyo.** { *; }

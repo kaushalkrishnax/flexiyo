@@ -1,4 +1,5 @@
 import 'package:flexiyo/providers/app_lock_provider.dart';
+import 'package:flexiyo/providers/app_theme_provider.dart';
 import 'package:flexiyo/services/app_lock_service.dart';
 import 'package:flexiyo/widgets/settings/app_lock_keypad.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -46,16 +47,19 @@ class _AppLockGateState extends ConsumerState<AppLockGate>
     }
   }
 
-  Future<void> _triggerSystemUnlock() async {
+  Future<void> _triggerSystemUnlock(String appName) async {
     if (_systemAuthInFlight) return;
     _systemAuthInFlight = true;
-    await ref.read(appLockProvider.notifier).unlockWithSystem();
+    await ref
+        .read(appLockProvider.notifier)
+        .unlockWithSystem(reason: 'Unlock $appName');
     _systemAuthInFlight = false;
   }
 
   @override
   Widget build(BuildContext context) {
     final lock = ref.watch(appLockProvider);
+    final appName = ref.watch(appThemePresetProvider).launcherLabel;
 
     if (!lock.isLocked) {
       _promptedForCurrentLock = false;
@@ -63,7 +67,7 @@ class _AppLockGateState extends ConsumerState<AppLockGate>
     } else if (lock.mode == AppLockMode.system && !_promptedForCurrentLock) {
       _promptedForCurrentLock = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _triggerSystemUnlock();
+        if (mounted) _triggerSystemUnlock(appName);
       });
     }
 
@@ -86,7 +90,7 @@ class _AppLockGateState extends ConsumerState<AppLockGate>
               color: Theme.of(context).scaffoldBackgroundColor,
               child: lock.mode == AppLockMode.pin
                   ? AppLockPinView(
-                      title: 'Flexiyo is locked',
+                      title: '$appName is locked',
                       subtitle: 'Enter your PIN to unlock.',
                       errorText: _pinError,
                       lockoutUntilMs: lock.lockoutUntilMs,
@@ -133,7 +137,7 @@ class _AppLockGateState extends ConsumerState<AppLockGate>
                               ),
                               const SizedBox(height: 20),
                               Text(
-                                'Flexiyo is locked',
+                                '$appName is locked',
                                 style: Theme.of(context)
                                     .textTheme
                                     .headlineSmall
@@ -149,7 +153,7 @@ class _AppLockGateState extends ConsumerState<AppLockGate>
                               ),
                               const SizedBox(height: 24),
                               FilledButton.icon(
-                                onPressed: _triggerSystemUnlock,
+                                onPressed: () => _triggerSystemUnlock(appName),
                                 icon: const Icon(Icons.lock_open_rounded),
                                 label: const Text('Unlock'),
                               ),

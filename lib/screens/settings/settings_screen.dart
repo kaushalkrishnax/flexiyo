@@ -7,11 +7,13 @@ import 'package:flexiyo/providers/notification_settings_provider.dart';
 import 'package:flexiyo/providers/theme_provider.dart';
 import 'package:flexiyo/providers/update_provider.dart';
 import 'package:flexiyo/services/api_service.dart';
+import 'package:flexiyo/services/cutout/ai_pack_service.dart';
 import 'package:flexiyo/services/cutout/cutout_model_manager.dart';
 import 'package:flexiyo/services/cutout/edge_sam_service.dart';
 import 'package:flexiyo/widgets/app_popup.dart';
 import 'package:flexiyo/widgets/common/flexiyo_top_bar.dart';
 import 'package:flexiyo/widgets/confirm_popup.dart';
+import 'package:flexiyo/widgets/settings/app_lock_sheet.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -105,12 +107,8 @@ class SettingsScreen extends ConsumerWidget {
                 ListTile(
                   leading: const HugeIcon(icon: HugeIcons.strokeRoundedLockKey),
                   title: const Text('App Lock'),
-                  subtitle: Text(appLock.mode.label),
-                  trailing: Icon(
-                    Icons.chevron_right_rounded,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                  onTap: () => context.push('/settings/app-lock'),
+                  subtitle: Text(appLockSubtitle(appLock.mode)),
+                  onTap: () => showAppLockSheet(context),
                 ),
               ] else ...[
                 ListTile(
@@ -299,45 +297,142 @@ class SettingsScreen extends ConsumerWidget {
                       ),
                 ),
               ),
-              ValueListenableBuilder<CutoutPackState>(
-                valueListenable: CutoutModelManager.instance.state,
-                builder: (context, packState, _) {
-                  CutoutModelManager.instance.initialize();
-                  final isReady = packState is CutoutPackReady;
-                  return ListTile(
-                    leading:
-                        const HugeIcon(icon: HugeIcons.strokeRoundedDelete02),
-                    title: const Text('Delete Cutout Pack'),
-                    subtitle: Text(
-                      isReady
-                          ? 'EdgeSAM sticker cutout pack installed (~38 MB)'
-                          : 'Not installed',
-                    ),
-                    enabled: isReady,
-                    onTap: isReady
-                        ? () async {
-                            final confirmed = await ConfirmPopup.show(
-                              context,
-                              title: 'Delete Cutout Pack?',
-                              message:
-                                  'This removes the ~38 MB on-device EdgeSAM cutout models. You can re-download them anytime.',
-                              confirmLabel: 'Delete',
-                              cancelLabel: 'Cancel',
-                            );
-                            if (!confirmed || !context.mounted) return;
-                            await EdgeSamService.instance.disposeSessions();
-                            await CutoutModelManager.instance.deletePack();
-                            if (!context.mounted) return;
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text('Cutout pack deleted'),
-                              ),
-                            );
-                          }
-                        : null,
-                  );
-                },
-              ),
+              if (AiPackService.isSupported)
+                ValueListenableBuilder<AiPackState>(
+                  valueListenable: AiPackService.instance.state,
+                  builder: (context, aiState, _) {
+                    AiPackService.instance.initialize();
+                    final isInstalled = aiState is AiPackInstalled;
+                    final isInstalling = aiState is AiPackInstalling;
+                    final progress = isInstalling ? aiState.progress : 0.0;
+                    final subtitle = switch (aiState) {
+                      AiPackInstalled() =>
+                        'ONNX Runtime & EdgeSAM installed (~67 MB)',
+                      AiPackInstalling(:final status) => progress > 0
+                          ? '${status[0].toUpperCase()}${status.substring(1)} ${(progress * 100).round()}%'
+                          : 'Preparing AI Pack...',
+                      AiPackError(:final message) => message,
+                      AiPackNotInstalled() =>
+                        'Required for on-device sticker cutouts (~67 MB)',
+                    };
+                    return Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ListTile(
+                          leading: HugeIcon(
+                            icon: isInstalled
+                                ? HugeIcons.strokeRoundedDelete02
+                                : HugeIcons.strokeRoundedDownload04,
+                            color: Theme.of(context).colorScheme.primary,
+                          ),
+                          title: Text(
+                            isInstalled ? 'Delete AI Pack' : 'Install AI Pack',
+                          ),
+                          subtitle: Text(subtitle),
+                          trailing: isInstalling
+                              ? const SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : null,
+                          onTap: isInstalling
+                              ? null
+                              : () async {
+                                  if (isInstalled) {
+                                    final confirmed = await ConfirmPopup.show(
+                                      context,
+                                      title: 'Delete AI Pack?',
+                                      message:
+                                          'This removes the AI Pack (ONNX Runtime and EdgeSAM models). You can install it again anytime.',
+                                      confirmLabel: 'Delete',
+                                      cancelLabel: 'Cancel',
+                                    );
+                                    if (!confirmed || !context.mounted) return;
+                                    try {
+                                      await EdgeSamService.instance
+                                          .disposeSessions();
+                                      await AiPackService.instance.uninstall();
+                                      if (!context.mounted) return;
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(
+                                        const SnackBar(
+                                          content: Text('AI Pack deleted'),
+                                        ),
+                                      );
+                                    } catch (e) {
+                                      if (!context.mounted) return;
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(
+                                        SnackBar(content: Text(e.toString())),
+                                      );
+                                    }
+                                  } else {
+                                    try {
+                                      await AiPackService.instance.install();
+                                    } catch (e) {
+                                      if (!context.mounted) return;
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(
+                                        SnackBar(content: Text(e.toString())),
+                                      );
+                                    }
+                                  }
+                                },
+                        ),
+                        if (isInstalling)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                            child: LinearProgressIndicator(
+                              value: progress > 0 ? progress : null,
+                            ),
+                          ),
+                      ],
+                    );
+                  },
+                )
+              else
+                ValueListenableBuilder<CutoutPackState>(
+                  valueListenable: CutoutModelManager.instance.state,
+                  builder: (context, packState, _) {
+                    CutoutModelManager.instance.initialize();
+                    final isReady = packState is CutoutPackReady;
+                    return ListTile(
+                      leading: const HugeIcon(
+                          icon: HugeIcons.strokeRoundedDelete02),
+                      title: const Text('AI Pack'),
+                      subtitle: Text(
+                        isReady
+                            ? 'EdgeSAM cutout pack installed (~38 MB)'
+                            : 'Not installed',
+                      ),
+                      enabled: isReady,
+                      onTap: isReady
+                          ? () async {
+                              final confirmed = await ConfirmPopup.show(
+                                context,
+                                title: 'Delete AI Pack?',
+                                message:
+                                    'This removes the ~38 MB on-device EdgeSAM cutout models. You can re-download them anytime.',
+                                confirmLabel: 'Delete',
+                                cancelLabel: 'Cancel',
+                              );
+                              if (!confirmed || !context.mounted) return;
+                              await EdgeSamService.instance.disposeSessions();
+                              await CutoutModelManager.instance.deletePack();
+                              if (!context.mounted) return;
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text('AI Pack deleted'),
+                                ),
+                              );
+                            }
+                          : null,
+                    );
+                  },
+                ),
               const Divider(),
               ListTile(
                 leading:

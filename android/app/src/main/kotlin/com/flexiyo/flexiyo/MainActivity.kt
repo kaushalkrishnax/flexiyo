@@ -1,8 +1,10 @@
 package com.flexiyo.flexiyo
 
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import com.jeppeman.globallydynamic.globalsplitcompat.GlobalSplitCompat
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -29,6 +31,20 @@ class MainActivity : FlutterFragmentActivity() {
         ".MainActivityTerminal",
     )
     private var pendingAlias: String? = null
+    private var aiPackBridge: AiPackBridge? = null
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(newBase)
+        try {
+            GlobalSplitCompat.install(this)
+        } catch (_: Throwable) {}
+    }
+
+    override fun onDestroy() {
+        aiPackBridge?.detach()
+        aiPackBridge = null
+        super.onDestroy()
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -143,6 +159,9 @@ class MainActivity : FlutterFragmentActivity() {
                     else -> result.notImplemented()
                 }
             }
+
+        aiPackBridge?.detach()
+        aiPackBridge = AiPackBridge(this, flutterEngine.dartExecutor.binaryMessenger)
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.flexiyo.flexiyo/app_icon")
             .setMethodCallHandler { call, result ->

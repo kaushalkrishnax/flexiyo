@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flexiyo/services/cutout/ai_pack_service.dart';
 import 'package:flexiyo/services/cutout/cutout_model_manager.dart';
+import 'package:flexiyo/widgets/confirm_popup.dart';
 import 'package:flexiyo/services/cutout/local_sticker_store.dart';
 import 'package:flexiyo/services/cutout/sticker_cutout_service.dart';
 import 'package:flexiyo/services/klipy_service.dart';
@@ -490,6 +492,43 @@ class KlipyMediaDrawerState extends State<KlipyMediaDrawer>
   }
 
   Future<void> _openCutoutCreator() async {
+    if (AiPackService.isSupported) {
+      await AiPackService.instance.initialize();
+      final installed = await AiPackService.instance.refreshStatus();
+      if (!installed) {
+        if (!mounted) return;
+        final shouldInstall = await ConfirmPopup.show(
+          context,
+          title: 'Install AI Pack?',
+          message:
+              'Sticker cutouts require the optional AI Pack (ONNX Runtime and EdgeSAM models). Install it now?',
+          confirmLabel: 'Install',
+          cancelLabel: 'Cancel',
+        );
+        if (!shouldInstall || !mounted) return;
+        try {
+          await AiPackService.instance.install();
+        } catch (e) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(e.toString())),
+          );
+        }
+        return;
+      }
+      final initialBytes = await CutoutCreatorSheet.pickSourceImageBytes();
+      if (initialBytes == null || initialBytes.isEmpty || !mounted) return;
+      final created = await CutoutCreatorSheet.show(
+        context,
+        initialImageBytes: initialBytes,
+      );
+      if (!mounted) return;
+      if (created != null && created.isNotEmpty) {
+        _emitPicked(KlipyPickerCutoutBytesResult(pngBytes: created));
+      }
+      return;
+    }
+
     await CutoutModelManager.instance.initialize();
     Uint8List? initialBytes;
     if (CutoutModelManager.instance.state.value is CutoutPackReady) {

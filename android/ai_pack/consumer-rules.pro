@@ -1,0 +1,3 @@
+-keep class com.flexiyo.flexiyo.aipack.AiPackEngine { *; }
+-keep class ai.onnxruntime.** { *; }
+-dontwarn ai.onnxruntime.**

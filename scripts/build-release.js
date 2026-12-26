@@ -71,93 +71,21 @@ function dartDefines(version) {
 const version = getCurrentVersion();
 
 if (platform === 'android') {
-  const architectures = ['arm64-v8a', 'armeabi-v7a', 'x86_64'];
-  const outputDir = path.join(ROOT, 'dist', 'android');
-  const apkOutputDirs = [
-    path.join(ROOT, 'build', 'app', 'outputs', 'apk', 'production', 'release'),
-    path.join(ROOT, 'build', 'app', 'outputs', 'apk', 'release'),
-    path.join(ROOT, 'build', 'app', 'outputs', 'flutter-apk'),
-  ];
-
-  // Old outputs must be gone before building: otherwise a stale APK from a
-  // previous version/flavor can be archived under the new version name.
-  for (const dir of apkOutputDirs) fs.rmSync(dir, { recursive: true, force: true });
+  const bundleOutputRoot = path.join(ROOT, 'build', 'app', 'outputs', 'bundle');
+  fs.rmSync(bundleOutputRoot, { recursive: true, force: true });
 
   runFlutter([
     'build',
-    'apk',
+    'appbundle',
     '--release',
     '--flavor',
     'production',
-    '--split-per-abi',
     '--obfuscate',
     '--split-debug-info=dist/symbols/android',
     ...dartDefines(version),
   ]);
 
-  fs.rmSync(outputDir, { recursive: true, force: true });
-  fs.mkdirSync(outputDir, { recursive: true });
-
-  const archivedApks = [];
-  for (const abi of architectures) {
-    const targetApkName = `Flexiyo-${version}-${abi}-RELEASE.apk`;
-    const candidateNames = [
-      targetApkName,
-      `Flexiyo-${version}-${abi}-release.apk`,
-      `Flexiyo-${version}-${abi}.apk`,
-      `app-production-${abi}-release.apk`,
-      `app-${abi}-production-release.apk`,
-      `app-${abi}-release.apk`,
-      `app-${abi}.apk`,
-    ];
-
-    let foundApk = null;
-    for (const dir of apkOutputDirs) {
-      if (!fs.existsSync(dir)) continue;
-      for (const name of candidateNames) {
-        const candidatePath = path.join(dir, name);
-        if (fs.existsSync(candidatePath)) {
-          foundApk = candidatePath;
-          break;
-        }
-      }
-      if (foundApk) break;
-
-      const matched = fs
-        .readdirSync(dir)
-        .filter(
-          (f) =>
-            f.endsWith('.apk') &&
-            f.includes(abi) &&
-            f.includes('release') &&
-            !f.includes('debug'),
-        )
-        .sort((a, b) => {
-          const flavor = Number(b.includes('production')) - Number(a.includes('production'));
-          if (flavor !== 0) return flavor;
-          return (
-            fs.statSync(path.join(dir, b)).mtimeMs -
-            fs.statSync(path.join(dir, a)).mtimeMs
-          );
-        })[0];
-      if (matched) {
-        foundApk = path.join(dir, matched);
-        break;
-      }
-    }
-
-    if (!foundApk) {
-      console.error(`Expected APK for ${abi} was not generated.`);
-      process.exit(1);
-    }
-
-    const archivedApk = path.join(outputDir, targetApkName);
-    fs.copyFileSync(foundApk, archivedApk);
-    archivedApks.push(path.relative(ROOT, archivedApk));
-  }
-
-  console.log('\nRelease APKs:');
-  for (const archivedApk of archivedApks) console.log(archivedApk);
+  runCommand('node', [path.join(ROOT, 'scripts', 'build-gdd-artifacts.js')]);
 } else if (platform === 'aab') {
   const outputDir = path.join(ROOT, 'dist', 'android');
   const bundleOutputRoot = path.join(ROOT, 'build', 'app', 'outputs', 'bundle');

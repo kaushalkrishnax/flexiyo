@@ -177,8 +177,8 @@ class AppLockNotifier extends StateNotifier<AppLockState> {
     return ok;
   }
 
-  Future<bool> unlockWithSystem() async {
-    final ok = await authenticateSystem(reason: 'Unlock Flexiyo');
+  Future<bool> unlockWithSystem({String reason = 'Unlock'}) async {
+    final ok = await authenticateSystem(reason: reason);
     if (ok) {
       state = state.copyWith(isLocked: false);
     }

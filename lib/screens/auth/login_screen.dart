@@ -1,6 +1,7 @@
 import 'package:flexiyo/core/exceptions.dart';
 import 'package:flexiyo/core/theme.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
+import 'package:flexiyo/providers/update_provider.dart';
 import 'package:flexiyo/services/google_auth_service.dart';
 import 'package:flexiyo/widgets/app_popup.dart';
 import 'package:flexiyo/widgets/auth/auth_background.dart';
@@ -451,13 +452,28 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             top: 8,
             right: 8,
             child: SafeArea(
-              child: IconButton(
-                icon: HugeIcon(
-                  icon: HugeIcons.strokeRoundedSettings02,
-                  color: isDark ? Colors.white70 : Colors.black54,
-                ),
-                tooltip: 'Settings',
-                onPressed: () => context.push('/settings'),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    icon: HugeIcon(
+                      icon: HugeIcons.strokeRoundedDownload04,
+                      color: isDark ? Colors.white70 : Colors.black54,
+                    ),
+                    tooltip: 'Download / Update',
+                    onPressed: () => ref
+                        .read(updateControllerProvider.notifier)
+                        .openUnifiedDialog(),
+                  ),
+                  IconButton(
+                    icon: HugeIcon(
+                      icon: HugeIcons.strokeRoundedQrCode,
+                      color: isDark ? Colors.white70 : Colors.black54,
+                    ),
+                    tooltip: 'Pair device',
+                    onPressed: () => context.push('/settings/devices/pair'),
+                  ),
+                ],
               ),
             ),
           ),

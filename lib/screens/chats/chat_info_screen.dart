@@ -141,10 +141,10 @@ class _ChatInfoScreenState extends ConsumerState<ChatInfoScreen> {
     final isBlocked =
         conv != null && chatsState.blockedChats.any((c) => c.id == conv.id);
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bgColor = isDark ? const Color(0xFF0A1017) : const Color(0xFFF8FAFC);
-    final fgColor = isDark ? Colors.white : const Color(0xFF0F172A);
-    final mutedColor =
-        isDark ? const Color(0xFF8B98A5) : const Color(0xFF64748B);
+    final cs = Theme.of(context).colorScheme;
+    final bgColor = Theme.of(context).scaffoldBackgroundColor;
+    final fgColor = cs.onSurface;
+    final mutedColor = cs.onSurfaceVariant;
 
     final mediaMessages = _messages
         .where((m) => m.isMedia && !m.isVoiceMedia && m.mediaRef != null)
@@ -614,7 +614,7 @@ class _SharedMediaTileState extends ConsumerState<_SharedMediaTile> {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bg = isDark ? const Color(0xFF1C222B) : const Color(0xFFE2E8F0);
+    final bg = Theme.of(context).colorScheme.surfaceContainerHigh;
     if (_bytes == null) {
       return Container(
         color: bg,
@@ -680,8 +680,8 @@ class _SharedLinkTileState extends State<_SharedLinkTile> {
 
   @override
   Widget build(BuildContext context) {
-    final cardColor =
-        widget.isDark ? const Color(0xFF171A1F) : const Color(0xFFF1F5F9);
+    final cs = Theme.of(context).colorScheme;
+    final cardColor = cs.surfaceContainer;
     final uri = Uri.tryParse(widget.url);
     final domain = _meta?.domain ??
         uri?.host.replaceFirst(RegExp(r'^www\.'), '') ??
@@ -706,9 +706,7 @@ class _SharedLinkTileState extends State<_SharedLinkTile> {
                 child: Container(
                   width: 52,
                   height: 52,
-                  color: widget.isDark
-                      ? const Color(0xFF232832)
-                      : const Color(0xFFE2E8F0),
+                  color: cs.surfaceContainerHigh,
                   child: thumbUrl != null
                       ? CachedNetworkImageView(
                           url: thumbUrl,

@@ -166,15 +166,13 @@ class MessageBubble extends StatelessWidget {
     final quotedIsMine =
         replied.senderId == message.senderId ? isMine : !isMine;
 
+    final cs = Theme.of(context).colorScheme;
     final quoteBg = quotedIsMine
-        ? const Color(0xFF1572DB).withValues(alpha: 0.38)
-        : (isDark
-            ? Colors.white.withValues(alpha: 0.08)
-            : const Color(0xFFEDEEF1));
+        ? cs.primary.withValues(alpha: 0.38)
+        : cs.surfaceContainer;
     final quoteTextColor = quotedIsMine
-        ? Colors.white.withValues(alpha: 0.85)
-        : (isDark ? Colors.white : const Color(0xFF000B13))
-            .withValues(alpha: 0.65);
+        ? cs.onPrimary.withValues(alpha: 0.85)
+        : cs.onSurface.withValues(alpha: 0.7);
 
     return Container(
       constraints: BoxConstraints(maxWidth: maxWidth),
@@ -224,15 +222,20 @@ class MessageBubble extends StatelessWidget {
   }
 
   Widget _replyPipe(bool isDark, {required bool quotedIsMine}) {
-    return Container(
-      key: const ValueKey('replyPipe'),
-      width: 3,
-      decoration: BoxDecoration(
-        color: quotedIsMine
-            ? const Color(0xFF1572DB).withValues(alpha: 0.68)
-            : (isDark ? Colors.white30 : Colors.black26),
-        borderRadius: BorderRadius.circular(2),
-      ),
+    return Builder(
+      builder: (context) {
+        final cs = Theme.of(context).colorScheme;
+        return Container(
+          key: const ValueKey('replyPipe'),
+          width: 3,
+          decoration: BoxDecoration(
+            color: quotedIsMine
+                ? cs.primary.withValues(alpha: 0.68)
+                : cs.outlineVariant,
+            borderRadius: BorderRadius.circular(2),
+          ),
+        );
+      },
     );
   }
 
@@ -275,19 +278,17 @@ class MessageBubble extends StatelessWidget {
       );
     } else if (isMine) {
       bubbleDecoration = BoxDecoration(
-        color: const Color(0xFF1572DB),
+        color: cs.primary,
         borderRadius: _bubbleRadius(),
       );
     } else {
       bubbleDecoration = BoxDecoration(
-        color: isDark ? const Color(0xFF191D28) : const Color(0xFFF1F2F4),
+        color: cs.surfaceContainerHigh,
         borderRadius: _bubbleRadius(),
       );
     }
 
-    final textColor = isMine
-        ? Colors.white
-        : (isDark ? Colors.white : const Color(0xFF000B13));
+    final textColor = isMine ? cs.onPrimary : cs.onSurface;
 
     // Per message times and delivery ticks are intentionally not shown in the bubble; times surface via the slide to reveal gesture instead.
     final showFailed =

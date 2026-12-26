@@ -283,7 +283,7 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
                 if (_searchQuery.isEmpty)
                   SliverToBoxAdapter(
                     child: Padding(
-                      padding: const EdgeInsets.only(top: 6, bottom: 10),
+                      padding: const EdgeInsets.only(top: 14, bottom: 14),
                       child: NotesTray(
                         myProfileId: authState.activeProfile?.id ?? '',
                         myUsername: authState.activeProfile?.username ?? 'You',
@@ -321,7 +321,9 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
                                 Text(
                                   'Requests',
                                   style: TextStyle(
-                                    color: const Color(0xFF0095F6),
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .primary,
                                     fontWeight: chatsState.requestCount > 0
                                         ? FontWeight.w700
                                         : FontWeight.w600,
@@ -336,13 +338,17 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
                                       vertical: 2,
                                     ),
                                     decoration: BoxDecoration(
-                                      color: const Color(0xFF0095F6),
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .primary,
                                       borderRadius: BorderRadius.circular(10),
                                     ),
                                     child: Text(
                                       '${chatsState.requestCount}',
-                                      style: const TextStyle(
-                                        color: Colors.white,
+                                      style: TextStyle(
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .onPrimary,
                                         fontSize: 11,
                                         fontWeight: FontWeight.w700,
                                       ),

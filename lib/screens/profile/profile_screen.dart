@@ -54,11 +54,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
   final GlobalKey _menuButtonKey = GlobalKey();
 
-  static const Color _darkBg = Color(0xFF0A1017);
-  static const Color _lightBg = Color(0xFFF8FAFC);
-  static const Color _mutedColor = Color(0xFF8B98A5);
-  static const Color _followBlue = Color(0xFF1D9BF0);
-
   String? get _resolvedProfileId =>
       widget.profileId ?? ref.read(authProvider).activeProfile?.id;
 
@@ -551,7 +546,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     final auth = ref.watch(authProvider);
     final profile = _profile;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bgColor = isDark ? _darkBg : _lightBg;
+    final bgColor = Theme.of(context).scaffoldBackgroundColor;
 
     return Scaffold(
       backgroundColor: bgColor,
@@ -622,7 +617,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   ) {
     final displayUsername = profile?.username;
     final isOwn = _isOwnProfile;
-    final fgColor = isDark ? Colors.white : const Color(0xFF0F172A);
+    final fgColor = Theme.of(context).colorScheme.onSurface;
 
     final usernameTitle = displayUsername != null
         ? InkWell(
@@ -729,7 +724,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     bool isDark,
   ) {
     final isOwn = _isOwnProfile;
-    final primaryText = isDark ? Colors.white : const Color(0xFF0F172A);
+    final cs = Theme.of(context).colorScheme;
+    final primaryText = cs.onSurface;
     const double bannerHeight = 164;
     const double avatarRadius = 52;
     const double cardVerticalPadding = 16;
@@ -848,14 +844,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                         label: followLabel,
                                         backgroundColor: isFollowOutlined
                                             ? Colors.transparent
-                                            : _followBlue,
+                                            : cs.primary,
                                         textColor: isFollowOutlined
                                             ? primaryText
-                                            : Colors.white,
+                                            : cs.onPrimary,
                                         borderColor: isFollowOutlined
-                                            ? (isDark
-                                                ? Colors.white30
-                                                : Colors.black26)
+                                            ? cs.outlineVariant
                                             : null,
                                         onTap: _toggleFollow,
                                       ),
@@ -906,8 +900,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     if (profile.pronouns?.isNotEmpty ?? false)
                       TextSpan(
                         text: ' ${profile.pronouns!.join('/')}',
-                        style: const TextStyle(
-                          color: _mutedColor,
+                        style: TextStyle(
+                          color: cs.onSurfaceVariant,
                           fontSize: 15,
                           fontWeight: FontWeight.w500,
                         ),
@@ -918,8 +912,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               const SizedBox(height: 2),
               Text(
                 '@${profile.username}',
-                style: const TextStyle(
-                  color: _mutedColor,
+                style: TextStyle(
+                  color: cs.onSurfaceVariant,
                   fontSize: 13.5,
                 ),
               ),
@@ -939,17 +933,17 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const HugeIcon(
+                    HugeIcon(
                       icon: HugeIcons.strokeRoundedWork,
                       size: 15,
-                      color: _mutedColor,
+                      color: cs.onSurfaceVariant,
                     ),
                     const SizedBox(width: 6),
                     Flexible(
                       child: Text(
                         profile.bioWork!,
-                        style: const TextStyle(
-                          color: _mutedColor,
+                        style: TextStyle(
+                          color: cs.onSurfaceVariant,
                           fontSize: 13.5,
                         ),
                       ),
@@ -969,16 +963,16 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(
+                          Icon(
                             Icons.link,
                             size: 14,
-                            color: _followBlue,
+                            color: cs.primary,
                           ),
                           const SizedBox(width: 4),
                           Text(
                             link.label,
-                            style: const TextStyle(
-                              color: _followBlue,
+                            style: TextStyle(
+                              color: cs.primary,
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
                             ),
@@ -1019,8 +1013,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   const SizedBox(height: 6),
                   Text(
                     'Follow @${profile.username} and explore suggested profiles on Flexiyo.',
-                    style: const TextStyle(
-                      color: _mutedColor,
+                    style: TextStyle(
+                      color: cs.onSurfaceVariant,
                       fontSize: 13,
                     ),
                     textAlign: TextAlign.center,
@@ -1071,10 +1065,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     textAlign: TextAlign.center,
                   ),
                   const SizedBox(height: 4),
-                  const Text(
+                  Text(
                     'Follow this account to see their followers, following, and suggestions.',
                     style: TextStyle(
-                      color: _mutedColor,
+                      color: cs.onSurfaceVariant,
                       fontSize: 13,
                     ),
                     textAlign: TextAlign.center,
@@ -1107,10 +1101,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     minimumSize: Size.zero,
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
-                  child: const Text(
+                  child: Text(
                     'See more',
                     style: TextStyle(
-                      color: _followBlue,
+                      color: cs.primary,
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
                     ),
@@ -1204,13 +1198,9 @@ class _SuggestedProfileCard extends StatelessWidget {
     return Container(
       width: 164,
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF151C24) : cs.surface,
+        color: cs.surface,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: isDark
-              ? Colors.white.withValues(alpha: 0.1)
-              : Colors.black.withValues(alpha: 0.08),
-        ),
+        border: Border.all(color: cs.outlineVariant),
       ),
       child: Stack(
         children: [
@@ -1243,8 +1233,8 @@ class _SuggestedProfileCard extends StatelessWidget {
                     '@${profile.username}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Color(0xFF8B98A5),
+                    style: TextStyle(
+                      color: cs.onSurfaceVariant,
                       fontSize: 12,
                     ),
                     textAlign: TextAlign.center,
@@ -1255,8 +1245,8 @@ class _SuggestedProfileCard extends StatelessWidget {
                       mutualSubtitle,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Color(0xFF8B98A5),
+                      style: TextStyle(
+                        color: cs.onSurfaceVariant,
                         fontSize: 11,
                       ),
                       textAlign: TextAlign.center,
@@ -1269,15 +1259,12 @@ class _SuggestedProfileCard extends StatelessWidget {
                     child: OutlinedButton(
                       onPressed: onFollowTap,
                       style: OutlinedButton.styleFrom(
-                        backgroundColor: isOutlined
-                            ? Colors.transparent
-                            : const Color(0xFF1D9BF0),
+                        backgroundColor:
+                            isOutlined ? Colors.transparent : cs.primary,
                         foregroundColor:
-                            isOutlined ? primaryText : Colors.white,
+                            isOutlined ? primaryText : cs.onPrimary,
                         side: BorderSide(
-                          color: isOutlined
-                              ? (isDark ? Colors.white24 : Colors.black26)
-                              : const Color(0xFF1D9BF0),
+                          color: isOutlined ? cs.outlineVariant : cs.primary,
                         ),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(8),
@@ -1340,13 +1327,9 @@ class _SeeMoreSuggestionsCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(14),
         child: Container(
           decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF151C24) : cs.surface,
+            color: cs.surface,
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: isDark
-                  ? Colors.white.withValues(alpha: 0.1)
-                  : Colors.black.withValues(alpha: 0.08),
-            ),
+            border: Border.all(color: cs.outlineVariant),
           ),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
@@ -1396,12 +1379,11 @@ class _GlassProfileCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tint = isDark
-        ? const Color(0xFF141B24).withValues(alpha: 0.64)
-        : Colors.white.withValues(alpha: 0.72);
+    final cs = Theme.of(context).colorScheme;
+    final tint = cs.surface.withValues(alpha: isDark ? 0.68 : 0.76);
     final borderColor = isDark
-        ? Colors.white.withValues(alpha: 0.16)
-        : Colors.white.withValues(alpha: 0.85);
+        ? Colors.white.withValues(alpha: 0.14)
+        : Colors.black.withValues(alpha: 0.10);
     final shadowColor = isDark
         ? Colors.black.withValues(alpha: 0.40)
         : Colors.black.withValues(alpha: 0.10);
@@ -1470,8 +1452,8 @@ class _StatColumn extends StatelessWidget {
               const SizedBox(height: 2),
               Text(
                 label,
-                style: const TextStyle(
-                  color: Color(0xFF8B98A5),
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
                   fontSize: 12,
                 ),
               ),

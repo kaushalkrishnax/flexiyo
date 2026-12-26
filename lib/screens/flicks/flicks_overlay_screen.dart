@@ -1431,19 +1431,7 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
                               Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  if (_mode == _FlicksMode.browsing) ...[
-                                    _TopChromeButton(
-                                      icon: HugeIcons.strokeRoundedCamera01,
-                                      tooltip: 'Take a Flick',
-                                      iconColor: isScreenFlash
-                                          ? Colors.black
-                                          : colorScheme.onSurface,
-                                      onTap: () => unawaited(
-                                        _enterCameraMode(rerunBladeShake: false),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 8),
-                                  ] else if (_mode == _FlicksMode.camera &&
+                                  if (_mode == _FlicksMode.camera &&
                                       ref
                                               .watch(flicksBadgeProvider)
                                               .unviewedCount >
@@ -1576,6 +1564,19 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
                                         ),
                                     ],
                                   ),
+                                  if (_mode == _FlicksMode.browsing) ...[
+                                    const SizedBox(width: 8),
+                                    _TopChromeButton(
+                                      icon: HugeIcons.strokeRoundedCamera01,
+                                      tooltip: 'Take a Flick',
+                                      iconColor: isScreenFlash
+                                          ? Colors.black
+                                          : colorScheme.onSurface,
+                                      onTap: () => unawaited(
+                                        _enterCameraMode(rerunBladeShake: false),
+                                      ),
+                                    ),
+                                  ],
                                 ],
                               ),
                             ],

@@ -339,7 +339,7 @@ class _OwnerNoteSheetState extends ConsumerState<OwnerNoteSheet>
                 onPressed: _replaceNote,
                 style: FilledButton.styleFrom(
                   backgroundColor: accentPink,
-                  foregroundColor: Colors.white,
+                  foregroundColor: Theme.of(context).colorScheme.onPrimary,
                   padding: const EdgeInsets.symmetric(vertical: 13),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(14),
@@ -363,10 +363,10 @@ class _OwnerNoteSheetState extends ConsumerState<OwnerNoteSheet>
                         color: Colors.white54,
                       ),
                     )
-                  : const Text(
+                  : Text(
                       'Delete note',
                       style: TextStyle(
-                        color: Color(0xFFFF453A),
+                        color: accentPink,
                         fontWeight: FontWeight.w600,
                       ),
                     ),

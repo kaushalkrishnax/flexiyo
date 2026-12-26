@@ -202,9 +202,7 @@ class _FollowRequestRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final declineBg =
-        isDark ? FlexiyoColors.bgDarkElevated : FlexiyoColors.bgLightPrimary;
+    final declineBg = cs.surfaceContainerHigh;
 
     return InkWell(
       onTap: onTapProfile,

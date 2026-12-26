@@ -603,9 +603,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
         if (!didPop) _confirmDiscardOrSave();
       },
       child: Scaffold(
-        backgroundColor: isDark ? const Color(0xFF0A1017) : null,
         appBar: AppBar(
-          backgroundColor: isDark ? const Color(0xFF0A1017) : null,
           title: const Text('Edit Profile'),
           actions: [
             Padding(
@@ -867,12 +865,10 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                     height: 200,
                     margin: const EdgeInsets.only(top: 6),
                     decoration: BoxDecoration(
-                      color: isDark
-                          ? const Color(0xFF171A1F)
-                          : const Color(0xFFF1F5F9),
+                      color: Theme.of(context).colorScheme.surfaceContainer,
                       borderRadius: BorderRadius.circular(14),
                       border: Border.all(
-                        color: isDark ? Colors.white12 : Colors.black12,
+                        color: Theme.of(context).colorScheme.outlineVariant,
                       ),
                     ),
                     child: ListView.builder(

@@ -279,14 +279,14 @@ class _FollowListSheetState extends ConsumerState<FollowListSheet> {
                                         style: OutlinedButton.styleFrom(
                                           backgroundColor: p.isFollowing
                                               ? Colors.transparent
-                                              : const Color(0xFF1D9BF0),
+                                              : cs.primary,
                                           foregroundColor: p.isFollowing
                                               ? cs.onSurface
-                                              : Colors.white,
+                                              : cs.onPrimary,
                                           side: BorderSide(
                                             color: p.isFollowing
                                                 ? cs.outlineVariant
-                                                : const Color(0xFF1D9BF0),
+                                                : cs.primary,
                                           ),
                                           shape: const StadiumBorder(),
                                           padding: const EdgeInsets.symmetric(

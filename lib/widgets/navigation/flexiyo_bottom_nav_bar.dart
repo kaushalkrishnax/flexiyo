@@ -47,7 +47,7 @@ class FlexiyoBottomNavBar extends StatelessWidget {
         : const Color(0xFFF7F7FA).withValues(alpha: 0.64);
     final borderColor = isDark
         ? Colors.white.withValues(alpha: 0.14)
-        : Colors.white.withValues(alpha: 0.75);
+        : Colors.black.withValues(alpha: 0.12);
     final outerStrokeColor = isDark
         ? Colors.black.withValues(alpha: 0.35)
         : Colors.black.withValues(alpha: 0.06);

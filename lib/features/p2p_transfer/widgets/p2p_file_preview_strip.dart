@@ -94,13 +94,13 @@ class P2pFilePreviewStrip extends StatelessWidget {
                 width: 40,
                 height: 40,
                 decoration: BoxDecoration(
-                  color: const Color(0xFF1572DB).withValues(alpha: 0.14),
+                  color: theme.colorScheme.primary.withValues(alpha: 0.14),
                   borderRadius: BorderRadius.circular(11),
                 ),
                 child: Icon(
                   _typeIcon(),
                   size: 20,
-                  color: const Color(0xFF1572DB),
+                  color: theme.colorScheme.primary,
                 ),
               ),
               const SizedBox(width: 10),

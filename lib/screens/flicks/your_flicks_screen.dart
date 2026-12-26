@@ -20,8 +20,46 @@ import 'package:share_plus/share_plus.dart';
 const double _kSelectionBadgeSize = 24;
 const double _kDetailCaptionOffsetFraction = 0.044;
 
+String formatFlickTakenLabel(int createdAtMs, [DateTime? now]) {
+  final reference = now ?? DateTime.now();
+  final created = DateTime.fromMillisecondsSinceEpoch(createdAtMs);
+  final diff = reference.difference(created);
+  if (diff <= const Duration(hours: 24)) {
+    return 'Past 24 hours';
+  }
+  final todayStart = DateTime(reference.year, reference.month, reference.day);
+  final thisWeekStart =
+      todayStart.subtract(Duration(days: reference.weekday - 1));
+  if (!created.isBefore(thisWeekStart)) {
+    return 'This Week';
+  }
+  final lastWeekStart = thisWeekStart.subtract(const Duration(days: 7));
+  if (!created.isBefore(lastWeekStart)) {
+    return 'Last Week';
+  }
+  final days = diff.inDays;
+  if (days < 14) return '1 week ago';
+  if (days < 21) return '2 weeks ago';
+  if (days < 28) return '3 weeks ago';
+  if (days < 30) return '4 weeks ago';
+
+  final months = (reference.year - created.year) * 12 +
+      (reference.month - created.month) -
+      (reference.day < created.day ? 1 : 0);
+  if (months < 1) return '4 weeks ago';
+  if (months == 1) return '1 month ago';
+  if (months <= 11) return '$months months ago';
+
+  final years = months ~/ 12;
+  if (years == 1) return '1 year ago';
+  if (years <= 5) return '$years years ago';
+  return 'Several Years Ago';
+}
+
 class YourFlicksScreen extends ConsumerStatefulWidget {
-  const YourFlicksScreen({super.key});
+  const YourFlicksScreen({super.key, this.initialFlickId});
+
+  final String? initialFlickId;
 
   @override
   ConsumerState<YourFlicksScreen> createState() => _YourFlicksScreenState();
@@ -35,6 +73,7 @@ class _YourFlicksScreenState extends ConsumerState<YourFlicksScreen> {
   bool _selectionMode = false;
   bool _savingSelection = false;
   bool _deletingSelection = false;
+  bool _openedInitialFlick = false;
 
   bool get _selectionBusy => _savingSelection || _deletingSelection;
 
@@ -75,6 +114,18 @@ class _YourFlicksScreenState extends ConsumerState<YourFlicksScreen> {
       for (final item in own) {
         if (!_imageCache.containsKey(item.id) && item.flickUrl.isNotEmpty) {
           unawaited(_fetchImage(item));
+        }
+      }
+      final targetId = widget.initialFlickId;
+      if (!_openedInitialFlick && targetId != null && targetId.isNotEmpty) {
+        final match = own.where((f) => f.id == targetId).firstOrNull;
+        if (match != null) {
+          _openedInitialFlick = true;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) {
+              unawaited(_openFlickDetail(match, _imageCache[match.id]));
+            }
+          });
         }
       }
     } catch (e) {
@@ -382,39 +433,8 @@ class _YourFlicksScreenState extends ConsumerState<YourFlicksScreen> {
     'Several Years Ago',
   ];
 
-  String _bucketFor(int createdAtMs, DateTime now) {
-    final created = DateTime.fromMillisecondsSinceEpoch(createdAtMs);
-    final diff = now.difference(created);
-    if (diff <= const Duration(hours: 24)) {
-      return 'Past 24 hours';
-    }
-    final todayStart = DateTime(now.year, now.month, now.day);
-    final thisWeekStart = todayStart.subtract(Duration(days: now.weekday - 1));
-    if (!created.isBefore(thisWeekStart)) {
-      return 'This Week';
-    }
-    final lastWeekStart = thisWeekStart.subtract(const Duration(days: 7));
-    if (!created.isBefore(lastWeekStart)) {
-      return 'Last Week';
-    }
-    final days = diff.inDays;
-    if (days < 14) return '1 week ago';
-    if (days < 21) return '2 weeks ago';
-    if (days < 28) return '3 weeks ago';
-    if (days < 30) return '4 weeks ago';
-
-    final months = (now.year - created.year) * 12 +
-        (now.month - created.month) -
-        (now.day < created.day ? 1 : 0);
-    if (months < 1) return '4 weeks ago';
-    if (months == 1) return '1 month ago';
-    if (months <= 11) return '$months months ago';
-
-    final years = months ~/ 12;
-    if (years == 1) return '1 year ago';
-    if (years <= 5) return '$years years ago';
-    return 'Several Years Ago';
-  }
+  String _bucketFor(int createdAtMs, DateTime now) =>
+      formatFlickTakenLabel(createdAtMs, now);
 
   List<_FlickSection> _buildSections(List<LocalSavedFlick> localEntries) {
     final now = DateTime.now();

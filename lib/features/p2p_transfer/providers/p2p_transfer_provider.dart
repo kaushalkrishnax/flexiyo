@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:collection';
 
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flexiyo/features/p2p_transfer/models/p2p_signal_message.dart';
 import 'package:flexiyo/features/p2p_transfer/models/p2p_transfer_models.dart';
+import 'package:flexiyo/features/p2p_transfer/providers/p2p_auto_accept_provider.dart';
 import 'package:flexiyo/features/p2p_transfer/services/p2p_foreground_service.dart';
 import 'package:flexiyo/features/p2p_transfer/services/p2p_local_store.dart';
 import 'package:flexiyo/features/p2p_transfer/services/p2p_state_api.dart';
@@ -128,6 +130,9 @@ class P2pTransferController extends Notifier<P2pTransferState> {
         offer: signal,
       );
       _upsertSession(session, persist: false);
+      if (!isMine && initialStatus == P2pTransferStatus.awaitingAccept) {
+        unawaited(_maybeAutoAccept(session));
+      }
       return;
     }
 
@@ -306,6 +311,42 @@ class P2pTransferController extends Notifier<P2pTransferState> {
   }
 
   // Step 2 (receiver): mark accepted on backend and wait for fresh ephemeral offer.
+  Future<void> _maybeAutoAccept(P2pTransferSession session) async {
+    final settings = await P2pAutoAcceptSettings.load();
+    if (settings.mode != P2pAutoAcceptMode.friendsOnly) return;
+
+    final maxBytes = settings.maxFileSizeBytes;
+    if (maxBytes != null && session.file.size > maxBytes) return;
+
+    if (settings.wifiOnly && !kIsWeb) {
+      try {
+        final results = await Connectivity().checkConnectivity();
+        if (!results.contains(ConnectivityResult.wifi)) return;
+      } catch (_) {
+        return;
+      }
+    }
+
+    final maxCount = settings.maxFilesPerWindow;
+    if (maxCount != null) {
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      final windowMs =
+          settings.rateWindow == P2pRateWindow.hour ? 3600000 : 86400000;
+      final timestamps = await P2pLocalStore.instance.getAutoAcceptTimestamps();
+      final recent = timestamps.where((ts) => nowMs - ts <= windowMs).length;
+      if (recent >= maxCount) return;
+    }
+
+    final current = state.sessions[session.transferId];
+    if (current == null || current.status != P2pTransferStatus.awaitingAccept) {
+      return;
+    }
+    await P2pLocalStore.instance.recordAutoAcceptTimestamp(
+      DateTime.now().millisecondsSinceEpoch,
+    );
+    await acceptInvite(session.transferId);
+  }
+
   Future<void> acceptInvite(String transferId) async {
     final session = state.sessions[transferId];
     final invite = session?.offer;

@@ -57,11 +57,13 @@ class _LinkedDevicesScreenState extends ConsumerState<LinkedDevicesScreen> {
       final currentDeviceId = await store.readDeviceId(user.id);
       final api = ref.read(apiServiceProvider);
       final rows = await api.fetchDevices();
-      final devices = rows.map(PairedDevice.fromJson).toList()
+      final devices = rows
+          .map(PairedDevice.fromJson)
+          .where((d) => d.isActive)
+          .toList()
         ..sort((a, b) {
           if (a.id == currentDeviceId) return -1;
           if (b.id == currentDeviceId) return 1;
-          if (a.isActive != b.isActive) return a.isActive ? -1 : 1;
           return a.id.compareTo(b.id);
         });
 

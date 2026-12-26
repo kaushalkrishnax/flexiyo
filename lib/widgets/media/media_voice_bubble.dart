@@ -139,7 +139,7 @@ class _MediaVoiceBubbleState extends ConsumerState<MediaVoiceBubble> {
           onTap: _toggle,
           child: Container(
             width: 296,
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+            padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
               color: bubbleColor,
               borderRadius: BorderRadius.circular(22),
@@ -218,9 +218,9 @@ class _MediaVoiceBubbleState extends ConsumerState<MediaVoiceBubble> {
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 6),
                     SizedBox(
-                      width: 58,
+                      width: 40,
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.center,
@@ -239,31 +239,28 @@ class _MediaVoiceBubbleState extends ConsumerState<MediaVoiceBubble> {
                           ),
                           const SizedBox(height: 4),
                           SizedBox(
-                            height: 24,
+                            height: 22,
+                            width: 40,
                             child: isPlaying
                                 ? GestureDetector(
                                     behavior: HitTestBehavior.opaque,
                                     onTap: () =>
                                         unawaited(_controller.cycleSpeed()),
                                     child: Container(
-                                      constraints:
-                                          const BoxConstraints(minWidth: 44),
-                                      height: 24,
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 8,
-                                      ),
+                                      width: 40,
+                                      height: 22,
                                       alignment: Alignment.center,
                                       decoration: BoxDecoration(
                                         color: fgColor.withValues(alpha: 0.22),
                                         borderRadius:
-                                            BorderRadius.circular(10),
+                                            BorderRadius.circular(11),
                                       ),
                                       child: Text(
                                         _speedLabel(pb.speed),
                                         textAlign: TextAlign.center,
                                         style: TextStyle(
                                           color: fgColor,
-                                          fontSize: 12,
+                                          fontSize: 11.5,
                                           fontWeight: FontWeight.w700,
                                           height: 1.0,
                                           fontFeatures: const [

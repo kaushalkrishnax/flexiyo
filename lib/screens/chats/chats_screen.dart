@@ -283,7 +283,7 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
                 if (_searchQuery.isEmpty)
                   SliverToBoxAdapter(
                     child: Padding(
-                      padding: const EdgeInsets.only(top: 14, bottom: 14),
+                      padding: const EdgeInsets.only(top: 10, bottom: 10),
                       child: NotesTray(
                         myProfileId: authState.activeProfile?.id ?? '',
                         myUsername: authState.activeProfile?.username ?? 'You',

@@ -96,7 +96,9 @@ class PrivateFeedReplyComposer extends StatelessWidget {
                       )
                     else
                       ComposerSendPillButton(
-                        color: canSend ? Colors.white : Colors.white54,
+                        color: canSend
+                            ? colorScheme.onPrimary
+                            : colorScheme.onPrimary.withValues(alpha: 0.55),
                         backgroundColor: canSend
                             ? accentPink
                             : accentPink.withValues(alpha: 0.35),

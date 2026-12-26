@@ -87,7 +87,7 @@ class _P2pAutoAcceptSettingsSectionState
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
           child: Text(
-            'Storage & P2P',
+            'Peer-to-Peer',
             style: theme.textTheme.labelMedium?.copyWith(
               color: theme.colorScheme.primary,
               fontWeight: FontWeight.w700,

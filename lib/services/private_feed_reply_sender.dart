@@ -1,3 +1,4 @@
+import 'package:flexiyo/models/note.dart';
 import 'package:flexiyo/models/private_feed_reply.dart';
 import 'package:flexiyo/providers/chat/chat_provider.dart';
 import 'package:flexiyo/providers/chat/chat_room_provider.dart';
@@ -24,6 +25,7 @@ Future<String> sendPrivateFeedReply({
   required int createdAt,
   required int expiresAt,
   required String replyText,
+  NoteItem? note,
 }) async {
   final container = ProviderScope.containerOf(ref.context, listen: false);
   final chatId = await ensureDirectChatId(ref, recipientProfileId);
@@ -33,6 +35,14 @@ Future<String> sendPrivateFeedReply({
     createdAt: createdAt,
     expiresAt: expiresAt,
     replyText: replyText.trim(),
+    noteText: note?.text,
+    noteColor: note?.color,
+    noteMusic: note?.music?.toJson(),
+    noteAuthorId: note?.userId,
+    noteAuthorUsername: note?.username,
+    noteAuthorName: note?.name,
+    noteAuthorAvatarUrl: note?.avatarUrl,
+    noteAudience: note?.audience.apiValue,
   );
   // Keep autoDispose chatProvider alive for the full async send pipeline.
   final sub = container.listen(chatProvider(chatId), (_, __) {});

@@ -132,6 +132,8 @@ class Message {
 
   // Human readable preview for quoted reply banners (never leaks raw payloads).
   String get replyPreviewLabel {
+    final mediaGroup = mediaGroupRef;
+    if (mediaGroup != null) return mediaGroup.label;
     final media = mediaRef;
     if (media != null) return media.label;
     final feedReply = privateFeedReply;

@@ -63,13 +63,6 @@ class SettingsScreen extends ConsumerWidget {
                     onTap: () => context.push('/settings/accounts'),
                   ),
                 ),
-                Divider(
-                  height: 1,
-                  color: Theme.of(context)
-                      .colorScheme
-                      .outlineVariant
-                      .withValues(alpha: 0.4),
-                ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
                   child: Text(
@@ -79,6 +72,35 @@ class SettingsScreen extends ConsumerWidget {
                           fontWeight: FontWeight.w700,
                         ),
                   ),
+                ),
+                const ListTile(
+                  leading: HugeIcon(icon: HugeIcons.strokeRoundedLock),
+                  title: Text('Privacy'),
+                  subtitle:
+                      Text('End-to-end encryption is enabled by the client.'),
+                ),
+                ListTile(
+                  leading: const HugeIcon(icon: HugeIcons.strokeRoundedMoon02),
+                  title: const Text('Appearance'),
+                  subtitle: Text(
+                    themeMode == ThemeMode.system
+                        ? 'Follow system theme'
+                        : (themeMode == ThemeMode.light
+                            ? 'Light mode'
+                            : 'Dark mode'),
+                  ),
+                  onTap: () => _showThemeDialog(context, ref, themeMode),
+                ),
+                ListTile(
+                  leading: const HugeIcon(
+                      icon: HugeIcons.strokeRoundedComputerPhoneSync),
+                  title: const Text('Linked devices'),
+                  subtitle: const Text('Pair a device or revoke access'),
+                  trailing: Icon(
+                    Icons.chevron_right_rounded,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                  onTap: () => context.push('/settings/devices'),
                 ),
                 ListTile(
                   leading: const HugeIcon(icon: HugeIcons.strokeRoundedLockKey),
@@ -90,40 +112,31 @@ class SettingsScreen extends ConsumerWidget {
                   ),
                   onTap: () => context.push('/settings/app-lock'),
                 ),
-                const ListTile(
-                  leading: HugeIcon(icon: HugeIcons.strokeRoundedLock),
-                  title: Text('Privacy'),
-                  subtitle:
-                      Text('End-to-end encryption is enabled by the client.'),
-                ),
-                ListTile(
-                  leading: const HugeIcon(
-                      icon: HugeIcons.strokeRoundedComputerPhoneSync),
-                  title: const Text('Linked devices'),
-                  subtitle: const Text('Pair a device or revoke access'),
-                  onTap: () => context.push('/settings/devices'),
-                ),
               ] else ...[
                 ListTile(
                   leading: const HugeIcon(icon: HugeIcons.strokeRoundedQrCode),
                   title: const Text('Pair device'),
                   subtitle: const Text(
                       'Show a QR code or pairing link to link this device'),
+                  trailing: Icon(
+                    Icons.chevron_right_rounded,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
                   onTap: () => context.push('/settings/devices/pair'),
                 ),
-              ],
-              ListTile(
-                leading: const HugeIcon(icon: HugeIcons.strokeRoundedMoon02),
-                title: const Text('Appearance'),
-                subtitle: Text(
-                  themeMode == ThemeMode.system
-                      ? 'Follow system theme'
-                      : (themeMode == ThemeMode.light
-                          ? 'Light mode'
-                          : 'Dark mode'),
+                ListTile(
+                  leading: const HugeIcon(icon: HugeIcons.strokeRoundedMoon02),
+                  title: const Text('Appearance'),
+                  subtitle: Text(
+                    themeMode == ThemeMode.system
+                        ? 'Follow system theme'
+                        : (themeMode == ThemeMode.light
+                            ? 'Light mode'
+                            : 'Dark mode'),
+                  ),
+                  onTap: () => _showThemeDialog(context, ref, themeMode),
                 ),
-                onTap: () => _showThemeDialog(context, ref, themeMode),
-              ),
+              ],
               if (isAuthenticated)
                 ListTile(
                   leading: const HugeIcon(

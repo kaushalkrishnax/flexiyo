@@ -53,7 +53,10 @@ class FlicksOrbButton extends StatelessWidget {
                       offset: const Offset(0, 6),
                     ),
                     BoxShadow(
-                      color: const Color(0xFF0095F6).withValues(alpha: 0.18),
+                      color: Theme.of(context)
+                          .colorScheme
+                          .primary
+                          .withValues(alpha: 0.18),
                       blurRadius: 14,
                       spreadRadius: 0,
                       offset: const Offset(0, 2),

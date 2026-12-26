@@ -206,27 +206,7 @@ class _OwnerNoteSheetState extends ConsumerState<OwnerNoteSheet>
               style: const TextStyle(color: Colors.white54, fontSize: 12.5),
             ),
             const SizedBox(height: 16),
-            if (_loadingLikes)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 28),
-                child: SizedBox(
-                  width: 22,
-                  height: 22,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: Colors.white70,
-                  ),
-                ),
-              )
-            else if (_likes.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 28),
-                child: Text(
-                  'No likes yet',
-                  style: TextStyle(color: Colors.white54, fontSize: 13.5),
-                ),
-              )
-            else
+            if (_likes.isNotEmpty)
               Flexible(
                 child: NotificationListener<ScrollNotification>(
                   onNotification: (notification) {

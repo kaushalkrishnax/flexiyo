@@ -99,6 +99,7 @@ class _ViewNoteSheetState extends ConsumerState<ViewNoteSheet>
         createdAt: widget.note.createdAt,
         expiresAt: widget.note.expiresAt,
         replyText: text,
+        note: widget.note,
       );
       if (!mounted) return;
       Navigator.of(context).pop();
@@ -192,6 +193,7 @@ class _ViewNoteSheetState extends ConsumerState<ViewNoteSheet>
             controller: _replyController,
             hintText: 'Reply to ${note.username}',
             isSending: _sending,
+            autofocus: true,
             onSend: () => _sendReply(_replyController.text),
             emptyTrailing: Row(
               mainAxisSize: MainAxisSize.min,

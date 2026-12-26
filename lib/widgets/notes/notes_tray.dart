@@ -49,54 +49,160 @@ class _NotesTrayState extends State<NotesTray> {
       }
     }
 
-    return SizedBox(
-      height: 167,
-      child: NotificationListener<ScrollNotification>(
-        onNotification: (notification) {
-          if (widget.onLoadMore != null &&
-              notification.metrics.pixels >=
-                  notification.metrics.maxScrollExtent - 120) {
-            widget.onLoadMore!();
-          }
-          return false;
-        },
-        child: ListView.separated(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        scrollDirection: Axis.horizontal,
-        itemCount: 1 + friendNotes.length,
-        separatorBuilder: (_, __) => const SizedBox(width: 14),
-        itemBuilder: (context, index) {
-          if (index == 0) {
-            if (myNote == null) {
-              return _EmptyMyNoteTile(
-                username: widget.myUsername,
-                avatarUrl: widget.myAvatarUrl,
-                placeholder: _emptyPlaceholder,
-                onTap: () {
-                  if (widget.onTapMyEmptyWithHint != null) {
-                    widget.onTapMyEmptyWithHint!(_emptyPlaceholder);
-                  } else {
-                    widget.onTapMyEmpty?.call();
-                  }
-                },
-              );
+    return Stack(
+      alignment: Alignment.bottomLeft,
+      children: [
+        const ExcludeSemantics(
+          child: IgnorePointer(
+            child: Opacity(
+              opacity: 0,
+              child: _FullHeightNoteSpacer(),
+            ),
+          ),
+        ),
+        NotificationListener<ScrollNotification>(
+          onNotification: (notification) {
+            if (widget.onLoadMore != null &&
+                notification.metrics.pixels >=
+                    notification.metrics.maxScrollExtent - 120) {
+              widget.onLoadMore!();
             }
-            return _ActiveNoteTile(
-              note: myNote,
-              isMine: true,
-              label: 'Your note',
-              onTap: () => widget.onTapMyNote(myNote!),
-            );
-          }
-          final note = friendNotes[index - 1];
-          return _ActiveNoteTile(
-            note: note,
-            isMine: false,
-            label: note.displayName,
-            onTap: () => widget.onTapFriendNote(note),
-          );
-        },
+            return false;
+          },
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                if (myNote == null)
+                  _EmptyMyNoteTile(
+                    username: widget.myUsername,
+                    avatarUrl: widget.myAvatarUrl,
+                    placeholder: _emptyPlaceholder,
+                    onTap: () {
+                      if (widget.onTapMyEmptyWithHint != null) {
+                        widget.onTapMyEmptyWithHint!(_emptyPlaceholder);
+                      } else {
+                        widget.onTapMyEmpty?.call();
+                      }
+                    },
+                  )
+                else
+                  _ActiveNoteTile(
+                    note: myNote,
+                    isMine: true,
+                    label: 'Your note',
+                    onTap: () => widget.onTapMyNote(myNote!),
+                  ),
+                for (final note in friendNotes) ...[
+                  const SizedBox(width: 14),
+                  _ActiveNoteTile(
+                    note: note,
+                    isMine: false,
+                    label: note.displayName,
+                    onTap: () => widget.onTapFriendNote(note),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _FullHeightNoteSpacer extends StatelessWidget {
+  const _FullHeightNoteSpacer();
+
+  @override
+  Widget build(BuildContext context) {
+    return _NoteAvatarColumn(
+      overlapFraction: 0.62,
+      avatar: const SizedBox(
+        width: kNoteAvatarRadius * 2,
+        height: kNoteAvatarRadius * 2,
       ),
+      bubble: const _BubbleWithTail(
+        backgroundColor: Colors.transparent,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            NoteMusicHeader(
+              title: 'Title',
+              artist: 'Artist',
+              color: Colors.transparent,
+              iconBackgroundColor: Colors.transparent,
+              iconSize: 12,
+              titleSize: 11.5,
+              artistSize: 10.5,
+              centered: true,
+            ),
+            Text(
+              'Line one\nLine two',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 12.5,
+                height: 1.15,
+                fontWeight: FontWeight.w500,
+              ),
+              maxLines: 2,
+            ),
+          ],
+        ),
+      ),
+      label: const Text(
+        'Name',
+        style: TextStyle(fontSize: 12.5),
+        maxLines: 1,
+      ),
+    );
+  }
+}
+
+class _NoteAvatarColumn extends StatelessWidget {
+  const _NoteAvatarColumn({
+    required this.bubble,
+    required this.avatar,
+    required this.label,
+    required this.overlapFraction,
+  });
+
+  final Widget bubble;
+  final Widget avatar;
+  final Widget label;
+  final double overlapFraction;
+
+  @override
+  Widget build(BuildContext context) {
+    const avatarDiameter = kNoteAvatarRadius * 2;
+    return SizedBox(
+      width: kNoteBubbleMaxWidth + 4,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          Stack(
+            clipBehavior: Clip.none,
+            alignment: Alignment.bottomCenter,
+            children: [
+              Positioned(
+                bottom: 0,
+                child: avatar,
+              ),
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  bubble,
+                  SizedBox(height: avatarDiameter * overlapFraction),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 5),
+          label,
+        ],
       ),
     );
   }
@@ -124,87 +230,65 @@ class _EmptyMyNoteTile extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       behavior: HitTestBehavior.opaque,
-      child: SizedBox(
-        width: kNoteBubbleMaxWidth + 4,
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.end,
+      child: _NoteAvatarColumn(
+        overlapFraction: 0.69,
+        avatar: Stack(
+          clipBehavior: Clip.none,
           children: [
-            SizedBox(
-              height: 142,
-              child: Stack(
-                alignment: Alignment.bottomCenter,
-                children: [
-                  Positioned(
-                    bottom: 0,
-                    child: Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        UserAvatar(
-                          username: username,
-                          avatarUrl: avatarUrl,
-                          radius: kNoteAvatarRadius,
-                        ),
-                        Positioned(
-                          bottom: 0,
-                          right: -2,
-                          child: Container(
-                            width: 22,
-                            height: 22,
-                            decoration: BoxDecoration(
-                              color: isDark
-                                  ? const Color(0xFF33363E)
-                                  : Colors.white,
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: Theme.of(context).colorScheme.surface,
-                                width: 2,
-                              ),
-                            ),
-                            child: Center(
-                              child: HugeIcon(
-                                icon: HugeIcons.strokeRoundedAdd01,
-                                size: 13,
-                                color: isDark ? Colors.white : Colors.black,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Positioned(
-                    bottom: 58,
-                    child: _BubbleWithTail(
-                      backgroundColor: bubbleBg,
-                      child: Text(
-                        placeholder.replaceAll(RegExp(r'\s*\n+\s*'), ' ').trim(),
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 13,
-                          height: 1.15,
-                          fontWeight: FontWeight.w500,
-                          color: bubbleFg,
-                        ),
-                        maxLines: 2,
-                        softWrap: true,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+            UserAvatar(
+              username: username,
+              avatarUrl: avatarUrl,
+              radius: kNoteAvatarRadius,
             ),
-            const SizedBox(height: 5),
-            Text(
-              'Your note',
-              style: TextStyle(
-                fontSize: 12.5,
-                color: isDark ? Colors.white70 : Colors.black87,
+            Positioned(
+              bottom: 0,
+              right: -2,
+              child: Container(
+                width: 22,
+                height: 22,
+                decoration: BoxDecoration(
+                  color: isDark ? const Color(0xFF33363E) : Colors.white,
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: Theme.of(context).colorScheme.surface,
+                    width: 2,
+                  ),
+                ),
+                child: Center(
+                  child: HugeIcon(
+                    icon: HugeIcons.strokeRoundedAdd01,
+                    size: 13,
+                    color: isDark ? Colors.white : Colors.black,
+                  ),
+                ),
               ),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
             ),
           ],
+        ),
+        bubble: _BubbleWithTail(
+          backgroundColor: bubbleBg,
+          child: Text(
+            placeholder.replaceAll(RegExp(r'\s*\n+\s*'), ' ').trim(),
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 13,
+              height: 1.15,
+              fontWeight: FontWeight.w500,
+              color: bubbleFg,
+            ),
+            maxLines: 2,
+            softWrap: true,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+        label: Text(
+          'Your note',
+          style: TextStyle(
+            fontSize: 12.5,
+            color: isDark ? Colors.white70 : Colors.black87,
+          ),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
         ),
       ),
     );
@@ -237,103 +321,67 @@ class _ActiveNoteTile extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       behavior: HitTestBehavior.opaque,
-      child: SizedBox(
-        width: kNoteBubbleMaxWidth + 4,
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.end,
+      child: _NoteAvatarColumn(
+        overlapFraction: 0.62,
+        avatar: UserAvatar(
+          username: note.username,
+          avatarUrl: note.avatarUrl,
+          radius: kNoteAvatarRadius,
+        ),
+        bubble: Stack(
+          clipBehavior: Clip.none,
           children: [
-            SizedBox(
-              height: 142,
-              child: Stack(
-                alignment: Alignment.bottomCenter,
+            _BubbleWithTail(
+              backgroundColor: bubbleBg,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Positioned(
-                    bottom: 0,
-                    child: Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        UserAvatar(
-                          username: note.username,
-                          avatarUrl: note.avatarUrl,
-                          radius: kNoteAvatarRadius,
-                        ),
-                      ],
+                  if (hasMusic)
+                    NoteMusicHeader(
+                      title: note.music!.title,
+                      artist: note.music!.artist,
+                      color: bubbleFg,
+                      iconBackgroundColor: bubbleBg,
+                      iconSize: 12,
+                      titleSize: 11.5,
+                      artistSize: 10.5,
+                      centered: true,
                     ),
-                  ),
-                  Positioned(
-                    bottom: 52,
-                    child: Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        _BubbleWithTail(
-                          backgroundColor: bubbleBg,
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (hasMusic)
-                                NoteMusicHeader(
-                                  title: note.music!.title,
-                                  artist: note.music!.artist,
-                                  color: bubbleFg,
-                                  iconBackgroundColor: bubbleBg,
-                                  iconSize: 10,
-                                  titleSize: 9.5,
-                                  artistSize: 8.5,
-                                  centered: true,
-                                ),
-                              if (hasText)
-                                Text(
-                                  note.text!.replaceAll(RegExp(r'\s*\n+\s*'), ' ').trim(),
-                                  textAlign: TextAlign.center,
-                                  style: TextStyle(
-                                    fontSize: 12.5,
-                                    height: 1.15,
-                                    fontWeight: FontWeight.w500,
-                                    color: bubbleFg,
-                                  ),
-                                  maxLines: 2,
-                                  softWrap: true,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                            ],
-                          ),
-                        ),
-                        if (!isMine && note.likedByMe)
-                          Positioned(
-                            top: -5,
-                            right: -5,
-                            child: Container(
-                              width: 20,
-                              height: 20,
-                              decoration: BoxDecoration(
-                                color: isDark
-                                    ? const Color(0xFF1F2229)
-                                    : Colors.white,
-                                shape: BoxShape.circle,
-                              ),
-                              child: const Center(
-                                child: Icon(
-                                  Icons.favorite_rounded,
-                                  size: 13,
-                                  color: Color(0xFFFF1E6E),
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
+                  if (hasText)
+                    Text(
+                      note.text!.replaceAll(RegExp(r'\s*\n+\s*'), ' ').trim(),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        height: 1.15,
+                        fontWeight: FontWeight.w500,
+                        color: bubbleFg,
+                      ),
+                      maxLines: 2,
+                      softWrap: true,
+                      overflow: TextOverflow.ellipsis,
                     ),
-                  ),
                 ],
               ),
             ),
-            const SizedBox(height: 5),
-            if (showLikesRow)
-              _RecentLikersStrip(
+            if (!isMine && note.likedByMe)
+              const Positioned(
+                top: -6,
+                right: -6,
+                child: Icon(
+                  Icons.favorite_rounded,
+                  size: 16,
+                  color: Color(0xFFFF1E6E),
+                ),
+              ),
+          ],
+        ),
+        label: showLikesRow
+            ? _RecentLikersStrip(
                 likers: topLikers,
                 surfaceColor: Theme.of(context).colorScheme.surface,
               )
-            else
-              Text(
+            : Text(
                 label,
                 style: TextStyle(
                   fontSize: 12.5,
@@ -342,8 +390,6 @@ class _ActiveNoteTile extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
-          ],
-        ),
       ),
     );
   }
@@ -455,6 +501,82 @@ class _RecentLikersStrip extends StatelessWidget {
             color: Color(0xFFFF1E6E),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class NoteBubbleContent extends StatelessWidget {
+  const NoteBubbleContent({
+    super.key,
+    this.text,
+    this.colorHex,
+    this.music,
+  });
+
+  final String? text;
+  final String? colorHex;
+  final dynamic music;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bubbleBg = resolveNoteColor(colorHex, isDark: isDark);
+    final bubbleFg = resolveNoteTextColor(bubbleBg);
+    final hasText = text != null && text!.trim().isNotEmpty;
+    final hasMusic = music != null;
+
+    return Container(
+      constraints: const BoxConstraints(
+        maxWidth: kNoteBubbleMaxWidth + 24,
+        minWidth: 56,
+        minHeight: 40,
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+      decoration: BoxDecoration(
+        color: bubbleBg,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.14),
+            blurRadius: 5,
+            offset: const Offset(0, 1.5),
+          ),
+        ],
+      ),
+      child: Center(
+        widthFactor: 1,
+        heightFactor: 1,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (hasMusic)
+              NoteMusicHeader(
+                title: music.title as String,
+                artist: music.artist as String,
+                color: bubbleFg,
+                iconBackgroundColor: bubbleBg,
+                iconSize: 12,
+                titleSize: 11.5,
+                artistSize: 10.5,
+                centered: true,
+              ),
+            if (hasText)
+              Text(
+                text!.replaceAll(RegExp(r'\s*\n+\s*'), ' ').trim(),
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  height: 1.15,
+                  fontWeight: FontWeight.w500,
+                  color: bubbleFg,
+                ),
+                maxLines: 2,
+                softWrap: true,
+                overflow: TextOverflow.ellipsis,
+              ),
+          ],
+        ),
       ),
     );
   }

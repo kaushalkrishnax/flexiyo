@@ -48,7 +48,10 @@ devicesRouter.get(
     const db = getSqlDb(env, request as unknown as Request);
     const rows = await db.prepare(
       `SELECT * FROM user_sessions
-       WHERE user_id = ? AND installation_id NOT LIKE 'pending:%'
+       WHERE user_id = ?
+         AND installation_id NOT LIKE 'pending:%'
+         AND status = 'active'
+         AND revoked_at IS NULL
        ORDER BY created_at ASC`,
     )
       .bind(userId)

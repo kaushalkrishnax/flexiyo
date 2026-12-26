@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flexiyo/app/router.dart';
 import 'package:flexiyo/core/theme.dart';
+import 'package:flexiyo/providers/app_theme_provider.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/providers/notification_settings_provider.dart';
 import 'package:flexiyo/providers/theme_provider.dart';
@@ -9,6 +10,7 @@ import 'package:flexiyo/providers/update_provider.dart';
 import 'package:flexiyo/services/local_notifications_service.dart';
 import 'package:flexiyo/services/push_service.dart';
 import 'package:flexiyo/widgets/app_update_dialog.dart';
+import 'package:flexiyo/widgets/settings/app_lock_gate.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -109,19 +111,25 @@ class _FlexiyoAppState extends ConsumerState<FlexiyoApp> {
   Widget build(BuildContext context) {
     final router = ref.watch(routerProvider);
     final themeMode = ref.watch(themeModeProvider);
+    final isAuthenticated =
+        ref.watch(authProvider.select((s) => s.isAuthenticated));
+    final preset = isAuthenticated
+        ? ref.watch(appThemePresetProvider)
+        : AppThemePreset.defaultPreset;
 
     return MaterialApp.router(
       title: 'Flexiyo',
       debugShowCheckedModeBanner: false,
-      theme: AppTheme.lightTheme,
-      darkTheme: AppTheme.darkTheme,
+      theme: AppTheme.buildLightTheme(preset),
+      darkTheme: AppTheme.buildDarkTheme(preset),
       themeMode: themeMode,
       routerConfig: router,
       builder: (context, child) {
         final banner = _banner;
         final isDark = Theme.of(context).brightness == Brightness.dark;
-        return Stack(
-          children: [
+        return AppLockGate(
+          child: Stack(
+            children: [
             if (child != null) child,
             const AppUpdateDialog(),
             if (banner != null)
@@ -159,8 +167,8 @@ class _FlexiyoAppState extends ConsumerState<FlexiyoApp> {
                           Container(
                             width: 8,
                             height: 8,
-                            decoration: const BoxDecoration(
-                              color: AppTheme.primary,
+                            decoration: BoxDecoration(
+                              color: Theme.of(context).colorScheme.primary,
                               shape: BoxShape.circle,
                             ),
                           ),
@@ -202,6 +210,7 @@ class _FlexiyoAppState extends ConsumerState<FlexiyoApp> {
                 ),
               ),
           ],
+          ),
         );
       },
     );

@@ -7,6 +7,8 @@ import 'package:flexiyo/screens/chats/message_requests_screen.dart';
 import 'package:flexiyo/screens/notifications/notifications_screen.dart';
 import 'package:flexiyo/screens/profile/follow_requests_screen.dart';
 import 'package:flexiyo/screens/profile/profile_screen.dart';
+import 'package:flexiyo/screens/settings/app_lock_screen.dart';
+import 'package:flexiyo/screens/settings/app_theme_screen.dart';
 import 'package:flexiyo/screens/settings/flexiyo_accounts_screen.dart';
 import 'package:flexiyo/screens/settings/linked_devices_screen.dart';
 import 'package:flexiyo/screens/settings/pair_device_screen.dart';
@@ -233,6 +235,16 @@ final routerProvider = Provider<GoRouter>((ref) {
         name: 'settings',
         builder: (context, state) => const SettingsScreen(),
         routes: [
+          GoRoute(
+            path: 'app-lock',
+            name: 'app-lock',
+            builder: (context, state) => const AppLockScreen(),
+          ),
+          GoRoute(
+            path: 'app-theme',
+            name: 'app-theme',
+            builder: (context, state) => const AppThemeScreen(),
+          ),
           GoRoute(
             path: 'accounts',
             name: 'flexiyo-accounts',

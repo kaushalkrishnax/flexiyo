@@ -1,19 +1,34 @@
 package com.flexiyo.flexiyo
 
+import android.content.ComponentName
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.view.WindowManager
 import androidx.core.content.FileProvider
-import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 
 // MethodChannel for app version, ABI, URL opening and APK install.
-class MainActivity : FlutterActivity() {
+class MainActivity : FlutterFragmentActivity() {
     private val channelName = "com.flexiyo.flexiyo/app_update"
+    private val iconAliases = listOf(
+        ".MainActivityDefault",
+        ".MainActivityMono",
+        ".MainActivityPulse",
+        ".MainActivityPhantom",
+        ".MainActivityPixel",
+        ".MainActivityBloom",
+        ".MainActivityCalc",
+        ".MainActivityWeather",
+        ".MainActivityJournal",
+        ".MainActivityTerminal",
+    )
+    private var pendingAlias: String? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -128,6 +143,47 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.flexiyo.flexiyo/app_icon")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "setAlias" -> {
+                        val alias = call.argument<String>("alias")
+                        if (alias == null || !iconAliases.contains(alias)) {
+                            result.error("INVALID_ALIAS", "Unknown launcher alias", null)
+                        } else {
+                            pendingAlias = alias
+                            result.success(null)
+                        }
+                    }
+
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        val alias = pendingAlias ?: return
+        pendingAlias = null
+        setLauncherAlias(alias)
+    }
+
+    private fun setLauncherAlias(targetAlias: String) {
+        val pm = packageManager
+        val classPrefix = "com.flexiyo.flexiyo"
+        val targetComponent = ComponentName(packageName, "$classPrefix$targetAlias")
+        val targetState = pm.getComponentEnabledSetting(targetComponent)
+        if (targetState == PackageManager.COMPONENT_ENABLED_STATE_ENABLED) return
+        for (alias in iconAliases) {
+            val component = ComponentName(packageName, "$classPrefix$alias")
+            val state = if (alias == targetAlias) {
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            } else {
+                PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+            }
+            pm.setComponentEnabledSetting(component, state, PackageManager.DONT_KILL_APP)
+        }
     }
 
     private fun getVersion(): String {

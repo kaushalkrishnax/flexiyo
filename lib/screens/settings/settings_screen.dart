@@ -1,5 +1,7 @@
 import 'package:flexiyo/core/theme.dart';
 import 'package:flexiyo/features/p2p_transfer/widgets/p2p_auto_accept_settings_section.dart';
+import 'package:flexiyo/providers/app_lock_provider.dart';
+import 'package:flexiyo/providers/app_theme_provider.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/providers/notification_settings_provider.dart';
 import 'package:flexiyo/providers/theme_provider.dart';
@@ -22,6 +24,8 @@ class SettingsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final authState = ref.watch(authProvider);
     final themeMode = ref.watch(themeModeProvider);
+    final appThemePreset = ref.watch(appThemePresetProvider);
+    final appLock = ref.watch(appLockProvider);
     final isAuthenticated = authState.isAuthenticated;
     final user = authState.user;
 
@@ -66,6 +70,26 @@ class SettingsScreen extends ConsumerWidget {
                       .outlineVariant
                       .withValues(alpha: 0.4),
                 ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                  child: Text(
+                    'Security & Privacy',
+                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                          color: Theme.of(context).colorScheme.primary,
+                          fontWeight: FontWeight.w700,
+                        ),
+                  ),
+                ),
+                ListTile(
+                  leading: const HugeIcon(icon: HugeIcons.strokeRoundedLockKey),
+                  title: const Text('App Lock'),
+                  subtitle: Text(appLock.mode.label),
+                  trailing: Icon(
+                    Icons.chevron_right_rounded,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                  onTap: () => context.push('/settings/app-lock'),
+                ),
                 const ListTile(
                   leading: HugeIcon(icon: HugeIcons.strokeRoundedLock),
                   title: Text('Privacy'),
@@ -79,8 +103,6 @@ class SettingsScreen extends ConsumerWidget {
                   subtitle: const Text('Pair a device or revoke access'),
                   onTap: () => context.push('/settings/devices'),
                 ),
-                const Divider(),
-                const P2pAutoAcceptSettingsSection(),
               ] else ...[
                 ListTile(
                   leading: const HugeIcon(icon: HugeIcons.strokeRoundedQrCode),
@@ -102,6 +124,18 @@ class SettingsScreen extends ConsumerWidget {
                 ),
                 onTap: () => _showThemeDialog(context, ref, themeMode),
               ),
+              if (isAuthenticated)
+                ListTile(
+                  leading: const HugeIcon(
+                      icon: HugeIcons.strokeRoundedPaintBoard),
+                  title: const Text('App Theme'),
+                  subtitle: Text(appThemePreset.title),
+                  trailing: Icon(
+                    Icons.chevron_right_rounded,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                  onTap: () => context.push('/settings/app-theme'),
+                ),
               const Divider(),
               if (authState.activeProfile != null) ...[
                 Padding(
@@ -237,6 +271,10 @@ class SettingsScreen extends ConsumerWidget {
                   );
                 },
               ),
+              if (isAuthenticated && user != null) ...[
+                const Divider(),
+                const P2pAutoAcceptSettingsSection(),
+              ],
               const Divider(),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),

@@ -1,6 +1,50 @@
+import 'package:flexiyo/core/theme/app_theme_preset.dart';
 import 'package:flexiyo/core/theme/flexiyo_tokens.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:material_ui/material_ui.dart';
+
+class FlexiyoThemeExtension extends ThemeExtension<FlexiyoThemeExtension> {
+  const FlexiyoThemeExtension({
+    required this.preset,
+    required this.gradientStart,
+    required this.gradientEnd,
+    required this.accent,
+  });
+
+  final AppThemePreset preset;
+  final Color gradientStart;
+  final Color gradientEnd;
+  final Color accent;
+
+  @override
+  FlexiyoThemeExtension copyWith({
+    AppThemePreset? preset,
+    Color? gradientStart,
+    Color? gradientEnd,
+    Color? accent,
+  }) {
+    return FlexiyoThemeExtension(
+      preset: preset ?? this.preset,
+      gradientStart: gradientStart ?? this.gradientStart,
+      gradientEnd: gradientEnd ?? this.gradientEnd,
+      accent: accent ?? this.accent,
+    );
+  }
+
+  @override
+  FlexiyoThemeExtension lerp(
+    covariant ThemeExtension<FlexiyoThemeExtension>? other,
+    double t,
+  ) {
+    if (other is! FlexiyoThemeExtension) return this;
+    return FlexiyoThemeExtension(
+      preset: t < 0.5 ? preset : other.preset,
+      gradientStart: Color.lerp(gradientStart, other.gradientStart, t)!,
+      gradientEnd: Color.lerp(gradientEnd, other.gradientEnd, t)!,
+      accent: Color.lerp(accent, other.accent, t)!,
+    );
+  }
+}
 
 class AppTheme {
   AppTheme._();
@@ -25,9 +69,23 @@ class AppTheme {
   static const Color borderLightSubtle = FlexiyoColors.borderLightSubtle;
   static const Color borderLightDefault = FlexiyoColors.borderLightDefault;
 
-  // Reapplies Plus Jakarta Sans onto the Flutter SDK TextTheme.
-  static TextTheme _plusJakartaSans(TextTheme base) {
-    final themed = GoogleFonts.plusJakartaSansTextTheme();
+  static TextTheme _googleTextTheme(String fontFamily) {
+    return switch (fontFamily) {
+      'Space Grotesk' => GoogleFonts.spaceGroteskTextTheme(),
+      'Outfit' => GoogleFonts.outfitTextTheme(),
+      'Chakra Petch' => GoogleFonts.chakraPetchTextTheme(),
+      'Pixelify Sans' => GoogleFonts.pixelifySansTextTheme(),
+      'Quicksand' => GoogleFonts.quicksandTextTheme(),
+      'DM Sans' => GoogleFonts.dmSansTextTheme(),
+      'Nunito' => GoogleFonts.nunitoTextTheme(),
+      'Lora' => GoogleFonts.loraTextTheme(),
+      'JetBrains Mono' => GoogleFonts.jetBrainsMonoTextTheme(),
+      _ => GoogleFonts.plusJakartaSansTextTheme(),
+    };
+  }
+
+  static TextTheme _applyFontFamily(String fontFamily, TextTheme base) {
+    final themed = _googleTextTheme(fontFamily);
     TextStyle? styled(TextStyle? baseStyle, TextStyle? googleStyle) =>
         baseStyle?.copyWith(
           fontFamily: googleStyle?.fontFamily,
@@ -53,6 +111,7 @@ class AppTheme {
   }
 
   static ThemeData _buildTheme({
+    required AppThemePreset preset,
     required ColorScheme colorScheme,
     required Color scaffoldBg,
     required Color appBarFg,
@@ -70,13 +129,22 @@ class AppTheme {
           borderSide: BorderSide(color: color, width: width),
         );
 
+    final baseText =
+        ThemeData(useMaterial3: true, colorScheme: colorScheme).textTheme;
+
     return ThemeData(
       useMaterial3: true,
       scaffoldBackgroundColor: scaffoldBg,
       colorScheme: colorScheme,
-      textTheme: _plusJakartaSans(
-        ThemeData(useMaterial3: true, colorScheme: colorScheme).textTheme,
-      ),
+      textTheme: _applyFontFamily(preset.fontFamily, baseText),
+      extensions: [
+        FlexiyoThemeExtension(
+          preset: preset,
+          gradientStart: preset.gradientStart,
+          gradientEnd: preset.gradientEnd,
+          accent: colorScheme.primary,
+        ),
+      ],
       appBarTheme: AppBarTheme(
         backgroundColor: scaffoldBg,
         foregroundColor: appBarFg,
@@ -90,7 +158,7 @@ class AppTheme {
         fillColor: inputFill,
         border: outline(inputBorder),
         enabledBorder: outline(inputBorder),
-        focusedBorder: outline(primary, 1.5),
+        focusedBorder: outline(colorScheme.primary, 1.5),
         errorBorder: outline(colorScheme.error, 1),
         focusedErrorBorder: outline(colorScheme.error, 1.5),
         contentPadding: const EdgeInsets.symmetric(
@@ -101,17 +169,50 @@ class AppTheme {
       elevatedButtonTheme: ElevatedButtonThemeData(
         style: ElevatedButton.styleFrom(
           minimumSize: const Size.fromHeight(52),
-          backgroundColor: primary,
-          foregroundColor: Colors.white,
+          backgroundColor: colorScheme.primary,
+          foregroundColor: colorScheme.onPrimary,
           shape: const StadiumBorder(),
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          backgroundColor: primary,
-          foregroundColor: Colors.white,
+          backgroundColor: colorScheme.primary,
+          foregroundColor: colorScheme.onPrimary,
           shape: const StadiumBorder(),
         ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(
+          foregroundColor: colorScheme.primary,
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: colorScheme.primary,
+          side: BorderSide(color: inputBorder),
+          shape: const StadiumBorder(),
+        ),
+      ),
+      floatingActionButtonTheme: FloatingActionButtonThemeData(
+        backgroundColor: colorScheme.primary,
+        foregroundColor: colorScheme.onPrimary,
+      ),
+      switchTheme: SwitchThemeData(
+        thumbColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return colorScheme.onPrimary;
+          }
+          return colorScheme.onSurfaceVariant;
+        }),
+        trackColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.selected)) {
+            return colorScheme.primary;
+          }
+          return colorScheme.surfaceContainerHighest;
+        }),
+      ),
+      progressIndicatorTheme: ProgressIndicatorThemeData(
+        color: colorScheme.primary,
       ),
       cardTheme: CardThemeData(
         elevation: 0,
@@ -164,87 +265,95 @@ class AppTheme {
     );
   }
 
-  static ThemeData get lightTheme {
-    const colorScheme = ColorScheme(
+  static ThemeData buildLightTheme(AppThemePreset preset) {
+    final colorScheme = ColorScheme(
       brightness: Brightness.light,
-      primary: primary,
-      onPrimary: Colors.white,
-      primaryContainer: bgLightElevated,
+      primary: preset.accent,
+      onPrimary: preset.lightOnAccent,
+      primaryContainer: FlexiyoColors.bgLightElevated,
       onPrimaryContainer: FlexiyoColors.textLightPrimary,
-      secondary: cyan,
-      onSecondary: Colors.white,
-      secondaryContainer: bgLightPrimary,
+      secondary: preset.secondary,
+      onSecondary: preset.lightOnAccent,
+      secondaryContainer: FlexiyoColors.bgLightPrimary,
       onSecondaryContainer: FlexiyoColors.textLightSecondary,
-      surface: bgLightSurface,
+      surface: FlexiyoColors.bgLightSurface,
       onSurface: FlexiyoColors.textLightPrimary,
       onSurfaceVariant: FlexiyoColors.textLightMuted,
-      surfaceContainerLowest: bgLightSurface,
-      surfaceContainerLow: bgLight,
-      surfaceContainer: bgLightPrimary,
-      surfaceContainerHigh: bgLightElevated,
-      surfaceContainerHighest: bgLightHover,
-      outline: borderLightDefault,
-      outlineVariant: borderLightSubtle,
+      surfaceContainerLowest: FlexiyoColors.bgLightSurface,
+      surfaceContainerLow: FlexiyoColors.bgLight,
+      surfaceContainer: FlexiyoColors.bgLightPrimary,
+      surfaceContainerHigh: FlexiyoColors.bgLightElevated,
+      surfaceContainerHighest: FlexiyoColors.bgLightHover,
+      outline: FlexiyoColors.borderLightDefault,
+      outlineVariant: FlexiyoColors.borderLightSubtle,
       error: FlexiyoColors.errorLight,
       onError: Colors.white,
-      errorContainer: bgLightPrimary,
+      errorContainer: FlexiyoColors.bgLightPrimary,
       onErrorContainer: FlexiyoColors.errorLight,
       surfaceTint: Colors.transparent,
     );
     return _buildTheme(
+      preset: preset,
       colorScheme: colorScheme,
-      scaffoldBg: bgLight,
+      scaffoldBg: FlexiyoColors.bgLight,
       appBarFg: FlexiyoColors.textLightPrimary,
-      inputFill: bgLightPrimary,
-      inputBorder: borderLightSubtle,
-      cardBg: bgLightSurface,
-      dialogBg: bgLightSurface,
-      sheetBg: bgLightSurface,
-      snackBg: bgLightElevated,
+      inputFill: FlexiyoColors.bgLightPrimary,
+      inputBorder: FlexiyoColors.borderLightSubtle,
+      cardBg: FlexiyoColors.bgLightSurface,
+      dialogBg: FlexiyoColors.bgLightSurface,
+      sheetBg: FlexiyoColors.bgLightSurface,
+      snackBg: FlexiyoColors.bgLightElevated,
       snackFg: FlexiyoColors.textLightPrimary,
     );
   }
 
-  static ThemeData get darkTheme {
-    const colorScheme = ColorScheme(
+  static ThemeData buildDarkTheme(AppThemePreset preset) {
+    final colorScheme = ColorScheme(
       brightness: Brightness.dark,
-      primary: primary,
-      onPrimary: Colors.white,
-      primaryContainer: bgDarkElevated,
+      primary: preset.darkAccent,
+      onPrimary: preset.darkOnAccent,
+      primaryContainer: FlexiyoColors.bgDarkElevated,
       onPrimaryContainer: FlexiyoColors.textDarkPrimary,
-      secondary: cyan,
-      onSecondary: bgDark,
-      secondaryContainer: bgDarkPrimary,
+      secondary: preset.secondary,
+      onSecondary: FlexiyoColors.bgDark,
+      secondaryContainer: FlexiyoColors.bgDarkPrimary,
       onSecondaryContainer: FlexiyoColors.textDarkSecondary,
-      surface: bgDarkSurface,
+      surface: FlexiyoColors.bgDarkSurface,
       onSurface: FlexiyoColors.textDarkPrimary,
       onSurfaceVariant: FlexiyoColors.textDarkMuted,
-      surfaceContainerLowest: bgDark,
-      surfaceContainerLow: bgDarkSurface,
-      surfaceContainer: bgDarkPrimary,
-      surfaceContainerHigh: bgDarkElevated,
-      surfaceContainerHighest: bgDarkHover,
-      outline: borderDefault,
-      outlineVariant: borderSubtle,
+      surfaceContainerLowest: FlexiyoColors.bgDark,
+      surfaceContainerLow: FlexiyoColors.bgDarkSurface,
+      surfaceContainer: FlexiyoColors.bgDarkPrimary,
+      surfaceContainerHigh: FlexiyoColors.bgDarkElevated,
+      surfaceContainerHighest: FlexiyoColors.bgDarkHover,
+      outline: FlexiyoColors.borderDefault,
+      outlineVariant: FlexiyoColors.borderSubtle,
       error: FlexiyoColors.errorDark,
       onError: Colors.white,
-      errorContainer: bgDarkElevated,
+      errorContainer: FlexiyoColors.bgDarkElevated,
       onErrorContainer: FlexiyoColors.errorDark,
       surfaceTint: Colors.transparent,
     );
     return _buildTheme(
+      preset: preset,
       colorScheme: colorScheme,
-      scaffoldBg: bgDark,
+      scaffoldBg: FlexiyoColors.bgDark,
       appBarFg: FlexiyoColors.textDarkPrimary,
-      inputFill: bgDarkPrimary,
-      inputBorder: borderSubtle,
-      cardBg: bgDarkSurface,
-      dialogBg: bgDarkElevated,
-      sheetBg: bgDarkSurface,
-      snackBg: bgDarkHover,
+      inputFill: FlexiyoColors.bgDarkPrimary,
+      inputBorder: FlexiyoColors.borderSubtle,
+      cardBg: FlexiyoColors.bgDarkSurface,
+      dialogBg: FlexiyoColors.bgDarkElevated,
+      sheetBg: FlexiyoColors.bgDarkSurface,
+      snackBg: FlexiyoColors.bgDarkHover,
       snackFg: FlexiyoColors.textDarkPrimary,
     );
   }
+
+  static ThemeData get lightTheme =>
+      buildLightTheme(AppThemePreset.defaultPreset);
+
+  static ThemeData get darkTheme =>
+      buildDarkTheme(AppThemePreset.defaultPreset);
 
   static const RoundedRectangleBorder outgoingBubbleShape =
       RoundedRectangleBorder(

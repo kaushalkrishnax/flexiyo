@@ -135,7 +135,7 @@ class ProfileQrScreen extends StatelessWidget {
                                               BorderRadius.circular(16),
                                         ),
                                         child: SvgPicture.asset(
-                                          'assets/icons/flexiyo_icon.svg',
+                                          'assets/themes/icons/default/flexiyo_icon.svg',
                                           fit: BoxFit.contain,
                                         ),
                                       ),

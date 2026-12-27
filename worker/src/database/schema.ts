@@ -160,6 +160,8 @@ export const chats = sqliteTable(
     }),
     keyEpoch: integer('key_epoch').notNull().default(0),
     keyRotationRequired: integer('key_rotation_required').notNull().default(0),
+    profileARestricted: integer('profile_a_restricted').notNull().default(0),
+    profileBRestricted: integer('profile_b_restricted').notNull().default(0),
   },
   (table) => [
     unique('uq_chats_profiles').on(table.profileAId, table.profileBId),
@@ -167,6 +169,8 @@ export const chats = sqliteTable(
     index('idx_chats_profile_a').on(table.profileAId),
     index('idx_chats_profile_b').on(table.profileBId),
     check('chk_chats_distinct_profiles', sql`${table.profileAId} <> ${table.profileBId}`),
+    check('chk_chats_profile_a_restricted', sql`${table.profileARestricted} IN (0, 1)`),
+    check('chk_chats_profile_b_restricted', sql`${table.profileBRestricted} IN (0, 1)`),
   ],
 );
 
@@ -244,11 +248,16 @@ export const messages = sqliteTable(
     keyEpoch: integer('key_epoch'),
     deliveredAt: integer('delivered_at'),
     readAt: integer('read_at'),
+    isForwarded: integer('is_forwarded').notNull().default(0),
+    isPinned: integer('is_pinned').notNull().default(0),
   },
   (table) => [
     index('idx_messages_chat_active_latest').on(table.chatId, table.createdAt, table.id),
     index('idx_messages_chat_sender_read').on(table.chatId, table.senderProfileId, table.readAt),
+    index('idx_messages_chat_pinned').on(table.chatId, table.isPinned),
     check('chk_messages_type', sql`${table.type} IN ('signal', 'prekey', 'system')`),
+    check('chk_messages_is_forwarded', sql`${table.isForwarded} IN (0, 1)`),
+    check('chk_messages_is_pinned', sql`${table.isPinned} IN (0, 1)`),
   ],
 );
 

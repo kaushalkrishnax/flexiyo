@@ -108,6 +108,7 @@ export interface PublicProfileDto {
   is_following?: boolean;
   is_followed_by?: boolean;
   mates_count?: number;
+  is_available?: boolean;
 }
 
 export interface SelfProfileDto extends PublicProfileDto {
@@ -186,6 +187,8 @@ export interface ChatRow {
   last_message_sender_profile_id: string | null;
   key_epoch: number;
   key_rotation_required: number;
+  profile_a_restricted?: number;
+  profile_b_restricted?: number;
 }
 
 export interface PendingRequestRow {
@@ -225,6 +228,8 @@ export interface MessageRow {
   effect_id?: MessageEffectId | null;
   reaction?: string | null;
   is_sent_by_me?: number;
+  is_forwarded?: number;
+  is_pinned?: number;
 }
 
 export interface MessageReactionRow {

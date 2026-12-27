@@ -47,12 +47,17 @@ class PushService {
       if (WebPushBridge.permissionState == 'denied') return;
       try {
         final publicKey = await getVapidPublicKey?.call();
-        if (publicKey == null || publicKey.isEmpty) return;
-        final subJson = await WebPushBridge.subscribe(publicKey);
+        if (publicKey == null || publicKey.trim().isEmpty) {
+          debugPrint('[WebPush] Missing VAPID public key from API');
+          return;
+        }
+        final subJson = await WebPushBridge.subscribe(publicKey.trim());
         if (subJson != null && subJson.isNotEmpty) {
           await register(subJson, 'web');
         }
-      } catch (_) {}
+      } catch (err) {
+        debugPrint('[WebPush] init failed: $err');
+      }
       return;
     }
     if (defaultTargetPlatform != TargetPlatform.android) return;

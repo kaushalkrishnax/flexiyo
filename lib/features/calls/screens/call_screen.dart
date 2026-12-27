@@ -206,6 +206,8 @@ class _CallScreenState extends ConsumerState<CallScreen> {
   String? _loadedRemoteKey;
   Timer? _durationTimer;
   Duration _elapsed = Duration.zero;
+  final GlobalKey _localVideoKey = GlobalKey(debugLabel: 'local_rtc_view');
+  final GlobalKey _remoteVideoKey = GlobalKey(debugLabel: 'remote_rtc_view');
 
   @override
   void initState() {
@@ -542,6 +544,7 @@ class _CallScreenState extends ConsumerState<CallScreen> {
             participant: session.local,
             gradient: _localGradient,
             renderer: rtc?.localRenderer,
+            videoKey: _localVideoKey,
             mirror: session.isFrontCamera && !session.local.screenSharing,
             isLocal: true,
             isCompact: isConnected && !isSwapped,
@@ -552,6 +555,7 @@ class _CallScreenState extends ConsumerState<CallScreen> {
       participant: session.remote,
       gradient: _remoteGradient,
       renderer: rtc?.remoteRenderer,
+      videoKey: _remoteVideoKey,
       mirror: false,
       isLocal: false,
       isCompact: isSwapped,
@@ -712,6 +716,7 @@ class _ParticipantSurface extends StatelessWidget {
     required this.participant,
     required this.gradient,
     required this.renderer,
+    required this.videoKey,
     required this.mirror,
     required this.isLocal,
     required this.isCompact,
@@ -721,6 +726,7 @@ class _ParticipantSurface extends StatelessWidget {
   final CallParticipant participant;
   final List<Color> gradient;
   final RTCVideoRenderer? renderer;
+  final Key videoKey;
   final bool mirror;
   final bool isLocal;
   final bool isCompact;
@@ -800,7 +806,7 @@ class _ParticipantSurface extends StatelessWidget {
             color: Colors.black,
             child: RTCVideoView(
               renderer!,
-              key: ValueKey(isLocal ? 'local_rtc_view' : 'remote_rtc_view'),
+              key: videoKey,
               mirror: mirror,
               objectFit: !isLocal && participant.screenSharing
                   ? RTCVideoViewObjectFit.RTCVideoViewObjectFitContain

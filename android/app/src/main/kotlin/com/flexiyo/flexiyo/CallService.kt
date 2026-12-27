@@ -96,11 +96,16 @@ class CallService : Service() {
                     isMuted = isMuted,
                     avatarBitmap = null,
                 )
-                startCallForeground(
+                val projectionOk = startCallForeground(
                     notification,
                     includeMediaProjection = screenSharing,
                     includeVideo = callType == "video",
                 )
+                if (screenSharing) {
+                    val cb = onMediaProjectionReady
+                    onMediaProjectionReady = null
+                    cb?.invoke(projectionOk)
+                }
                 if (peerAvatarUrl.isNotBlank()) {
                     loadRoundedAvatarAsync(peerAvatarUrl) { rounded ->
                         val updated = buildOngoingNotification(
@@ -217,44 +222,76 @@ class CallService : Service() {
         notification: Notification,
         includeMediaProjection: Boolean,
         includeVideo: Boolean,
-    ) {
+    ): Boolean {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            if (includeMediaProjection) {
+                val candidates = mutableListOf<Int>()
+                var full = ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL or
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+                if (includeVideo) {
+                    full = full or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+                }
+                candidates.add(full)
+                candidates.add(
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL or
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION,
+                )
+                candidates.add(
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL or
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION,
+                )
+                candidates.add(ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+                for (candidate in candidates) {
+                    try {
+                        startForeground(NOTIFICATION_ID, notification, candidate)
+                        return true
+                    } catch (_: SecurityException) {
+                    }
+                }
+                try {
+                    startForeground(
+                        NOTIFICATION_ID,
+                        notification,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL,
+                    )
+                } catch (_: SecurityException) {
+                }
+                return false
+            }
+
             var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL or
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
             if (includeVideo) {
                 type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
             }
-            if (includeMediaProjection) {
-                type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
-            }
             try {
                 startForeground(NOTIFICATION_ID, notification, type)
             } catch (_: SecurityException) {
-                val withoutProjection = type and ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION.inv()
+                val audioOnly = ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL or
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
                 try {
-                    startForeground(NOTIFICATION_ID, notification, withoutProjection)
+                    startForeground(NOTIFICATION_ID, notification, audioOnly)
                 } catch (_: SecurityException) {
-                    val audioOnly = ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL or
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-                    try {
-                        startForeground(NOTIFICATION_ID, notification, audioOnly)
-                    } catch (_: SecurityException) {
-                        startForeground(
-                            NOTIFICATION_ID,
-                            notification,
-                            ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL,
-                        )
-                    }
+                    startForeground(
+                        NOTIFICATION_ID,
+                        notification,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL,
+                    )
                 }
             }
+            return false
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
             if (includeMediaProjection) {
                 type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
             }
             startForeground(NOTIFICATION_ID, notification, type)
+            return includeMediaProjection
         } else {
             startForeground(NOTIFICATION_ID, notification)
+            return includeMediaProjection
         }
     }
 
@@ -657,5 +694,7 @@ class CallService : Service() {
         const val EXTRA_SCREEN_SHARING = "screen_sharing"
         const val EXTRA_IS_RINGING = "is_ringing"
         const val EXTRA_IS_MUTED = "is_muted"
+        @Volatile
+        var onMediaProjectionReady: ((Boolean) -> Unit)? = null
     }
 }

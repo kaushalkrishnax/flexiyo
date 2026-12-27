@@ -120,6 +120,35 @@ class CallPlatformBridge {
     } catch (_) {}
   }
 
+  static Future<bool> promoteMediaProjection({
+    required String callId,
+    required String chatId,
+    required CallMediaType callType,
+    required String peerName,
+    String peerAvatarUrl = '',
+    bool isRinging = false,
+    bool isMuted = false,
+  }) async {
+    if (!_isAndroid) return true;
+    try {
+      final ok = await _channel.invokeMethod<bool>(
+        'promoteMediaProjection',
+        <String, dynamic>{
+          'callId': callId,
+          'chatId': chatId,
+          'callType': callType == CallMediaType.video ? 'video' : 'voice',
+          'peerName': peerName,
+          'peerAvatarUrl': peerAvatarUrl,
+          'isRinging': isRinging,
+          'isMuted': isMuted,
+        },
+      );
+      return ok ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
   static Future<bool> enterPipMode() async {
     if (!_isAndroid) return false;
     try {

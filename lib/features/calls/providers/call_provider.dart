@@ -664,7 +664,30 @@ class CallController extends Notifier<CallSession?> {
       return;
     }
 
-    final started = await (_rtc?.startScreenShare() ?? Future.value(false));
+    final started = await (_rtc?.startScreenShare(
+          onPermissionGranted: () => CallPlatformBridge.promoteMediaProjection(
+            callId: session.callId,
+            chatId: session.chatId,
+            callType: session.initialType,
+            peerName: session.remote.label,
+            peerAvatarUrl: session.remote.avatarUrl ?? '',
+            isRinging: session.isRinging,
+            isMuted: !session.local.micOn,
+          ),
+          onStartFailed: () async {
+            await CallPlatformBridge.showOngoingCall(
+              callId: session.callId,
+              chatId: session.chatId,
+              callType: session.initialType,
+              peerName: session.remote.label,
+              peerAvatarUrl: session.remote.avatarUrl ?? '',
+              screenSharing: false,
+              isRinging: session.isRinging,
+              isMuted: !session.local.micOn,
+            );
+          },
+        ) ??
+        Future.value(false));
     if (!started) {
       return;
     }

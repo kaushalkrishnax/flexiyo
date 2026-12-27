@@ -9,13 +9,19 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 class CallWebRtcService {
   final RTCVideoRenderer localRenderer = RTCVideoRenderer();
   final RTCVideoRenderer remoteRenderer = RTCVideoRenderer();
+  final RTCVideoRenderer remoteAudioRenderer = RTCVideoRenderer();
+  final RTCVideoRenderer remoteScreenAudioRenderer = RTCVideoRenderer();
 
   RTCPeerConnection? _pc;
   MediaStream? _localAudioStream;
   MediaStream? _localCameraStream;
   MediaStream? _localScreenStream;
-  MediaStream? _remoteStream;
+  MediaStream? _remoteVideoStream;
+  MediaStream? _remoteAudioStream;
+  MediaStream? _remoteScreenAudioStream;
+  String? _remoteAudioTrackId;
   RTCRtpSender? _videoSender;
+  RTCRtpSender? _screenAudioSender;
   RTCRtpTransceiver? _videoTransceiver;
 
   final List<RTCIceCandidate> _pendingRemoteCandidates = <RTCIceCandidate>[];
@@ -28,6 +34,7 @@ class CallWebRtcService {
   bool _renderersReady = false;
   bool _disposed = false;
   bool _isScreenSharing = false;
+  bool _pendingRenegotiation = false;
 
   bool get hasLocalOffer => _hasLocalOffer;
   bool get hasRemoteAnswer => _hasRemoteAnswer;
@@ -40,7 +47,7 @@ class CallWebRtcService {
   }
 
   bool get hasRemoteVideo {
-    final stream = _remoteStream;
+    final stream = _remoteVideoStream;
     if (stream == null) return false;
     return stream.getVideoTracks().any(_isLiveTrack);
   }
@@ -74,6 +81,8 @@ class CallWebRtcService {
     if (_renderersReady || _disposed) return;
     await localRenderer.initialize();
     await remoteRenderer.initialize();
+    await remoteAudioRenderer.initialize();
+    await remoteScreenAudioRenderer.initialize();
     _renderersReady = true;
   }
 
@@ -106,6 +115,9 @@ class CallWebRtcService {
   Future<void> _startCameraStream({required bool frontCamera}) async {
     final existing = _localCameraStream;
     if (existing != null) {
+      if (localRenderer.srcObject == existing) {
+        localRenderer.srcObject = null;
+      }
       await _stopAndDisposeStream(existing);
       _localCameraStream = null;
     }
@@ -156,11 +168,6 @@ class CallWebRtcService {
     onRenderersUpdated?.call();
   }
 
-  Future<MediaStream> _ensureRemoteStream() async {
-    _remoteStream ??= await createLocalMediaStream('remote_unified');
-    return _remoteStream!;
-  }
-
   Future<RTCPeerConnection> _ensurePeerConnection({
     bool createVideoTransceiver = true,
   }) async {
@@ -185,16 +192,23 @@ class CallWebRtcService {
       final activeStream =
           _localScreenStream ?? _localCameraStream;
       try {
-        final transceiver = await pc.addTransceiver(
-          track: activeVideo,
-          kind: RTCRtpMediaType.RTCRtpMediaTypeVideo,
-          init: RTCRtpTransceiverInit(
-            direction: TransceiverDirection.SendRecv,
-            streams: activeVideo != null && activeStream != null
-                ? <MediaStream>[activeStream]
-                : const <MediaStream>[],
-          ),
-        );
+        final transceiver = activeVideo != null
+            ? await pc.addTransceiver(
+                track: activeVideo,
+                kind: RTCRtpMediaType.RTCRtpMediaTypeVideo,
+                init: RTCRtpTransceiverInit(
+                  direction: TransceiverDirection.SendRecv,
+                  streams: activeStream != null
+                      ? <MediaStream>[activeStream]
+                      : const <MediaStream>[],
+                ),
+              )
+            : await pc.addTransceiver(
+                kind: RTCRtpMediaType.RTCRtpMediaTypeVideo,
+                init: RTCRtpTransceiverInit(
+                  direction: TransceiverDirection.SendRecv,
+                ),
+              );
         _videoTransceiver = transceiver;
         _videoSender = transceiver.sender;
       } catch (_) {
@@ -221,33 +235,45 @@ class CallWebRtcService {
 
     pc.onConnectionState = (RTCPeerConnectionState state) {
       if (_disposed) return;
+      debugPrint('[Calls] pc.connectionState=$state');
       onConnectionState?.call(state);
     };
 
     pc.onIceConnectionState = (RTCIceConnectionState state) {
       if (_disposed) return;
+      debugPrint('[Calls] pc.iceConnectionState=$state');
       onIceConnectionState?.call(state);
     };
 
     pc.onTrack = (RTCTrackEvent event) async {
       if (_disposed) return;
       final track = event.track;
-      // Keep a single unified remote stream so audio and video tracks never overwrite each other.
-      final remote = await _ensureRemoteStream();
-      final existingSameId =
-          remote.getTracks().any((t) => t.id == track.id && t.kind == track.kind);
-      if (!existingSameId) {
-        if (track.kind == 'video') {
-          for (final old in List<MediaStreamTrack>.from(remote.getVideoTracks())) {
-            try {
-              await remote.removeTrack(old);
-            } catch (_) {}
-          }
-        }
-        await remote.addTrack(track);
-      }
+      debugPrint(
+        '[Calls] onTrack kind=${track.kind} id=${track.id} '
+        'streams=${event.streams.length} muted=${track.muted}',
+      );
+      // Keep remote audio and video on their native event streams so Flutter Web
+      // never mutes remote audio due to ownerTag == 'local' from createLocalMediaStream.
       if (track.kind == 'video') {
         track.enabled = true;
+        if (event.streams.isNotEmpty) {
+          _remoteVideoStream = event.streams.first;
+        } else {
+          _remoteVideoStream ??= await createLocalMediaStream('remote_video');
+          final exists = _remoteVideoStream!
+              .getVideoTracks()
+              .any((t) => t.id == track.id);
+          if (!exists) {
+            for (final old in List<MediaStreamTrack>.from(
+              _remoteVideoStream!.getVideoTracks(),
+            )) {
+              try {
+                await _remoteVideoStream!.removeTrack(old);
+              } catch (_) {}
+            }
+            await _remoteVideoStream!.addTrack(track);
+          }
+        }
         _refreshRemoteRenderer();
         track.onUnMute = () {
           if (_disposed) return;
@@ -264,13 +290,54 @@ class CallWebRtcService {
           onRemoteVideoChanged?.call(hasRemoteVideo);
           onRenderersUpdated?.call();
         };
-        if (track.muted != true) {
-          onRemoteVideoChanged?.call(true);
-        }
+        onRemoteVideoChanged?.call(true);
         onRenderersUpdated?.call();
       } else if (track.kind == 'audio') {
         track.enabled = true;
-        remoteRenderer.srcObject ??= remote;
+        final isPrimaryAudio =
+            _remoteAudioTrackId == null || _remoteAudioTrackId == track.id;
+        if (isPrimaryAudio) {
+          _remoteAudioTrackId = track.id;
+          if (event.streams.isNotEmpty) {
+            _remoteAudioStream = event.streams.first;
+          } else {
+            _remoteAudioStream ??= await createLocalMediaStream('remote_audio');
+            final exists = _remoteAudioStream!
+                .getAudioTracks()
+                .any((t) => t.id == track.id);
+            if (!exists) {
+              await _remoteAudioStream!.addTrack(track);
+            }
+          }
+          if (!_disposed && _renderersReady) {
+            remoteAudioRenderer.srcObject = _remoteAudioStream;
+          }
+        } else {
+          // Second audio track (device/tab audio during screen share) plays
+          // alongside mic audio instead of replacing it.
+          if (event.streams.isNotEmpty) {
+            _remoteScreenAudioStream = event.streams.first;
+          } else {
+            _remoteScreenAudioStream ??=
+                await createLocalMediaStream('remote_screen_audio');
+            final exists = _remoteScreenAudioStream!
+                .getAudioTracks()
+                .any((t) => t.id == track.id);
+            if (!exists) {
+              await _remoteScreenAudioStream!.addTrack(track);
+            }
+          }
+          if (!_disposed && _renderersReady) {
+            remoteScreenAudioRenderer.srcObject = _remoteScreenAudioStream;
+          }
+          track.onEnded = () {
+            if (_disposed) return;
+            _remoteScreenAudioStream = null;
+            if (_renderersReady) {
+              remoteScreenAudioRenderer.srcObject = null;
+            }
+          };
+        }
         onRenderersUpdated?.call();
       }
     };
@@ -279,7 +346,7 @@ class CallWebRtcService {
   }
 
   void _refreshRemoteRenderer() {
-    final remote = _remoteStream;
+    final remote = _remoteVideoStream;
     if (remote == null || _disposed || !_renderersReady) return;
     remoteRenderer.srcObject = remote;
   }
@@ -300,8 +367,10 @@ class CallWebRtcService {
       if (!iceRestart &&
           state != null &&
           state != RTCSignalingState.RTCSignalingStateStable) {
+        _pendingRenegotiation = true;
         return null;
       }
+      _pendingRenegotiation = false;
       _makingOffer = true;
       try {
         await _ensureVideoTransceiverSendRecv();
@@ -402,6 +471,10 @@ class CallWebRtcService {
         'offerToReceiveVideo': 1,
       });
       await pc.setLocalDescription(answer);
+      if (_pendingRenegotiation && !_disposed) {
+        _pendingRenegotiation = false;
+        Future<void>.microtask(() => onRenegotiationNeeded?.call());
+      }
       return answer;
     });
   }
@@ -439,6 +512,10 @@ class CallWebRtcService {
       _remoteDescriptionSet = true;
       _hasRemoteAnswer = true;
       await _flushPendingCandidates();
+      if (_pendingRenegotiation && !_disposed) {
+        _pendingRenegotiation = false;
+        Future<void>.microtask(() => onRenegotiationNeeded?.call());
+      }
       return true;
     });
   }
@@ -532,7 +609,7 @@ class CallWebRtcService {
     final alreadySending = await _videoTransceiverIsSending();
     if (_videoSender != null) {
       await _videoSender!.replaceTrack(track);
-      if (!alreadySending || kIsWeb) {
+      if (!alreadySending) {
         onRenegotiationNeeded?.call();
       }
       return;
@@ -568,26 +645,61 @@ class CallWebRtcService {
     } catch (_) {}
   }
 
-  Future<bool> startScreenShare() async {
+  Future<bool> startScreenShare({
+    Future<bool> Function()? onPermissionGranted,
+    Future<void> Function()? onStartFailed,
+  }) async {
     if (_disposed) return false;
+    final isAndroid =
+        !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+    if (isAndroid) {
+      // Android 14+ requires user MediaProjection consent BEFORE promoting the
+      // foreground service to mediaProjection, and confirmation that the FGS
+      // actually holds MEDIA_PROJECTION before calling getDisplayMedia().
+      try {
+        final granted = await Helper.requestCapturePermission();
+        if (!granted || _disposed) return false;
+        final promoted = await (onPermissionGranted?.call() ?? Future.value(true));
+        if (!promoted || _disposed) {
+          debugPrint('[Calls] mediaProjection foreground service rejected');
+          await onStartFailed?.call();
+          return false;
+        }
+      } catch (err) {
+        debugPrint('[Calls] requestCapturePermission error: $err');
+        return false;
+      }
+    }
     try {
-      final stream = await navigator.mediaDevices.getDisplayMedia(
-        <String, dynamic>{
-          'video': <String, dynamic>{
-            'width': <String, dynamic>{'ideal': 1280},
-            'height': <String, dynamic>{'ideal': 720},
-            'frameRate': <String, dynamic>{'ideal': 30},
+      MediaStream stream;
+      try {
+        stream = await navigator.mediaDevices.getDisplayMedia(
+          <String, dynamic>{
+            'video': true,
+            'audio': true,
           },
-          'audio': false,
-        },
-      );
+        );
+      } catch (_) {
+        // Fallback when platform/browser rejects system-audio capture.
+        stream = await navigator.mediaDevices.getDisplayMedia(
+          <String, dynamic>{
+            'video': true,
+            'audio': false,
+          },
+        );
+      }
       final screenTracks = stream.getVideoTracks();
       if (screenTracks.isEmpty || _disposed) {
         await _stopAndDisposeStream(stream);
+        await onStartFailed?.call();
         return false;
       }
       final prev = _localScreenStream;
       if (prev != null) {
+        if (localRenderer.srcObject == prev) {
+          localRenderer.srcObject = null;
+        }
+        await _removeScreenAudioSender();
         await _stopAndDisposeStream(prev);
       }
       _localScreenStream = stream;
@@ -599,40 +711,70 @@ class CallWebRtcService {
         onLocalScreenShareEnded?.call();
       };
       await _attachLocalVideoTrack(track, stream);
+
+      final screenAudioTracks = stream.getAudioTracks();
+      if (screenAudioTracks.isNotEmpty && _pc != null && !_disposed) {
+        final audioTrack = screenAudioTracks.first;
+        audioTrack.enabled = true;
+        try {
+          _screenAudioSender = await _pc!.addTrack(audioTrack, stream);
+          onRenegotiationNeeded?.call();
+        } catch (err) {
+          debugPrint('[Calls] screen audio addTrack failed: $err');
+        }
+      }
+
+      if (!_isScreenSharing) return false;
       localRenderer.srcObject = stream;
       onRenderersUpdated?.call();
       return true;
     } catch (err) {
       debugPrint('[Calls] startScreenShare error: $err');
+      await onStartFailed?.call();
       return false;
     }
+  }
+
+  Future<void> _removeScreenAudioSender() async {
+    final sender = _screenAudioSender;
+    _screenAudioSender = null;
+    if (sender == null || _pc == null) return;
+    try {
+      await _pc!.removeTrack(sender);
+      onRenegotiationNeeded?.call();
+    } catch (_) {}
   }
 
   Future<void> stopScreenShare({required bool restoreCamera}) async {
     final screen = _localScreenStream;
     _localScreenStream = null;
     _isScreenSharing = false;
+    await _removeScreenAudioSender();
+    final cameraTracks = _localCameraStream?.getVideoTracks() ?? const [];
+    if (restoreCamera && cameraTracks.isNotEmpty) {
+      cameraTracks.first.enabled = true;
+      await _attachLocalVideoTrack(cameraTracks.first, _localCameraStream!);
+      localRenderer.srcObject = _localCameraStream;
+    } else {
+      if (localRenderer.srcObject == screen) {
+        localRenderer.srcObject = null;
+      }
+      await _videoSender?.replaceTrack(null);
+    }
     if (screen != null) {
       for (final track in screen.getTracks()) {
         track.onEnded = null;
       }
       await _stopAndDisposeStream(screen);
     }
-
-    final cameraTracks = _localCameraStream?.getVideoTracks() ?? const [];
-    if (restoreCamera && cameraTracks.isNotEmpty) {
-      cameraTracks.first.enabled = true;
-      await _attachLocalVideoTrack(cameraTracks.first, _localCameraStream!);
-      localRenderer.srcObject = _localCameraStream;
-    } else if (_videoSender != null) {
-      await _videoSender!.replaceTrack(null);
-      localRenderer.srcObject = null;
-    }
     onRenderersUpdated?.call();
   }
 
   Future<void> applyAudioRoute(AudioRoute route) async {
-    final remoteAudio = _remoteStream?.getAudioTracks() ?? const [];
+    final remoteAudio = <MediaStreamTrack>[
+      ...(_remoteAudioStream?.getAudioTracks() ?? const []),
+      ...(_remoteScreenAudioStream?.getAudioTracks() ?? const []),
+    ];
     final muteOutput = route == AudioRoute.muted;
     for (final track in remoteAudio) {
       track.enabled = !muteOutput;
@@ -691,14 +833,12 @@ class CallWebRtcService {
       await _stopAndDisposeStream(audio);
     }
 
-    final remote = _remoteStream;
-    _remoteStream = null;
-    if (remote != null) {
-      try {
-        await remote.dispose();
-      } catch (_) {}
-    }
+    _remoteVideoStream = null;
+    _remoteAudioStream = null;
+    _remoteScreenAudioStream = null;
+    _remoteAudioTrackId = null;
     _videoSender = null;
+    _screenAudioSender = null;
     _videoTransceiver = null;
 
     final pc = _pc;
@@ -715,11 +855,19 @@ class CallWebRtcService {
     if (_renderersReady) {
       localRenderer.srcObject = null;
       remoteRenderer.srcObject = null;
+      remoteAudioRenderer.srcObject = null;
+      remoteScreenAudioRenderer.srcObject = null;
       try {
         await localRenderer.dispose();
       } catch (_) {}
       try {
         await remoteRenderer.dispose();
+      } catch (_) {}
+      try {
+        await remoteAudioRenderer.dispose();
+      } catch (_) {}
+      try {
+        await remoteScreenAudioRenderer.dispose();
       } catch (_) {}
       _renderersReady = false;
     }

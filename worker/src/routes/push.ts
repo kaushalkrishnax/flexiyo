@@ -24,10 +24,11 @@ function json(payload: unknown, status = 200): Response {
 }
 
 pushRouter.get('/vapid-public-key', (_req: IRequest, env: Env): Response => {
-  if (!env.VAPID_PUBLIC_KEY) {
+  const publicKey = env.VAPID_PUBLIC_KEY?.trim();
+  if (!publicKey) {
     return json({ error: 'Web push is not configured' }, 503);
   }
-  return json({ publicKey: env.VAPID_PUBLIC_KEY });
+  return json({ publicKey });
 });
 
 pushRouter.post(

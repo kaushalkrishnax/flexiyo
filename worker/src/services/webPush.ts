@@ -70,14 +70,21 @@ async function createVapidJwt(
   endpoint: string,
   env: Env,
 ): Promise<string | null> {
-  if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) return null;
+  const pubKey = env.VAPID_PUBLIC_KEY?.trim();
+  const privKey = env.VAPID_PRIVATE_KEY?.trim();
+  if (!pubKey || !privKey) return null;
   const origin = new URL(endpoint).origin;
   const now = Math.floor(Date.now() / 1000);
-  const subject = env.VAPID_SUBJECT || 'mailto:noreply.flexiyo@gmail.com';
+  const subject = env.VAPID_SUBJECT?.trim() || 'mailto:noreply.flexiyo@gmail.com';
 
-  const pubBytes = base64UrlToBytes(env.VAPID_PUBLIC_KEY);
-  const privBytes = base64UrlToBytes(env.VAPID_PRIVATE_KEY);
+  const pubBytes = base64UrlToBytes(pubKey);
+  const privBytes = base64UrlToBytes(privKey);
   if (pubBytes.length !== 65 || pubBytes[0] !== 4 || privBytes.length !== 32) {
+    console.error('WebPush invalid VAPID key lengths', {
+      pubLen: pubBytes.length,
+      privLen: privBytes.length,
+      pubPrefix: pubBytes[0],
+    });
     return null;
   }
 
@@ -180,7 +187,9 @@ export async function sendWebPush(
   rawToken: string,
   notification: PushNotification,
 ): Promise<'accepted' | 'pruned' | 'failed'> {
-  if (!env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) {
+  const pubKey = env.VAPID_PUBLIC_KEY?.trim();
+  const privKey = env.VAPID_PRIVATE_KEY?.trim();
+  if (!pubKey || !privKey) {
     return 'failed';
   }
   const sub = parseWebPushSubscription(rawToken);
@@ -204,7 +213,7 @@ export async function sendWebPush(
     const resp = await fetch(sub.endpoint, {
       method: 'POST',
       headers: {
-        Authorization: `vapid t=${jwt}, k=${env.VAPID_PUBLIC_KEY}`,
+        Authorization: `vapid t=${jwt}, k=${pubKey}`,
         'Content-Encoding': 'aes128gcm',
         'Content-Type': 'application/octet-stream',
         TTL: '86400',
@@ -217,8 +226,15 @@ export async function sendWebPush(
       await db.prepare('DELETE FROM push_tokens WHERE token = ?').bind(rawToken).run();
       return 'pruned';
     }
+    const errText = await resp.text().catch(() => '');
+    console.error('WebPush rejected', {
+      status: resp.status,
+      origin: new URL(sub.endpoint).origin,
+      body: errText.slice(0, 300),
+    });
     return 'failed';
-  } catch {
+  } catch (err) {
+    console.error('WebPush send error', err instanceof Error ? err.message : err);
     return 'failed';
   }
 }

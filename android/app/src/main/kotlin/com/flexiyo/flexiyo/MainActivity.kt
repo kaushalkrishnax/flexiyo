@@ -267,6 +267,42 @@ class MainActivity : FlutterFragmentActivity() {
                     result.success(null)
                 }
 
+                "promoteMediaProjection" -> {
+                    var replied = false
+                    val replyOnce = { ok: Boolean ->
+                        runOnUiThread {
+                            if (!replied) {
+                                replied = true
+                                result.success(ok)
+                            }
+                        }
+                    }
+                    CallService.onMediaProjectionReady = replyOnce
+                    val intent = Intent(this, CallService::class.java).apply {
+                        action = CallService.ACTION_ONGOING
+                        putExtra(CallService.EXTRA_CALL_ID, call.argument<String>("callId"))
+                        putExtra(CallService.EXTRA_CHAT_ID, call.argument<String>("chatId"))
+                        putExtra(CallService.EXTRA_CALL_TYPE, call.argument<String>("callType") ?: "voice")
+                        putExtra(CallService.EXTRA_CALLER_USERNAME, call.argument<String>("peerName"))
+                        putExtra(CallService.EXTRA_CALLER_AVATAR_URL, call.argument<String>("peerAvatarUrl"))
+                        putExtra(CallService.EXTRA_SCREEN_SHARING, true)
+                        putExtra(CallService.EXTRA_IS_RINGING, call.argument<Boolean>("isRinging") ?: false)
+                        putExtra(CallService.EXTRA_IS_MUTED, call.argument<Boolean>("isMuted") ?: false)
+                    }
+                    try {
+                        startCallService(intent)
+                    } catch (_: Exception) {
+                        CallService.onMediaProjectionReady = null
+                        replyOnce(false)
+                    }
+                    window.decorView.postDelayed({
+                        if (CallService.onMediaProjectionReady === replyOnce) {
+                            CallService.onMediaProjectionReady = null
+                        }
+                        replyOnce(false)
+                    }, 2500L)
+                }
+
                 "enterPipMode" -> {
                     val entered = tryEnterPipMode()
                     result.success(entered)

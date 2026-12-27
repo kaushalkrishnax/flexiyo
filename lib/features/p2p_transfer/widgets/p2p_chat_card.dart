@@ -4,9 +4,14 @@ import 'package:flexiyo/features/p2p_transfer/providers/p2p_transfer_provider.da
 import 'package:flexiyo/features/p2p_transfer/services/p2p_local_store.dart';
 import 'package:flexiyo/features/p2p_transfer/widgets/p2p_file_preview_strip.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:share_plus/share_plus.dart';
+import 'package:path/path.dart' as p;
+import 'package:url_launcher/url_launcher.dart';
+
+const MethodChannel _p2pFolderChannel =
+    MethodChannel('com.flexiyo.flexiyo/p2p_transfer');
 
 class P2pChatCard extends ConsumerStatefulWidget {
   const P2pChatCard({
@@ -60,28 +65,42 @@ class _P2pChatCardState extends ConsumerState<P2pChatCard> {
     if (kIsWeb) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('File saved to your browser Downloads folder.')),
+        const SnackBar(
+          content: Text('File saved to your browser Downloads folder.'),
+        ),
       );
       return;
     }
     final stored = session?.savedFilePath ??
         await P2pLocalStore.instance
             .getReceivedFilePath(widget.signal.transferId);
-    if (stored == null || stored.isEmpty) {
+    final folderPath = (stored != null && stored.isNotEmpty)
+        ? p.dirname(stored)
+        : '/storage/emulated/0/Download/Flexiyo/Transfers';
+
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      try {
+        final opened = await _p2pFolderChannel.invokeMethod<bool>(
+          'openFolder',
+          <String, dynamic>{'folderPath': folderPath},
+        );
+        if (opened == true) return;
+      } catch (_) {}
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('File not on device')),
+        const SnackBar(
+          content: Text('Saved in Downloads/Flexiyo/Transfers'),
+        ),
       );
       return;
     }
+
     try {
-      await SharePlus.instance.share(
-        ShareParams(files: <XFile>[XFile(stored)]),
-      );
+      await launchUrl(Uri.directory(folderPath));
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('File not on device')),
+        SnackBar(content: Text('Saved in $folderPath')),
       );
     }
   }

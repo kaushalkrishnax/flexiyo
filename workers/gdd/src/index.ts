@@ -24,8 +24,9 @@ interface Env {
 }
 
 const R2_PREFIX = 'gdd';
+const MANIFEST_TTL_MS = 30_000;
 
-let manifestPromise: Promise<GddManifest> | null = null;
+let cachedManifest: { value: GddManifest; expiresAt: number } | null = null;
 
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data, null, 2) + '\n', {
@@ -66,35 +67,42 @@ function sameArray(a: string[], b: string[]): boolean {
 }
 
 async function loadManifest(env: Env): Promise<GddManifest> {
-  if (!manifestPromise) {
-    manifestPromise = (async () => {
-      const obj = await env.GDD_BUCKET.get(`${R2_PREFIX}/manifest.json`);
-      if (!obj) {
-        throw new Error('manifest.json unavailable in R2');
-      }
-      const manifest = (await obj.json()) as Partial<GddManifest>;
-      if (
-        !manifest ||
-        typeof manifest !== 'object' ||
-        !manifest.applicationId ||
-        !Number.isInteger(manifest.versionCode) ||
-        !manifest.variant ||
-        !Array.isArray(manifest.features) ||
-        !Array.isArray(manifest.abis) ||
-        !Array.isArray(manifest.assets)
-      ) {
-        throw new Error('Invalid GloballyDynamic manifest');
-      }
-      return manifest as GddManifest;
-    })();
+  const now = Date.now();
+  if (cachedManifest && now < cachedManifest.expiresAt) {
+    return cachedManifest.value;
   }
 
-  try {
-    return await manifestPromise;
-  } catch (error) {
-    manifestPromise = null;
-    throw error;
+  const obj = await env.GDD_BUCKET.get(`${R2_PREFIX}/manifest.json`);
+  if (!obj) {
+    cachedManifest = null;
+    throw new Error('manifest.json unavailable in R2');
   }
+  const manifest = (await obj.json()) as Partial<GddManifest>;
+  if (
+    !manifest ||
+    typeof manifest !== 'object' ||
+    !manifest.applicationId ||
+    !Number.isInteger(manifest.versionCode) ||
+    !manifest.variant ||
+    !Array.isArray(manifest.features) ||
+    !Array.isArray(manifest.abis) ||
+    !Array.isArray(manifest.assets)
+  ) {
+    cachedManifest = null;
+    throw new Error('Invalid GloballyDynamic manifest');
+  }
+  const resolved = manifest as GddManifest;
+  cachedManifest = { value: resolved, expiresAt: now + MANIFEST_TTL_MS };
+  return resolved;
+}
+
+function variantMatches(requested: string, configured: string): boolean {
+  const req = requested.trim().toLowerCase();
+  const cfg = configured.trim().toLowerCase();
+  if (req === cfg) return true;
+  if (cfg === 'release' && req === 'productionrelease') return true;
+  if (cfg === 'productionrelease' && req === 'release') return true;
+  return false;
 }
 
 async function serveDownload(request: Request, env: Env): Promise<Response> {
@@ -137,8 +145,15 @@ async function serveDownload(request: Request, env: Env): Promise<Response> {
       404,
     );
   }
-  if (variant !== manifest.variant) {
-    return json({ error: 'variant_mismatch', message: 'Requested variant is not available' }, 404);
+  if (!variantMatches(variant, manifest.variant)) {
+    return json(
+      {
+        error: 'variant_mismatch',
+        message: `Requested variant ${variant} is not available`,
+        availableVariant: manifest.variant,
+      },
+      404,
+    );
   }
   if (
     manifest.signature &&

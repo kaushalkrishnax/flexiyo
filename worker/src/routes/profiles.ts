@@ -4,7 +4,12 @@ import { getSqlDb, type SqlDatabase } from '../database/turso.js';
 import { authMiddleware } from '../middleware/auth.js';
 import { rateLimitMiddleware } from '../middleware/rateLimit.js';
 import { checkImageSafetyWithBudget } from '../services/imageSafety.js';
+import { notifyInboxes, type InboxEvent } from '../services/inbox.js';
 import { sendRequestPush } from '../services/push.js';
+import {
+  disconnectUserDevicesInRooms,
+  revokeMatchingSessions,
+} from '../services/sessions.js';
 import type { AuthenticatedRequest, BioLink, Env, PublicProfileDto, SelfProfileDto } from '../types.js';
 import { generateId, verifyPassword } from '../utils/crypto.js';
 import { readJsonBody } from '../utils/http.js';
@@ -17,6 +22,7 @@ const MAX_PROFILE_IMAGE_BYTES = 5 * 1024 * 1024;
 
 const PUBLIC_PROFILE_COLUMNS = `
   id,
+  user_id,
   username,
   name,
   pronouns,
@@ -32,6 +38,7 @@ const PUBLIC_PROFILE_COLUMNS = `
   profile_number,
   profile_type,
   is_private,
+  deactivated_at,
   created_at,
   updated_at
 `;
@@ -76,6 +83,7 @@ interface RawProfileRow {
   profile_number: number;
   profile_type?: string | null;
   is_private?: number | null;
+  deactivated_at?: number | null;
   created_at: number;
   updated_at: number;
 }
@@ -651,6 +659,25 @@ profilesRouter.get(
     }
 
     const isOwn = callerProfileId === resolvedProfileId;
+    const isDeactivated = row.deactivated_at != null;
+    let isBlocked = false;
+    if (!isOwn && callerUserId && row.user_id) {
+      const blockedRow = await db
+        .prepare(
+          `SELECT 1 AS ok FROM user_blocks
+           WHERE (blocker_id = ? AND blocked_id = ?)
+              OR (blocker_id = ? AND blocked_id = ?)
+           LIMIT 1`,
+        )
+        .bind(callerUserId, row.user_id, row.user_id, callerUserId)
+        .first<{ ok: number }>();
+      isBlocked = Boolean(blockedRow);
+    }
+    const isAvailable = !(isDeactivated || isBlocked);
+    if (!isOwn && !isAvailable) {
+      return jsonResponse({ id: row.id, is_available: false }, 200);
+    }
+
     const canViewFollowLists = Boolean(callerProfileId) && (!Boolean(row.is_private) || isOwn || isFollowing);
 
     type MiniProfileRow = {
@@ -800,6 +827,7 @@ profilesRouter.get(
           is_requested: isRequested,
           mates_count: matesCount,
         }),
+        is_available: isAvailable,
         can_view_follow_lists: canViewFollowLists,
         ...(canViewFollowLists
           ? {
@@ -1552,13 +1580,37 @@ profilesRouter.post(
     if (profile.user_id !== authReq.user.sub) return jsonResponse({ error: 'Forbidden' }, 403);
 
     const now = Math.floor(Date.now() / 1000);
+    const activeSessions = await db
+      .prepare(
+        `SELECT id FROM user_sessions
+         WHERE user_id = ? AND status <> 'logged_out'`,
+      )
+      .bind(profile.user_id)
+      .all<{ id: number }>();
+    const activeDeviceIds = (activeSessions.results ?? []).map((s) => s.id);
+
     await db
       .prepare('UPDATE user_profiles SET deactivated_at = ?, updated_at = ? WHERE id = ?')
       .bind(now, now, profileId)
       .run();
+    await revokeMatchingSessions(db, profile.user_id);
+    if (activeDeviceIds.length > 0) {
+      await disconnectUserDevicesInRooms(env, db, profile.user_id, activeDeviceIds);
+    }
+    try {
+      await notifyInboxes(env, [profile.user_id], () => [
+        {
+          type: 'session_revoked',
+          profileId,
+          userId: profile.user_id,
+          reason: 'deactivated',
+        } as unknown as InboxEvent,
+      ]);
+    } catch {
+    }
     invalidateProfileCache(profileId, profile.username);
 
-    return jsonResponse({ profile_id: profileId, deactivated_at: now });
+    return jsonResponse({ profile_id: profileId, deactivated_at: now, is_available: false });
   },
 );
 

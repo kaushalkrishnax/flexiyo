@@ -72,6 +72,7 @@ async function getChatForMember(
 
 export interface ChatAccessRow extends ChatRow {
   is_blocked: number;
+  peer_deactivated?: number;
 }
 
 export async function getChatAccess(
@@ -92,11 +93,18 @@ export async function getChatAccess(
               OR (ub.blocker_id =
                    CASE WHEN c.profile_a_id = ? THEN pb.user_id ELSE pa.user_id END
                   AND ub.blocked_id = pm.user_id)
-         ) AS is_blocked
+         ) AS is_blocked,
+         CASE
+           WHEN (CASE WHEN c.profile_a_id = ? THEN pb2.deactivated_at ELSE pa2.deactivated_at END) IS NOT NULL
+             THEN 1
+           ELSE 0
+         END AS peer_deactivated
        FROM chats c
+       JOIN user_profiles pa2 ON pa2.id = c.profile_a_id
+       JOIN user_profiles pb2 ON pb2.id = c.profile_b_id
        WHERE c.id = ? AND (c.profile_a_id = ? OR c.profile_b_id = ?)`,
     )
-    .bind(profileId, profileId, profileId, chatId, profileId, profileId)
+    .bind(profileId, profileId, profileId, profileId, chatId, profileId, profileId)
     .first<ChatAccessRow>();
   return conv ?? null;
 }
@@ -484,12 +492,19 @@ chatsRouter.get(
          c.last_message_at,
          c.last_message_sender_profile_id,
          c.created_at,
+         CASE WHEN c.profile_a_id = ? THEN c.profile_a_restricted ELSE c.profile_b_restricted END AS is_restricted,
          COALESCE(cus.unread_count, 0) AS unread_count,
          cus.peer_seen_at,
          p.id AS conversant_id,
          COALESCE(p.username, 'unknown') AS conversant_username,
          p.name AS conversant_name,
-         p.avatar_url AS conversant_avatar_url
+         p.avatar_url AS conversant_avatar_url,
+         p.deactivated_at AS conversant_deactivated_at,
+         EXISTS (
+           SELECT 1 FROM user_blocks ub
+           WHERE (ub.blocker_id = ? AND ub.blocked_id = p.user_id)
+              OR (ub.blocker_id = p.user_id AND ub.blocked_id = ?)
+         ) AS is_blocked_either
        FROM chats c
        JOIN user_profiles p
          ON p.id = CASE WHEN c.profile_a_id = ? THEN c.profile_b_id ELSE c.profile_a_id END
@@ -497,7 +512,16 @@ chatsRouter.get(
          ON cus.chat_id = c.id AND cus.profile_id = ?
        WHERE c.id = ? AND (c.profile_a_id = ? OR c.profile_b_id = ?)`,
     )
-      .bind(myProfileId, myProfileId, id, myProfileId, myProfileId)
+      .bind(
+        myProfileId,
+        authReq.user.sub,
+        authReq.user.sub,
+        myProfileId,
+        myProfileId,
+        id,
+        myProfileId,
+        myProfileId,
+      )
       .first<{
         id: string;
         disappearing_timer: number;
@@ -505,12 +529,15 @@ chatsRouter.get(
         last_message_at: number | null;
         last_message_sender_profile_id: string | null;
         created_at: number;
+        is_restricted: number;
         unread_count: number;
         peer_seen_at: number | null;
         conversant_id: string;
         conversant_username: string;
         conversant_name: string | null;
         conversant_avatar_url: string | null;
+        conversant_deactivated_at: number | null;
+        is_blocked_either: number;
       }>();
 
     if (!row) {
@@ -520,23 +547,35 @@ chatsRouter.get(
       });
     }
 
+    const isAvailable =
+      row.conversant_deactivated_at == null && row.is_blocked_either !== 1;
+
     return new Response(
       JSON.stringify({
         id: row.id,
-        conversant: {
-          id: row.conversant_id,
-          profile_id: row.conversant_id,
-          username: row.conversant_username,
-          name: row.conversant_name ?? null,
-          avatar_url: row.conversant_avatar_url ?? null,
-        },
+        conversant: isAvailable
+          ? {
+              id: row.conversant_id,
+              profile_id: row.conversant_id,
+              username: row.conversant_username,
+              name: row.conversant_name ?? null,
+              avatar_url: row.conversant_avatar_url ?? null,
+              is_available: true,
+            }
+          : {
+              id: row.conversant_id,
+              profile_id: row.conversant_id,
+              is_available: false,
+            },
         disappearingTimer: row.disappearing_timer,
         initiatedById: row.initiated_by_profile_id,
         lastMessageAt: row.last_message_at,
         lastMessagePreview: null,
-        unreadCount: row.unread_count,
+        unreadCount: row.is_restricted === 1 ? 0 : row.unread_count,
         peerSeenAt: row.peer_seen_at ?? null,
         lastMessageIsMine: row.last_message_sender_profile_id === myProfileId,
+        isRestricted: row.is_restricted === 1,
+        isAvailable,
         createdAt: row.created_at,
       }),
       { status: 200, headers: { 'Content-Type': 'application/json' } },
@@ -683,6 +722,80 @@ chatsRouter.delete(
     }
 
     return new Response(JSON.stringify({ blocked: false, profileId: otherProfileId }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  },
+);
+
+chatsRouter.post(
+  '/:id/restrict',
+  (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
+  async (request: IRequest, env: Env): Promise<Response> => {
+    const authReq = request as unknown as AuthenticatedRequest;
+    const myProfileId = authReq.profileId;
+    const { id } = request.params as { id: string };
+    const db = getSqlDb(env, request as unknown as Request);
+
+    const chat = await getChatForMember(id, myProfileId, db);
+    if (!chat) {
+      return new Response(JSON.stringify({ error: 'Chat not found' }), {
+        status: 404,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
+    const col =
+      chat.profile_a_id === myProfileId
+        ? 'profile_a_restricted'
+        : 'profile_b_restricted';
+    await db
+      .prepare(`UPDATE chats SET ${col} = 1 WHERE id = ?`)
+      .bind(id)
+      .run();
+
+    await notifyInboxes(env, [authReq.user.sub], () => [
+      { type: 'chat_refresh', chatId: id },
+    ]).catch(() => {});
+
+    return new Response(JSON.stringify({ chatId: id, restricted: true }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  },
+);
+
+chatsRouter.delete(
+  '/:id/restrict',
+  (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
+  async (request: IRequest, env: Env): Promise<Response> => {
+    const authReq = request as unknown as AuthenticatedRequest;
+    const myProfileId = authReq.profileId;
+    const { id } = request.params as { id: string };
+    const db = getSqlDb(env, request as unknown as Request);
+
+    const chat = await getChatForMember(id, myProfileId, db);
+    if (!chat) {
+      return new Response(JSON.stringify({ error: 'Chat not found' }), {
+        status: 404,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
+    const col =
+      chat.profile_a_id === myProfileId
+        ? 'profile_a_restricted'
+        : 'profile_b_restricted';
+    await db
+      .prepare(`UPDATE chats SET ${col} = 0 WHERE id = ?`)
+      .bind(id)
+      .run();
+
+    await notifyInboxes(env, [authReq.user.sub], () => [
+      { type: 'chat_refresh', chatId: id },
+    ]).catch(() => {});
+
+    return new Response(JSON.stringify({ chatId: id, restricted: false }), {
       status: 200,
       headers: { 'Content-Type': 'application/json' },
     });

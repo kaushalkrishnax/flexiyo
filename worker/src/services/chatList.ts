@@ -16,6 +16,9 @@ export interface ChatListRow {
   conversant_avatar_url: string | null;
   peer_seen_at: number | null;
   last_message_is_mine: number | null;
+  is_restricted?: number;
+  conversant_deactivated_at?: number | null;
+  is_blocked_either?: number;
 }
 
 export function parseScope(url: URL): ChatScope {
@@ -36,6 +39,10 @@ export function chatListQuery(
     profileId,
     profileId,
     profileId,
+    profileId,
+    userId,
+    userId,
+    profileId,
     userId,
     profileId,
     profileId,
@@ -46,6 +53,11 @@ export function chatListQuery(
     scopeWhere = `
       blk.id IS NOT NULL
       AND c.last_message_at IS NOT NULL`;
+  } else if (scope === 'requests') {
+    scopeWhere = `
+      blk.id IS NULL
+      AND (CASE WHEN c.profile_a_id = ? THEN c.profile_a_restricted ELSE c.profile_b_restricted END) = 1`;
+    binds.push(profileId);
   } else {
     scopeWhere = `blk.id IS NULL`;
   }
@@ -70,10 +82,17 @@ export function chatListQuery(
         WHEN c.last_message_sender_profile_id = ? THEN 1
         ELSE 0
       END AS last_message_is_mine,
+      CASE WHEN c.profile_a_id = ? THEN c.profile_a_restricted ELSE c.profile_b_restricted END AS is_restricted,
       CASE WHEN c.profile_a_id = ? THEN COALESCE(ubp.username, 'unknown') ELSE COALESCE(uap.username, 'unknown') END AS conversant_username,
       CASE WHEN c.profile_a_id = ? THEN c.profile_b_id ELSE c.profile_a_id END AS conversant_id,
       CASE WHEN c.profile_a_id = ? THEN ubp.name ELSE uap.name END AS conversant_name,
-      CASE WHEN c.profile_a_id = ? THEN ubp.avatar_url ELSE uap.avatar_url END AS conversant_avatar_url
+      CASE WHEN c.profile_a_id = ? THEN ubp.avatar_url ELSE uap.avatar_url END AS conversant_avatar_url,
+      CASE WHEN c.profile_a_id = ? THEN ubp.deactivated_at ELSE uap.deactivated_at END AS conversant_deactivated_at,
+      EXISTS (
+        SELECT 1 FROM user_blocks ub
+        WHERE (ub.blocker_id = ? AND ub.blocked_id = CASE WHEN c.profile_a_id = ? THEN ubp.user_id ELSE uap.user_id END)
+           OR (ub.blocker_id = CASE WHEN c.profile_a_id = ? THEN ubp.user_id ELSE uap.user_id END AND ub.blocked_id = ?)
+      ) AS is_blocked_either
     FROM chat_user_state cus
     JOIN chats c ON c.id = cus.chat_id
     LEFT JOIN user_profiles uap ON uap.id = c.profile_a_id
@@ -91,22 +110,33 @@ export function chatListQuery(
 export function mapChatRow(
   row: ChatListRow,
 ): Record<string, unknown> {
+  const isAvailable =
+    row.conversant_deactivated_at == null && row.is_blocked_either !== 1;
   return {
     id: row.id,
-    conversant: {
-      id: row.conversant_id,
-      profile_id: row.conversant_id,
-      username: row.conversant_username,
-      name: row.conversant_name ?? null,
-      avatar_url: row.conversant_avatar_url ?? null,
-    },
+    conversant: isAvailable
+      ? {
+          id: row.conversant_id,
+          profile_id: row.conversant_id,
+          username: row.conversant_username,
+          name: row.conversant_name ?? null,
+          avatar_url: row.conversant_avatar_url ?? null,
+          is_available: true,
+        }
+      : {
+          id: row.conversant_id,
+          profile_id: row.conversant_id,
+          is_available: false,
+        },
     disappearingTimer: row.disappearing_timer,
     initiatedById: row.initiated_by_profile_id,
     lastMessageAt: row.last_message_at,
     lastMessagePreview: null,
-    unreadCount: row.unread_count,
+    unreadCount: row.is_restricted === 1 ? 0 : row.unread_count,
     peerSeenAt: row.peer_seen_at ?? null,
     lastMessageIsMine: row.last_message_is_mine === 1,
+    isRestricted: row.is_restricted === 1,
+    isAvailable,
     createdAt: row.created_at,
   };
 }
@@ -117,11 +147,14 @@ export async function listChats(
   userId: string,
   scope: Exclude<ChatScope, 'all'>,
 ): Promise<ChatListRow[]> {
-  if (scope === 'requests') return [];
   const db = getSqlDb(env);
   const { sql, binds } = chatListQuery(profileId, userId, scope);
   const rows = await db.prepare(sql).bind(...binds).all<ChatListRow>();
-  return rows.results ?? [];
+  const all = rows.results ?? [];
+  if (scope === 'inbox') {
+    return all.filter((r) => r.is_restricted !== 1);
+  }
+  return all;
 }
 
 export async function listAllChats(
@@ -145,11 +178,13 @@ export async function listAllChats(
   const result = await db.prepare(sql).bind(...binds).all<ChatListRow>();
   const allRows = result.results ?? [];
   const hasMore = limit ? allRows.length > limit : false;
-  const chats = limit && hasMore ? allRows.slice(0, limit) : allRows;
+  const pageRows = limit && hasMore ? allRows.slice(0, limit) : allRows;
+  const chats = pageRows.filter((r) => r.is_restricted !== 1);
+  const requests = pageRows.filter((r) => r.is_restricted === 1);
 
   const initialMessages: Record<string, Record<string, unknown>[]> = {};
-  if (options?.includeMessages && chats.length > 0) {
-    const chatIds = chats.map((c) => c.id);
+  if (options?.includeMessages && pageRows.length > 0) {
+    const chatIds = pageRows.map((c) => c.id);
     const placeholders = chatIds.map(() => '?').join(', ');
     const now = Math.floor(Date.now() / 1000);
     const msgRs = await db
@@ -171,6 +206,8 @@ export async function listAllChats(
              m.key_epoch,
              m.delivered_at,
              m.read_at,
+             m.is_forwarded,
+             m.is_pinned,
              ROW_NUMBER() OVER (
                PARTITION BY m.chat_id
                ORDER BY m.created_at DESC, m.id DESC
@@ -182,7 +219,8 @@ export async function listAllChats(
          SELECT
            id, chat_id, sender_profile_id, type, reply_to_id, created_at,
            expires_at, effect_id, sender_device_id, ciphertext,
-           nonce, auth_tag, key_epoch, delivered_at, read_at
+           nonce, auth_tag, key_epoch, delivered_at, read_at,
+           is_forwarded, is_pinned
          FROM ranked
          WHERE rn <= 5
          ORDER BY chat_id ASC, created_at ASC, id ASC`,
@@ -208,9 +246,11 @@ export async function listAllChats(
         keyEpoch: row['key_epoch'] ?? null,
         deliveredAt: row['delivered_at'] ?? null,
         readAt: row['read_at'] ?? null,
+        isForwarded: row['is_forwarded'] === 1,
+        isPinned: row['is_pinned'] === 1,
       });
     }
   }
 
-  return { chats, requests: [], hasMore, initialMessages };
+  return { chats, requests, hasMore, initialMessages };
 }

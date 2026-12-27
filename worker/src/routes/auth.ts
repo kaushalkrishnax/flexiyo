@@ -145,7 +145,8 @@ authRouter.post(
            up.username AS username,
            u.password_hash AS password_hash,
            u.email AS email,
-           u.created_at AS created_at
+           u.created_at AS created_at,
+           up.deactivated_at AS deactivated_at
          FROM user_profiles up
          INNER JOIN users u ON u.id = up.user_id
          WHERE up.username = ? COLLATE NOCASE
@@ -159,6 +160,7 @@ authRouter.post(
         password_hash: string;
         email: string | null;
         created_at: number;
+        deactivated_at: number | null;
       }>();
 
     if (!user) {
@@ -176,6 +178,14 @@ authRouter.post(
         status: 401,
         headers: { 'Content-Type': 'application/json' },
       });
+    }
+
+    if (user.deactivated_at != null) {
+      const now = Math.floor(Date.now() / 1000);
+      await sqlDb
+        .prepare('UPDATE user_profiles SET deactivated_at = NULL, updated_at = ? WHERE id = ?')
+        .bind(now, user.profile_id)
+        .run();
     }
 
     const jti = generateId();
@@ -431,16 +441,22 @@ export const handleGoogleOAuth = async (request: IRequest, env: Env): Promise<Re
     userId = existingUser.id;
     const primaryProfile = await sqlDb
       .prepare(
-        `SELECT id, username FROM user_profiles
+        `SELECT id, username, deactivated_at FROM user_profiles
          WHERE user_id = ?
          ORDER BY profile_number ASC
          LIMIT 1`,
       )
       .bind(userId)
-      .first<{ id: string; username: string }>();
+      .first<{ id: string; username: string; deactivated_at: number | null }>();
     if (primaryProfile) {
       profileId = primaryProfile.id;
       username = primaryProfile.username;
+      if (primaryProfile.deactivated_at != null) {
+        await sqlDb
+          .prepare('UPDATE user_profiles SET deactivated_at = NULL, updated_at = ? WHERE id = ?')
+          .bind(now, profileId)
+          .run();
+      }
     } else {
       const base = (displayName || verifiedEmail?.split('@')[0] || 'user')
         .toLowerCase()

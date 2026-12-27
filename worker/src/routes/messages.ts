@@ -42,6 +42,7 @@ const chatKeyMessageSchema = z.object({
   replyToId: z.string().uuid().nullable().optional(),
   effectId: z.enum(EFFECT_IDS).nullable().optional(),
   messageType: z.enum(['signal', 'gif', 'sticker', 'music']).optional(),
+  isForwarded: z.boolean().optional(),
 });
 
 const chatKeyEditSchema = z.object({
@@ -82,6 +83,8 @@ function rowToResponse(row: MessageRow) {
     effectId: row.effect_id ?? null,
     reaction: row.reaction ?? null,
     isSentByMe: row.is_sent_by_me === 1,
+    isForwarded: row.is_forwarded === 1,
+    isPinned: row.is_pinned === 1,
   };
 }
 
@@ -120,13 +123,52 @@ messagesRouter.get(
     const afterRaw = url.searchParams.get('after');
     const afterValue = afterRaw == null ? null : Number.parseInt(afterRaw, 10);
     const after = Number.isFinite(afterValue) ? afterValue : null;
+    const afterId = url.searchParams.get('afterId');
     const limitRaw = parseInt(url.searchParams.get('limit') ?? '50', 10);
     const limit = Math.min(Math.max(1, isNaN(limitRaw) ? 50 : limitRaw), 100);
     const now = Math.floor(Date.now() / 1000);
 
     let rows: { results: MessageRow[] };
 
-    if (before) {
+    if (afterId) {
+      const cursorMsg = await db.prepare(
+        'SELECT created_at, id FROM messages WHERE id = ? AND chat_id = ?',
+      )
+        .bind(afterId, chatId)
+        .first<{ created_at: number; id: string }>();
+      if (!cursorMsg) {
+        return new Response(JSON.stringify({ error: 'Cursor message not found' }), {
+          status: 404,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      rows = await db.prepare(
+        `SELECT m.*,
+           CASE
+             WHEN EXISTS (SELECT 1 FROM message_reactions mr WHERE mr.message_id = m.id)
+             THEN (SELECT json_group_object(mr.profile_id, mr.emoji) FROM message_reactions mr WHERE mr.message_id = m.id)
+             ELSE NULL
+           END AS reaction,
+           (m.sender_profile_id = ?) AS is_sent_by_me
+         FROM messages m
+         WHERE m.chat_id = ?
+           AND m.type != 'system'
+           AND (m.expires_at IS NULL OR m.expires_at > ?)
+           AND (m.created_at > ? OR (m.created_at = ? AND m.id > ?))
+         ORDER BY m.created_at ASC, m.id ASC
+         LIMIT ?`,
+      )
+        .bind(
+          profileId,
+          chatId,
+          now,
+          cursorMsg.created_at,
+          cursorMsg.created_at,
+          cursorMsg.id,
+          limit,
+        )
+        .all<MessageRow>();
+    } else if (before) {
       const cursorMsg = await db.prepare(
         'SELECT created_at, id FROM messages WHERE id = ? AND chat_id = ?',
       )
@@ -247,7 +289,7 @@ messagesRouter.post(
         { status: 409, headers: { 'Content-Type': 'application/json' } },
       );
     }
-    if (sendDenial === 'blocked_chat') {
+    if (sendDenial === 'blocked_chat' || conv.peer_deactivated === 1) {
       return new Response(JSON.stringify({ error: "You can't message this account" }), {
         status: 403,
         headers: { 'Content-Type': 'application/json' },
@@ -447,14 +489,19 @@ messagesRouter.post(
 
     const now = Math.floor(Date.now() / 1000);
     const expiresAt = null;
+    const isForwardedInt = v2.isForwarded === true ? 1 : 0;
+    const recipientRestricted =
+      conv.profile_a_id === expectedRecipient
+        ? conv.profile_a_restricted === 1
+        : conv.profile_b_restricted === 1;
     try {
       await db.batch([
         db.prepare(
           `INSERT INTO messages
              (id, chat_id, sender_profile_id, sender_device_id, type,
               reply_to_id, effect_id, created_at, expires_at,
-              ciphertext, nonce, auth_tag, key_epoch)
-           VALUES (?, ?, ?, ?, 'signal', ?, ?, ?, ?, ?, ?, ?, ?)`,
+              ciphertext, nonce, auth_tag, key_epoch, is_forwarded, is_pinned)
+           VALUES (?, ?, ?, ?, 'signal', ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
         ).bind(
           v2.id,
           chatId,
@@ -468,16 +515,17 @@ messagesRouter.post(
           v2.nonce,
           v2.authTag,
           v2.keyEpoch,
+          isForwardedInt,
         ),
         db.prepare(
           'UPDATE chats SET last_message_at = ?, last_message_sender_profile_id = ? WHERE id = ?',
         ).bind(now, profileId, chatId),
         db.prepare(
           `INSERT INTO chat_user_state (chat_id, profile_id, unread_count)
-           VALUES (?, ?, 1)
+           VALUES (?, ?, ?)
            ON CONFLICT(chat_id, profile_id) DO UPDATE SET
-             unread_count = chat_user_state.unread_count + 1`,
-        ).bind(chatId, expectedRecipient),
+             unread_count = chat_user_state.unread_count + ?`,
+        ).bind(chatId, expectedRecipient, recipientRestricted ? 0 : 1, recipientRestricted ? 0 : 1),
         db.prepare(
           `INSERT OR IGNORE INTO chat_user_state (chat_id, profile_id, unread_count)
            VALUES (?, ?, 0)`,
@@ -523,6 +571,8 @@ messagesRouter.post(
       effectId: v2.effectId ?? null,
       createdAt: now,
       expiresAt,
+      isForwarded: isForwardedInt === 1,
+      isPinned: false,
     };
     await postChatRoomJson(env, chatId, '/broadcast', { events: [event] });
 
@@ -534,22 +584,24 @@ messagesRouter.post(
         senderId: profileId,
         preview: 'New message',
         lastMessageAt: now,
-        isIncoming: targetUserId !== senderUserId,
+        isIncoming: targetUserId !== senderUserId && !recipientRestricted,
       },
     ]);
-    await sendMessagePush(env, {
-      senderProfileId: profileId,
-      recipientProfileId: expectedRecipient,
-      chatId,
-      recipientHasActiveSocket: activeUsers.has(recipientUserId),
-      messageId: v2.id,
-      ciphertext: v2.ciphertext,
-      nonce: v2.nonce,
-      authTag: v2.authTag,
-      keyEpoch: v2.keyEpoch,
-      senderDeviceId: device.id,
-      createdAt: now,
-    });
+    if (!recipientRestricted) {
+      await sendMessagePush(env, {
+        senderProfileId: profileId,
+        recipientProfileId: expectedRecipient,
+        chatId,
+        recipientHasActiveSocket: activeUsers.has(recipientUserId),
+        messageId: v2.id,
+        ciphertext: v2.ciphertext,
+        nonce: v2.nonce,
+        authTag: v2.authTag,
+        keyEpoch: v2.keyEpoch,
+        senderDeviceId: device.id,
+        createdAt: now,
+      });
+    }
 
     return new Response(
       JSON.stringify({
@@ -575,6 +627,8 @@ messagesRouter.post(
         deliveredAt: null,
         readAt: null,
         isSentByMe: true,
+        isForwarded: isForwardedInt === 1,
+        isPinned: false,
       }),
       { status: 201, headers: { 'Content-Type': 'application/json' } },
     );
@@ -1062,6 +1116,366 @@ messagesRouter.post(
     return new Response(
       JSON.stringify({ success: true, reacted: true, reaction: resultingReaction }),
       { status: 200, headers: { 'Content-Type': 'application/json' } },
+    );
+  },
+);
+
+messagesRouter.get(
+  '/:id/messages/around/:messageId',
+  (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
+  async (request: IRequest, env: Env): Promise<Response> => {
+    const authReq = request as unknown as AuthenticatedRequest;
+    const userId = authReq.user.sub;
+    const profileId = authReq.profileId;
+    const { id: chatId, messageId } = request.params as {
+      id: string;
+      messageId: string;
+    };
+    const db = getSqlDb(env, request as unknown as Request);
+
+    const conv = await getChatForMember(chatId, profileId, db);
+    if (!conv) {
+      return new Response(JSON.stringify({ error: 'Chat not found' }), {
+        status: 404,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
+    const requestDevice = await resolveRequestDevice(request, env, userId);
+    if (!requestDevice || !requestDevice.identity_public_key) {
+      return new Response(JSON.stringify({ error: 'Device registration required' }), {
+        status: 403,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
+    const now = Math.floor(Date.now() / 1000);
+    const target = await db
+      .prepare(
+        `SELECT m.*,
+           CASE
+             WHEN EXISTS (SELECT 1 FROM message_reactions mr WHERE mr.message_id = m.id)
+             THEN (SELECT json_group_object(mr.profile_id, mr.emoji) FROM message_reactions mr WHERE mr.message_id = m.id)
+             ELSE NULL
+           END AS reaction,
+           (m.sender_profile_id = ?) AS is_sent_by_me
+         FROM messages m
+         WHERE m.id = ? AND m.chat_id = ?
+           AND m.type != 'system'
+           AND (m.expires_at IS NULL OR m.expires_at > ?)
+         LIMIT 1`,
+      )
+      .bind(profileId, messageId, chatId, now)
+      .first<MessageRow>();
+
+    if (!target) {
+      return new Response(JSON.stringify({ error: 'Message not found' }), {
+        status: 404,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
+    const [beforeResult, afterResult] = await db.batch([
+      db
+        .prepare(
+          `SELECT m.*,
+             CASE
+               WHEN EXISTS (SELECT 1 FROM message_reactions mr WHERE mr.message_id = m.id)
+               THEN (SELECT json_group_object(mr.profile_id, mr.emoji) FROM message_reactions mr WHERE mr.message_id = m.id)
+               ELSE NULL
+             END AS reaction,
+             (m.sender_profile_id = ?) AS is_sent_by_me
+           FROM messages m
+           WHERE m.chat_id = ?
+             AND m.type != 'system'
+             AND (m.expires_at IS NULL OR m.expires_at > ?)
+             AND (m.created_at < ? OR (m.created_at = ? AND m.id < ?))
+           ORDER BY m.created_at DESC, m.id DESC
+           LIMIT 6`,
+        )
+        .bind(profileId, chatId, now, target.created_at, target.created_at, target.id),
+      db
+        .prepare(
+          `SELECT m.*,
+             CASE
+               WHEN EXISTS (SELECT 1 FROM message_reactions mr WHERE mr.message_id = m.id)
+               THEN (SELECT json_group_object(mr.profile_id, mr.emoji) FROM message_reactions mr WHERE mr.message_id = m.id)
+               ELSE NULL
+             END AS reaction,
+             (m.sender_profile_id = ?) AS is_sent_by_me
+           FROM messages m
+           WHERE m.chat_id = ?
+             AND m.type != 'system'
+             AND (m.expires_at IS NULL OR m.expires_at > ?)
+             AND (m.created_at > ? OR (m.created_at = ? AND m.id > ?))
+           ORDER BY m.created_at ASC, m.id ASC
+           LIMIT 6`,
+        )
+        .bind(profileId, chatId, now, target.created_at, target.created_at, target.id),
+    ]);
+
+    const rawBefore = (beforeResult.results ?? []) as unknown as MessageRow[];
+    const rawAfter = (afterResult.results ?? []) as unknown as MessageRow[];
+    const hasMoreBefore = rawBefore.length > 5;
+    const hasMoreAfter = rawAfter.length > 5;
+    const beforeRows = (hasMoreBefore ? rawBefore.slice(0, 5) : rawBefore).reverse();
+    const afterRows = hasMoreAfter ? rawAfter.slice(0, 5) : rawAfter;
+
+    const windowRows = [...beforeRows, target, ...afterRows];
+    const oldest = windowRows[0];
+    const newest = windowRows[windowRows.length - 1];
+
+    return new Response(
+      JSON.stringify({
+        messages: windowRows.map(rowToResponse),
+        targetMessageId: target.id,
+        hasMoreBefore,
+        hasMoreAfter,
+        oldestCursor: oldest
+          ? { id: oldest.id, createdAt: oldest.created_at }
+          : null,
+        newestCursor: newest
+          ? { id: newest.id, createdAt: newest.created_at }
+          : null,
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } },
+    );
+  },
+);
+
+messagesRouter.post(
+  '/:id/messages/:messageId/pin',
+  (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
+  async (request: IRequest, env: Env): Promise<Response> => {
+    const authReq = request as unknown as AuthenticatedRequest;
+    const profileId = authReq.profileId;
+    const { id: chatId, messageId } = request.params as {
+      id: string;
+      messageId: string;
+    };
+    const db = getSqlDb(env, request as unknown as Request);
+
+    const [conv, message] = await Promise.all([
+      getChatForMember(chatId, profileId, db),
+      db
+        .prepare('SELECT id, chat_id FROM messages WHERE id = ? AND chat_id = ? LIMIT 1')
+        .bind(messageId, chatId)
+        .first<{ id: string; chat_id: string }>(),
+    ]);
+
+    if (!conv) {
+      return new Response(JSON.stringify({ error: 'Chat not found' }), {
+        status: 404,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    if (!message) {
+      return new Response(JSON.stringify({ error: 'Message not found' }), {
+        status: 404,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
+    await db.batch([
+      db
+        .prepare('UPDATE messages SET is_pinned = 0 WHERE chat_id = ? AND is_pinned = 1')
+        .bind(chatId),
+      db
+        .prepare('UPDATE messages SET is_pinned = 1 WHERE id = ? AND chat_id = ?')
+        .bind(messageId, chatId),
+    ]);
+
+    await postChatRoomJson(env, chatId, '/broadcast', {
+      events: [
+        {
+          type: 'message_pinned',
+          chatId,
+          messageId,
+          pinnedBy: profileId,
+        },
+      ],
+    }).catch(() => {});
+
+    return new Response(
+      JSON.stringify({ chatId, messageId, isPinned: true }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } },
+    );
+  },
+);
+
+messagesRouter.delete(
+  '/:id/messages/:messageId/pin',
+  (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
+  async (request: IRequest, env: Env): Promise<Response> => {
+    const authReq = request as unknown as AuthenticatedRequest;
+    const profileId = authReq.profileId;
+    const { id: chatId, messageId } = request.params as {
+      id: string;
+      messageId: string;
+    };
+    const db = getSqlDb(env, request as unknown as Request);
+
+    const conv = await getChatForMember(chatId, profileId, db);
+    if (!conv) {
+      return new Response(JSON.stringify({ error: 'Chat not found' }), {
+        status: 404,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
+    await db
+      .prepare('UPDATE messages SET is_pinned = 0 WHERE id = ? AND chat_id = ?')
+      .bind(messageId, chatId)
+      .run();
+
+    await postChatRoomJson(env, chatId, '/broadcast', {
+      events: [
+        {
+          type: 'message_unpinned',
+          chatId,
+          messageId,
+          unpinnedBy: profileId,
+        },
+      ],
+    }).catch(() => {});
+
+    return new Response(
+      JSON.stringify({ chatId, messageId, isPinned: false }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } },
+    );
+  },
+);
+
+messagesRouter.post(
+  '/:id/messages/forward',
+  (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
+  async (request: IRequest, env: Env): Promise<Response> => {
+    const authReq = request as unknown as AuthenticatedRequest;
+    const userId = authReq.user.sub;
+    const profileId = authReq.profileId;
+    const { id: chatId } = request.params as { id: string };
+    const db = getSqlDb(env, request as unknown as Request);
+
+    const conv = await getChatAccess(chatId, profileId, db);
+    if (!conv) {
+      return new Response(JSON.stringify({ error: 'Chat not found' }), {
+        status: 404,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    if (conv.is_blocked === 1 || conv.peer_deactivated === 1) {
+      return new Response(JSON.stringify({ error: "You can't message this account" }), {
+        status: 403,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
+    const bodyResult = await readJsonBody(request);
+    if (!bodyResult.ok) return bodyResult.response;
+    const parsed = chatKeyMessageSchema.safeParse(bodyResult.body);
+    if (!parsed.success) {
+      return new Response(
+        JSON.stringify({ error: 'Validation failed', details: parsed.error.flatten() }),
+        { status: 400, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+
+    const v2 = parsed.data;
+    const expectedRecipient =
+      conv.profile_a_id === profileId ? conv.profile_b_id : conv.profile_a_id;
+    if (v2.recipientId !== expectedRecipient) {
+      return new Response(JSON.stringify({ error: 'Invalid recipientId' }), {
+        status: 400,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
+    const device = await resolveRequestDevice(request, env, userId);
+    if (!isActiveV2Device(device)) {
+      return new Response(JSON.stringify({ error: 'Active chat-key device required' }), {
+        status: 403,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
+    const now = Math.floor(Date.now() / 1000);
+    const recipientRestricted =
+      conv.profile_a_id === expectedRecipient
+        ? conv.profile_a_restricted === 1
+        : conv.profile_b_restricted === 1;
+
+    await db.batch([
+      db
+        .prepare(
+          `INSERT INTO messages
+             (id, chat_id, sender_profile_id, sender_device_id, type,
+              created_at, ciphertext, nonce, auth_tag, key_epoch, is_forwarded, is_pinned)
+           VALUES (?, ?, ?, ?, 'signal', ?, ?, ?, ?, ?, 1, 0)`,
+        )
+        .bind(
+          v2.id,
+          chatId,
+          profileId,
+          device.id,
+          now,
+          v2.ciphertext,
+          v2.nonce,
+          v2.authTag,
+          v2.keyEpoch,
+        ),
+      db
+        .prepare('UPDATE chats SET last_message_at = ?, last_message_sender_profile_id = ? WHERE id = ?')
+        .bind(now, profileId, chatId),
+      db
+        .prepare(
+          `INSERT INTO chat_user_state (chat_id, profile_id, unread_count)
+           VALUES (?, ?, ?)
+           ON CONFLICT(chat_id, profile_id) DO UPDATE SET
+             unread_count = chat_user_state.unread_count + ?`,
+        )
+        .bind(chatId, expectedRecipient, recipientRestricted ? 0 : 1, recipientRestricted ? 0 : 1),
+    ]);
+
+    await postChatRoomJson(env, chatId, '/broadcast', {
+      events: [
+        {
+          type: 'new_message',
+          messageId: v2.id,
+          chatId,
+          senderId: profileId,
+          senderDeviceId: device.id,
+          recipients: [profileId, expectedRecipient],
+          encryptionVersion: 2,
+          ciphertext: v2.ciphertext,
+          nonce: v2.nonce,
+          authTag: v2.authTag,
+          keyEpoch: v2.keyEpoch,
+          messageType: v2.messageType ?? 'signal',
+          createdAt: now,
+          isForwarded: true,
+          isPinned: false,
+        },
+      ],
+    }).catch(() => {});
+
+    return new Response(
+      JSON.stringify({
+        id: v2.id,
+        chatId,
+        senderId: profileId,
+        senderDeviceId: device.id,
+        encryptionVersion: 2,
+        ciphertext: v2.ciphertext,
+        nonce: v2.nonce,
+        authTag: v2.authTag,
+        keyEpoch: v2.keyEpoch,
+        messageType: v2.messageType ?? 'signal',
+        createdAt: now,
+        isSentByMe: true,
+        isForwarded: true,
+        isPinned: false,
+      }),
+      { status: 201, headers: { 'Content-Type': 'application/json' } },
     );
   },
 );

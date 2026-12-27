@@ -129,6 +129,38 @@ callsRouter.post(
         ? chatRow.profile_b_id
         : chatRow.profile_a_id;
 
+    if (event === 'call_invite') {
+      const [senderCheck, peerCheck] = await db.batch([
+        db
+          .prepare('SELECT user_id, deactivated_at FROM user_profiles WHERE id = ? LIMIT 1')
+          .bind(profileId),
+        db
+          .prepare('SELECT user_id, deactivated_at FROM user_profiles WHERE id = ? LIMIT 1')
+          .bind(peerProfileId),
+      ]);
+      const senderState = senderCheck.results?.[0] as
+        | { user_id: string; deactivated_at: number | null }
+        | undefined;
+      const peerState = peerCheck.results?.[0] as
+        | { user_id: string; deactivated_at: number | null }
+        | undefined;
+      if (!peerState || senderState?.deactivated_at != null || peerState.deactivated_at != null) {
+        return Response.json({ error: 'Account unavailable' }, { status: 403 });
+      }
+      const blockedRow = await db
+        .prepare(
+          `SELECT 1 AS ok FROM user_blocks
+           WHERE (blocker_id = ? AND blocked_id = ?)
+              OR (blocker_id = ? AND blocked_id = ?)
+           LIMIT 1`,
+        )
+        .bind(userId, peerState.user_id, peerState.user_id, userId)
+        .first<{ ok: number }>();
+      if (blockedRow) {
+        return Response.json({ error: 'Account unavailable' }, { status: 403 });
+      }
+    }
+
     const senderProfile = await db
       .prepare(
         `SELECT username, name, avatar_url

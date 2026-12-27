@@ -9,11 +9,11 @@ import java.util.Map;
 
 public class GloballyDynamicBuildConfig {
     public long getDownloadConnectTimeout() {
-        return 30000L;
+        return 60000L;
     }
 
     public long getDownloadReadTimeout() {
-        return 30000L;
+        return 180000L;
     }
 
     public Map<String, List<String>> getInstallTimeFeatures() {

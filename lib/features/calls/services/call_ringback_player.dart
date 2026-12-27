@@ -8,23 +8,29 @@ class CallRingbackPlayer {
 
   static final CallRingbackPlayer instance = CallRingbackPlayer._();
 
-  static const String _assetPath = 'audio/call_ringing.mp3';
+  static const String _ringbackAssetPath = 'audio/call_ringing.mp3';
+  static const String _incomingAssetPath = 'audio/call_incoming.mp3';
 
   AudioPlayer? _player;
-  bool _active = false;
+  String? _activeAsset;
 
-  Future<void> start() async {
-    if (_active) return;
-    _active = true;
+  Future<void> start() => _playLoop(_ringbackAssetPath);
+
+  Future<void> startIncoming() => _playLoop(_incomingAssetPath);
+
+  Future<void> _playLoop(String assetPath) async {
+    if (_activeAsset == assetPath) return;
+    _activeAsset = assetPath;
     try {
       final player = _player ??= AudioPlayer();
+      await player.stop();
       await player.setReleaseMode(ReleaseMode.loop);
-      await player.play(AssetSource(_assetPath));
+      await player.play(AssetSource(assetPath));
     } catch (_) {}
   }
 
   Future<void> stop() async {
-    _active = false;
+    _activeAsset = null;
     try {
       await _player?.stop();
     } catch (_) {}

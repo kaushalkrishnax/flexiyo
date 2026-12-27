@@ -2153,7 +2153,10 @@ class _PinnedMessageBanner extends StatelessWidget {
           decoration: BoxDecoration(
             border: Border(
               bottom: BorderSide(
-                color: cs.outlineVariant.withValues(alpha: isDark ? 0.25 : 0.5),
+                color: isDark
+                    ? Colors.grey.shade800
+                    : Colors.grey.shade300,
+                width: 0.75,
               ),
             ),
           ),

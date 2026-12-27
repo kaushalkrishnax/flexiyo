@@ -792,7 +792,7 @@ class _ParticipantSurface extends StatelessWidget {
         renderer!.srcObject != null &&
         renderer!.srcObject!.getVideoTracks().isNotEmpty;
     final showVideo = hasTrack &&
-        (participant.cameraOn || (!isLocal && participant.screenSharing));
+        (participant.cameraOn || participant.screenSharing);
 
     final Widget baseContent = showVideo
         ? ColoredBox(

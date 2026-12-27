@@ -17,6 +17,7 @@ import android.graphics.Shader
 import android.media.AudioAttributes
 import android.media.Ringtone
 import android.media.RingtoneManager
+import android.net.Uri
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
@@ -229,11 +230,22 @@ class CallService : Service() {
             try {
                 startForeground(NOTIFICATION_ID, notification, type)
             } catch (_: SecurityException) {
-                startForeground(
-                    NOTIFICATION_ID,
-                    notification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL,
-                )
+                val withoutProjection = type and ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION.inv()
+                try {
+                    startForeground(NOTIFICATION_ID, notification, withoutProjection)
+                } catch (_: SecurityException) {
+                    val audioOnly = ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL or
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                    try {
+                        startForeground(NOTIFICATION_ID, notification, audioOnly)
+                    } catch (_: SecurityException) {
+                        startForeground(
+                            NOTIFICATION_ID,
+                            notification,
+                            ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL,
+                        )
+                    }
+                }
             }
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_PHONE_CALL
@@ -555,8 +567,13 @@ class CallService : Service() {
     private fun startRingtone() {
         if (ringtone?.isPlaying == true) return
         try {
-            val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+            val resId = resources.getIdentifier("call_incoming", "raw", packageName)
+            val uri = if (resId != 0) {
+                Uri.parse("android.resource://$packageName/$resId")
+            } else {
+                RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+            }
             val created = RingtoneManager.getRingtone(applicationContext, uri)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 created?.isLooping = true

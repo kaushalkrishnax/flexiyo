@@ -87,7 +87,23 @@ class CallController extends Notifier<CallSession?> {
       return;
     }
     if (payload.action == 'return_to_call') {
-      maximizeCall();
+      if (state != null) {
+        maximizeCall();
+      } else {
+        onOpenChatRequested?.call(payload.chatId);
+        receiveIncomingInvite(
+          callId: payload.callId,
+          chatId: payload.chatId,
+          callType: payload.callType,
+          callerProfileId: '',
+          callerUsername: payload.callerUsername.isNotEmpty
+              ? payload.callerUsername
+              : 'Call',
+          callerDisplayName: payload.callerDisplayName,
+          callerAvatarUrl: payload.callerAvatarUrl,
+          autoAccept: true,
+        );
+      }
       return;
     }
     if (payload.action == 'open_chat') {
@@ -259,6 +275,39 @@ class CallController extends Notifier<CallSession?> {
   }) {
     final current = state;
     if (current != null && current.isActive && current.callId != callId) {
+      if (current.chatId == chatId &&
+          current.phase == CallPhase.outgoingRinging) {
+        // Resolve simultaneous outgoing glare deterministically by callId ordering.
+        if (callId.compareTo(current.callId) < 0) {
+          unawaited(_cleanup(endReason: 'glare').then((_) {
+            receiveIncomingInvite(
+              callId: callId,
+              chatId: chatId,
+              callType: callType,
+              callerProfileId: callerProfileId,
+              callerUsername: callerUsername,
+              callerDisplayName: callerDisplayName,
+              callerAvatarUrl: callerAvatarUrl,
+              autoAccept: true,
+            );
+          }));
+        }
+        return;
+      }
+      _sendRoomSignal(<String, dynamic>{
+        'callId': callId,
+        'chatId': chatId,
+        'callType': callType == CallMediaType.video ? 'video' : 'voice',
+        'signalType': 'call_decline',
+        'reason': 'busy',
+      });
+      unawaited(_postCallNotify(
+        chatId: chatId,
+        callId: callId,
+        event: 'call_decline',
+        callType: callType,
+        reason: 'busy',
+      ));
       return;
     }
     if (current == null || current.callId != callId) {
@@ -289,10 +338,36 @@ class CallController extends Notifier<CallSession?> {
             CallSnapshotStatus.join,
           );
       unawaited(_openRoomSocket(chatId));
+      if (!autoAccept) {
+        final isChatOpen =
+            ref.read(chatsProvider.notifier).activeChatId == chatId;
+        if (isChatOpen) {
+          unawaited(CallRingbackPlayer.instance.startIncoming());
+        } else {
+          unawaited(CallPlatformBridge.showIncomingCall(
+            callId: callId,
+            chatId: chatId,
+            callType: callType,
+            callerUsername: callerUsername,
+            callerDisplayName: callerDisplayName ?? callerUsername,
+            callerAvatarUrl: callerAvatarUrl ?? '',
+          ));
+        }
+      }
     }
     if (autoAccept) {
       unawaited(acceptIncomingCall());
     }
+  }
+
+  Future<void> handleRemoteCallEnd({
+    required String callId,
+    required String reason,
+  }) async {
+    final session = state;
+    if (session == null) return;
+    if (callId.isNotEmpty && session.callId != callId) return;
+    await _cleanup(endReason: reason);
   }
 
   Future<void> acceptIncomingCall() async {
@@ -300,6 +375,7 @@ class CallController extends Notifier<CallSession?> {
     if (session == null || session.phase != CallPhase.incomingRinging) return;
 
     _ringTimer?.cancel();
+    await CallRingbackPlayer.instance.stop();
     await CallPlatformBridge.stopRingtone();
     final hasBt = await CallPlatformBridge.hasBluetoothAudio();
     final initialRoute = hasBt ? AudioRoute.bluetooth : AudioRoute.earpiece;
@@ -340,16 +416,18 @@ class CallController extends Notifier<CallSession?> {
         final type = _pendingRemoteOfferType!;
         _pendingRemoteOfferSdp = null;
         _pendingRemoteOfferType = null;
-        final answer = await rtc.acceptRemoteOffer(sdp: sdp, type: type);
-        _sendRoomSignal(<String, dynamic>{
-          'callId': session.callId,
-          'chatId': session.chatId,
-          'callType':
-              session.initialType == CallMediaType.video ? 'video' : 'voice',
-          'signalType': 'call_sdp_answer',
-          'sdp': answer.sdp ?? '',
-          'sdpType': answer.type ?? 'answer',
-        });
+        final answer = await rtc.acceptRemoteOffer(sdp: sdp, type: type, polite: true);
+        if (answer != null) {
+          _sendRoomSignal(<String, dynamic>{
+            'callId': session.callId,
+            'chatId': session.chatId,
+            'callType':
+                session.initialType == CallMediaType.video ? 'video' : 'voice',
+            'signalType': 'call_sdp_answer',
+            'sdp': answer.sdp ?? '',
+            'sdpType': answer.type ?? 'answer',
+          });
+        }
       }
 
       await CallPlatformBridge.showOngoingCall(
@@ -523,31 +601,8 @@ class CallController extends Notifier<CallSession?> {
       return;
     }
 
-    await CallPlatformBridge.showOngoingCall(
-      callId: session.callId,
-      chatId: session.chatId,
-      callType: session.initialType,
-      peerName: session.remote.label,
-      peerAvatarUrl: session.remote.avatarUrl ?? '',
-      screenSharing: true,
-      isRinging: false,
-      isMuted: !session.local.micOn,
-    );
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-      await Future<void>.delayed(const Duration(milliseconds: 150));
-    }
     final started = await (_rtc?.startScreenShare() ?? Future.value(false));
     if (!started) {
-      unawaited(CallPlatformBridge.showOngoingCall(
-        callId: session.callId,
-        chatId: session.chatId,
-        callType: session.initialType,
-        peerName: session.remote.label,
-        peerAvatarUrl: session.remote.avatarUrl ?? '',
-        screenSharing: false,
-        isRinging: false,
-        isMuted: !session.local.micOn,
-      ));
       return;
     }
     final updated = session.copyWith(
@@ -814,16 +869,22 @@ class CallController extends Notifier<CallSession?> {
           _pendingRemoteOfferSdp = sdp;
           _pendingRemoteOfferType = sdpType;
         } else if (_rtc != null) {
-          final answer = await _rtc!.acceptRemoteOffer(sdp: sdp, type: sdpType);
-          _sendRoomSignal(<String, dynamic>{
-            'callId': session.callId,
-            'chatId': session.chatId,
-            'callType':
-                session.initialType == CallMediaType.video ? 'video' : 'voice',
-            'signalType': 'call_sdp_answer',
-            'sdp': answer.sdp ?? '',
-            'sdpType': answer.type ?? 'answer',
-          });
+          final answer = await _rtc!.acceptRemoteOffer(
+            sdp: sdp,
+            type: sdpType,
+            polite: !session.isOutgoing,
+          );
+          if (answer != null) {
+            _sendRoomSignal(<String, dynamic>{
+              'callId': session.callId,
+              'chatId': session.chatId,
+              'callType':
+                  session.initialType == CallMediaType.video ? 'video' : 'voice',
+              'signalType': 'call_sdp_answer',
+              'sdp': answer.sdp ?? '',
+              'sdpType': answer.type ?? 'answer',
+            });
+          }
           for (final candidate in List<RTCIceCandidate>.from(_localCandidates)) {
             _sendRoomSignal(<String, dynamic>{
               'callId': session.callId,

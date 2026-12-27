@@ -129,7 +129,12 @@ class _FlexiyoAppState extends ConsumerState<FlexiyoApp> {
     if (type == 'call_cancel' || type == 'call_end' || type == 'call_decline') {
       final active = ref.read(callProvider);
       if (active != null && (callId.isEmpty || active.callId == callId)) {
-        unawaited(ref.read(callProvider.notifier).endCall(reason: 'ended'));
+        unawaited(
+          ref.read(callProvider.notifier).handleRemoteCallEnd(
+                callId: callId,
+                reason: type == 'call_decline' ? 'declined' : 'ended',
+              ),
+        );
       }
     }
   }

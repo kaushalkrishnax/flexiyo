@@ -96,6 +96,10 @@ async function loadManifest(env: Env): Promise<GddManifest> {
   return resolved;
 }
 
+function normalizeSignature(value: string): string {
+  return value.trim().replaceAll(':', '').replaceAll(' ', '').toUpperCase();
+}
+
 function variantMatches(requested: string, configured: string): boolean {
   const req = requested.trim().toLowerCase();
   const cfg = configured.trim().toLowerCase();
@@ -157,9 +161,16 @@ async function serveDownload(request: Request, env: Env): Promise<Response> {
   }
   if (
     manifest.signature &&
-    signature.toUpperCase() !== String(manifest.signature).toUpperCase()
+    normalizeSignature(signature) !== normalizeSignature(String(manifest.signature))
   ) {
-    return json({ error: 'signature_mismatch', message: 'Signing certificate does not match' }, 403);
+    return json(
+      {
+        error: 'signature_mismatch',
+        message: 'Signing certificate does not match',
+        receivedSignatureLength: signature.length,
+      },
+      403,
+    );
   }
 
   const normalizedRequested = canonicalFeatures(requestedFeatures, manifest);

@@ -75,6 +75,7 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
   WsService? _inboxWs;
   StreamSubscription<Map<String, dynamic>>? _inboxWsSub;
   String? _activeChatId;
+  String? get activeChatId => _activeChatId;
 
   static DateTime? _laterOf(DateTime? a, DateTime? b) {
     if (a == null) return b;
@@ -219,7 +220,9 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
       [...inbox, ...requests, ...blockedServer].map(merge).toList(),
     );
     final mergedSource =
-        append ? [...cached, ...incomingHydrated] : incomingHydrated;
+        (append || cached.isNotEmpty)
+            ? [...cached, ...incomingHydrated]
+            : incomingHydrated;
 
     final byId = <String, Chat>{};
     for (final conv in mergedSource) {

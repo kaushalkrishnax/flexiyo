@@ -21,6 +21,9 @@ Flexiyo (`v1.0.6`) is an end-to-end encrypted messenger across Flutter (Android,
   - Single-message `FYMEDIA_GROUP` multi-photo stacks, optimistic media send, R2 unsend cleanup, data-only FCM with on-device decryption + inline Reply/Like actions, VAPID Web Push (`web/push_sw.js`), and WhatsApp-style companion QR pairing.
 - **10 Paired App Themes, App Lock & On-Demand AI Pack (`flexiyo-gdd`):**
   - 10 paired app themes with launcher & dynamic notification icons, biometric + custom PIN App Lock, modular `/api/inbox` hydration, silent deduplicated focus-refresh (Inbox, Chat, Profile), domain migration to `flexiyo.kkrx.dev`, `cf` Worker config + Drizzle schema, and `workers/gdd` dynamic `ai_pack` delivery (with 30s manifest TTL and `productionRelease` variant matching).
+- **Pin, Forward, Restrict, Block & Account Deactivation (`0036_pin_forward_restrict.sql`):**
+  - Single pinned message per chat with a light/dark-themed top banner and 11-message context jump window (`around/:messageId` + `afterId` pagination).
+  - Encrypted message forwarding with subtle `"Forwarded"` labels, caller-scoped restrict/unrestrict routed to Requests with no push/badge, neutral `is_available` profile/chat stripping, deactivation session revocation, and automatic reactivation on login.
 
 ## Deferred to future releases
 

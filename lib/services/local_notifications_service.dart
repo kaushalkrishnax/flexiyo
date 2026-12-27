@@ -13,6 +13,7 @@ class LocalNotificationsService {
       LocalNotificationsService._();
   static const int mediaNotificationId = 9001;
   static const int voiceNoteNotificationId = 9002;
+  static const int callFallbackNotificationId = 9003;
 
   static void Function(String chatId, String? messageId)?
       onVoiceNoteNotificationTap;
@@ -63,6 +64,17 @@ class LocalNotificationsService {
     await _initFuture;
   }
 
+  Future<void> checkLaunchPayload() async {
+    try {
+      await ensureInitialized();
+      final details = await _plugin.getNotificationAppLaunchDetails();
+      if (details?.didNotificationLaunchApp == true &&
+          details?.notificationResponse != null) {
+        _handleResponse(details!.notificationResponse!);
+      }
+    } catch (_) {}
+  }
+
   void _handleResponse(NotificationResponse response) {
     final payload = response.payload;
     if (payload == null || payload.isEmpty) return;
@@ -79,7 +91,7 @@ class LocalNotificationsService {
       if (chatId == null || chatId.isEmpty) return;
       if (type == 'voice_note') {
         onVoiceNoteNotificationTap?.call(chatId, messageId);
-      } else if (type == 'chat_message') {
+      } else {
         onChatNotificationTap?.call(chatId);
       }
     } catch (_) {}
@@ -288,6 +300,10 @@ class LocalNotificationsService {
         title: title,
         body: body,
         notificationDetails: details,
+        payload: jsonEncode({
+          'type': 'p2p_invite',
+          'chatId': tag,
+        }),
       );
     } catch (_) {}
   }
@@ -307,6 +323,55 @@ class LocalNotificationsService {
       if (!matched) {
         await _plugin.cancel(id: 0, tag: tag);
       }
+    } catch (_) {}
+  }
+
+  Future<void> showIncomingCallFallback({
+    required String callId,
+    required String chatId,
+    required String callerUsername,
+    required bool isVideo,
+  }) async {
+    try {
+      await ensureInitialized();
+      final payload = jsonEncode({
+        'type': 'call_invite',
+        'callId': callId,
+        'chatId': chatId,
+        'callType': isVideo ? 'video' : 'voice',
+        'callerUsername': callerUsername,
+      });
+      const details = NotificationDetails(
+        iOS: DarwinNotificationDetails(
+          presentAlert: true,
+          presentBadge: true,
+          presentSound: true,
+          interruptionLevel: InterruptionLevel.timeSensitive,
+        ),
+        macOS: DarwinNotificationDetails(
+          presentAlert: true,
+          presentBadge: true,
+          presentSound: true,
+          interruptionLevel: InterruptionLevel.timeSensitive,
+        ),
+        linux: LinuxNotificationDetails(
+          urgency: LinuxNotificationUrgency.critical,
+        ),
+      );
+      await _plugin.show(
+        id: callFallbackNotificationId,
+        title: '$callerUsername is calling',
+        body: isVideo ? 'Incoming video call' : 'Incoming voice call',
+        notificationDetails: details,
+        payload: payload,
+      );
+    } catch (_) {}
+  }
+
+  Future<void> cancelIncomingCallFallback() async {
+    try {
+      await ensureInitialized();
+      await _plugin.cancel(id: callFallbackNotificationId);
     } catch (_) {}
   }
 

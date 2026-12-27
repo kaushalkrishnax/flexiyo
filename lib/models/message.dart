@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flexiyo/features/calls/models/call_signal_message.dart';
 import 'package:flexiyo/features/p2p_transfer/models/p2p_signal_message.dart';
 import 'package:flexiyo/models/private_feed_reply.dart';
 import 'package:flexiyo/services/cutout/sticker_cutout_service.dart';
@@ -90,6 +91,7 @@ class Message {
   MusicTrackRef? get musicRef => MusicTrackRef.tryParsePayload(decryptedText);
   LinkMessageRef? get linkRef => LinkMessageRef.tryParsePayload(decryptedText);
   P2pSignalMessage? get p2pSignal => P2pSignalMessage.tryParse(decryptedText);
+  CallSignalMessage? get callSignal => CallSignalMessage.tryParse(decryptedText);
   PrivateFeedReplyPayload? get privateFeedReply =>
       PrivateFeedReplyPayload.tryParse(decryptedText);
 
@@ -104,6 +106,7 @@ class Message {
       isGifOrSticker ||
       linkRef != null ||
       p2pSignal != null ||
+      callSignal != null ||
       privateFeedReply != null;
 
   // Plaintext that can be copied via the context menu (only text & links).
@@ -117,6 +120,8 @@ class Message {
     if (link != null) return link.text.isNotEmpty ? link.text : link.url;
     final p2p = p2pSignal;
     if (p2p != null) return p2p.previewLabel;
+    final call = callSignal;
+    if (call != null) return call.previewLabel;
     final text = decryptedText;
     if (text == null || text.trim().isEmpty) return null;
     if (text.startsWith('FYGIF:') ||
@@ -124,6 +129,7 @@ class Message {
         text.startsWith('FYMUS:') ||
         text.startsWith('FYMEDIA:') ||
         text.startsWith(kP2pFilePrefix) ||
+        text.startsWith(kCallMessagePrefix) ||
         text.startsWith(kPrivateFeedReplyPrefix)) {
       return null;
     }
@@ -152,6 +158,8 @@ class Message {
     if (link != null) return link.text.isNotEmpty ? link.text : link.url;
     final p2p = p2pSignal;
     if (p2p != null) return p2p.previewLabel;
+    final call = callSignal;
+    if (call != null) return call.previewLabel;
     final text = decryptedText?.trim() ?? '';
     if (text.isEmpty ||
         text.startsWith('FYGIF:') ||
@@ -186,6 +194,11 @@ class Message {
     if (link != null) return link.text.isNotEmpty ? link.text : link.url;
     final p2p = P2pSignalMessage.tryParse(text);
     if (p2p != null) return p2p.previewLabel;
+    final call = CallSignalMessage.tryParse(text);
+    if (call != null) return call.previewLabel;
+    if (text.startsWith('FY_CALL:')) return 'Audio call';
+    if (text.startsWith('FY_P2P_FILE:')) return 'Sent a file';
+    if (text.startsWith('FY_PVT_FEED_REPLY:')) return 'Replied';
     return text;
   }
 

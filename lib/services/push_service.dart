@@ -1,5 +1,6 @@
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flexiyo/features/calls/services/call_background_handler.dart';
 import 'package:flexiyo/services/local_notifications_service.dart';
 import 'package:flexiyo/services/web_push_bridge.dart';
 import 'package:flutter/foundation.dart';
@@ -17,6 +18,7 @@ class PushService {
   static void Function(String chatId)? onChatOpened;
   static void Function(String chatId, String title, String body)?
       onForegroundMessage;
+  static void Function(Map<String, dynamic> data)? onCallDataMessage;
 
   static void _handleNotificationTap(RemoteMessage message) {
     final chatId = message.data['chatId'];
@@ -32,6 +34,11 @@ class PushService {
     if (kIsWeb) {
       if (!WebPushBridge.isSupported) return;
       WebPushBridge.listenNotificationClicks((path, data) {
+        final type = data['type']?.toString() ?? '';
+        if (kCallPushTypes.contains(type)) {
+          onCallDataMessage?.call(Map<String, dynamic>.from(data));
+          return;
+        }
         final chatId = data['chatId'];
         if (chatId is String && chatId.isNotEmpty) {
           onChatOpened?.call(chatId);
@@ -84,6 +91,13 @@ class PushService {
       if (!_foregroundListenerAttached) {
         _foregroundListenerAttached = true;
         FirebaseMessaging.onMessage.listen((message) {
+          final type = message.data['type']?.toString() ?? '';
+          if (kCallPushTypes.contains(type)) {
+            onCallDataMessage?.call(
+              Map<String, dynamic>.from(message.data),
+            );
+            return;
+          }
           final chatId = message.data['chatId'];
           if (chatId is! String || chatId.isEmpty) return;
           final title = message.notification?.title ?? 'New message';

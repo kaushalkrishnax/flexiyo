@@ -22,6 +22,8 @@ export interface Env {
   MEDIA_DAILY_DOWNLOAD_BYTES?: string;
   MEDIA_MAX_UPLOAD_BYTES?: string;
   GOOGLE_OAUTH_CLIENT_ID?: string;
+  CLOUDFLARE_TURN_KEY_ID?: string;
+  CLOUDFLARE_TURN_API_TOKEN?: string;
 }
 
 export type ViewPolicy = 'once' | 'twice' | 'unlimited';

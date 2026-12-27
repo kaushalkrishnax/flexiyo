@@ -2,11 +2,15 @@ import 'dart:async';
 
 import 'package:flexiyo/app/router.dart';
 import 'package:flexiyo/core/theme.dart';
+import 'package:flexiyo/features/calls/models/call_models.dart';
+import 'package:flexiyo/features/calls/providers/call_provider.dart';
+import 'package:flexiyo/features/calls/screens/call_screen.dart';
 import 'package:flexiyo/providers/app_theme_provider.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/providers/notification_settings_provider.dart';
 import 'package:flexiyo/providers/theme_provider.dart';
 import 'package:flexiyo/providers/update_provider.dart';
+import 'package:flexiyo/services/background_message_handler.dart';
 import 'package:flexiyo/services/local_notifications_service.dart';
 import 'package:flexiyo/services/push_service.dart';
 import 'package:flexiyo/widgets/app_update_dialog.dart';
@@ -34,13 +38,19 @@ class _FlexiyoAppState extends ConsumerState<FlexiyoApp> {
     // Notification taps open the chat the message belongs to.
     PushService.onChatOpened = _openChatFromPush;
     PushService.onForegroundMessage = _showForegroundBanner;
+    PushService.onCallDataMessage = _handleForegroundCallPush;
+    CallController.onOpenChatRequested = _openChatFromPush;
     LocalNotificationsService.onChatNotificationTap = _openChatFromPush;
+    LocalNotificationsService.onBackgroundActionCallback = (response) {
+      unawaited(notificationActionBackgroundHandler(response));
+    };
     LocalNotificationsService.onVoiceNoteNotificationTap = (chatId, _) {
       _openChatFromPush(chatId);
     };
     // Fire the in app update check once on launch (Android + iOS).
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.read(updateControllerProvider.notifier).checkForUpdates();
+      unawaited(LocalNotificationsService.instance.checkLaunchPayload());
     });
   }
 
@@ -96,6 +106,34 @@ class _FlexiyoAppState extends ConsumerState<FlexiyoApp> {
     });
   }
 
+  void _handleForegroundCallPush(Map<String, dynamic> data) {
+    if (!mounted) return;
+    final type = data['type']?.toString() ?? '';
+    final callId = data['callId']?.toString() ?? '';
+    final chatId = data['chatId']?.toString() ?? '';
+    if (type == 'call_invite' && callId.isNotEmpty && chatId.isNotEmpty) {
+      final callTypeRaw = data['callType']?.toString() ?? 'voice';
+      ref.read(callProvider.notifier).receiveIncomingInvite(
+            callId: callId,
+            chatId: chatId,
+            callType: callTypeRaw == 'video'
+                ? CallMediaType.video
+                : CallMediaType.voice,
+            callerProfileId: data['callerProfileId']?.toString() ?? '',
+            callerUsername: data['callerUsername']?.toString() ?? 'Someone',
+            callerDisplayName: data['callerDisplayName']?.toString(),
+            callerAvatarUrl: data['callerAvatarUrl']?.toString(),
+          );
+      return;
+    }
+    if (type == 'call_cancel' || type == 'call_end' || type == 'call_decline') {
+      final active = ref.read(callProvider);
+      if (active != null && (callId.isEmpty || active.callId == callId)) {
+        unawaited(ref.read(callProvider.notifier).endCall(reason: 'ended'));
+      }
+    }
+  }
+
   void _openChatFromPush(String chatId) {
     _fgUnreadByConv.remove(chatId);
     final path = '/chats/$chatId';
@@ -132,6 +170,7 @@ class _FlexiyoAppState extends ConsumerState<FlexiyoApp> {
             children: [
             if (child != null) child,
             const AppUpdateDialog(),
+            const CallOverlayHost(),
             if (banner != null)
               Positioned(
                 top: MediaQuery.paddingOf(context).top + 8,

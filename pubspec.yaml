@@ -3,7 +3,7 @@ description: Secure one-to-one end-to-end encrypted messaging.
 
 publish_to: "none"
 
-version: 1.0.6-beta.3+10012
+version: 1.0.6+10013
 
 environment:
   sdk: ">=3.3.0 <4.0.0"
@@ -87,6 +87,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/images/
+    - assets/audio/
     - assets/themes/icons/
     - assets/themes/icons/default/
     - assets/themes/icons/mono/

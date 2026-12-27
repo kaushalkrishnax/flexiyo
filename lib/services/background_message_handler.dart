@@ -4,6 +4,8 @@ import 'package:dio/dio.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flexiyo/core/constants.dart';
+import 'package:flexiyo/features/calls/services/call_background_handler.dart';
+import 'package:flexiyo/features/calls/models/call_signal_message.dart';
 import 'package:flexiyo/features/p2p_transfer/services/p2p_background_handler.dart';
 import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/services/chat_crypto_service.dart';
@@ -24,6 +26,10 @@ String formatNotificationPreview(String plaintext) {
   if (trimmed.isEmpty) return 'New message';
   if (trimmed.startsWith('FYMEDIA_GROUP:')) return 'Sent photos';
   if (trimmed.startsWith('FY_P2P_FILE:')) return 'Sent a file';
+  if (trimmed.startsWith(kCallMessagePrefix)) {
+    final call = CallSignalMessage.tryParse(trimmed);
+    return call?.previewLabel ?? 'Audio call';
+  }
   if (trimmed.startsWith('FY_PVT_FEED_REPLY:')) {
     try {
       final parsed = jsonDecode(trimmed.substring('FY_PVT_FEED_REPLY:'.length));
@@ -84,6 +90,10 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
 
   final data = message.data;
   final type = data['type']?.toString();
+  if (kCallPushTypes.contains(type)) {
+    await callFirebaseBackgroundHandler(message);
+    return;
+  }
   if (type == 'p2p_state' || type == 'p2p_invite') {
     await p2pFirebaseBackgroundHandler(message);
     return;
@@ -199,7 +209,7 @@ Future<void> notificationActionBackgroundHandler(
         messageId != null &&
         messageId.isNotEmpty) {
       await dio.post<dynamic>(
-        '/api/chats/$chatId/messages/$messageId/react',
+        '/api/chats/$chatId/messages/$messageId/reaction',
         data: {'emoji': '❤️'},
       );
       await LocalNotificationsService.instance.cancelChatNotification(chatId);
@@ -233,6 +243,7 @@ Future<void> notificationActionBackgroundHandler(
             ...encrypted,
           },
         );
+        await LocalNotificationsService.instance.cancelChatNotification(chatId);
       }
     }
   } catch (_) {}

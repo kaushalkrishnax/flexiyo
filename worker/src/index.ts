@@ -17,6 +17,7 @@ import { flicksRouter } from './routes/flicks.js';
 import { inboxRouter } from './routes/inbox.js';
 import { notesRouter } from './routes/notes.js';
 import { p2pRouter } from './routes/p2p.js';
+import { callsRouter } from './routes/calls.js';
 import { handlePreflight, withCors } from './middleware/cors.js';
 import { cleanExpiredMessages, cleanExpiredNotes } from './services/expiry.js';
 import { purgeExpiredMedia } from './services/media_purge.js';
@@ -39,7 +40,7 @@ router.get('/api/health', () => new Response(JSON.stringify({ ok: true }), {
   headers: { 'Content-Type': 'application/json' },
 }));
 
-const routers = [authRouter, usersRouter, accountsRouter, profilesRouter, requestsRouter, chatsRouter, messagesRouter, keysRouter, pairingRouter, mediaRouter, stickersRouter, devicesRouter, updateRouter, pushRouter, flicksRouter, inboxRouter, notesRouter, p2pRouter];
+const routers = [authRouter, usersRouter, accountsRouter, profilesRouter, requestsRouter, chatsRouter, messagesRouter, keysRouter, pairingRouter, mediaRouter, stickersRouter, devicesRouter, updateRouter, pushRouter, flicksRouter, inboxRouter, notesRouter, p2pRouter, callsRouter];
 
 export default {
   async fetch(request: Request, env: Env, _ctx: ExecutionContext): Promise<Response> {

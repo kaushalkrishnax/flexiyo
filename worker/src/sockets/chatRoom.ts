@@ -575,6 +575,79 @@ export class ChatRoom {
       return;
     }
 
+    if (msg.type === 'call_signal') {
+      const retryAfterMs = this.checkSocketBudget(session, 'send');
+      if (retryAfterMs > 0) {
+        this.sendFrame(
+          session.ws,
+          JSON.stringify({
+            type: 'error',
+            requestId,
+            code: 'rate_limited',
+            retryAfterMs,
+          }),
+        );
+        return;
+      }
+      const payload = msg as Record<string, unknown>;
+      const allowedSignals = new Set([
+        'call_invite',
+        'call_answer',
+        'call_decline',
+        'call_cancel',
+        'call_end',
+        'call_offer',
+        'call_sdp_answer',
+        'call_ice_candidate',
+        'call_media_state',
+      ]);
+      const signalType =
+        typeof payload.signalType === 'string' ? payload.signalType : '';
+      if (!allowedSignals.has(signalType)) {
+        return;
+      }
+      const relayEvent = JSON.stringify({
+        type: 'call_signal',
+        callId: typeof payload.callId === 'string' ? payload.callId : '',
+        chatId: typeof payload.chatId === 'string' ? payload.chatId : '',
+        callType: payload.callType === 'video' ? 'video' : 'voice',
+        signalType,
+        sdp: typeof payload.sdp === 'string' ? payload.sdp : '',
+        sdpType: typeof payload.sdpType === 'string' ? payload.sdpType : '',
+        candidate: payload.candidate ?? null,
+        cameraOn: payload.cameraOn === true,
+        micOn: payload.micOn !== false,
+        screenSharing: payload.screenSharing === true,
+        reason: typeof payload.reason === 'string' ? payload.reason : '',
+        callerUsername:
+          typeof payload.callerUsername === 'string'
+            ? payload.callerUsername
+            : '',
+        callerDisplayName:
+          typeof payload.callerDisplayName === 'string'
+            ? payload.callerDisplayName
+            : '',
+        callerAvatarUrl:
+          typeof payload.callerAvatarUrl === 'string'
+            ? payload.callerAvatarUrl
+            : '',
+        senderProfileId: session.profileId,
+        ts: Date.now(),
+      });
+      for (const peer of this.state.getWebSockets()) {
+        const meta = this.readMeta(peer);
+        if (!meta || meta.profileId === session.profileId) continue;
+        this.sendFrame(peer, relayEvent);
+      }
+      if (requestId) {
+        this.sendFrame(
+          session.ws,
+          JSON.stringify({ type: 'ack', requestId, ok: true }),
+        );
+      }
+      return;
+    }
+
     if (msg.type === 'ping') {
       this.sendFrame(session.ws, JSON.stringify({ type: 'pong', requestId }));
       return;

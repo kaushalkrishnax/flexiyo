@@ -28,6 +28,22 @@ export type InboxEvent =
   | {
       type: 'chat_refresh';
       chatId: string;
+    }
+  | {
+      type: 'call_signal';
+      signalType: string;
+      callId: string;
+      chatId: string;
+      callType: 'voice' | 'video';
+      senderProfileId: string;
+      senderUserId: string;
+      callerUsername: string;
+      callerDisplayName: string;
+      callerAvatarUrl: string;
+      reason: string;
+      sdp: string;
+      sdpType: string;
+      ts: number;
     };
 
 // * Fire and forget fan out. Failures are swallowed on purpose , the chats list stays repairable via the REST seed (pull to refresh / app resume resync), so a dropped inbox event must never fail the original request.

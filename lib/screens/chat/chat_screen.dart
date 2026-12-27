@@ -2,6 +2,9 @@ import 'dart:async';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flexiyo/core/back_handler.dart';
+import 'package:flexiyo/features/calls/models/call_models.dart';
+import 'package:flexiyo/features/calls/providers/call_provider.dart';
+import 'package:flexiyo/features/calls/widgets/call_chat_card.dart';
 import 'package:flexiyo/core/image_picker/platform_image_picker.dart';
 import 'package:flexiyo/features/p2p_transfer/providers/p2p_transfer_provider.dart';
 import 'package:flexiyo/features/p2p_transfer/widgets/p2p_chat_card.dart';
@@ -64,7 +67,7 @@ class ChatScreen extends ConsumerStatefulWidget {
 }
 
 class _ChatScreenState extends ConsumerState<ChatScreen>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   final _messageController = TextEditingController();
   final _composerFocus = FocusNode();
   final _scrollController = ScrollController();
@@ -110,6 +113,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _chatsNotifier = ref.read(chatsProvider.notifier);
     _scrollController.addListener(_onScroll);
     _composerFocus.addListener(_onComposerFocusChanged);
@@ -554,7 +558,15 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState lifecycle) {
+    if (lifecycle == AppLifecycleState.resumed) {
+      unawaited(ref.read(chatProvider(widget.chatId).notifier).initialize());
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     BackDismissRegistry.instance.unregister(this);
     unawaited(MusicPlaybackController.instance.stop());
     _chatsNotifier.clearActiveChat(widget.chatId);
@@ -1331,9 +1343,32 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                                                   speakerAvatarUrl:
                                                       conv?.otherAvatarUrl,
                                                   customContent: message
-                                                              .p2pSignal !=
+                                                              .callSignal !=
                                                           null
-                                                      ? P2pChatCard(
+                                                      ? CallChatCard(
+                                                          chatId: widget.chatId,
+                                                          peerProfileId: conv
+                                                                  ?.otherProfileId ??
+                                                              '',
+                                                          peerUsername: conv
+                                                                  ?.otherUsername ??
+                                                              'peer',
+                                                          peerDisplayName:
+                                                              conv?.otherName,
+                                                          peerAvatarUrl:
+                                                              AvatarUrlResolver
+                                                                  .getCached(conv
+                                                                          ?.otherUsername ??
+                                                                      ''),
+                                                          signal: message
+                                                              .callSignal!,
+                                                          createdAt:
+                                                              message.createdAt,
+                                                          isMine: isMine,
+                                                        )
+                                                      : message.p2pSignal !=
+                                                              null
+                                                          ? P2pChatCard(
                                                           chatId: widget.chatId,
                                                           messageId: message.id,
                                                           peerLabel: conv
@@ -1890,11 +1925,21 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
             ),
       actions: [
         IconButton(
-          onPressed: () {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Video call not available')),
-            );
-          },
+          onPressed: conv == null
+              ? null
+              : () {
+                  unawaited(
+                    ref.read(callProvider.notifier).startCall(
+                          chatId: widget.chatId,
+                          peerProfileId: conv.otherProfileId,
+                          peerUsername: conv.otherUsername,
+                          peerDisplayName: conv.otherName,
+                          peerAvatarUrl:
+                              AvatarUrlResolver.getCached(conv.otherUsername),
+                          type: CallMediaType.video,
+                        ),
+                  );
+                },
           icon: const HugeIcon(
             icon: HugeIcons.strokeRoundedVideo01,
             size: 22,
@@ -1902,13 +1947,23 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
           tooltip: 'Video call',
         ),
         IconButton(
-          onPressed: () {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Voice call not available')),
-            );
-          },
+          onPressed: conv == null
+              ? null
+              : () {
+                  unawaited(
+                    ref.read(callProvider.notifier).startCall(
+                          chatId: widget.chatId,
+                          peerProfileId: conv.otherProfileId,
+                          peerUsername: conv.otherUsername,
+                          peerDisplayName: conv.otherName,
+                          peerAvatarUrl:
+                              AvatarUrlResolver.getCached(conv.otherUsername),
+                          type: CallMediaType.voice,
+                        ),
+                  );
+                },
           icon: const HugeIcon(
-            icon: HugeIcons.strokeRoundedCall,
+            icon: HugeIcons.strokeRoundedCall02,
             size: 22,
           ),
           tooltip: 'Voice call',

@@ -61,6 +61,10 @@ const ACK_BURST_LIMIT = 120;
 const ACK_BURST_WINDOW_MS = 10_000;
 const ACK_SUSTAINED_LIMIT = 1_200;
 const ACK_SUSTAINED_WINDOW_MS = 60_000;
+const CALL_SIGNAL_BURST_LIMIT = 120;
+const CALL_SIGNAL_BURST_WINDOW_MS = 10_000;
+const CALL_SIGNAL_SUSTAINED_LIMIT = 600;
+const CALL_SIGNAL_SUSTAINED_WINDOW_MS = 60_000;
 const MAX_SESSIONS_PER_USER = 8;
 const SOCKET_OPEN = 1;
 
@@ -75,6 +79,10 @@ export class ChatRoom {
   private roomMeta: CachedRoomMeta | null = null;
   private readonly verifiedUsers = new Map<string, boolean>();
   private readonly recentMessageIds = new Set<string>();
+  private readonly callSignalBudgets = new Map<
+    string,
+    { c10: number; w10: number; c60: number; w60: number }
+  >();
 
   constructor(state: DurableObjectState, env: Env) {
     this.state = state;
@@ -430,6 +438,35 @@ export class ChatRoom {
     return count;
   }
 
+  private checkCallSignalBudget(sessionId: string): number {
+    const now = Date.now();
+    const cur = this.callSignalBudgets.get(sessionId) ?? {
+      c10: 0,
+      w10: now,
+      c60: 0,
+      w60: now,
+    };
+    const burst = consumeWindowBudget(
+      { count: cur.c10, windowStart: cur.w10 },
+      now,
+      CALL_SIGNAL_BURST_LIMIT,
+      CALL_SIGNAL_BURST_WINDOW_MS,
+    );
+    const sustained = consumeWindowBudget(
+      { count: cur.c60, windowStart: cur.w60 },
+      now,
+      CALL_SIGNAL_SUSTAINED_LIMIT,
+      CALL_SIGNAL_SUSTAINED_WINDOW_MS,
+    );
+    this.callSignalBudgets.set(sessionId, {
+      c10: burst.count,
+      w10: burst.windowStart,
+      c60: sustained.count,
+      w60: sustained.windowStart,
+    });
+    return Math.max(burst.retryAfterMs, sustained.retryAfterMs);
+  }
+
   private checkSocketBudget(session: Session, kind: 'send' | 'ack'): number {
     const now = Date.now();
     if (kind === 'send') {
@@ -576,7 +613,7 @@ export class ChatRoom {
     }
 
     if (msg.type === 'call_signal') {
-      const retryAfterMs = this.checkSocketBudget(session, 'send');
+      const retryAfterMs = this.checkCallSignalBudget(session.sessionId);
       if (retryAfterMs > 0) {
         this.sendFrame(
           session.ws,
@@ -615,6 +652,7 @@ export class ChatRoom {
         sdp: typeof payload.sdp === 'string' ? payload.sdp : '',
         sdpType: typeof payload.sdpType === 'string' ? payload.sdpType : '',
         candidate: payload.candidate ?? null,
+        iceRestart: payload.iceRestart === true,
         cameraOn: payload.cameraOn === true,
         micOn: payload.micOn !== false,
         screenSharing: payload.screenSharing === true,
@@ -632,11 +670,16 @@ export class ChatRoom {
             ? payload.callerAvatarUrl
             : '',
         senderProfileId: session.profileId,
+        senderSessionId: session.sessionId,
         ts: Date.now(),
       });
+      const notifySiblings =
+        signalType === 'call_answer' || signalType === 'call_decline';
       for (const peer of this.state.getWebSockets()) {
+        if (peer === session.ws) continue;
         const meta = this.readMeta(peer);
-        if (!meta || meta.profileId === session.profileId) continue;
+        if (!meta) continue;
+        if (!notifySiblings && meta.profileId === session.profileId) continue;
         this.sendFrame(peer, relayEvent);
       }
       if (requestId) {

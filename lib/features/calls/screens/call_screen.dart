@@ -135,6 +135,7 @@ class _MinimizedCallPipState extends ConsumerState<_MinimizedCallPip> {
                 showVideo
                     ? RTCVideoView(
                         rtc.remoteRenderer,
+                        key: const ValueKey('pip_remote_rtc_view'),
                         mirror: false,
                         objectFit: widget.session.remote.screenSharing
                             ? RTCVideoViewObjectFit.RTCVideoViewObjectFitContain
@@ -790,7 +791,7 @@ class _ParticipantSurface extends StatelessWidget {
 
     final hasTrack = renderer != null &&
         renderer!.srcObject != null &&
-        renderer!.srcObject!.getVideoTracks().isNotEmpty;
+        renderer!.srcObject!.getVideoTracks().any((t) => t.enabled);
     final showVideo = hasTrack &&
         (participant.cameraOn || participant.screenSharing);
 
@@ -799,6 +800,7 @@ class _ParticipantSurface extends StatelessWidget {
             color: Colors.black,
             child: RTCVideoView(
               renderer!,
+              key: ValueKey(isLocal ? 'local_rtc_view' : 'remote_rtc_view'),
               mirror: mirror,
               objectFit: !isLocal && participant.screenSharing
                   ? RTCVideoViewObjectFit.RTCVideoViewObjectFitContain

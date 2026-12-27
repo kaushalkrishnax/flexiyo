@@ -27,10 +27,38 @@ class CallController extends Notifier<CallSession?> {
   StreamSubscription<Map<String, dynamic>>? _roomWsSub;
   Timer? _ringTimer;
   Timer? _endResetTimer;
+  Timer? _iceDisconnectTimer;
+  Timer? _renegotiateTimer;
   String? _pendingRemoteOfferSdp;
   String? _pendingRemoteOfferType;
+  String? _pendingRemoteOfferCallId;
   final List<RTCIceCandidate> _localCandidates = <RTCIceCandidate>[];
+  final Map<String, DateTime> _endedCallIds = <String, DateTime>{};
+  int _iceRestartAttempts = 0;
   bool _disposing = false;
+
+  static const int _maxIceRestarts = 2;
+  static const Duration _endedCallTtl = Duration(minutes: 2);
+
+  void _markCallEnded(String callId) {
+    if (callId.isEmpty) return;
+    final now = DateTime.now();
+    _endedCallIds.removeWhere((_, ts) => now.difference(ts) > _endedCallTtl);
+    if (_endedCallIds.length >= 50) {
+      _endedCallIds.remove(_endedCallIds.keys.first);
+    }
+    _endedCallIds[callId] = now;
+  }
+
+  bool _isCallRecentlyEnded(String callId) {
+    final ts = _endedCallIds[callId];
+    if (ts == null) return false;
+    if (DateTime.now().difference(ts) > _endedCallTtl) {
+      _endedCallIds.remove(callId);
+      return false;
+    }
+    return true;
+  }
 
   CallWebRtcService? get rtc => _rtc;
 
@@ -47,6 +75,8 @@ class CallController extends Notifier<CallSession?> {
       }
       _ringTimer?.cancel();
       _endResetTimer?.cancel();
+      _iceDisconnectTimer?.cancel();
+      _renegotiateTimer?.cancel();
       _roomWsSub?.cancel();
       _roomWs?.dispose();
       _rtc?.dispose();
@@ -174,8 +204,10 @@ class CallController extends Notifier<CallSession?> {
 
     final callId = const Uuid().v4();
     final hasBt = await CallPlatformBridge.hasBluetoothAudio();
-    final initialRoute = hasBt ? AudioRoute.bluetooth : AudioRoute.earpiece;
     final videoOn = type == CallMediaType.video;
+    final initialRoute = hasBt
+        ? AudioRoute.bluetooth
+        : (videoOn ? AudioRoute.speaker : AudioRoute.earpiece);
 
     final local = _buildLocalParticipant(cameraOn: videoOn);
     final remote = CallParticipant(
@@ -229,6 +261,7 @@ class CallController extends Notifier<CallSession?> {
       await _openRoomSocket(chatId);
 
       final offer = await rtc.createOffer();
+      if (state?.callId != callId || _rtc != rtc) return;
       _sendRoomSignal(<String, dynamic>{
         'callId': callId,
         'chatId': chatId,
@@ -240,22 +273,24 @@ class CallController extends Notifier<CallSession?> {
         'cameraOn': videoOn,
         'micOn': true,
       });
-      _sendRoomSignal(<String, dynamic>{
-        'callId': callId,
-        'chatId': chatId,
-        'callType': type == CallMediaType.video ? 'video' : 'voice',
-        'signalType': 'call_offer',
-        'sdp': offer.sdp ?? '',
-        'sdpType': offer.type ?? 'offer',
-      });
+      if (offer != null && (offer.sdp?.isNotEmpty ?? false)) {
+        _sendRoomSignal(<String, dynamic>{
+          'callId': callId,
+          'chatId': chatId,
+          'callType': type == CallMediaType.video ? 'video' : 'voice',
+          'signalType': 'call_offer',
+          'sdp': offer.sdp ?? '',
+          'sdpType': offer.type ?? 'offer',
+        });
+      }
 
       unawaited(_postCallNotify(
         chatId: chatId,
         callId: callId,
         event: 'call_invite',
         callType: type,
-        sdp: offer.sdp,
-        sdpType: offer.type,
+        sdp: offer?.sdp,
+        sdpType: offer?.type,
       ));
     } catch (err) {
       debugPrint('[Calls] startCall failed: $err');
@@ -271,14 +306,28 @@ class CallController extends Notifier<CallSession?> {
     required String callerUsername,
     String? callerDisplayName,
     String? callerAvatarUrl,
+    String? offerSdp,
+    String? offerType,
     bool autoAccept = false,
   }) {
+    if (_isCallRecentlyEnded(callId)) return;
+
     final current = state;
     if (current != null && current.isActive && current.callId != callId) {
       if (current.chatId == chatId &&
           current.phase == CallPhase.outgoingRinging) {
         // Resolve simultaneous outgoing glare deterministically by callId ordering.
         if (callId.compareTo(current.callId) < 0) {
+          final losingCallId = current.callId;
+          final losingChatId = current.chatId;
+          final losingType = current.initialType;
+          _sendRoomSignal(<String, dynamic>{
+            'callId': losingCallId,
+            'chatId': losingChatId,
+            'callType': losingType == CallMediaType.video ? 'video' : 'voice',
+            'signalType': 'call_cancel',
+            'reason': 'glare',
+          });
           unawaited(_cleanup(endReason: 'glare').then((_) {
             receiveIncomingInvite(
               callId: callId,
@@ -288,6 +337,8 @@ class CallController extends Notifier<CallSession?> {
               callerUsername: callerUsername,
               callerDisplayName: callerDisplayName,
               callerAvatarUrl: callerAvatarUrl,
+              offerSdp: offerSdp,
+              offerType: offerType,
               autoAccept: true,
             );
           }));
@@ -310,6 +361,15 @@ class CallController extends Notifier<CallSession?> {
       ));
       return;
     }
+
+    if (offerSdp != null && offerSdp.isNotEmpty) {
+      _pendingRemoteOfferSdp = offerSdp;
+      _pendingRemoteOfferType = (offerType != null && offerType.isNotEmpty)
+          ? offerType
+          : 'offer';
+      _pendingRemoteOfferCallId = callId;
+    }
+
     if (current == null || current.callId != callId) {
       final videoOn = callType == CallMediaType.video;
       final local = _buildLocalParticipant(cameraOn: videoOn);
@@ -329,7 +389,7 @@ class CallController extends Notifier<CallSession?> {
         local: local,
         remote: remote,
         participants: <CallParticipant>[local, remote],
-        audioRoute: AudioRoute.earpiece,
+        audioRoute: videoOn ? AudioRoute.speaker : AudioRoute.earpiece,
         startedAt: DateTime.now(),
       );
       _startRingTimeout();
@@ -378,8 +438,10 @@ class CallController extends Notifier<CallSession?> {
     await CallRingbackPlayer.instance.stop();
     await CallPlatformBridge.stopRingtone();
     final hasBt = await CallPlatformBridge.hasBluetoothAudio();
-    final initialRoute = hasBt ? AudioRoute.bluetooth : AudioRoute.earpiece;
     final videoOn = session.initialType == CallMediaType.video;
+    final initialRoute = hasBt
+        ? AudioRoute.bluetooth
+        : (videoOn ? AudioRoute.speaker : AudioRoute.earpiece);
 
     state = session.copyWith(
       phase: CallPhase.connecting,
@@ -391,9 +453,11 @@ class CallController extends Notifier<CallSession?> {
     try {
       final rtc = _attachNewRtc();
       await rtc.prepareLocalMedia(videoEnabled: videoOn, frontCamera: true);
+      if (state?.callId != session.callId || _rtc != rtc) return;
       state = state?.copyWith(mediaRevision: (state?.mediaRevision ?? 0) + 1);
       await rtc.applyAudioRoute(initialRoute);
       await _openRoomSocket(session.chatId);
+      if (state?.callId != session.callId || _rtc != rtc) return;
 
       _sendRoomSignal(<String, dynamic>{
         'callId': session.callId,
@@ -411,13 +475,16 @@ class CallController extends Notifier<CallSession?> {
         callType: session.initialType,
       ));
 
-      if (_pendingRemoteOfferSdp != null && _pendingRemoteOfferType != null) {
+      if (_pendingRemoteOfferCallId == session.callId &&
+          _pendingRemoteOfferSdp != null &&
+          _pendingRemoteOfferType != null) {
         final sdp = _pendingRemoteOfferSdp!;
         final type = _pendingRemoteOfferType!;
         _pendingRemoteOfferSdp = null;
         _pendingRemoteOfferType = null;
+        _pendingRemoteOfferCallId = null;
         final answer = await rtc.acceptRemoteOffer(sdp: sdp, type: type, polite: true);
-        if (answer != null) {
+        if (answer != null && state?.callId == session.callId) {
           _sendRoomSignal(<String, dynamic>{
             'callId': session.callId,
             'chatId': session.chatId,
@@ -437,10 +504,6 @@ class CallController extends Notifier<CallSession?> {
         peerName: session.remote.label,
       );
 
-      state = state?.copyWith(
-        phase: CallPhase.connected,
-        connectedAt: DateTime.now(),
-      );
       ref.read(callSnapshotProvider.notifier).setStatus(
             session.callId,
             CallSnapshotStatus.join,
@@ -684,10 +747,61 @@ class CallController extends Notifier<CallSession?> {
     });
   }
 
+  Future<void> _triggerIceRestart() async {
+    final session = state;
+    final rtc = _rtc;
+    if (session == null || rtc == null || !session.isConnected) return;
+    if (_iceRestartAttempts >= _maxIceRestarts) {
+      await _cleanup(endReason: 'connection_failed');
+      return;
+    }
+    _iceRestartAttempts++;
+    _localCandidates.clear();
+    try {
+      final offer = await rtc.createOffer(iceRestart: true);
+      if (offer == null || state?.callId != session.callId || _rtc != rtc) {
+        return;
+      }
+      _sendRoomSignal(<String, dynamic>{
+        'callId': session.callId,
+        'chatId': session.chatId,
+        'callType':
+            session.initialType == CallMediaType.video ? 'video' : 'voice',
+        'signalType': 'call_offer',
+        'sdp': offer.sdp ?? '',
+        'sdpType': offer.type ?? 'offer',
+        'iceRestart': true,
+      });
+    } catch (_) {}
+  }
+
+  void _markConnectedIfReady() {
+    final session = state;
+    if (session == null || session.phase == CallPhase.connected) return;
+    if (session.phase == CallPhase.ended || session.phase == CallPhase.idle) {
+      return;
+    }
+    _ringTimer?.cancel();
+    _iceDisconnectTimer?.cancel();
+    _iceRestartAttempts = 0;
+    unawaited(CallRingbackPlayer.instance.stop());
+    state = session.copyWith(
+      phase: CallPhase.connected,
+      connectedAt: session.connectedAt ?? DateTime.now(),
+    );
+    _broadcastMediaState(state!);
+  }
+
   CallWebRtcService _attachNewRtc() {
     _rtc?.dispose();
+    _iceRestartAttempts = 0;
     final rtc = CallWebRtcService();
+    final boundCallId = state?.callId;
+    bool isActiveRtc() =>
+        _rtc == rtc && (boundCallId == null || state?.callId == boundCallId);
+
     rtc.onIceCandidate = (RTCIceCandidate candidate) {
+      if (!isActiveRtc()) return;
       final session = state;
       if (session == null) return;
       _localCandidates.add(candidate);
@@ -701,46 +815,81 @@ class CallController extends Notifier<CallSession?> {
       });
     };
     rtc.onRemoteVideoChanged = (bool hasVideo) {
+      if (!isActiveRtc()) return;
       final session = state;
       if (session == null) return;
       state = session.copyWith(
-        remote: session.remote.copyWith(cameraOn: hasVideo),
+        remote: session.remote.screenSharing
+            ? session.remote
+            : session.remote.copyWith(cameraOn: hasVideo),
         mediaRevision: session.mediaRevision + 1,
       );
     };
     rtc.onRenderersUpdated = () {
+      if (!isActiveRtc()) return;
       final session = state;
       if (session == null) return;
       state = session.copyWith(mediaRevision: session.mediaRevision + 1);
     };
     rtc.onConnectionState = (RTCPeerConnectionState pcState) {
+      if (!isActiveRtc()) return;
       if (pcState == RTCPeerConnectionState.RTCPeerConnectionStateConnected) {
-        final session = state;
-        if (session != null && session.phase != CallPhase.connected) {
-          state = session.copyWith(
-            phase: CallPhase.connected,
-            connectedAt: DateTime.now(),
-          );
-        }
+        _markConnectedIfReady();
       } else if (pcState ==
           RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
-        unawaited(_cleanup(endReason: 'connection_failed'));
+        unawaited(_triggerIceRestart());
       }
     };
-    rtc.onRenegotiationNeeded = () async {
-      final session = state;
-      if (session == null || !session.isConnected) return;
-      try {
-        final offer = await rtc.createOffer();
-        _sendRoomSignal(<String, dynamic>{
-          'callId': session.callId,
-          'chatId': session.chatId,
-          'callType': 'video',
-          'signalType': 'call_offer',
-          'sdp': offer.sdp ?? '',
-          'sdpType': offer.type ?? 'offer',
+    rtc.onIceConnectionState = (RTCIceConnectionState iceState) {
+      if (!isActiveRtc()) return;
+      if (iceState == RTCIceConnectionState.RTCIceConnectionStateConnected ||
+          iceState == RTCIceConnectionState.RTCIceConnectionStateCompleted) {
+        _markConnectedIfReady();
+      } else if (iceState ==
+          RTCIceConnectionState.RTCIceConnectionStateDisconnected) {
+        _iceDisconnectTimer?.cancel();
+        _iceDisconnectTimer = Timer(const Duration(seconds: 3), () {
+          if (isActiveRtc()) {
+            unawaited(_triggerIceRestart());
+          }
         });
-      } catch (_) {}
+      } else if (iceState ==
+          RTCIceConnectionState.RTCIceConnectionStateFailed) {
+        _iceDisconnectTimer?.cancel();
+        unawaited(_triggerIceRestart());
+      }
+    };
+    rtc.onRenegotiationNeeded = () {
+      if (!isActiveRtc()) return;
+      _renegotiateTimer?.cancel();
+      _renegotiateTimer = Timer(const Duration(milliseconds: 120), () async {
+        if (!isActiveRtc()) return;
+        final session = state;
+        if (session == null || !session.isConnected) return;
+        try {
+          final offer = await rtc.createOffer();
+          if (offer == null || !isActiveRtc()) return;
+          _sendRoomSignal(<String, dynamic>{
+            'callId': session.callId,
+            'chatId': session.chatId,
+            'callType':
+                session.local.cameraOn || session.local.screenSharing
+                    ? 'video'
+                    : (session.initialType == CallMediaType.video
+                        ? 'video'
+                        : 'voice'),
+            'signalType': 'call_offer',
+            'sdp': offer.sdp ?? '',
+            'sdpType': offer.type ?? 'offer',
+          });
+        } catch (_) {}
+      });
+    };
+    rtc.onLocalScreenShareEnded = () {
+      if (!isActiveRtc()) return;
+      final session = state;
+      if (session == null || !session.local.screenSharing) return;
+      unawaited(toggleScreenShare());
     };
     _rtc = rtc;
     return rtc;
@@ -785,16 +934,24 @@ class CallController extends Notifier<CallSession?> {
     if (myProfileId != null &&
         senderProfileId.isNotEmpty &&
         senderProfileId == myProfileId) {
+      final cur = state;
+      if (cur != null &&
+          cur.callId == callId &&
+          cur.phase == CallPhase.incomingRinging) {
+        if (signalType == 'call_answer') {
+          await _cleanup(endReason: 'answered_elsewhere');
+        } else if (signalType == 'call_decline') {
+          await _cleanup(endReason: 'declined_elsewhere');
+        }
+      }
       return;
     }
 
+    if (_isCallRecentlyEnded(callId)) return;
+
     if (signalType == 'call_invite') {
-      final offerSdp = event['sdp']?.toString() ?? '';
+      final offerSdp = event['sdp']?.toString();
       final offerType = event['sdpType']?.toString() ?? 'offer';
-      if (offerSdp.isNotEmpty) {
-        _pendingRemoteOfferSdp = offerSdp;
-        _pendingRemoteOfferType = offerType;
-      }
       receiveIncomingInvite(
         callId: callId,
         chatId: chatId,
@@ -803,6 +960,8 @@ class CallController extends Notifier<CallSession?> {
         callerUsername: event['callerUsername']?.toString() ?? 'Someone',
         callerDisplayName: event['callerDisplayName']?.toString(),
         callerAvatarUrl: event['callerAvatarUrl']?.toString(),
+        offerSdp: offerSdp,
+        offerType: offerType,
       );
       return;
     }
@@ -812,26 +971,30 @@ class CallController extends Notifier<CallSession?> {
 
     switch (signalType) {
       case 'call_answer':
+        if (session.phase == CallPhase.ended || session.phase == CallPhase.idle) {
+          return;
+        }
         _ringTimer?.cancel();
         unawaited(CallRingbackPlayer.instance.stop());
-        state = session.copyWith(
-          phase: CallPhase.connected,
-          connectedAt: DateTime.now(),
-          remote: session.remote.copyWith(
-            cameraOn: event['cameraOn'] == true,
-            micOn: event['micOn'] != false,
-          ),
-        );
-        ref.read(callSnapshotProvider.notifier).setStatus(
-              session.callId,
-              CallSnapshotStatus.join,
-            );
-        unawaited(CallPlatformBridge.showOngoingCall(
-          callId: session.callId,
-          chatId: session.chatId,
-          callType: session.initialType,
-          peerName: session.remote.label,
-        ));
+        if (session.phase == CallPhase.outgoingRinging) {
+          state = session.copyWith(
+            phase: CallPhase.connecting,
+            remote: session.remote.copyWith(
+              cameraOn: event['cameraOn'] == true,
+              micOn: event['micOn'] != false,
+            ),
+          );
+          ref.read(callSnapshotProvider.notifier).setStatus(
+                session.callId,
+                CallSnapshotStatus.join,
+              );
+          unawaited(CallPlatformBridge.showOngoingCall(
+            callId: session.callId,
+            chatId: session.chatId,
+            callType: session.initialType,
+            peerName: session.remote.label,
+          ));
+        }
         // Resend the local SDP offer and buffered ICE candidates once the callee joins the room socket.
         if (_rtc != null && !_rtc!.hasRemoteAnswer) {
           final offer = await _rtc!.getLocalOffer();
@@ -864,17 +1027,22 @@ class CallController extends Notifier<CallSession?> {
       case 'call_offer':
         final sdp = event['sdp']?.toString() ?? '';
         final sdpType = event['sdpType']?.toString() ?? 'offer';
+        final isIceRestart = event['iceRestart'] == true;
         if (sdp.isEmpty) return;
         if (session.phase == CallPhase.incomingRinging) {
           _pendingRemoteOfferSdp = sdp;
           _pendingRemoteOfferType = sdpType;
+          _pendingRemoteOfferCallId = callId;
         } else if (_rtc != null) {
+          if (isIceRestart) {
+            _localCandidates.clear();
+          }
           final answer = await _rtc!.acceptRemoteOffer(
             sdp: sdp,
             type: sdpType,
             polite: !session.isOutgoing,
           );
-          if (answer != null) {
+          if (answer != null && state?.callId == session.callId) {
             _sendRoomSignal(<String, dynamic>{
               'callId': session.callId,
               'chatId': session.chatId,
@@ -1009,17 +1177,32 @@ class CallController extends Notifier<CallSession?> {
   }) async {
     _ringTimer?.cancel();
     _ringTimer = null;
+    _iceDisconnectTimer?.cancel();
+    _iceDisconnectTimer = null;
+    _renegotiateTimer?.cancel();
+    _renegotiateTimer = null;
+    _iceRestartAttempts = 0;
     _pendingRemoteOfferSdp = null;
     _pendingRemoteOfferType = null;
+    _pendingRemoteOfferCallId = null;
     _localCandidates.clear();
 
     await CallRingbackPlayer.instance.stop();
     await CallPlatformBridge.stopRingtone();
     final currentBeforeDismiss = state;
+    if (currentBeforeDismiss != null) {
+      _markCallEnded(currentBeforeDismiss.callId);
+    }
+    const silentEndReasons = <String>{
+      'declined',
+      'glare',
+      'answered_elsewhere',
+      'declined_elsewhere',
+    };
     final wasUnansweredIncoming = currentBeforeDismiss != null &&
         !currentBeforeDismiss.isOutgoing &&
         currentBeforeDismiss.connectedAt == null &&
-        endReason != 'declined';
+        !silentEndReasons.contains(endReason);
     if (wasUnansweredIncoming) {
       await CallPlatformBridge.showMissedCall(
         callId: currentBeforeDismiss.callId,

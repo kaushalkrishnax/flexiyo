@@ -136,6 +136,10 @@ class AppTheme {
       useMaterial3: true,
       scaffoldBackgroundColor: scaffoldBg,
       colorScheme: colorScheme,
+      hoverColor: colorScheme.onSurface.withValues(alpha: 0.05),
+      focusColor: Colors.transparent,
+      highlightColor: colorScheme.onSurface.withValues(alpha: 0.06),
+      splashColor: colorScheme.onSurface.withValues(alpha: 0.08),
       textTheme: _applyFontFamily(preset.fontFamily, baseText),
       extensions: [
         FlexiyoThemeExtension(

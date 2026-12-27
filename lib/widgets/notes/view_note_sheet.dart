@@ -20,7 +20,7 @@ class ViewNoteSheet extends ConsumerStatefulWidget {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: kNoteSheetBackground,
+      backgroundColor: Theme.of(context).colorScheme.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -117,8 +117,10 @@ class _ViewNoteSheetState extends ConsumerState<ViewNoteSheet>
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final note = widget.note;
-    final bubbleBg = resolveNoteColor(note.color, isDark: true);
+    final bubbleBg = resolveNoteColor(note.color, isDark: isDark);
     final bubbleFg = resolveNoteTextColor(bubbleBg);
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
 
@@ -131,8 +133,8 @@ class _ViewNoteSheetState extends ConsumerState<ViewNoteSheet>
           const SizedBox(height: 14),
           Text(
             '${note.username} · ${formatRelativeNoteTime(note.createdAt)}',
-            style: const TextStyle(
-              color: Colors.white,
+            style: TextStyle(
+              color: cs.onSurface,
               fontSize: 14,
               fontWeight: FontWeight.w600,
             ),
@@ -215,7 +217,7 @@ class _ViewNoteSheetState extends ConsumerState<ViewNoteSheet>
                 _likedByMe
                     ? Icons.favorite_rounded
                     : Icons.favorite_border_rounded,
-                color: _likedByMe ? const Color(0xFFFF1E6E) : Colors.white,
+                color: _likedByMe ? const Color(0xFFFF1E6E) : cs.onSurface,
                 size: 26,
               ),
             ),

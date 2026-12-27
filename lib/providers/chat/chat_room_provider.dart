@@ -185,7 +185,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
       }
     } catch (_) {}
 
-    if (!hasLocalMessages) {
+    if (!hasLocalMessages && state.messages.isEmpty) {
       state = state.copyWith(isLoading: true);
     }
 

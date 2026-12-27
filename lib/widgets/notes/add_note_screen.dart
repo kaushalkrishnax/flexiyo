@@ -189,7 +189,7 @@ class _AddNoteScreenState extends ConsumerState<AddNoteScreen> {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      backgroundColor: kNoteSheetBackground,
+      backgroundColor: Theme.of(context).colorScheme.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -267,12 +267,14 @@ class _AddNoteScreenState extends ConsumerState<AddNoteScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final profile = ref.watch(authProvider).activeProfile;
     final activeColor = _isBubbleEditor ? _draftColor : _selectedColor;
-    final bubbleBg = resolveNoteColor(activeColor, isDark: true);
+    final bubbleBg = resolveNoteColor(activeColor, isDark: isDark);
     final bubbleFg = resolveNoteTextColor(bubbleBg);
     final artistFg = bubbleFg.withValues(alpha: 0.62);
-    final accentPink = Theme.of(context).colorScheme.primary;
+    final accentPink = cs.primary;
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
 
     return PopScope(
@@ -281,7 +283,7 @@ class _AddNoteScreenState extends ConsumerState<AddNoteScreen> {
         if (!didPop) _handleClose();
       },
       child: Scaffold(
-      backgroundColor: const Color(0xFF0C0D10),
+      backgroundColor: cs.surface,
       resizeToAvoidBottomInset: false,
       body: SafeArea(
         child: Column(
@@ -293,26 +295,26 @@ class _AddNoteScreenState extends ConsumerState<AddNoteScreen> {
                   IconButton(
                     onPressed: _handleClose,
                     icon: _isBubbleEditor
-                        ? const HugeIcon(
+                        ? HugeIcon(
                             icon: HugeIcons.strokeRoundedChevronLeft,
                             size: 28,
-                            color: Colors.white,
+                            color: cs.onSurface,
                           )
-                        : const HugeIcon(
+                        : HugeIcon(
                             icon: HugeIcons.strokeRoundedCancel01,
                             size: 26,
-                            color: Colors.white,
+                            color: cs.onSurface,
                           ),
                   ),
                   if (_isBubbleEditor)
-                    const Expanded(
+                    Expanded(
                       child: Padding(
-                        padding: EdgeInsets.only(right: 48),
+                        padding: const EdgeInsets.only(right: 48),
                         child: Text(
                           'Bubble Editor',
                           textAlign: TextAlign.center,
                           style: TextStyle(
-                            color: Colors.white,
+                            color: cs.onSurface,
                             fontSize: 17,
                             fontWeight: FontWeight.w700,
                           ),
@@ -360,10 +362,10 @@ class _AddNoteScreenState extends ConsumerState<AddNoteScreen> {
                                         width: 30,
                                         height: 30,
                                         decoration: BoxDecoration(
-                                          color: const Color(0xFF1F2229),
+                                          color: cs.surfaceContainerHighest,
                                           shape: BoxShape.circle,
                                           border: Border.all(
-                                            color: const Color(0xFF0C0D10),
+                                            color: cs.surface,
                                             width: 2.5,
                                           ),
                                         ),
@@ -823,7 +825,9 @@ class _BubbleSwatch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = resolveNoteColor(hex, isDark: true);
+    final cs = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final color = resolveNoteColor(hex, isDark: isDark);
     return GestureDetector(
       onTap: onTap,
       child: Container(
@@ -831,10 +835,10 @@ class _BubbleSwatch extends StatelessWidget {
         height: 44,
         padding: const EdgeInsets.all(4),
         decoration: BoxDecoration(
-          color: const Color(0xFF1F2229),
+          color: cs.surfaceContainerHighest,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
-            color: selected ? Colors.white : Colors.white12,
+            color: selected ? cs.onSurface : cs.outlineVariant,
             width: selected ? 2 : 1,
           ),
         ),

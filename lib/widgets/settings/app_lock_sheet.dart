@@ -3,6 +3,7 @@ import 'package:flexiyo/services/app_lock_service.dart';
 import 'package:flexiyo/widgets/settings/app_lock_keypad.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 
 String appLockSubtitle(AppLockMode mode) {
@@ -158,7 +159,7 @@ class _AppLockSheetState extends ConsumerState<_AppLockSheet> {
             ),
             const SizedBox(height: 12),
             _SheetOptionCard(
-              icon: Icons.lock_open_rounded,
+              icon: HugeIcons.strokeRoundedSquareUnlock02,
               title: 'Off',
               subtitle: 'Do not lock the app',
               selected: lock.mode == AppLockMode.none,
@@ -167,7 +168,7 @@ class _AppLockSheetState extends ConsumerState<_AppLockSheet> {
             ),
             const SizedBox(height: 8),
             _SheetOptionCard(
-              icon: Icons.fingerprint_rounded,
+              icon: HugeIcons.strokeRoundedFingerPrint,
               title: 'System Lock',
               subtitle: systemSubtitle,
               selected: lock.mode == AppLockMode.system,
@@ -176,7 +177,7 @@ class _AppLockSheetState extends ConsumerState<_AppLockSheet> {
             ),
             const SizedBox(height: 8),
             _SheetOptionCard(
-              icon: Icons.pin_outlined,
+              icon: HugeIcons.strokeRoundedDialpadCircle02,
               title: 'Custom PIN',
               subtitle: '4 to 8 digit keypad',
               selected: lock.mode == AppLockMode.pin,
@@ -189,7 +190,11 @@ class _AppLockSheetState extends ConsumerState<_AppLockSheet> {
                 alignment: Alignment.centerRight,
                 child: TextButton.icon(
                   onPressed: _changePin,
-                  icon: Icon(Icons.edit_rounded, size: 18, color: cs.primary),
+                  icon: HugeIcon(
+                    icon: HugeIcons.strokeRoundedPencilEdit01,
+                    size: 18,
+                    color: cs.primary,
+                  ),
                   label: Text(
                     'Change PIN',
                     style: TextStyle(
@@ -217,7 +222,7 @@ class _SheetOptionCard extends StatelessWidget {
     required this.onTap,
   });
 
-  final IconData icon;
+  final List<List<dynamic>> icon;
   final String title;
   final String subtitle;
   final bool selected;
@@ -246,8 +251,8 @@ class _SheetOptionCard extends StatelessWidget {
             ),
             child: Row(
               children: [
-                Icon(
-                  icon,
+                HugeIcon(
+                  icon: icon,
                   size: 22,
                   color: selected ? cs.primary : cs.onSurfaceVariant,
                 ),
@@ -273,7 +278,11 @@ class _SheetOptionCard extends StatelessWidget {
                   ),
                 ),
                 if (selected)
-                  Icon(Icons.check_circle_rounded, color: cs.primary, size: 22),
+                  HugeIcon(
+                    icon: HugeIcons.strokeRoundedCheckmarkCircle02,
+                    color: cs.primary,
+                    size: 22,
+                  ),
               ],
             ),
           ),
@@ -351,7 +360,7 @@ class _PinFlowScreenState extends ConsumerState<_PinFlowScreen> {
     return Scaffold(
       appBar: AppBar(
         leading: IconButton(
-          icon: const Icon(Icons.close_rounded),
+          icon: const HugeIcon(icon: HugeIcons.strokeRoundedCancel01, size: 22),
           onPressed: () => Navigator.of(context).pop(),
         ),
       ),

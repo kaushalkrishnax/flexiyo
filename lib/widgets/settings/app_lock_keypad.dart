@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
+import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 
 class AppLockPinView extends StatefulWidget {
@@ -15,7 +16,7 @@ class AppLockPinView extends StatefulWidget {
     this.maxDigits = 8,
     this.onSubmit,
     this.onCooldownExpired,
-    this.headerIcon = Icons.lock_rounded,
+    this.headerIcon = HugeIcons.strokeRoundedLockPassword,
     this.shakeTrigger = 0,
   });
 
@@ -27,7 +28,7 @@ class AppLockPinView extends StatefulWidget {
   final int maxDigits;
   final FutureOr<bool> Function(String pin)? onSubmit;
   final VoidCallback? onCooldownExpired;
-  final IconData headerIcon;
+  final List<List<dynamic>> headerIcon;
   final int shakeTrigger;
 
   @override
@@ -160,10 +161,12 @@ class _AppLockPinViewState extends State<AppLockPinView>
                     color: cs.primary.withValues(alpha: 0.14),
                     shape: BoxShape.circle,
                   ),
-                  child: Icon(
-                    widget.headerIcon,
-                    size: 28,
-                    color: cs.primary,
+                  child: Center(
+                    child: HugeIcon(
+                      icon: widget.headerIcon,
+                      size: 28,
+                      color: cs.primary,
+                    ),
                   ),
                 ),
                 const SizedBox(height: 20),
@@ -291,7 +294,7 @@ class _KeypadGrid extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.spaceEvenly,
           children: [
             _KeypadActionButton(
-              icon: Icons.backspace_outlined,
+              icon: HugeIcons.strokeRoundedDelete01,
               enabled: hasDigits && !disabled,
               onTap: onBackspace,
             ),
@@ -301,7 +304,7 @@ class _KeypadGrid extends StatelessWidget {
               onTap: () => onDigit('0'),
             ),
             _KeypadActionButton(
-              icon: Icons.check_rounded,
+              icon: HugeIcons.strokeRoundedTick02,
               enabled: canSubmit,
               isPrimary: true,
               onTap: onSubmit,
@@ -361,7 +364,7 @@ class _KeypadActionButton extends StatelessWidget {
     this.isPrimary = false,
   });
 
-  final IconData icon;
+  final List<List<dynamic>> icon;
   final bool enabled;
   final VoidCallback onTap;
   final bool isPrimary;
@@ -386,7 +389,7 @@ class _KeypadActionButton extends StatelessWidget {
           width: 72,
           height: 72,
           child: Center(
-            child: Icon(icon, size: 26, color: fgColor),
+            child: HugeIcon(icon: icon, size: 26, color: fgColor),
           ),
         ),
       ),

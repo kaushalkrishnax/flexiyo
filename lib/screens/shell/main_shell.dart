@@ -64,16 +64,26 @@ class _MainShellState extends ConsumerState<MainShell> {
       _tabHistory.add(_currentIndex);
       _currentIndex = index;
     });
+    if (index == 0) {
+      ref.read(chatsProvider.notifier).load(forceRefresh: true);
+    }
   }
 
   @override
   void didUpdateWidget(covariant MainShell oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final wasInChat = oldWidget.chatId != null;
     if (widget.chatId != null && widget.chatId != oldWidget.chatId) {
       _currentIndex = 0;
     } else if (widget.initialTab != oldWidget.initialTab &&
         widget.chatId == null) {
+      final previousIndex = _currentIndex;
       _currentIndex = widget.initialTab.clamp(0, 2);
+      if (_currentIndex == 0 && (previousIndex != 0 || wasInChat)) {
+        ref.read(chatsProvider.notifier).load(forceRefresh: true);
+      }
+    } else if (wasInChat && widget.chatId == null && _currentIndex == 0) {
+      ref.read(chatsProvider.notifier).load(forceRefresh: true);
     }
   }
 
@@ -108,13 +118,18 @@ class _MainShellState extends ConsumerState<MainShell> {
           return;
         }
         if (_tabHistory.isNotEmpty) {
+          final next = _tabHistory.removeLast();
           setState(() {
-            _currentIndex = _tabHistory.removeLast();
+            _currentIndex = next;
           });
+          if (next == 0) {
+            ref.read(chatsProvider.notifier).load(forceRefresh: true);
+          }
           return;
         }
         if (_currentIndex != 0) {
           setState(() => _currentIndex = 0);
+          ref.read(chatsProvider.notifier).load(forceRefresh: true);
         }
       },
       child: Scaffold(
@@ -148,7 +163,7 @@ class _MainShellState extends ConsumerState<MainShell> {
                     browseMode: widget.browseMode,
                   ),
                   const SearchScreen(),
-                  const ProfileScreen(),
+                  ProfileScreen(isVisible: _currentIndex == 2),
                 ],
               ),
             ),

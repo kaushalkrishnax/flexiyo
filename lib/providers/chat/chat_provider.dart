@@ -64,11 +64,13 @@ class ChatsState {
 }
 
 class ChatsNotifier extends StateNotifier<ChatsState> {
+  static void Function(Map<String, dynamic> event)? onCallSignal;
   ChatsNotifier(this._api, this._ref) : super(const ChatsState());
 
   final ApiService _api;
   final Ref _ref;
   bool _initialized = false;
+  Future<void>? _loadInFlight;
   DateTime? _lastSyncAt;
   WsService? _inboxWs;
   StreamSubscription<Map<String, dynamic>>? _inboxWsSub;
@@ -301,67 +303,78 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
     }
   }
 
-  Future<void> load({bool forceRefresh = false}) async {
-    if (state.isLoading) return;
+  Future<void> load({bool forceRefresh = false}) {
+    final existing = _loadInFlight;
+    if (existing != null) return existing;
+    if (_initialized && !forceRefresh) {
+      unawaited(_connectInboxWs());
+      return Future.value();
+    }
+    final future = _runLoad().whenComplete(() {
+      _loadInFlight = null;
+    });
+    _loadInFlight = future;
+    return future;
+  }
 
+  Future<void> _runLoad() async {
     await _connectInboxWs();
     unawaited(PushService.dismissAllNotifications());
 
-    if (!_initialized || forceRefresh) {
-      state = state.copyWith(isLoading: true, clearError: true);
-
-      if (!_initialized) {
-        try {
-          final rows = await LocalDb.instance.getAllChats();
-          final cached = rows.map(Chat.fromDbJson).toList();
-          if (cached.isNotEmpty) {
-            state = state.copyWith(chats: _sort(cached));
-          }
-          final restrictedRows = await LocalDb.instance.getRestrictedChats();
-          final blockedRows = await LocalDb.instance.getBlockedChats();
-          state = state.copyWith(
-            restrictedChats:
-                _sort(restrictedRows.map(Chat.fromDbJson).toList()),
-            blockedChats: _sort(blockedRows.map(Chat.fromDbJson).toList()),
-          );
-        } catch (_) {}
-        _initialized = true;
-      }
-
+    if (!_initialized) {
       try {
-        final inbox = await _api.getInbox(
-          chatsLimit: 10,
-          chatsOffset: 0,
-          notesLimit: 5,
-          notesOffset: 0,
-          flicksLimit: 5,
-        );
-        _ref.read(notesProvider.notifier).hydrateFromBatch(
-              notes: inbox.notes,
-              hasMore: inbox.notesHasMore,
-              nextOffset: inbox.notesNextOffset,
-            );
-        unawaited(
-          _ref.read(flicksBadgeProvider.notifier).hydrateFromInbox(
-                unviewedCount: inbox.flicksUnviewedCount,
-                latestReactionAt: inbox.flicksLatestReactionAt,
-              ),
-        );
-        await _applySeed(
-          inbox.chats,
-          inbox.requests,
-          inbox.blocked,
-          hasMore: inbox.chatsHasMore,
-          initialMessages: inbox.messages,
-        );
-      } catch (e) {
-        if (mounted) {
-          state = state.copyWith(
-            isLoading: false,
-            error: e.toString(),
-            hasLoaded: true,
-          );
+        final rows = await LocalDb.instance.getAllChats();
+        final cached = rows.map(Chat.fromDbJson).toList();
+        if (cached.isNotEmpty) {
+          state = state.copyWith(chats: _sort(cached));
         }
+        final restrictedRows = await LocalDb.instance.getRestrictedChats();
+        final blockedRows = await LocalDb.instance.getBlockedChats();
+        state = state.copyWith(
+          restrictedChats:
+              _sort(restrictedRows.map(Chat.fromDbJson).toList()),
+          blockedChats: _sort(blockedRows.map(Chat.fromDbJson).toList()),
+        );
+      } catch (_) {}
+      _initialized = true;
+      if (state.chats.isEmpty) {
+        state = state.copyWith(isLoading: true, clearError: true);
+      }
+    }
+
+    try {
+      final inbox = await _api.getInbox(
+        chatsLimit: 10,
+        chatsOffset: 0,
+        notesLimit: 5,
+        notesOffset: 0,
+        flicksLimit: 5,
+      );
+      _ref.read(notesProvider.notifier).hydrateFromBatch(
+            notes: inbox.notes,
+            hasMore: inbox.notesHasMore,
+            nextOffset: inbox.notesNextOffset,
+          );
+      unawaited(
+        _ref.read(flicksBadgeProvider.notifier).hydrateFromInbox(
+              unviewedCount: inbox.flicksUnviewedCount,
+              latestReactionAt: inbox.flicksLatestReactionAt,
+            ),
+      );
+      await _applySeed(
+        inbox.chats,
+        inbox.requests,
+        inbox.blocked,
+        hasMore: inbox.chatsHasMore,
+        initialMessages: inbox.messages,
+      );
+    } catch (e) {
+      if (mounted) {
+        state = state.copyWith(
+          isLoading: false,
+          error: e.toString(),
+          hasLoaded: true,
+        );
       }
     }
   }
@@ -454,6 +467,9 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
           lastMessageAt: DateTime.fromMillisecondsSinceEpoch(seconds * 1000),
           isIncoming: true,
         );
+        break;
+      case 'call_signal':
+        ChatsNotifier.onCallSignal?.call(event);
         break;
       case 'chat_upsert':
         final payload = event['chat'];

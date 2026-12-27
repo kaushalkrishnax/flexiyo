@@ -3,6 +3,7 @@ import 'package:flexiyo/providers/app_theme_provider.dart';
 import 'package:flexiyo/services/app_lock_service.dart';
 import 'package:flexiyo/widgets/settings/app_lock_keypad.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 
 class AppLockGate extends ConsumerStatefulWidget {
@@ -129,10 +130,12 @@ class _AppLockGateState extends ConsumerState<AppLockGate>
                                   color: cs.primary.withValues(alpha: 0.14),
                                   shape: BoxShape.circle,
                                 ),
-                                child: Icon(
-                                  Icons.fingerprint_rounded,
-                                  size: 34,
-                                  color: cs.primary,
+                                child: Center(
+                                  child: HugeIcon(
+                                    icon: HugeIcons.strokeRoundedFingerPrint,
+                                    size: 34,
+                                    color: cs.primary,
+                                  ),
                                 ),
                               ),
                               const SizedBox(height: 20),
@@ -154,7 +157,11 @@ class _AppLockGateState extends ConsumerState<AppLockGate>
                               const SizedBox(height: 24),
                               FilledButton.icon(
                                 onPressed: () => _triggerSystemUnlock(appName),
-                                icon: const Icon(Icons.lock_open_rounded),
+                                icon: HugeIcon(
+                                  icon: HugeIcons.strokeRoundedSquareUnlock02,
+                                  size: 20,
+                                  color: cs.onPrimary,
+                                ),
                                 label: const Text('Unlock'),
                               ),
                             ],

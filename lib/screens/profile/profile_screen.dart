@@ -30,15 +30,18 @@ import 'package:image_picker/image_picker.dart';
 import 'package:share_plus/share_plus.dart';
 
 class ProfileScreen extends ConsumerStatefulWidget {
-  const ProfileScreen({super.key, this.profileId});
+  const ProfileScreen({super.key, this.profileId, this.isVisible = true});
 
   final String? profileId;
+  final bool isVisible;
 
   @override
   ConsumerState<ProfileScreen> createState() => _ProfileScreenState();
 }
 
-class _ProfileScreenState extends ConsumerState<ProfileScreen> {
+class _ProfileScreenState extends ConsumerState<ProfileScreen>
+    with WidgetsBindingObserver {
+  Future<void>? _loadInFlight;
   UserProfile? _profile;
   bool _loading = true;
   bool _followBusy = false;
@@ -69,18 +72,45 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   @override
   void initState() {
     super.initState();
-    _loadProfile();
+    WidgetsBinding.instance.addObserver(this);
+    if (widget.isVisible) {
+      _loadProfile();
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState lifecycle) {
+    if (lifecycle == AppLifecycleState.resumed && widget.isVisible) {
+      _loadProfile();
+    }
   }
 
   @override
   void didUpdateWidget(covariant ProfileScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.profileId != widget.profileId) {
+    if (oldWidget.profileId != widget.profileId ||
+        (!oldWidget.isVisible && widget.isVisible)) {
       _loadProfile();
     }
   }
 
-  Future<void> _loadProfile() async {
+  Future<void> _loadProfile() {
+    final existing = _loadInFlight;
+    if (existing != null) return existing;
+    final future = _runLoadProfile().whenComplete(() {
+      _loadInFlight = null;
+    });
+    _loadInFlight = future;
+    return future;
+  }
+
+  Future<void> _runLoadProfile() async {
     final id = _resolvedProfileId;
     if (id == null) {
       try {

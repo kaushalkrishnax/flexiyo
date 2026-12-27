@@ -66,9 +66,8 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState lifecycle) {
-    // Inbox WebSocket already streams updates; avoid polling chats on every window focus.
     if (lifecycle == AppLifecycleState.resumed) {
-      ref.read(chatsProvider.notifier).load();
+      ref.read(chatsProvider.notifier).load(forceRefresh: true);
     }
   }
 

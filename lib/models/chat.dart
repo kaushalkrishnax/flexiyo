@@ -18,6 +18,7 @@ class Chat {
     this.isPinned = false,
     this.isMuted = false,
     this.isRestricted = false,
+    this.isAvailable = true,
     this.peerSeenAt,
     this.lastMessageIsMine = false,
   });
@@ -38,6 +39,7 @@ class Chat {
   final bool isPinned;
   final bool isMuted;
   final bool isRestricted;
+  final bool isAvailable;
 
   // When the other user last read a message of mine; drives "Seen …".
   final DateTime? peerSeenAt;
@@ -50,11 +52,17 @@ class Chat {
         otherUser['profile_id'] ??
         otherUser['id'] ??
         '') as String;
-    final otherUsername =
-        (json['otherUsername'] ?? otherUser['username'] ?? 'Unknown') as String;
-    final otherName = (json['otherName'] ?? otherUser['name']) as String?;
-    final otherAvatarUrl =
-        (json['otherAvatarUrl'] ?? otherUser['avatar_url']) as String?;
+    final isAvailable = json['isAvailable'] != false &&
+        otherUser['is_available'] != false;
+    final otherUsername = isAvailable
+        ? ((json['otherUsername'] ?? otherUser['username'] ?? 'Unknown')
+            as String)
+        : 'Unavailable user';
+    final otherName =
+        isAvailable ? (json['otherName'] ?? otherUser['name']) as String? : null;
+    final otherAvatarUrl = isAvailable
+        ? (json['otherAvatarUrl'] ?? otherUser['avatar_url']) as String?
+        : null;
 
     final lastMessageAtValue = json['lastMessageAt'];
     DateTime? parsedLastMessageAt;
@@ -80,6 +88,7 @@ class Chat {
       isPinned: json['isPinned'] == true,
       isMuted: json['isMuted'] == true,
       isRestricted: json['isRestricted'] == true,
+      isAvailable: isAvailable,
       peerSeenAt: json['peerSeenAt'] != null
           ? _parseTimestamp(json['peerSeenAt'])
           : null,
@@ -147,6 +156,7 @@ class Chat {
     bool? isPinned,
     bool? isMuted,
     bool? isRestricted,
+    bool? isAvailable,
     bool? isBlocked,
     DateTime? peerSeenAt,
     bool? lastMessageIsMine,
@@ -166,6 +176,7 @@ class Chat {
       isPinned: isPinned ?? this.isPinned,
       isMuted: isMuted ?? this.isMuted,
       isRestricted: isRestricted ?? this.isRestricted,
+      isAvailable: isAvailable ?? this.isAvailable,
       peerSeenAt: peerSeenAt ?? this.peerSeenAt,
       lastMessageIsMine: lastMessageIsMine ?? this.lastMessageIsMine,
     );

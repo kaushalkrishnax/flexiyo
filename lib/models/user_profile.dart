@@ -46,6 +46,7 @@ class UserProfile {
     this.profileNumber = 1,
     this.profileType = 'user',
     this.isPrivate = false,
+    this.isAvailable = true,
     this.createdAt,
     this.updatedAt,
   });
@@ -71,6 +72,7 @@ class UserProfile {
   final int profileNumber;
   final String profileType;
   final bool isPrivate;
+  final bool isAvailable;
   final int? createdAt;
   final int? updatedAt;
 
@@ -115,6 +117,8 @@ class UserProfile {
     final isRequested = rawIsRequested == true || rawIsRequested == 1;
     final rawIsPrivate = json['is_private'];
     final isPrivate = rawIsPrivate == true || rawIsPrivate == 1;
+    final rawIsAvailable = json['is_available'];
+    final isAvailable = rawIsAvailable != false && rawIsAvailable != 0;
     final rawProfileType = json['profile_type'] as String?;
     final profileType =
         (rawProfileType == 'creator' || rawProfileType == 'business')
@@ -143,6 +147,7 @@ class UserProfile {
       profileNumber: (json['profile_number'] as num?)?.toInt() ?? 1,
       profileType: profileType,
       isPrivate: isPrivate,
+      isAvailable: isAvailable,
       createdAt: (json['created_at'] as num?)?.toInt(),
       updatedAt: (json['updated_at'] as num?)?.toInt(),
     );
@@ -197,6 +202,7 @@ class UserProfile {
     int? profileNumber,
     String? profileType,
     bool? isPrivate,
+    bool? isAvailable,
     int? createdAt,
     int? updatedAt,
   }) {
@@ -222,6 +228,7 @@ class UserProfile {
       profileNumber: profileNumber ?? this.profileNumber,
       profileType: profileType ?? this.profileType,
       isPrivate: isPrivate ?? this.isPrivate,
+      isAvailable: isAvailable ?? this.isAvailable,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
     );

@@ -203,6 +203,28 @@ class FlexiyoAccountsNotifier extends StateNotifier<FlexiyoAccountsState> {
           await _api.mountProfileOnDevice(profileId);
         } else if (action == 'deactivate') {
           await _api.deactivateProfile(profileId);
+          final activeId = _ref.read(authProvider).activeProfile?.id;
+          final fallback =
+              state.profiles.cast<Map<String, dynamic>?>().firstWhere(
+                    (p) =>
+                        p != null &&
+                        p['id'] != profileId &&
+                        p['is_mounted'] == true &&
+                        p['deactivated_at'] == null,
+                    orElse: () => null,
+                  );
+          if (activeId == profileId) {
+            if (fallback != null) {
+              await _ref
+                  .read(authProvider.notifier)
+                  .switchProfile(fallback['id'] as String);
+              await load();
+              await _ref.read(authProvider.notifier).refreshOwnProfiles();
+            } else {
+              await _ref.read(authProvider.notifier).logout();
+            }
+            return;
+          }
         } else if (action == 'reactivate') {
           await _api.reactivateProfile(profileId);
         } else if (action == 'schedule_delete') {

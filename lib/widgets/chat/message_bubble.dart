@@ -702,6 +702,40 @@ class MessageBubble extends StatelessWidget {
               )
             : bubbleWithPreview;
 
+    final bubbleWithForwardTag = message.isForwarded
+        ? Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment:
+                isMine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(bottom: 3),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    HugeIcon(
+                      icon: HugeIcons.strokeRoundedSent,
+                      size: 11,
+                      color: cs.onSurfaceVariant.withValues(alpha: 0.72),
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      'Forwarded',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontStyle: FontStyle.italic,
+                        fontWeight: FontWeight.w500,
+                        color: cs.onSurfaceVariant.withValues(alpha: 0.72),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              bubble,
+            ],
+          )
+        : bubble;
+
     final showSendingIcon = isMine && message.status == MessageStatus.sending;
     final showSeenLabel =
         isMine && isLatestMessage && message.status == MessageStatus.read;
@@ -711,7 +745,7 @@ class MessageBubble extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              bubble,
+              bubbleWithForwardTag,
               const SizedBox(width: 5),
               Padding(
                 padding: const EdgeInsets.only(bottom: 2),
@@ -723,7 +757,7 @@ class MessageBubble extends StatelessWidget {
               ),
             ],
           )
-        : bubble;
+        : bubbleWithForwardTag;
 
     final rowChild = showSeenLabel
         ? Column(

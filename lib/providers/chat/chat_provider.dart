@@ -690,6 +690,13 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
       chatId,
       isRestricted: newRestricted,
     );
+    try {
+      if (newRestricted) {
+        await _api.restrictChat(chatId);
+      } else {
+        await _api.unrestrictChat(chatId);
+      }
+    } catch (_) {}
   }
 
   Future<void> toggleBlock(String chatId) async {
@@ -734,6 +741,9 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
       restrictedChats: _sort(restricted),
     );
     await LocalDb.instance.applyChatState(chatId, isRestricted: false);
+    try {
+      await _api.unrestrictChat(chatId);
+    } catch (_) {}
   }
 
   void onNewMessage({

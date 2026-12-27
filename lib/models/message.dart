@@ -43,6 +43,8 @@ class Message {
     this.reaction,
     this.readAt,
     this.effectId,
+    this.isForwarded = false,
+    this.isPinned = false,
   });
 
   final String id;
@@ -73,6 +75,8 @@ class Message {
   // When the recipient read one of my messages; null until read.
   final DateTime? readAt;
   final String? effectId;
+  final bool isForwarded;
+  final bool isPinned;
 
   // Parses the inline media envelope (`FYMEDIA:...`) from the decrypted text.
   MediaRef? get mediaRef {
@@ -268,6 +272,8 @@ class Message {
       reaction: json['reaction'] as String?,
       readAt: json['readAt'] != null ? _parseTimestamp(json['readAt']) : null,
       effectId: json['effectId'] as String?,
+      isForwarded: json['isForwarded'] == true || json['is_forwarded'] == 1,
+      isPinned: json['isPinned'] == true || json['is_pinned'] == 1,
     );
   }
 
@@ -306,6 +312,8 @@ class Message {
       reaction: json['reaction'] as String?,
       readAt: json['read_at'] != null ? _parseTimestamp(json['read_at']) : null,
       effectId: json['effect_id'] as String?,
+      isForwarded: (json['is_forwarded'] as int? ?? 0) == 1,
+      isPinned: (json['is_pinned'] as int? ?? 0) == 1,
     );
   }
 
@@ -344,6 +352,8 @@ class Message {
         if (reaction != null) 'reaction': reaction,
         if (readAt != null) 'read_at': readAt!.millisecondsSinceEpoch,
         if (effectId != null) 'effect_id': effectId,
+        'is_forwarded': isForwarded ? 1 : 0,
+        'is_pinned': isPinned ? 1 : 0,
       };
 
   Message copyWith({
@@ -375,6 +385,8 @@ class Message {
     DateTime? readAt,
     String? effectId,
     bool clearEffectId = false,
+    bool? isForwarded,
+    bool? isPinned,
   }) {
     return Message(
       id: id ?? this.id,
@@ -401,6 +413,8 @@ class Message {
       reaction: clearReaction ? null : (reaction ?? this.reaction),
       readAt: readAt ?? this.readAt,
       effectId: clearEffectId ? null : (effectId ?? this.effectId),
+      isForwarded: isForwarded ?? this.isForwarded,
+      isPinned: isPinned ?? this.isPinned,
     );
   }
 

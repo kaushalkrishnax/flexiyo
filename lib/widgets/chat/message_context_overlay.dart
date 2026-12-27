@@ -21,6 +21,7 @@ class MessageContextOverlay {
     required VoidCallback onReply,
     VoidCallback? onEdit,
     VoidCallback? onCopy,
+    VoidCallback? onForward,
     VoidCallback? onPin,
     VoidCallback? onUnsend,
     required VoidCallback onDeleteForMe,
@@ -44,6 +45,8 @@ class MessageContextOverlay {
             bounds: messagesAreaBounds,
             onEditAvailable: onEdit != null,
             onCopyAvailable: onCopy != null,
+            onForwardAvailable: onForward != null,
+            onPinAvailable: onPin != null,
             onUnsendAvailable: onUnsend != null,
           );
         },
@@ -79,6 +82,8 @@ class MessageContextOverlay {
           onEdit?.call();
         case 'copy':
           onCopy?.call();
+        case 'forward':
+          onForward?.call();
         case 'pin':
           onPin?.call();
         case 'delete':
@@ -108,6 +113,8 @@ class _MessageOverlayBody extends StatelessWidget {
     required this.bounds,
     required this.onEditAvailable,
     required this.onCopyAvailable,
+    required this.onForwardAvailable,
+    required this.onPinAvailable,
     required this.onUnsendAvailable,
   });
 
@@ -118,6 +125,8 @@ class _MessageOverlayBody extends StatelessWidget {
   final Rect bounds;
   final bool onEditAvailable;
   final bool onCopyAvailable;
+  final bool onForwardAvailable;
+  final bool onPinAvailable;
   final bool onUnsendAvailable;
 
   @override
@@ -151,17 +160,18 @@ class _MessageOverlayBody extends StatelessWidget {
           label: 'Copy',
           icon: HugeIcons.strokeRoundedCopy01,
         ),
-      const FlexiyoContextMenuItem(
-        id: 'forward',
-        label: 'Forward',
-        icon: HugeIcons.strokeRoundedSent,
-        disabled: true,
-      ),
-      const FlexiyoContextMenuItem(
-        id: 'pin',
-        label: 'Pin',
-        icon: HugeIcons.strokeRoundedPin,
-      ),
+      if (onForwardAvailable)
+        const FlexiyoContextMenuItem(
+          id: 'forward',
+          label: 'Forward',
+          icon: HugeIcons.strokeRoundedSent,
+        ),
+      if (onPinAvailable)
+        FlexiyoContextMenuItem(
+          id: 'pin',
+          label: message.isPinned ? 'Unpin' : 'Pin',
+          icon: HugeIcons.strokeRoundedPin,
+        ),
       const FlexiyoContextMenuItem(
         id: 'delete',
         label: 'Delete for you',

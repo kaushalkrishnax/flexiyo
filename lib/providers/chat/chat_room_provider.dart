@@ -33,7 +33,9 @@ class ChatState {
     this.messages = const [],
     this.isLoading = false,
     this.isLoadingOlderMessages = false,
+    this.isLoadingNewerMessages = false,
     this.hasMoreMessages = true,
+    this.hasMoreNewerMessages = false,
     this.newIncomingMessages = 0,
     this.isSending = false,
     this.error,
@@ -48,7 +50,9 @@ class ChatState {
   final List<Message> messages;
   final bool isLoading;
   final bool isLoadingOlderMessages;
+  final bool isLoadingNewerMessages;
   final bool hasMoreMessages;
+  final bool hasMoreNewerMessages;
   final int newIncomingMessages;
   final bool isSending;
   final String? error;
@@ -63,7 +67,9 @@ class ChatState {
     List<Message>? messages,
     bool? isLoading,
     bool? isLoadingOlderMessages,
+    bool? isLoadingNewerMessages,
     bool? hasMoreMessages,
+    bool? hasMoreNewerMessages,
     int? newIncomingMessages,
     bool? isSending,
     String? error,
@@ -82,7 +88,10 @@ class ChatState {
       isLoading: isLoading ?? this.isLoading,
       isLoadingOlderMessages:
           isLoadingOlderMessages ?? this.isLoadingOlderMessages,
+      isLoadingNewerMessages:
+          isLoadingNewerMessages ?? this.isLoadingNewerMessages,
       hasMoreMessages: hasMoreMessages ?? this.hasMoreMessages,
+      hasMoreNewerMessages: hasMoreNewerMessages ?? this.hasMoreNewerMessages,
       newIncomingMessages: newIncomingMessages ?? this.newIncomingMessages,
       isSending: isSending ?? this.isSending,
       error: clearError ? null : (error ?? this.error),
@@ -521,6 +530,26 @@ class ChatNotifier extends StateNotifier<ChatState> {
         _onMessagesRead(event);
       case 'message_reaction':
         _onRemoteMessageReaction(event);
+      case 'message_pinned':
+        final pinnedId = event['messageId'] as String?;
+        if (pinnedId != null && pinnedId.isNotEmpty) {
+          state = state.copyWith(
+            messages: state.messages
+                .map((m) => m.copyWith(isPinned: m.id == pinnedId))
+                .toList(),
+          );
+        }
+      case 'message_unpinned':
+        final unpinnedId = event['messageId'] as String?;
+        if (unpinnedId != null && unpinnedId.isNotEmpty) {
+          state = state.copyWith(
+            messages: state.messages
+                .map(
+                  (m) => m.id == unpinnedId ? m.copyWith(isPinned: false) : m,
+                )
+                .toList(),
+          );
+        }
       case 'disappearing_timer_changed':
         _onDisappearingTimerChanged(event);
       case 'p2p_state':
@@ -1427,6 +1456,123 @@ class ChatNotifier extends StateNotifier<ChatState> {
     final ids = {...state.selectedMessageIds};
     exitSelectionMode();
     await _deleteMessagesForMe(ids.toList());
+  }
+
+  Future<void> togglePinMessage(String messageId) async {
+    final target = state.messages.where((m) => m.id == messageId).firstOrNull;
+    if (target == null) return;
+    final nextPinned = !target.isPinned;
+    state = state.copyWith(
+      messages: state.messages
+          .map(
+            (m) => m.copyWith(
+              isPinned: nextPinned ? m.id == messageId : (m.id == messageId ? false : m.isPinned),
+            ),
+          )
+          .toList(),
+    );
+    try {
+      if (nextPinned) {
+        await _api.pinMessage(chatId, messageId);
+      } else {
+        await _api.unpinMessage(chatId, messageId);
+      }
+    } catch (_) {
+      state = state.copyWith(
+        messages: state.messages
+            .map((m) => m.id == messageId ? m.copyWith(isPinned: target.isPinned) : m)
+            .toList(),
+      );
+    }
+  }
+
+  Future<bool> loadAroundMessage(String messageId) async {
+    try {
+      final data = await _api.getMessagesAround(chatId, messageId);
+      final rawList = data['messages'] as List<dynamic>? ?? const [];
+      final hasMoreBefore = data['hasMoreBefore'] == true;
+      final hasMoreAfter = data['hasMoreAfter'] == true;
+      final parsed = rawList
+          .whereType<Map<String, dynamic>>()
+          .map(Message.fromJson)
+          .toList();
+      final crypto = _ref.read(chatCryptoProvider);
+      final cachedById = {for (final m in state.messages) m.id: m};
+      final decrypted = await Future.wait(
+        parsed.map((m) => _hydrateFromServer(m, crypto, cachedById)),
+      );
+      state = state.copyWith(
+        messages: decrypted,
+        hasMoreMessages: hasMoreBefore,
+        hasMoreNewerMessages: hasMoreAfter,
+      );
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> loadNewerMessages({int limit = 20}) async {
+    if (state.isLoadingNewerMessages ||
+        !state.hasMoreNewerMessages ||
+        state.messages.isEmpty) {
+      return;
+    }
+    state = state.copyWith(isLoadingNewerMessages: true);
+    try {
+      final newest = state.messages.last;
+      final fetched = await _api.getMessages(
+        chatId,
+        limit: limit,
+        afterId: newest.id,
+      );
+      if (fetched.isEmpty) {
+        state = state.copyWith(
+          hasMoreNewerMessages: false,
+          isLoadingNewerMessages: false,
+        );
+        return;
+      }
+      final crypto = _ref.read(chatCryptoProvider);
+      final cachedById = {for (final m in state.messages) m.id: m};
+      final decrypted = await Future.wait(
+        fetched.map((m) => _hydrateFromServer(m, crypto, cachedById)),
+      );
+      final existingIds = state.messages.map((m) => m.id).toSet();
+      final additions = decrypted.where((m) => !existingIds.contains(m.id));
+      state = state.copyWith(
+        messages: [...state.messages, ...additions],
+        hasMoreNewerMessages: fetched.length >= limit,
+        isLoadingNewerMessages: false,
+      );
+    } catch (_) {
+      state = state.copyWith(isLoadingNewerMessages: false);
+    }
+  }
+
+  Future<void> forwardMessageTo({
+    required String targetChatId,
+    required String recipientId,
+    required String text,
+  }) async {
+    final crypto = _ref.read(chatCryptoProvider);
+    final messageId = const Uuid().v4();
+    final envelope = await crypto.encryptMessage(
+      chatId: targetChatId,
+      messageId: messageId,
+      myUserId: _myUserId,
+      peerUserId: recipientId,
+      plaintext: text,
+    );
+    await _api.forwardMessageV2(
+      targetChatId,
+      id: messageId,
+      recipientId: recipientId,
+      ciphertext: envelope['ciphertext'] as String,
+      nonce: envelope['nonce'] as String,
+      authTag: envelope['authTag'] as String,
+      keyEpoch: (envelope['keyEpoch'] as num).toInt(),
+    );
   }
 
   Future<void> reactToMessage(String messageId, String emoji) async {

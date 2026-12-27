@@ -9,6 +9,7 @@ import 'package:flexiyo/core/image_picker/platform_image_picker.dart';
 import 'package:flexiyo/features/p2p_transfer/providers/p2p_transfer_provider.dart';
 import 'package:flexiyo/features/p2p_transfer/widgets/p2p_chat_card.dart';
 import 'package:flexiyo/features/p2p_transfer/widgets/p2p_file_preview_strip.dart';
+import 'package:flexiyo/models/chat.dart';
 import 'package:flexiyo/models/message.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/providers/chat/chat_provider.dart';
@@ -411,6 +412,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
         ) &&
         !_loadingOlderFromTop) {
       unawaited(_loadOlderMessagesPreservingPosition());
+    }
+    final chatState = ref.read(chatProvider(widget.chatId));
+    if (chatState.hasMoreNewerMessages &&
+        !chatState.isLoadingNewerMessages &&
+        pos.pixels >= pos.maxScrollExtent - 180) {
+      unawaited(
+        ref.read(chatProvider(widget.chatId).notifier).loadNewerMessages(),
+      );
     }
   }
 
@@ -883,9 +892,18 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                 ),
               );
             },
-      onPin: () {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Pinned message')),
+      onForward: message.copyableText == null
+          ? null
+          : () => _openForwardSheet(message),
+      onPin: () async {
+        final messenger = ScaffoldMessenger.of(context);
+        final wasPinned = message.isPinned;
+        await notifier.togglePinMessage(message.id);
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(wasPinned ? 'Message unpinned' : 'Message pinned'),
+            duration: const Duration(seconds: 2),
+          ),
         );
       },
       onUnsend: isMine ? () => notifier.unsendMessage(message.id) : null,
@@ -1033,6 +1051,22 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
           body: SafeArea(
             child: Column(
               children: [
+                if (messages.any((m) => m.isPinned))
+                  _PinnedMessageBanner(
+                    message: messages.firstWhere((m) => m.isPinned),
+                    onTap: () => unawaited(
+                      _jumpToPinnedMessage(
+                        messages.firstWhere((m) => m.isPinned).id,
+                      ),
+                    ),
+                    onUnpin: () => unawaited(
+                      ref
+                          .read(chatProvider(widget.chatId).notifier)
+                          .togglePinMessage(
+                            messages.firstWhere((m) => m.isPinned).id,
+                          ),
+                    ),
+                  ),
                 Expanded(
                   key: _messagesAreaKey,
                   child: Stack(
@@ -1618,7 +1652,18 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                     ],
                   ),
                 ),
-                if (widget.browseMode != null)
+                if (chatState.chat != null && !chatState.chat!.isAvailable)
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Text(
+                      'This account is unavailable. You cannot send messages or make calls.',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                            color: colorScheme.onSurfaceVariant,
+                          ),
+                    ),
+                  )
+                else if (widget.browseMode != null)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
                     child: Row(
@@ -1892,7 +1937,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(
-                            title ?? conv.otherUsername,
+                            title ??
+                                (conv.isAvailable
+                                    ? conv.otherUsername
+                                    : 'Unavailable user'),
                             style: Theme.of(context)
                                 .textTheme
                                 .titleMedium
@@ -1903,19 +1951,22 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
-                          Text(
-                            '@${conv.otherUsername}${isTyping ? ' · typing…' : ''}',
-                            style:
-                                Theme.of(context).textTheme.bodySmall?.copyWith(
-                                      color: isTyping
-                                          ? colorScheme.primary
-                                          : colorScheme.onSurfaceVariant,
-                                      fontStyle: isTyping
-                                          ? FontStyle.italic
-                                          : FontStyle.normal,
-                                      fontSize: 11,
-                                    ),
-                          ),
+                          if (conv.isAvailable)
+                            Text(
+                              '@${conv.otherUsername}${isTyping ? ' · typing…' : ''}',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .bodySmall
+                                  ?.copyWith(
+                                    color: isTyping
+                                        ? colorScheme.primary
+                                        : colorScheme.onSurfaceVariant,
+                                    fontStyle: isTyping
+                                        ? FontStyle.italic
+                                        : FontStyle.normal,
+                                    fontSize: 11,
+                                  ),
+                            ),
                         ],
                       ),
                     ),
@@ -1925,29 +1976,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
             ),
       actions: [
         IconButton(
-          onPressed: conv == null
-              ? null
-              : () {
-                  unawaited(
-                    ref.read(callProvider.notifier).startCall(
-                          chatId: widget.chatId,
-                          peerProfileId: conv.otherProfileId,
-                          peerUsername: conv.otherUsername,
-                          peerDisplayName: conv.otherName,
-                          peerAvatarUrl:
-                              AvatarUrlResolver.getCached(conv.otherUsername),
-                          type: CallMediaType.video,
-                        ),
-                  );
-                },
-          icon: const HugeIcon(
-            icon: HugeIcons.strokeRoundedVideo01,
-            size: 22,
-          ),
-          tooltip: 'Video call',
-        ),
-        IconButton(
-          onPressed: conv == null
+          onPressed: conv == null || !conv.isAvailable
               ? null
               : () {
                   unawaited(
@@ -1968,6 +1997,28 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
           ),
           tooltip: 'Voice call',
         ),
+        IconButton(
+          onPressed: conv == null || !conv.isAvailable
+              ? null
+              : () {
+                  unawaited(
+                    ref.read(callProvider.notifier).startCall(
+                          chatId: widget.chatId,
+                          peerProfileId: conv.otherProfileId,
+                          peerUsername: conv.otherUsername,
+                          peerDisplayName: conv.otherName,
+                          peerAvatarUrl:
+                              AvatarUrlResolver.getCached(conv.otherUsername),
+                          type: CallMediaType.video,
+                        ),
+                  );
+                },
+          icon: const HugeIcon(
+            icon: HugeIcons.strokeRoundedVideo01,
+            size: 22,
+          ),
+          tooltip: 'Video call',
+        ),
       ],
     );
   }
@@ -1976,5 +2027,178 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     final la = a.toLocal();
     final lb = b.toLocal();
     return la.year == lb.year && la.month == lb.month && la.day == lb.day;
+  }
+
+  Future<void> _jumpToPinnedMessage(String messageId) async {
+    final existing = ref
+        .read(chatProvider(widget.chatId))
+        .messages
+        .any((m) => m.id == messageId);
+    if (!existing) {
+      final loaded = await ref
+          .read(chatProvider(widget.chatId).notifier)
+          .loadAroundMessage(messageId);
+      if (!loaded || !mounted) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_scrollToParentReply(messageId));
+      });
+      return;
+    }
+    await _scrollToParentReply(messageId);
+  }
+
+  Future<void> _openForwardSheet(Message message) async {
+    final text = message.copyableText;
+    if (text == null || text.isEmpty) return;
+    final chats = ref
+        .read(chatsProvider)
+        .chats
+        .where((c) => c.id != widget.chatId && c.isAvailable)
+        .toList();
+    if (!mounted) return;
+    final target = await showModalBottomSheet<Chat>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+              child: Text(
+                'Forward to',
+                style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+              ),
+            ),
+            if (chats.isEmpty)
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 8, 16, 24),
+                child: Text('No other chats available.'),
+              )
+            else
+              Flexible(
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  itemCount: chats.length,
+                  itemBuilder: (_, idx) {
+                    final chat = chats[idx];
+                    return ListTile(
+                      leading: UserAvatar(
+                        username: chat.otherUsername,
+                        radius: 20,
+                      ),
+                      title: Text(chat.otherName ?? chat.otherUsername),
+                      subtitle: Text('@${chat.otherUsername}'),
+                      onTap: () => Navigator.of(ctx).pop(chat),
+                    );
+                  },
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (target == null || !mounted) return;
+    try {
+      await ref.read(chatProvider(widget.chatId).notifier).forwardMessageTo(
+            targetChatId: target.id,
+            recipientId: target.otherProfileId,
+            text: text,
+          );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Forwarded to @${target.otherUsername}'),
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Failed to forward message'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+    }
+  }
+}
+
+class _PinnedMessageBanner extends StatelessWidget {
+  const _PinnedMessageBanner({
+    required this.message,
+    required this.onTap,
+    required this.onUnpin,
+  });
+
+  final Message message;
+  final VoidCallback onTap;
+  final VoidCallback onUnpin;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bannerColor =
+        isDark ? cs.surfaceContainerHigh : cs.surfaceContainer;
+    return Material(
+      color: bannerColor,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            border: Border(
+              bottom: BorderSide(
+                color: cs.outlineVariant.withValues(alpha: isDark ? 0.25 : 0.5),
+              ),
+            ),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: cs.onSurface.withValues(alpha: isDark ? 0.14 : 0.08),
+                  shape: BoxShape.circle,
+                ),
+                alignment: Alignment.center,
+                child: HugeIcon(
+                  icon: HugeIcons.strokeRoundedPin,
+                  size: 16,
+                  color: cs.onSurface.withValues(alpha: isDark ? 0.85 : 0.72),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  message.replyPreviewLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        color: cs.onSurface,
+                        fontWeight: FontWeight.w600,
+                      ),
+                ),
+              ),
+              IconButton(
+                icon: HugeIcon(
+                  icon: HugeIcons.strokeRoundedCancel01,
+                  size: 18,
+                  color: cs.onSurfaceVariant,
+                ),
+                tooltip: 'Unpin',
+                visualDensity: VisualDensity.compact,
+                onPressed: onUnpin,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }

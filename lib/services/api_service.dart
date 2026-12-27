@@ -818,15 +818,64 @@ class ApiService {
     await _delete('/api/chats/$chatId/block');
   }
 
+  Future<void> restrictChat(String chatId) async {
+    await _post('/api/chats/$chatId/restrict', const {});
+  }
+
+  Future<void> unrestrictChat(String chatId) async {
+    await _delete('/api/chats/$chatId/restrict');
+  }
+
+  Future<void> pinMessage(String chatId, String messageId) async {
+    await _post('/api/chats/$chatId/messages/$messageId/pin', const {});
+  }
+
+  Future<void> unpinMessage(String chatId, String messageId) async {
+    await _delete('/api/chats/$chatId/messages/$messageId/pin');
+  }
+
+  Future<Map<String, dynamic>> getMessagesAround(
+    String chatId,
+    String messageId,
+  ) async {
+    final data = await _get('/api/chats/$chatId/messages/around/$messageId');
+    return data is Map<String, dynamic> ? data : <String, dynamic>{};
+  }
+
+  Future<Map<String, dynamic>> forwardMessageV2(
+    String chatId, {
+    required String id,
+    required String recipientId,
+    required String ciphertext,
+    required String nonce,
+    required String authTag,
+    required int keyEpoch,
+    String messageType = 'signal',
+  }) async {
+    return _post('/api/chats/$chatId/messages/forward', {
+      'id': id,
+      'encryptionVersion': 2,
+      'recipientId': recipientId,
+      'ciphertext': ciphertext,
+      'nonce': nonce,
+      'authTag': authTag,
+      'keyEpoch': keyEpoch,
+      'messageType': messageType,
+      'isForwarded': true,
+    });
+  }
+
   Future<List<Message>> getMessages(
     String chatId, {
     int limit = 10,
     int? after,
+    String? afterId,
     String? before,
     DateTime? beforeCreatedAt,
   }) async {
     final params = <String, dynamic>{'limit': limit};
     if (after != null) params['after'] = after;
+    if (afterId != null) params['afterId'] = afterId;
     if (before != null) params['before'] = before;
     if (beforeCreatedAt != null) {
       // Enables pagination even if the cursor row was deleted remotely.

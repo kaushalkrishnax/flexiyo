@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flexiyo/core/exceptions.dart';
+import 'package:flexiyo/features/key_vault/key_vault_service.dart';
 import 'package:flexiyo/models/user.dart';
 import 'package:flexiyo/models/user_profile.dart';
 import 'package:flexiyo/providers/chat/chat_provider.dart';
@@ -353,6 +354,7 @@ class AuthController extends StateNotifier<AuthState> {
   Future<void> invalidateSession() async {
     await _secureKeys.clearJwt();
     await _secureKeys.clearActiveProfileId();
+    await _secureKeys.deleteString(KeyVaultService.masterKeyStorageKey);
     await _ref?.read(chatsProvider.notifier).reset();
     await LocalDb.instance.clearAllUserData();
     state = const AuthState(isInitialized: true);

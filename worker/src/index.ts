@@ -1,55 +1,66 @@
-import { Router } from 'itty-router';
-import { authRouter } from './routes/auth.js';
-import { chatsRouter } from './routes/chats.js';
-import { devicesRouter } from './routes/devices.js';
-import { messagesRouter } from './routes/messages.js';
-import { keysRouter } from './routes/keys.js';
-import { pairingRouter } from './routes/pairing.js';
-import { mediaRouter } from './routes/media.js';
-import { stickersRouter } from './routes/stickers.js';
-import { usersRouter } from './routes/users.js';
-import { accountsRouter } from './routes/accounts.js';
-import { profilesRouter } from './routes/profiles.js';
-import { requestsRouter } from './routes/requests.js';
-import { updateRouter } from './routes/update.js';
-import { pushRouter } from './routes/push.js';
-import { flicksRouter } from './routes/flicks.js';
-import { inboxRouter } from './routes/inbox.js';
-import { notesRouter } from './routes/notes.js';
-import { p2pRouter } from './routes/p2p.js';
-import { callsRouter } from './routes/calls.js';
-import { handlePreflight, withCors } from './middleware/cors.js';
-import { cleanExpiredMessages, cleanExpiredNotes } from './services/expiry.js';
-import { purgeExpiredMedia } from './services/media_purge.js';
-import { pruneOperationalData } from './services/maintenance.js';
-import { ChatRoom } from './sockets/chatRoom.js';
-import type { Env } from './types.js';
-import { verifyJWT } from './utils/jwt.js';
-import { getSqlDb } from './database/turso.js';
+import { attachRequestContainer, createAppContainer, getRequestContainer } from './container.js';
 import { ensureTursoIndexes } from './database/indexes.js';
+import { handlePreflight, withCors } from './middleware/cors.js';
+import { createAccountsRouter } from './modules/accounts/index.js';
+import { createAuthRouter } from './modules/auth/index.js';
+import { createCallsRouter } from './modules/calls/index.js';
+import { createChatsRouter } from './modules/chats/index.js';
+import { createDevicesRouter } from './modules/devices/index.js';
+import { createFlicksRouter } from './modules/flicks/index.js';
+import { createHealthRouter } from './modules/health/index.js';
+import { createInboxRouter } from './modules/inbox/index.js';
+import { createKeysRouter } from './modules/keys/index.js';
+import { runPruneOperationalDataJob } from './modules/maintenance/index.js';
+import { createMediaRouter, runPurgeExpiredMediaJob } from './modules/media/index.js';
+import { createMessagesRouter, runCleanExpiredMessagesJob } from './modules/messages/index.js';
+import { createNotesRouter, runCleanExpiredNotesJob } from './modules/notes/index.js';
+import { createP2pRouter } from './modules/p2p/index.js';
+import { createPairingRouter } from './modules/pairing/index.js';
+import { createProfilesRouter } from './modules/profiles/index.js';
+import { createPushRouter } from './modules/push/index.js';
+import { createRequestsRouter } from './modules/requests/index.js';
+import { createStickersRouter } from './modules/stickers/index.js';
+import { createUpdateRouter } from './modules/update/index.js';
+import { createUsersRouter } from './modules/users/index.js';
+import { verifyJWT } from './ports/crypto.port.js';
+import { ChatRoom } from './realtime/chat-room.js';
+import type { Env } from './types.js';
 
-const router = Router();
+const router = createHealthRouter();
 
-router.get('/health', () => new Response(JSON.stringify({ ok: true }), {
-  status: 200,
-  headers: { 'Content-Type': 'application/json' },
-}));
-
-router.get('/api/health', () => new Response(JSON.stringify({ ok: true }), {
-  status: 200,
-  headers: { 'Content-Type': 'application/json' },
-}));
-
-const routers = [authRouter, usersRouter, accountsRouter, profilesRouter, requestsRouter, chatsRouter, messagesRouter, keysRouter, pairingRouter, mediaRouter, stickersRouter, devicesRouter, updateRouter, pushRouter, flicksRouter, inboxRouter, notesRouter, p2pRouter, callsRouter];
+const routers = [
+  createAuthRouter((req, env) => getRequestContainer(req, env).authService),
+  createUsersRouter((req, env) => getRequestContainer(req, env).usersService),
+  createAccountsRouter((req, env) => getRequestContainer(req, env).accountsService),
+  createProfilesRouter((req, env) => getRequestContainer(req, env).profilesService),
+  createRequestsRouter((req, env) => getRequestContainer(req, env).requestsService),
+  createChatsRouter((req, env) => getRequestContainer(req, env).chatsService),
+  createMessagesRouter((req, env) => getRequestContainer(req, env).messagesService),
+  createKeysRouter((req, env) => getRequestContainer(req, env).keysService),
+  createPairingRouter((req, env) => getRequestContainer(req, env).pairingService),
+  createMediaRouter((req, env) => getRequestContainer(req, env).mediaService),
+  createStickersRouter((req, env) => getRequestContainer(req, env).stickersService),
+  createDevicesRouter((req, env) => getRequestContainer(req, env).devicesService),
+  createUpdateRouter((req, env) => getRequestContainer(req, env).updateService),
+  createPushRouter((req, env) => getRequestContainer(req, env).pushService),
+  createFlicksRouter((req, env) => getRequestContainer(req, env).flicksService),
+  createInboxRouter((req, env) => getRequestContainer(req, env).inboxService),
+  createNotesRouter((req, env) => getRequestContainer(req, env).notesService),
+  createP2pRouter((req, env) => getRequestContainer(req, env).p2pService),
+  createCallsRouter((req, env) => getRequestContainer(req, env).callsService),
+];
 
 export default {
-  async fetch(request: Request, env: Env, _ctx: ExecutionContext): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     if (request.method === 'OPTIONS') {
       return handlePreflight(env, request);
     }
 
-    const db = getSqlDb(env, request);
-    _ctx.waitUntil(ensureTursoIndexes(db));
+    const container = createAppContainer(env, ctx);
+    attachRequestContainer(request, container);
+    const db = container.db;
+    ctx.waitUntil(ensureTursoIndexes(db));
+
     const url = new URL(request.url);
     const inboxMatch = url.pathname === '/api/ws/inbox';
     const wsMatch = url.pathname.match(/^\/api\/ws\/([^/]+)$/);
@@ -84,10 +95,12 @@ export default {
       if (inboxMatch) {
         const doId = env.CHAT_ROOM.idFromName(`inbox:${userId}`);
         const stub = env.CHAT_ROOM.get(doId);
-        return stub.fetch(new Request(
-          `https://internal/ws?token=${encodeURIComponent(token)}`,
-          { headers: request.headers, method: request.method },
-        ));
+        return stub.fetch(
+          new Request(`https://internal/ws?token=${encodeURIComponent(token)}`, {
+            headers: request.headers,
+            method: request.method,
+          }),
+        );
       }
 
       const chatId = wsMatch![1];
@@ -144,24 +157,22 @@ export default {
       doUrl.searchParams.set('profileId', profileId);
       if (deviceIdParam) doUrl.searchParams.set('deviceId', deviceIdParam);
       if (deviceHashParam) doUrl.searchParams.set('deviceHash', deviceHashParam);
-      const doRequest = new Request(
-        doUrl.toString(),
-        {
+      return stub.fetch(
+        new Request(doUrl.toString(), {
           headers: request.headers,
           method: request.method,
-        },
+        }),
       );
-      return stub.fetch(doRequest);
     }
 
     try {
-      const healthResponse = await router.fetch(request, env, _ctx);
+      const healthResponse = await router.fetch(request, env, ctx);
       if (healthResponse) {
         return withCors(healthResponse, env, request);
       }
 
       for (const routeHandler of routers) {
-        const response = await routeHandler.fetch(request, env, _ctx);
+        const response = await routeHandler.fetch(request, env, ctx);
         if (response) {
           return withCors(response, env, request);
         }
@@ -189,13 +200,13 @@ export default {
   },
 
   async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
-    const db = getSqlDb(env);
-    await ensureTursoIndexes(db);
+    const container = createAppContainer(env);
+    await ensureTursoIndexes(container.db);
     const tasks: Array<() => Promise<void>> = [
-      () => cleanExpiredMessages(env),
-      () => cleanExpiredNotes(env),
-      () => purgeExpiredMedia(db, env),
-      () => pruneOperationalData(env),
+      () => runCleanExpiredMessagesJob(container.messagesService),
+      () => runCleanExpiredNotesJob(container.notesService),
+      () => runPurgeExpiredMediaJob(container.mediaService),
+      () => runPruneOperationalDataJob(container.maintenanceService),
     ];
     for (const task of tasks) {
       try {

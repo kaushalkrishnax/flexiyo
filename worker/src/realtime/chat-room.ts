@@ -1,13 +1,15 @@
-import type { Env, DOEvent, JWTPayload, MessageEffectId } from '../types.js';
-import { verifyJWT } from '../utils/jwt.js';
-import { notifyInboxes } from '../services/inbox.js';
-import { sendMessagePush } from '../services/push.js';
-import { validateChatEnvelope } from '../services/conversationKeys.js';
-import { consumeWindowBudget } from '../utils/windowBudget.js';
-import { getSqlDb, type SqlDatabase } from '../database/turso.js';
-import { MessageRateLimiter } from '../utils/messageRateLimit.js';
-import { isEmailVerified } from '../services/userVerification.js';
-import { primaryProfileId } from '../services/profileIdentity.js';
+import { DurableObjectRealtimeAdapter } from '../adapters/durable-object.adapter.js';
+import { FcmWebPushAdapter } from '../adapters/fcm-web-push.adapter.js';
+import { SystemClock } from '../core/clock.js';
+import { buildConfig } from '../core/config.js';
+import { createSqlDatabase, type SqlDatabase } from '../core/db.js';
+import { MessageRateLimiter } from '../core/message-rate-limit.js';
+import { validateChatEnvelope } from '../modules/keys/keys.validation.js';
+import { PushService } from '../modules/push/push.service.js';
+import { PushTursoRepository } from '../modules/push/push.turso.repository.js';
+import { verifyJWT } from '../ports/crypto.port.js';
+import type { DOEvent, Env, JWTPayload, MessageEffectId } from '../types.js';
+import { consumeWindowBudget } from './window-budget.js';
 
 const VALID_EFFECT_IDS = new Set<string>(['hearts', 'fire', 'water', 'pet_fur', 'sparkle']);
 const ROOM_META_TTL_MS = 60_000;
@@ -72,9 +74,11 @@ const PING_FRAME = '{"type":"ping"}';
 const PONG_FRAME = '{"type":"pong"}';
 
 export class ChatRoom {
-  private state: DurableObjectState;
-  private env: Env;
-  private db: SqlDatabase;
+  private readonly state: DurableObjectState;
+  private readonly env: Env;
+  private readonly db: SqlDatabase;
+  private readonly realtime: DurableObjectRealtimeAdapter;
+  private readonly pushService: PushService;
   private readonly messageRateLimiter = new MessageRateLimiter();
   private roomMeta: CachedRoomMeta | null = null;
   private readonly verifiedUsers = new Map<string, boolean>();
@@ -87,7 +91,20 @@ export class ChatRoom {
   constructor(state: DurableObjectState, env: Env) {
     this.state = state;
     this.env = env;
-    this.db = getSqlDb(env, this);
+    this.db = createSqlDatabase(env);
+    const config = buildConfig(env);
+    this.realtime = new DurableObjectRealtimeAdapter(env.CHAT_ROOM);
+    this.pushService = new PushService(
+      new PushTursoRepository(this.db),
+      new FcmWebPushAdapter({
+        fcmServiceAccount: config.fcmServiceAccount,
+        vapidPublicKey: config.vapidPublicKey,
+        vapidPrivateKey: config.vapidPrivateKey,
+        vapidSubject: config.vapidSubject,
+      }),
+      config,
+      new SystemClock(),
+    );
     state.setWebSocketAutoResponse(
       new WebSocketRequestResponsePair(PING_FRAME, PONG_FRAME),
     );
@@ -220,7 +237,14 @@ export class ChatRoom {
     }
 
     const profileRow = profileRes?.results?.[0] as { id: string } | undefined;
-    const profileId = profileRow?.id ?? (await primaryProfileId(this.db, userId));
+    let profileId: string | null = profileRow?.id ?? null;
+    if (!profileId) {
+      const primary = await this.db
+        .prepare('SELECT id FROM user_profiles WHERE user_id = ? ORDER BY profile_number ASC LIMIT 1')
+        .bind(userId)
+        .first<{ id: string }>();
+      profileId = primary?.id ?? null;
+    }
     if (!profileId) {
       return new Response(JSON.stringify({ error: 'Profile not found' }), { status: 403 });
     }
@@ -285,7 +309,7 @@ export class ChatRoom {
     try {
       ws.close(code, reason);
     } catch {
-      // ignore
+      // Ignore already closed socket errors.
     }
   }
 
@@ -293,7 +317,7 @@ export class ChatRoom {
     try {
       ws.close(1011, 'Socket error');
     } catch {
-      // ignore
+      // Ignore already closed socket errors.
     }
   }
 
@@ -355,7 +379,7 @@ export class ChatRoom {
         ackWindow60s: session.ackWindow60s,
       } satisfies SessionState);
     } catch {
-      // ignore
+      // Ignore attachment persistence failure on closing sockets.
     }
   }
 
@@ -386,7 +410,7 @@ export class ChatRoom {
     try {
       ws.close(code, reason);
     } catch {
-      // ignore
+      // Ignore already closed socket errors.
     }
   }
 
@@ -658,17 +682,11 @@ export class ChatRoom {
         screenSharing: payload.screenSharing === true,
         reason: typeof payload.reason === 'string' ? payload.reason : '',
         callerUsername:
-          typeof payload.callerUsername === 'string'
-            ? payload.callerUsername
-            : '',
+          typeof payload.callerUsername === 'string' ? payload.callerUsername : '',
         callerDisplayName:
-          typeof payload.callerDisplayName === 'string'
-            ? payload.callerDisplayName
-            : '',
+          typeof payload.callerDisplayName === 'string' ? payload.callerDisplayName : '',
         callerAvatarUrl:
-          typeof payload.callerAvatarUrl === 'string'
-            ? payload.callerAvatarUrl
-            : '',
+          typeof payload.callerAvatarUrl === 'string' ? payload.callerAvatarUrl : '',
         senderProfileId: session.profileId,
         senderSessionId: session.sessionId,
         ts: Date.now(),
@@ -733,11 +751,12 @@ export class ChatRoom {
   ): Promise<void> {
     const now = Math.floor(Date.now() / 1000);
     try {
-      const updated = await this.db.prepare(
-        `UPDATE messages SET delivered_at = COALESCE(delivered_at, ?)
-         WHERE id = ? AND sender_profile_id <> ? AND delivered_at IS NULL
-         RETURNING sender_profile_id`,
-      )
+      const updated = await this.db
+        .prepare(
+          `UPDATE messages SET delivered_at = COALESCE(delivered_at, ?)
+           WHERE id = ? AND sender_profile_id <> ? AND delivered_at IS NULL
+           RETURNING sender_profile_id`,
+        )
         .bind(now, messageId, recipientId)
         .first<{ sender_profile_id: string }>();
 
@@ -899,6 +918,14 @@ export class ChatRoom {
     return meta;
   }
 
+  private async isEmailVerified(userId: string): Promise<boolean> {
+    const row = await this.db
+      .prepare('SELECT email FROM users WHERE id = ? LIMIT 1')
+      .bind(userId)
+      .first<{ email: string | null }>();
+    return Boolean(row?.email && row.email.trim().length > 0);
+  }
+
   private async persistMessage(
     session: Session,
     msg: Record<string, unknown>,
@@ -912,8 +939,7 @@ export class ChatRoom {
       return;
     }
 
-    const targetChatId =
-      typeof msg.chatId === 'string' ? msg.chatId : null;
+    const targetChatId = typeof msg.chatId === 'string' ? msg.chatId : null;
     if (!targetChatId) {
       sendAck({ type: 'error', code: 'invalid_chat', message: 'chatId required' });
       return;
@@ -932,10 +958,7 @@ export class ChatRoom {
       ? msg.mediaIds.filter((v): v is string => typeof v === 'string' && v.length > 0)
       : [];
     const attachedMediaIds = [
-      ...new Set([
-        ...(mediaId ? [mediaId] : []),
-        ...rawMediaIds,
-      ]),
+      ...new Set([...(mediaId ? [mediaId] : []), ...rawMediaIds]),
     ].slice(0, 10);
     const rawEffectId = typeof msg.effectId === 'string' ? msg.effectId : null;
     if (rawEffectId && !VALID_EFFECT_IDS.has(rawEffectId)) {
@@ -1027,11 +1050,12 @@ export class ChatRoom {
       return;
     }
 
-    const needsEmailCheck = effectId != null || attachedMediaIds.length > 0 || declaredType === 'gif';
+    const needsEmailCheck =
+      effectId != null || attachedMediaIds.length > 0 || declaredType === 'gif';
     if (needsEmailCheck) {
       let verified = this.verifiedUsers.get(userId);
       if (verified === undefined) {
-        verified = await isEmailVerified(this.db, userId);
+        verified = await this.isEmailVerified(userId);
         if (verified) this.verifiedUsers.set(userId, true);
       }
       if (!verified) {
@@ -1103,43 +1127,53 @@ export class ChatRoom {
     sendAck({ type: 'ack', ok: true, messageId: msgId, status: 'sent' });
 
     const persistStatements = [
-      this.db.prepare(
-        `INSERT OR IGNORE INTO messages
-           (id, chat_id, sender_profile_id, sender_device_id, type,
-            reply_to_id, effect_id, created_at, expires_at,
-            ciphertext, nonce, auth_tag, key_epoch)
-         VALUES (?, ?, ?, ?, 'signal', ?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).bind(
-        msgId,
-        targetChatId,
-        profileId,
-        deviceId,
-        replyToId,
-        effectId,
-        now,
-        expiresAt,
-        ciphertext,
-        nonce,
-        authTag,
-        keyEpoch,
-      ),
-      this.db.prepare(
-        'UPDATE chats SET last_message_at = ?, last_message_sender_profile_id = ? WHERE id = ?',
-      ).bind(now, profileId, targetChatId),
-      this.db.prepare(
-        `INSERT INTO chat_user_state (chat_id, profile_id, unread_count)
-         VALUES (?, ?, 1)
-         ON CONFLICT(chat_id, profile_id) DO UPDATE SET
-           unread_count = chat_user_state.unread_count + 1`,
-      ).bind(targetChatId, expectedRecipient),
-      this.db.prepare(
-        `INSERT OR IGNORE INTO chat_user_state (chat_id, profile_id, unread_count)
-         VALUES (?, ?, 0)`,
-      ).bind(targetChatId, profileId),
+      this.db
+        .prepare(
+          `INSERT OR IGNORE INTO messages
+             (id, chat_id, sender_profile_id, sender_device_id, type,
+              reply_to_id, effect_id, created_at, expires_at,
+              ciphertext, nonce, auth_tag, key_epoch)
+           VALUES (?, ?, ?, ?, 'signal', ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(
+          msgId,
+          targetChatId,
+          profileId,
+          deviceId,
+          replyToId,
+          effectId,
+          now,
+          expiresAt,
+          ciphertext,
+          nonce,
+          authTag,
+          keyEpoch,
+        ),
+      this.db
+        .prepare(
+          'UPDATE chats SET last_message_at = ?, last_message_sender_profile_id = ? WHERE id = ?',
+        )
+        .bind(now, profileId, targetChatId),
+      this.db
+        .prepare(
+          `INSERT INTO chat_user_state (chat_id, profile_id, unread_count)
+           VALUES (?, ?, 1)
+           ON CONFLICT(chat_id, profile_id) DO UPDATE SET
+             unread_count = chat_user_state.unread_count + 1`,
+        )
+        .bind(targetChatId, expectedRecipient),
+      this.db
+        .prepare(
+          `INSERT OR IGNORE INTO chat_user_state (chat_id, profile_id, unread_count)
+           VALUES (?, ?, 0)`,
+        )
+        .bind(targetChatId, profileId),
       ...attachedMediaIds.map((mid) =>
-        this.db.prepare(
-          'UPDATE media SET attached = 1 WHERE id = ? AND chat_id = ? AND sender_profile_id = ?',
-        ).bind(mid, targetChatId, profileId),
+        this.db
+          .prepare(
+            'UPDATE media SET attached = 1 WHERE id = ? AND chat_id = ? AND sender_profile_id = ?',
+          )
+          .bind(mid, targetChatId, profileId),
       ),
     ];
 
@@ -1163,7 +1197,7 @@ export class ChatRoom {
         let activeUsers = new Set<string>();
         try {
           const inboxUsers = [...new Set([senderUserId, recipientUserId])];
-          activeUsers = await notifyInboxes(this.env, inboxUsers, (targetUserId) => [
+          activeUsers = await this.realtime.notifyInboxes(inboxUsers, (targetUserId) => [
             {
               type: 'inbox_message',
               chatId: targetChatId,
@@ -1177,7 +1211,7 @@ export class ChatRoom {
           // Inbox list stays repairable via resynchronization.
         }
 
-        await sendMessagePush(this.env, {
+        await this.pushService.sendMessagePush({
           senderProfileId: profileId,
           recipientProfileId: expectedRecipient,
           chatId: targetChatId,

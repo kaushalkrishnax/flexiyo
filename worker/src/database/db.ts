@@ -2,7 +2,7 @@ import { drizzle as drizzleD1 } from 'drizzle-orm/d1';
 import { drizzle as drizzleLibsql } from 'drizzle-orm/libsql/web';
 import type { BaseSQLiteDatabase } from 'drizzle-orm/sqlite-core';
 import type { Env } from '../types.js';
-import { createTursoClient } from './turso.js';
+import { createTursoClient } from '../core/db.js';
 
 export type Db = BaseSQLiteDatabase<'async', unknown, Record<string, never>>;
 

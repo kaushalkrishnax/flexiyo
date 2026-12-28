@@ -1,4 +1,4 @@
-import type { SqlDatabase } from './turso.js';
+import type { SqlDatabase } from '../core/db.js';
 
 export const TURSO_INDEX_STATEMENTS: readonly string[] = [
   'CREATE INDEX IF NOT EXISTS idx_users_email ON users(email)',

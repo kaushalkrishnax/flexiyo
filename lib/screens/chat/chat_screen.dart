@@ -1652,18 +1652,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                     ],
                   ),
                 ),
-                if (chatState.chat != null && !chatState.chat!.isAvailable)
-                  Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Text(
-                      'This account is unavailable. You cannot send messages or make calls.',
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                            color: colorScheme.onSurfaceVariant,
-                          ),
-                    ),
-                  )
-                else if (widget.browseMode != null)
+                if (widget.browseMode != null)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
                     child: Row(
@@ -1698,6 +1687,17 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                           ),
                         ),
                       ],
+                    ),
+                  )
+                else if (chatState.chat != null && !chatState.chat!.isAvailable)
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Text(
+                      'This account is unavailable. You cannot send messages or make calls.',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                            color: colorScheme.onSurfaceVariant,
+                          ),
                     ),
                   )
                 else if (widget.isMessageRequest)

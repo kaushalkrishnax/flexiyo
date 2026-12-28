@@ -69,6 +69,7 @@ export class InboxTursoRepository implements InboxRepository {
           AND fv.viewer_id = ?
          WHERE fv.id IS NULL
            AND fl.created_at >= ?
+           AND (up.data_hidden_before_at IS NULL OR fl.created_at > up.data_hidden_before_at)
            AND (fl.scope = 'friends' OR cf.friend_profile_id IS NOT NULL)
          ORDER BY fl.created_at DESC
          LIMIT ?`,

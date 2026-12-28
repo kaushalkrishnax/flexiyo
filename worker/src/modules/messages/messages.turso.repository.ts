@@ -69,9 +69,11 @@ export class MessagesTursoRepository implements MessagesRepository {
       .prepare(
         `SELECT m.*, ${REACTION_SELECT}
          FROM messages m
+         INNER JOIN user_profiles msender ON msender.id = m.sender_profile_id
          WHERE m.chat_id = ?
            AND m.type != 'system'
            AND (m.expires_at IS NULL OR m.expires_at > ?)
+           AND (msender.data_hidden_before_at IS NULL OR m.created_at > msender.data_hidden_before_at)
            AND (m.created_at > ? OR (m.created_at = ? AND m.id > ?))
          ORDER BY m.created_at ASC, m.id ASC
          LIMIT ?`,
@@ -95,9 +97,11 @@ export class MessagesTursoRepository implements MessagesRepository {
       .prepare(
         `SELECT m.*, ${REACTION_SELECT}
          FROM messages m
+         INNER JOIN user_profiles msender ON msender.id = m.sender_profile_id
          WHERE m.chat_id = ?
            AND m.type != 'system'
            AND (m.expires_at IS NULL OR m.expires_at > ?)
+           AND (msender.data_hidden_before_at IS NULL OR m.created_at > msender.data_hidden_before_at)
            AND (? IS NULL OR m.created_at >= ?)
            AND (m.created_at < ? OR (m.created_at = ? AND m.id < ?) OR (m.created_at = ? AND ? = 1))
          ORDER BY m.created_at DESC, m.id DESC
@@ -131,9 +135,11 @@ export class MessagesTursoRepository implements MessagesRepository {
       .prepare(
         `SELECT m.*, ${REACTION_SELECT}
          FROM messages m
+         INNER JOIN user_profiles msender ON msender.id = m.sender_profile_id
          WHERE m.chat_id = ?
            AND m.type != 'system'
            AND (m.expires_at IS NULL OR m.expires_at > ?)
+           AND (msender.data_hidden_before_at IS NULL OR m.created_at > msender.data_hidden_before_at)
            AND (? IS NULL OR m.created_at >= ?)
          ORDER BY m.created_at DESC, m.id DESC
          LIMIT ?`,
@@ -574,9 +580,11 @@ export class MessagesTursoRepository implements MessagesRepository {
       .prepare(
         `SELECT m.*, ${REACTION_SELECT}
          FROM messages m
+         INNER JOIN user_profiles msender ON msender.id = m.sender_profile_id
          WHERE m.id = ? AND m.chat_id = ?
            AND m.type != 'system'
            AND (m.expires_at IS NULL OR m.expires_at > ?)
+           AND (msender.data_hidden_before_at IS NULL OR m.created_at > msender.data_hidden_before_at)
          LIMIT 1`,
       )
       .bind(profileId, messageId, chatId, nowSec)
@@ -595,9 +603,11 @@ export class MessagesTursoRepository implements MessagesRepository {
         .prepare(
           `SELECT m.*, ${REACTION_SELECT}
            FROM messages m
+           INNER JOIN user_profiles msender ON msender.id = m.sender_profile_id
            WHERE m.chat_id = ?
              AND m.type != 'system'
              AND (m.expires_at IS NULL OR m.expires_at > ?)
+             AND (msender.data_hidden_before_at IS NULL OR m.created_at > msender.data_hidden_before_at)
              AND (m.created_at < ? OR (m.created_at = ? AND m.id < ?))
            ORDER BY m.created_at DESC, m.id DESC
            LIMIT 6`,
@@ -607,9 +617,11 @@ export class MessagesTursoRepository implements MessagesRepository {
         .prepare(
           `SELECT m.*, ${REACTION_SELECT}
            FROM messages m
+           INNER JOIN user_profiles msender ON msender.id = m.sender_profile_id
            WHERE m.chat_id = ?
              AND m.type != 'system'
              AND (m.expires_at IS NULL OR m.expires_at > ?)
+             AND (msender.data_hidden_before_at IS NULL OR m.created_at > msender.data_hidden_before_at)
              AND (m.created_at > ? OR (m.created_at = ? AND m.id > ?))
            ORDER BY m.created_at ASC, m.id ASC
            LIMIT 6`,

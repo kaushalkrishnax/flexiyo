@@ -55,12 +55,23 @@ function buildChatListQuery(
       c.id,
       c.disappearing_timer,
       c.created_at,
-      c.last_message_at,
+      CASE
+        WHEN c.last_message_sender_profile_id IS NOT NULL
+          AND (
+            (c.last_message_sender_profile_id = c.profile_a_id AND uap.data_hidden_before_at IS NOT NULL AND c.last_message_at <= uap.data_hidden_before_at)
+            OR (c.last_message_sender_profile_id = c.profile_b_id AND ubp.data_hidden_before_at IS NOT NULL AND c.last_message_at <= ubp.data_hidden_before_at)
+          )
+        THEN NULL
+        ELSE c.last_message_at
+      END AS last_message_at,
       c.initiated_by_profile_id,
       cus.unread_count,
       cus.peer_seen_at,
       CASE
         WHEN c.last_message_sender_profile_id IS NULL THEN NULL
+        WHEN (c.last_message_sender_profile_id = c.profile_a_id AND uap.data_hidden_before_at IS NOT NULL AND c.last_message_at <= uap.data_hidden_before_at)
+          OR (c.last_message_sender_profile_id = c.profile_b_id AND ubp.data_hidden_before_at IS NOT NULL AND c.last_message_at <= ubp.data_hidden_before_at)
+        THEN NULL
         WHEN c.last_message_sender_profile_id = ? THEN 1
         ELSE 0
       END AS last_message_is_mine,
@@ -289,8 +300,10 @@ export class ChatsTursoRepository implements ChatsRepository {
                ORDER BY m.created_at DESC, m.id DESC
              ) AS rn
            FROM messages m
+           INNER JOIN user_profiles msender ON msender.id = m.sender_profile_id
            WHERE m.chat_id IN (${placeholders})
              AND (m.expires_at IS NULL OR m.expires_at > ?)
+             AND (msender.data_hidden_before_at IS NULL OR m.created_at > msender.data_hidden_before_at)
          )
          SELECT
            id, chat_id, sender_profile_id, type, reply_to_id, created_at,

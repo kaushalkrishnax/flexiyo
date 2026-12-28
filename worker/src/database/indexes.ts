@@ -25,6 +25,13 @@ export const TURSO_INDEX_STATEMENTS: readonly string[] = [
   'CREATE INDEX IF NOT EXISTS idx_sticker_cutouts_creator_created ON sticker_cutouts(creator_id, created_at DESC)',
   'CREATE INDEX IF NOT EXISTS idx_user_blocks_blocker ON user_blocks(blocker_id, blocked_id)',
   'CREATE INDEX IF NOT EXISTS idx_user_blocks_blocked ON user_blocks(blocked_id, blocker_id)',
+  'CREATE INDEX IF NOT EXISTS idx_user_wrapped_keys_user_scope_created ON user_wrapped_keys(user_id, scope_type, created_at)',
+  'CREATE INDEX IF NOT EXISTS idx_account_reset_jobs_status_reset_lock ON account_reset_jobs(status, reset_at, locked_until)',
+  'CREATE INDEX IF NOT EXISTS idx_account_reset_jobs_user_status ON account_reset_jobs(user_id, status)',
+  'CREATE INDEX IF NOT EXISTS idx_data_export_jobs_status_lock_updated ON data_export_jobs(status, locked_until, updated_at)',
+  'CREATE INDEX IF NOT EXISTS idx_data_export_jobs_user_requested ON data_export_jobs(user_id, requested_at DESC)',
+  "CREATE INDEX IF NOT EXISTS idx_data_export_jobs_r2_purge_active ON data_export_jobs(r2_purge_at) WHERE status IN ('ready', 'emailed', 'failed') AND r2_purge_at IS NOT NULL",
+  'CREATE UNIQUE INDEX IF NOT EXISTS idx_data_export_jobs_gate_token_hash ON data_export_jobs(gate_token_hash) WHERE gate_token_hash IS NOT NULL',
 ];
 
 export const TURSO_DROP_INDEX_STATEMENTS: readonly string[] = [

@@ -8,6 +8,12 @@ export const db: AnyD1Database = testEnv.DB;
 
 export async function resetDatabase(): Promise<void> {
   const tables = [
+    'data_export_jobs',
+    'account_reset_jobs',
+    'export_rate_limits',
+    'db_deletion_budget',
+    'user_wrapped_keys',
+    'user_key_vault',
     'flick_views',
     'flicks',
     'media_views',

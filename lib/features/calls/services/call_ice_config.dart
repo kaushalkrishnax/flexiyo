@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flexiyo/core/constants.dart';
 import 'package:flexiyo/storage/secure_keys.dart';
+import 'package:flutter/foundation.dart';
 
 // Isolated ICE config for voice and video calls using STUN plus Cloudflare Realtime TURN fallback.
 // Direct P2P file sharing remains strictly STUN only in its own config file.
@@ -33,23 +34,28 @@ Future<Map<String, dynamic>> buildCallIceConfig({
       );
       final servers = response.data?['iceServers'];
       if (servers is List && servers.isNotEmpty) {
+        debugPrint(
+          '[Calls] ICE config loaded (turnEnabled=${response.data?['turnEnabled']}, count=${servers.length})',
+        );
         return <String, dynamic>{
           'iceServers': servers
               .whereType<Map<dynamic, dynamic>>()
               .map((entry) => Map<String, dynamic>.from(entry))
               .toList(),
-          'sdpSemantics': 'unified-plan',
+          if (!kIsWeb) 'sdpSemantics': 'unified-plan',
           'iceCandidatePoolSize': 2,
         };
       }
     }
-  } catch (_) {}
+  } catch (err) {
+    debugPrint('[Calls] ICE server fetch failed, using STUN fallback: $err');
+  }
 
   return <String, dynamic>{
     'iceServers': <Map<String, dynamic>>[
       <String, dynamic>{'urls': kCallFallbackStunServers},
     ],
-    'sdpSemantics': 'unified-plan',
+    if (!kIsWeb) 'sdpSemantics': 'unified-plan',
     'iceCandidatePoolSize': 2,
   };
 }

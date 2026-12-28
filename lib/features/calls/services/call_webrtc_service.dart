@@ -95,16 +95,26 @@ class CallWebRtcService {
     final hasLiveAudio =
         _localAudioStream?.getAudioTracks().isNotEmpty ?? false;
     if (!hasLiveAudio) {
-      _localAudioStream = await navigator.mediaDevices.getUserMedia(
-        <String, dynamic>{
-          'audio': <String, dynamic>{
-            'echoCancellation': true,
-            'noiseSuppression': true,
-            'autoGainControl': true,
+      try {
+        _localAudioStream = await navigator.mediaDevices.getUserMedia(
+          <String, dynamic>{
+            'audio': <String, dynamic>{
+              'echoCancellation': true,
+              'noiseSuppression': true,
+              'autoGainControl': true,
+            },
+            'video': false,
           },
-          'video': false,
-        },
-      );
+        );
+      } catch (err) {
+        debugPrint('[Calls] constrained audio getUserMedia failed: $err');
+        _localAudioStream = await navigator.mediaDevices.getUserMedia(
+          <String, dynamic>{
+            'audio': true,
+            'video': false,
+          },
+        );
+      }
     }
 
     if (videoEnabled) {
@@ -178,7 +188,7 @@ class CallWebRtcService {
     }
     final pc = await createPeerConnection(<String, dynamic>{
       ...config,
-      'sdpSemantics': 'unified-plan',
+      if (!kIsWeb) 'sdpSemantics': 'unified-plan',
     });
     _pc = pc;
 
@@ -522,22 +532,30 @@ class CallWebRtcService {
 
   Future<void> addRemoteIceCandidate(Map<String, dynamic> map) async {
     if (_disposed || _ignoreOffer) return;
-    final candidateStr = map['candidate']?.toString();
-    if (candidateStr == null || candidateStr.isEmpty) return;
-    final candidate = RTCIceCandidate(
-      candidateStr,
-      map['sdpMid']?.toString(),
-      map['sdpMLineIndex'] is int
+      final candidateStr = map['candidate']?.toString();
+      if (candidateStr == null || candidateStr.isEmpty) return;
+      final sdpMid = map['sdpMid']?.toString();
+      final sdpMLineIndex = map['sdpMLineIndex'] is int
           ? map['sdpMLineIndex'] as int
-          : int.tryParse(map['sdpMLineIndex']?.toString() ?? ''),
-    );
+          : int.tryParse(map['sdpMLineIndex']?.toString() ?? '');
+      // Avoid dart_webrtc force-unwrapping null sdpMid on web.
+      final safeSdpMid = (sdpMid != null && sdpMid.isNotEmpty)
+          ? sdpMid
+          : (sdpMLineIndex != null ? sdpMLineIndex.toString() : '0');
+      final candidate = RTCIceCandidate(
+        candidateStr,
+        safeSdpMid,
+        sdpMLineIndex,
+      );
     if (_pc == null || !_remoteDescriptionSet) {
       _pendingRemoteCandidates.add(candidate);
       return;
     }
     try {
       await _pc!.addCandidate(candidate);
-    } catch (_) {}
+    } catch (err) {
+      debugPrint('[Calls] addCandidate failed: $err');
+    }
   }
 
   Future<void> _flushPendingCandidates() async {
@@ -548,7 +566,9 @@ class CallWebRtcService {
     for (final candidate in queue) {
       try {
         await pc.addCandidate(candidate);
-      } catch (_) {}
+      } catch (err) {
+        debugPrint('[Calls] flush addCandidate failed: $err');
+      }
     }
   }
 

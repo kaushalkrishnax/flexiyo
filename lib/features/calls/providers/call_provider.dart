@@ -1198,6 +1198,7 @@ class CallController extends Notifier<CallSession?> {
     required String endReason,
     String? errorMessage,
   }) async {
+    debugPrint('[Calls] cleanup endReason=$endReason error=$errorMessage');
     _ringTimer?.cancel();
     _ringTimer = null;
     _iceDisconnectTimer?.cancel();
@@ -1275,7 +1276,10 @@ class CallController extends Notifier<CallSession?> {
       final stayForNoAnswer =
           current.isOutgoing && endReason == 'timeout' && current.connectedAt == null;
       if (!stayForNoAnswer) {
-        _endResetTimer = Timer(const Duration(milliseconds: 900), () {
+        final delay = (endReason == 'failed' || endReason == 'connection_failed')
+            ? const Duration(milliseconds: 3500)
+            : const Duration(milliseconds: 900);
+        _endResetTimer = Timer(delay, () {
           if (!_disposing && state?.phase == CallPhase.ended) {
             state = null;
           }

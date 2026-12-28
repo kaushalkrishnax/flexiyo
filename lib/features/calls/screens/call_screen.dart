@@ -675,7 +675,9 @@ class _CallScreenState extends ConsumerState<CallScreen> {
                   : session.phase == CallPhase.connecting
                       ? 'Connecting...'
                       : session.phase == CallPhase.ended
-                          ? _endReasonLabel(session.endReason)
+                          ? (session.errorMessage?.isNotEmpty == true
+                              ? session.errorMessage!
+                              : _endReasonLabel(session.endReason))
                           : 'Ringing...',
             ),
           ),

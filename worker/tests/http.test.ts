@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readJsonBody } from '../src/utils/http.js';
+import { readJsonBody } from '../src/core/validation.js';
 
 function jsonRequest(body: string, headers: Record<string, string> = {}): Request {
   return new Request('https://example.com/test', {

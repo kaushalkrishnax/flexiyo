@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:test';
 import { AnyD1Database } from 'drizzle-orm/d1';
-import { signJWT } from '../src/utils/jwt.js';
+import { signJWT } from '../src/ports/crypto.port.js';
 import type { Env } from '../src/types.js';
 
 export const testEnv = env as unknown as Env;

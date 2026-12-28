@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { consumeWindowBudget } from '../src/utils/windowBudget.js';
+import { consumeWindowBudget } from '../src/realtime/window-budget.js';
 
 describe('consumeWindowBudget', () => {
   it('allows the configured number of events and rejects the next one', () => {

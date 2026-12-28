@@ -2,13 +2,24 @@ import { attachRequestContainer, createAppContainer, getRequestContainer } from 
 import { ensureTursoIndexes } from './database/indexes.js';
 import { handlePreflight, withCors } from './middleware/cors.js';
 import { createAccountsRouter } from './modules/accounts/index.js';
+import {
+  createAccountResetRouter,
+  runAdvanceResetsJob,
+  runBudgetedResetDeletionJob,
+} from './modules/account-reset/index.js';
 import { createAuthRouter } from './modules/auth/index.js';
 import { createCallsRouter } from './modules/calls/index.js';
 import { createChatsRouter } from './modules/chats/index.js';
+import {
+  createDataExportRouter,
+  runBuildExportsJob,
+  runCleanupExpiredExportsJob,
+} from './modules/data-export/index.js';
 import { createDevicesRouter } from './modules/devices/index.js';
 import { createFlicksRouter } from './modules/flicks/index.js';
 import { createHealthRouter } from './modules/health/index.js';
 import { createInboxRouter } from './modules/inbox/index.js';
+import { createKeyVaultRouter } from './modules/key-vault/index.js';
 import { createKeysRouter } from './modules/keys/index.js';
 import { runPruneOperationalDataJob } from './modules/maintenance/index.js';
 import { createMediaRouter, runPurgeExpiredMediaJob } from './modules/media/index.js';
@@ -37,6 +48,9 @@ const routers = [
   createChatsRouter((req, env) => getRequestContainer(req, env).chatsService),
   createMessagesRouter((req, env) => getRequestContainer(req, env).messagesService),
   createKeysRouter((req, env) => getRequestContainer(req, env).keysService),
+  createKeyVaultRouter((req, env) => getRequestContainer(req, env).keyVaultService),
+  createDataExportRouter((req, env) => getRequestContainer(req, env).dataExportService),
+  createAccountResetRouter((req, env) => getRequestContainer(req, env).accountResetService),
   createPairingRouter((req, env) => getRequestContainer(req, env).pairingService),
   createMediaRouter((req, env) => getRequestContainer(req, env).mediaService),
   createStickersRouter((req, env) => getRequestContainer(req, env).stickersService),
@@ -174,6 +188,9 @@ export default {
       for (const routeHandler of routers) {
         const response = await routeHandler.fetch(request, env, ctx);
         if (response) {
+          if (url.pathname === '/download-export') {
+            return response;
+          }
           return withCors(response, env, request);
         }
       }
@@ -207,6 +224,10 @@ export default {
       () => runCleanExpiredNotesJob(container.notesService),
       () => runPurgeExpiredMediaJob(container.mediaService),
       () => runPruneOperationalDataJob(container.maintenanceService),
+      () => runBuildExportsJob(container.dataExportService),
+      () => runCleanupExpiredExportsJob(container.dataExportService),
+      () => runAdvanceResetsJob(container.accountResetService),
+      () => runBudgetedResetDeletionJob(container.accountResetService),
     ];
     for (const task of tasks) {
       try {

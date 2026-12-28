@@ -3,18 +3,22 @@ import { CloudflareTurnAdapter } from './adapters/cloudflare-turn.adapter.js';
 import { DurableObjectRealtimeAdapter } from './adapters/durable-object.adapter.js';
 import { FcmWebPushAdapter } from './adapters/fcm-web-push.adapter.js';
 import { GithubReleasesAdapter } from './adapters/github-releases.adapter.js';
+import { R2PresignAdapter } from './adapters/r2-presign.adapter.js';
 import { R2StorageAdapter } from './adapters/r2-storage.adapter.js';
 import { WorkersAiModerationAdapter } from './adapters/workers-ai.adapter.js';
 import { SystemClock, type Clock } from './core/clock.js';
 import { buildConfig, type AppConfig } from './core/config.js';
 import { createSqlDatabase, type SqlDatabase } from './core/db.js';
 import { AccountsService, AccountsTursoRepository } from './modules/accounts/index.js';
+import { AccountResetService, AccountResetTursoRepository } from './modules/account-reset/index.js';
 import { AuthService, AuthTursoRepository } from './modules/auth/index.js';
 import { CallsService, CallsTursoRepository } from './modules/calls/index.js';
 import { ChatsService, ChatsTursoRepository } from './modules/chats/index.js';
+import { DataExportService, DataExportTursoRepository } from './modules/data-export/index.js';
 import { DevicesService, DevicesTursoRepository } from './modules/devices/index.js';
 import { FlicksService, FlicksTursoRepository } from './modules/flicks/index.js';
 import { InboxService, InboxTursoRepository } from './modules/inbox/index.js';
+import { KeyVaultService, KeyVaultTursoRepository } from './modules/key-vault/index.js';
 import { KeysService, KeysTursoRepository } from './modules/keys/index.js';
 import { LimitsService, LimitsTursoRepository } from './modules/limits/index.js';
 import { MaintenanceService, MaintenanceTursoRepository } from './modules/maintenance/index.js';
@@ -47,6 +51,9 @@ export interface AppContainer {
   readonly chatsService: ChatsService;
   readonly messagesService: MessagesService;
   readonly keysService: KeysService;
+  readonly keyVaultService: KeyVaultService;
+  readonly dataExportService: DataExportService;
+  readonly accountResetService: AccountResetService;
   readonly devicesService: DevicesService;
   readonly pairingService: PairingService;
   readonly mediaService: MediaService;
@@ -66,6 +73,14 @@ export function createAppContainer(env: Env, _ctx?: ExecutionContext): AppContai
   const db = createSqlDatabase(env);
 
   const storage = new R2StorageAdapter(env.MEDIA);
+  const exportStorage = new R2StorageAdapter(env.EXPORT_BUCKET ?? env.MEDIA);
+  const presign = new R2PresignAdapter({
+    accountId: config.r2AccountId,
+    bucketName: config.exportBucketName,
+    accessKeyId: config.r2AccessKeyId,
+    secretAccessKey: config.r2SecretAccessKey,
+    nowSeconds: () => clock.nowSeconds(),
+  });
   const mail = new BrevoMailAdapter({
     apiKey: config.brevoApiKey,
     senderEmail: config.brevoSenderEmail,
@@ -210,6 +225,22 @@ export function createAppContainer(env: Env, _ctx?: ExecutionContext): AppContai
     clock,
   );
   const keysService = new KeysService(new KeysTursoRepository(db), clock);
+  const keyVaultService = new KeyVaultService(new KeyVaultTursoRepository(db), clock);
+  const dataExportService = new DataExportService(
+    new DataExportTursoRepository(db),
+    storage,
+    exportStorage,
+    mail,
+    presign,
+    config,
+    clock,
+  );
+  const accountResetService = new AccountResetService(
+    new AccountResetTursoRepository(db),
+    storage,
+    config,
+    clock,
+  );
   const pairingService = new PairingService(
     new PairingTursoRepository(db),
     {
@@ -269,6 +300,9 @@ export function createAppContainer(env: Env, _ctx?: ExecutionContext): AppContai
     chatsService,
     messagesService,
     keysService,
+    keyVaultService,
+    dataExportService,
+    accountResetService,
     devicesService,
     pairingService,
     mediaService,

@@ -69,7 +69,7 @@ class AiPackService {
         break;
       case 'failed':
         final code = raw['errorCode'];
-        state.value = AiPackError('AI Pack install failed (code $code)');
+        state.value = AiPackError(_formatInstallError(code));
         break;
       case 'canceled':
         state.value = const AiPackNotInstalled();
@@ -80,6 +80,23 @@ class AiPackService {
         );
         break;
     }
+  }
+
+  String _formatInstallError(Object? code) {
+    final numeric = code is num ? code.toInt() : int.tryParse('$code');
+    return switch (numeric) {
+      -1 => 'Another AI Pack install is already running. Try again shortly.',
+      -2 => 'AI Pack is unavailable for this build.',
+      -3 => 'AI Pack install request was invalid.',
+      -4 => 'AI Pack install session expired. Try again.',
+      -5 => 'Dynamic delivery is unavailable on this device.',
+      -6 => 'AI Pack download failed (code -6). Check your connection or update to the latest release.',
+      -7 => 'Permission denied while installing AI Pack.',
+      -8 => 'Incompatible AI Pack session in progress. Restart the app and retry.',
+      -9 => 'AI Pack installer stopped unexpectedly. Try again.',
+      -10 => 'Not enough storage space to install AI Pack.',
+      _ => 'AI Pack install failed (code $code)',
+    };
   }
 
   Future<bool> isInstalled() async {

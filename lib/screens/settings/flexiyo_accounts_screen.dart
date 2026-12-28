@@ -12,7 +12,9 @@ import 'package:flexiyo/widgets/common/flexiyo_top_bar.dart';
 import 'package:flexiyo/widgets/confirm_popup.dart';
 import 'package:flexiyo/widgets/settings/accounts_skeleton.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
@@ -513,6 +515,31 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
                             'Export account, profiles, graph & local messages'),
                         onTap: state.isBusy ? null : _downloadMyData,
                       ),
+                      ListTile(
+                        leading: const HugeIcon(
+                            icon: HugeIcons.strokeRoundedArchive),
+                        title: const Text('Download & Reset Account'),
+                        subtitle: const Text(
+                            'Export snapshot ZIP or schedule 48h reset'),
+                        trailing: Icon(
+                          Icons.chevron_right_rounded,
+                          color: cs.onSurfaceVariant,
+                        ),
+                        onTap: () => context.push('/settings/account-data'),
+                      ),
+                      if (!kIsWeb)
+                        ListTile(
+                          leading: const HugeIcon(
+                              icon: HugeIcons.strokeRoundedClock01),
+                          title: const Text('Time Machine'),
+                          subtitle: const Text(
+                              'Open an offline read only export archive'),
+                          trailing: Icon(
+                            Icons.chevron_right_rounded,
+                            color: cs.onSurfaceVariant,
+                          ),
+                          onTap: () => context.push('/settings/time-machine'),
+                        ),
                       if (resetScheduledAt != null)
                         Container(
                           margin: const EdgeInsets.symmetric(

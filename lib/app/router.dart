@@ -1,3 +1,5 @@
+import 'package:flexiyo/features/key_vault/vault_screens.dart';
+import 'package:flexiyo/features/time_machine/time_machine_screen.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/screens/auth/login_screen.dart';
 import 'package:flexiyo/screens/auth/register_screen.dart';
@@ -7,6 +9,7 @@ import 'package:flexiyo/screens/chats/message_requests_screen.dart';
 import 'package:flexiyo/screens/notifications/notifications_screen.dart';
 import 'package:flexiyo/screens/profile/follow_requests_screen.dart';
 import 'package:flexiyo/screens/profile/profile_screen.dart';
+import 'package:flexiyo/screens/settings/account_data_screen.dart';
 import 'package:flexiyo/screens/settings/app_theme_screen.dart';
 import 'package:flexiyo/screens/settings/flexiyo_accounts_screen.dart';
 import 'package:flexiyo/screens/settings/linked_devices_screen.dart';
@@ -54,7 +57,8 @@ class AppRouterNotifier extends ChangeNotifier {
     final isAuthRoute = location == '/login' || location == '/register';
     final isPublicSettingsRoute = location == '/settings' ||
         location == '/settings/devices/scan' ||
-        location == '/settings/devices/pair';
+        location == '/settings/devices/pair' ||
+        location == '/settings/time-machine';
     final segments = Uri.parse(location).pathSegments;
     const reservedRoots = {
       'chats',
@@ -238,6 +242,26 @@ final routerProvider = Provider<GoRouter>((ref) {
             path: 'app-theme',
             name: 'app-theme',
             builder: (context, state) => const AppThemeScreen(),
+          ),
+          GoRoute(
+            path: 'vault/unlock',
+            name: 'vault-unlock',
+            builder: (context, state) => const UnlockVaultScreen(),
+          ),
+          GoRoute(
+            path: 'vault/passphrase',
+            name: 'vault-passphrase',
+            builder: (context, state) => const ChangePassphraseScreen(),
+          ),
+          GoRoute(
+            path: 'account-data',
+            name: 'account-data',
+            builder: (context, state) => const AccountDataScreen(),
+          ),
+          GoRoute(
+            path: 'time-machine',
+            name: 'time-machine',
+            builder: (context, state) => const TimeMachineScreen(),
           ),
           GoRoute(
             path: 'accounts',

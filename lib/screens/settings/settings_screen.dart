@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flexiyo/core/theme.dart';
 import 'package:flexiyo/features/p2p_transfer/widgets/p2p_auto_accept_settings_section.dart';
 import 'package:flexiyo/providers/app_lock_provider.dart';
@@ -110,6 +111,37 @@ class SettingsScreen extends ConsumerWidget {
                   subtitle: Text(appLockSubtitle(appLock.mode)),
                   onTap: () => showAppLockSheet(context),
                 ),
+                ListTile(
+                  leading: const HugeIcon(icon: HugeIcons.strokeRoundedKey01),
+                  title: const Text('Change Recovery Passphrase'),
+                  subtitle: const Text('Re wrap Master Key with a new 12 word phrase'),
+                  trailing: Icon(
+                    Icons.chevron_right_rounded,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                  onTap: () => context.push('/settings/vault/passphrase'),
+                ),
+                ListTile(
+                  leading: const HugeIcon(icon: HugeIcons.strokeRoundedArchive),
+                  title: const Text('Download & Reset Account'),
+                  subtitle: const Text('Export snapshot ZIP or schedule 48h reset'),
+                  trailing: Icon(
+                    Icons.chevron_right_rounded,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                  onTap: () => context.push('/settings/account-data'),
+                ),
+                if (!kIsWeb)
+                  ListTile(
+                    leading: const HugeIcon(icon: HugeIcons.strokeRoundedClock01),
+                    title: const Text('Time Machine'),
+                    subtitle: const Text('Open an offline read only export archive'),
+                    trailing: Icon(
+                      Icons.chevron_right_rounded,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                    onTap: () => context.push('/settings/time-machine'),
+                  ),
               ] else ...[
                 ListTile(
                   leading: const HugeIcon(icon: HugeIcons.strokeRoundedQrCode),

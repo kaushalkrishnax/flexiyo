@@ -112,6 +112,16 @@ class SettingsScreen extends ConsumerWidget {
                 ),
                 ListTile(
                   leading: const HugeIcon(icon: HugeIcons.strokeRoundedKey01),
+                  title: const Text('Key Vault'),
+                  subtitle: const Text('Unlock Master Key on this device'),
+                  trailing: Icon(
+                    Icons.chevron_right_rounded,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                  onTap: () => context.push('/settings/vault/unlock'),
+                ),
+                ListTile(
+                  leading: const HugeIcon(icon: HugeIcons.strokeRoundedKey01),
                   title: const Text('Change Recovery Passphrase'),
                   subtitle: const Text('Re wrap Master Key with a new 12 word phrase'),
                   trailing: Icon(

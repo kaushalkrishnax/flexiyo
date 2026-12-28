@@ -54,7 +54,7 @@ android {
         buildConfigField(
             "String",
             "GLOBALLY_DYNAMIC_SERVER_URL",
-            "\"${findProperty("globallyDynamicServerUrl") ?: "https://flexiyo-gdd.kaushalkrishnax.workers.dev/download"}\"",
+            "\"${findProperty("globallyDynamicServerUrl") ?: "https://flexiyo-gdd.kaushalkrishnax.workers.dev"}\"",
         )
     }
 

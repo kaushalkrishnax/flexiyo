@@ -294,7 +294,7 @@ export default {
       });
     }
 
-    if (url.pathname === '/download') {
+    if (url.pathname === '/download' || url.pathname === '/download/download') {
       if (request.method === 'OPTIONS') {
         return new Response(null, {
           status: 204,

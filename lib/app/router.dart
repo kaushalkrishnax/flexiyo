@@ -244,6 +244,11 @@ final routerProvider = Provider<GoRouter>((ref) {
             builder: (context, state) => const AppThemeScreen(),
           ),
           GoRoute(
+            path: 'vault/setup',
+            name: 'vault-setup',
+            builder: (context, state) => const InitializeVaultScreen(),
+          ),
+          GoRoute(
             path: 'vault/unlock',
             name: 'vault-unlock',
             builder: (context, state) => const UnlockVaultScreen(),

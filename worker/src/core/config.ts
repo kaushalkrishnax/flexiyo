@@ -22,6 +22,14 @@ export interface AppConfig {
   cloudflareTurnApiToken?: string;
   tursoDbUrl?: string;
   tursoDbToken?: string;
+  exportBucketName?: string;
+  r2AccountId?: string;
+  r2AccessKeyId?: string;
+  r2SecretAccessKey?: string;
+  exportGateBaseUrl?: string;
+  resetDeleteMonthlyReadLimit: number;
+  resetDeleteMonthlyWriteLimit: number;
+  resetDeleteBatchSize: number;
 }
 
 function parsePositiveInt(raw: string | undefined, fallback: number): number {
@@ -53,5 +61,13 @@ export function buildConfig(env: Env): AppConfig {
     cloudflareTurnApiToken: env.CLOUDFLARE_TURN_API_TOKEN?.trim() || undefined,
     tursoDbUrl: env.TURSO_DB_URL,
     tursoDbToken: env.TURSO_DB_TOKEN,
+    exportBucketName: env.EXPORT_BUCKET_NAME?.trim() || undefined,
+    r2AccountId: env.R2_ACCOUNT_ID?.trim() || undefined,
+    r2AccessKeyId: env.R2_ACCESS_KEY_ID?.trim() || undefined,
+    r2SecretAccessKey: env.R2_SECRET_ACCESS_KEY?.trim() || undefined,
+    exportGateBaseUrl: env.EXPORT_GATE_BASE_URL?.trim() || undefined,
+    resetDeleteMonthlyReadLimit: parsePositiveInt(env.RESET_DELETE_MONTHLY_READ_LIMIT, 50_000_000),
+    resetDeleteMonthlyWriteLimit: parsePositiveInt(env.RESET_DELETE_MONTHLY_WRITE_LIMIT, 2_000_000),
+    resetDeleteBatchSize: Math.min(parsePositiveInt(env.RESET_DELETE_BATCH_SIZE, 200), 500),
   };
 }

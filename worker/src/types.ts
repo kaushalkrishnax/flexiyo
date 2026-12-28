@@ -15,6 +15,15 @@ export interface Env {
   VAPID_PRIVATE_KEY?: string;
   VAPID_SUBJECT?: string;
   MEDIA: R2Bucket;
+  EXPORT_BUCKET?: R2Bucket;
+  EXPORT_BUCKET_NAME?: string;
+  R2_ACCOUNT_ID?: string;
+  R2_ACCESS_KEY_ID?: string;
+  R2_SECRET_ACCESS_KEY?: string;
+  EXPORT_GATE_BASE_URL?: string;
+  RESET_DELETE_MONTHLY_READ_LIMIT?: string;
+  RESET_DELETE_MONTHLY_WRITE_LIMIT?: string;
+  RESET_DELETE_BATCH_SIZE?: string;
   AI?: Ai;
   USER_WORKERS_AI_PER_DAY_LIMIT?: string;
   MEDIA_TTL_DAYS?: string;

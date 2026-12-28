@@ -2,9 +2,27 @@ import type {
   StorageGetOptions,
   StorageGetResult,
   StorageHeadResult,
+  StorageMultipartUpload,
   StoragePort,
   StoragePutOptions,
+  StorageUploadedPart,
 } from '../ports/storage.port.js';
+
+function wrapMultipartUpload(upload: R2MultipartUpload): StorageMultipartUpload {
+  return {
+    uploadId: upload.uploadId,
+    async uploadPart(partNumber: number, value: Uint8Array | ArrayBuffer): Promise<StorageUploadedPart> {
+      const part = await upload.uploadPart(partNumber, value);
+      return { partNumber: part.partNumber, etag: part.etag };
+    },
+    async abort(): Promise<void> {
+      await upload.abort();
+    },
+    async complete(parts: StorageUploadedPart[]): Promise<void> {
+      await upload.complete(parts);
+    },
+  };
+}
 
 export class R2StorageAdapter implements StoragePort {
   constructor(private readonly bucket: R2Bucket) {}
@@ -43,5 +61,17 @@ export class R2StorageAdapter implements StoragePort {
 
   async delete(key: string): Promise<void> {
     await this.bucket.delete(key);
+  }
+
+  async createMultipartUpload(
+    key: string,
+    options?: StoragePutOptions,
+  ): Promise<StorageMultipartUpload> {
+    const upload = await this.bucket.createMultipartUpload(key, options);
+    return wrapMultipartUpload(upload);
+  }
+
+  resumeMultipartUpload(key: string, uploadId: string): StorageMultipartUpload {
+    return wrapMultipartUpload(this.bucket.resumeMultipartUpload(key, uploadId));
   }
 }

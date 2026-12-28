@@ -21,3 +21,7 @@ export class SystemClock implements Clock {
 export function utcDayString(now: Date = new Date()): string {
   return now.toISOString().slice(0, 10);
 }
+
+export function utcMonthKey(epochSeconds: number): string {
+  return new Date(epochSeconds * 1000).toISOString().slice(0, 7);
+}

@@ -48,8 +48,16 @@ export default defineConfig({
 			MEDIA_TTL_DAYS: bindings.text("14"),
 			TURSO_DB_URL: bindings.text("libsql://flexiyo-db-kaushalkrishnax.aws-ap-south-1.turso.io"),
 			USER_WORKERS_AI_PER_DAY_LIMIT: bindings.text("100"),
+			EXPORT_BUCKET_NAME: bindings.text("flexiyo-exports"),
+			EXPORT_GATE_BASE_URL: bindings.text("https://flexiyo.kkrx.dev"),
+			RESET_DELETE_MONTHLY_READ_LIMIT: bindings.text("50000000"),
+			RESET_DELETE_MONTHLY_WRITE_LIMIT: bindings.text("2000000"),
+			RESET_DELETE_BATCH_SIZE: bindings.text("200"),
 			MEDIA: bindings.r2({
 				name: "flexiyo-media",
+			}),
+			EXPORT_BUCKET: bindings.r2({
+				name: "flexiyo-exports",
 			}),
 			CHAT_ROOM: bindings.durableObject({
 				/**

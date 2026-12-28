@@ -42,6 +42,12 @@ export function generateId(): string {
   return crypto.randomUUID();
 }
 
+export function generateRandomToken(byteLength = 32): string {
+  const bytes = new Uint8Array(byteLength);
+  crypto.getRandomValues(bytes);
+  return base64urlEncode(bytes);
+}
+
 export function timingSafeEqualString(left: string, right: string): boolean {
   if (left.length !== right.length) return false;
   let diff = 0;

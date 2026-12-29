@@ -1,4 +1,5 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
@@ -32,7 +33,9 @@
     <application
         android:label="${appName}"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher"
+        android:usesCleartextTraffic="false"
+        tools:replace="android:usesCleartextTraffic">
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -130,60 +133,60 @@
             </intent-filter>
         </activity-alias>
         <activity-alias
-            android:name=".MainActivityBloom"
+            android:name=".MainActivityPetal"
             android:targetActivity=".MainActivity"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_bloom"
-            android:label="Bloom">
+            android:icon="@mipmap/ic_launcher_petal"
+            android:label="Flexiyo Petal">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity-alias>
         <activity-alias
-            android:name=".MainActivityCalc"
+            android:name=".MainActivitySlate"
             android:targetActivity=".MainActivity"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_calc"
-            android:label="Calc">
+            android:icon="@mipmap/ic_launcher_slate"
+            android:label="Flexiyo Slate">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity-alias>
         <activity-alias
-            android:name=".MainActivityWeather"
+            android:name=".MainActivitySky"
             android:targetActivity=".MainActivity"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_weather"
-            android:label="Weather">
+            android:icon="@mipmap/ic_launcher_sky"
+            android:label="Flexiyo Sky">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity-alias>
         <activity-alias
-            android:name=".MainActivityJournal"
+            android:name=".MainActivityPaper"
             android:targetActivity=".MainActivity"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_journal"
-            android:label="Journal">
+            android:icon="@mipmap/ic_launcher_paper"
+            android:label="Flexiyo Paper">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity-alias>
         <activity-alias
-            android:name=".MainActivityTerminal"
+            android:name=".MainActivityCipher"
             android:targetActivity=".MainActivity"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_terminal"
-            android:label="Terminal">
+            android:icon="@mipmap/ic_launcher_cipher"
+            android:label="Flexiyo Cipher">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>

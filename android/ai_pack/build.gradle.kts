@@ -15,13 +15,19 @@ android {
         minSdk = 24
     }
 
-    flavorDimensions += "environment"
+    flavorDimensions += listOf("environment", "distribution")
     productFlavors {
         create("production") {
             dimension = "environment"
         }
         create("development") {
             dimension = "environment"
+        }
+        create("play") {
+            dimension = "distribution"
+        }
+        create("sideload") {
+            dimension = "distribution"
         }
     }
 

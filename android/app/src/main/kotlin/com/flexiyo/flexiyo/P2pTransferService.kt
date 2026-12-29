@@ -130,11 +130,11 @@ class P2pTransferService : Service() {
             "pulse" -> R.drawable.ic_notification_pulse
             "phantom" -> R.drawable.ic_notification_phantom
             "pixel" -> R.drawable.ic_notification_pixel
-            "bloom" -> R.drawable.ic_notification_bloom
-            "calc" -> R.drawable.ic_notification_calc
-            "weather" -> R.drawable.ic_notification_weather
-            "journal" -> R.drawable.ic_notification_journal
-            "terminal" -> R.drawable.ic_notification_terminal
+            "petal" -> R.drawable.ic_notification_petal
+            "slate" -> R.drawable.ic_notification_slate
+            "sky" -> R.drawable.ic_notification_sky
+            "paper" -> R.drawable.ic_notification_paper
+            "cipher" -> R.drawable.ic_notification_cipher
             else -> R.drawable.ic_notification
         }
     }

@@ -4,12 +4,6 @@ import android.app.Activity
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
-import com.jeppeman.globallydynamic.globalsplitcompat.GlobalSplitCompat
-import com.jeppeman.globallydynamic.globalsplitinstall.GlobalSplitInstallManager
-import com.jeppeman.globallydynamic.globalsplitinstall.GlobalSplitInstallManagerFactory
-import com.jeppeman.globallydynamic.globalsplitinstall.GlobalSplitInstallRequest
-import com.jeppeman.globallydynamic.globalsplitinstall.GlobalSplitInstallSessionStatus
-import com.jeppeman.globallydynamic.globalsplitinstall.GlobalSplitInstallUpdatedListener
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
@@ -17,6 +11,7 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.util.concurrent.Executors
 
+// Bridges dynamic AI pack installation and inference to Flutter via flavor specific manager.
 class AiPackBridge(
     private val activity: Activity,
     messenger: BinaryMessenger,
@@ -34,40 +29,16 @@ class AiPackBridge(
     private val eventChannel = EventChannel(messenger, EVENT_CHANNEL)
     private var eventSink: EventChannel.EventSink? = null
     private var engineInstance: Any? = null
-    private var listenerRegistered = false
 
-    private val manager: GlobalSplitInstallManager? by lazy {
-        try {
-            GlobalSplitInstallManagerFactory.create(activity.applicationContext)
-        } catch (_: Throwable) {
-            null
-        }
-    }
-
-    private val installListener = GlobalSplitInstallUpdatedListener { state ->
-        if (!state.moduleNames().contains(MODULE_NAME)) return@GlobalSplitInstallUpdatedListener
-        val statusName = when (state.status()) {
-            GlobalSplitInstallSessionStatus.PENDING -> "pending"
-            GlobalSplitInstallSessionStatus.DOWNLOADING -> "downloading"
-            GlobalSplitInstallSessionStatus.DOWNLOADED -> "downloaded"
-            GlobalSplitInstallSessionStatus.INSTALLING -> "installing"
-            GlobalSplitInstallSessionStatus.INSTALLED -> "installed"
-            GlobalSplitInstallSessionStatus.FAILED -> "failed"
-            GlobalSplitInstallSessionStatus.CANCELED -> "canceled"
-            GlobalSplitInstallSessionStatus.REQUIRES_USER_CONFIRMATION -> "permission_required"
-            else -> "unknown"
-        }
-        val total = state.totalBytesToDownload()
-        val progress = if (total > 0L) {
-            (state.bytesDownloaded().toDouble() / total.toDouble()).coerceIn(0.0, 1.0)
-        } else {
-            0.0
-        }
+    private val distributionManager = DistributionAiPackManager(
+        context = activity.applicationContext,
+        moduleName = MODULE_NAME,
+    ) { statusName, progress, errorCode ->
         emitEvent(
             mapOf(
                 "status" to statusName,
                 "progress" to progress,
-                "errorCode" to state.errorCode(),
+                "errorCode" to errorCode,
             ),
         )
     }
@@ -80,24 +51,8 @@ class AiPackBridge(
     fun detach() {
         methodChannel.setMethodCallHandler(null)
         eventChannel.setStreamHandler(null)
-        unregisterListener()
+        distributionManager.unregisterListener()
         executor.shutdown()
-    }
-
-    private fun registerListener() {
-        if (listenerRegistered) return
-        try {
-            manager?.registerListener(installListener)
-            listenerRegistered = true
-        } catch (_: Throwable) {}
-    }
-
-    private fun unregisterListener() {
-        if (!listenerRegistered) return
-        try {
-            manager?.unregisterListener(installListener)
-        } catch (_: Throwable) {}
-        listenerRegistered = false
     }
 
     private fun emitEvent(payload: Map<String, Any>) {
@@ -106,34 +61,46 @@ class AiPackBridge(
 
     override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
         eventSink = events
-        registerListener()
+        distributionManager.registerListener()
     }
 
     override fun onCancel(arguments: Any?) {
         eventSink = null
     }
 
-    private fun isModuleInstalled(): Boolean {
-        val installed = try {
-            manager?.installedModules?.contains(MODULE_NAME) == true
-        } catch (_: Throwable) {
-            false
+    private fun resolveEngineClass(): Class<*>? {
+        val loaders = listOfNotNull(
+            AiPackBridge::class.java.classLoader,
+            activity.classLoader,
+            splitContext().classLoader,
+        )
+        for (loader in loaders) {
+            try {
+                return Class.forName(ENGINE_CLASS, true, loader)
+            } catch (_: Throwable) {
+            }
         }
-        if (installed) return true
         return try {
             Class.forName(ENGINE_CLASS)
-            true
         } catch (_: Throwable) {
-            false
+            null
         }
+    }
+
+    private fun isModuleInstalled(): Boolean {
+        if (resolveEngineClass() != null) return true
+        if (!distributionManager.isInstalled()) return false
+        DistributionCompat.installApp(activity.applicationContext)
+        DistributionCompat.installActivity(activity)
+        return resolveEngineClass() != null
     }
 
     private fun getOrCreateEngine(): Any {
         engineInstance?.let { return it }
-        try {
-            GlobalSplitCompat.installActivity(activity)
-        } catch (_: Throwable) {}
-        val cls = Class.forName(ENGINE_CLASS)
+        DistributionCompat.installApp(activity.applicationContext)
+        DistributionCompat.installActivity(activity)
+        val cls = resolveEngineClass()
+            ?: throw ClassNotFoundException("AI Pack engine unavailable. Reinstall AI Pack from Settings.")
         val instance = cls.getDeclaredConstructor().newInstance()
         engineInstance = instance
         return instance
@@ -157,25 +124,18 @@ class AiPackBridge(
                     result.success(true)
                     return
                 }
-                val mgr = manager
-                if (mgr == null) {
+                if (!distributionManager.isAvailable()) {
                     result.error("UNAVAILABLE", "Dynamic delivery manager unavailable", null)
                     return
                 }
-                registerListener()
-                val req = GlobalSplitInstallRequest.newBuilder()
-                    .addModule(MODULE_NAME)
-                    .build()
-                mgr.startInstall(req)
-                    .addOnSuccessListener { result.success(true) }
-                    .addOnFailureListener { e ->
-                        result.error("INSTALL_FAILED", e.message ?: "Failed to start AI Pack install", null)
-                    }
+                distributionManager.startInstall(
+                    onSuccess = { result.success(true) },
+                    onFailure = { message -> result.error("INSTALL_FAILED", message, null) },
+                )
             }
 
             "uninstall" -> {
-                val mgr = manager
-                if (mgr == null) {
+                if (!distributionManager.isAvailable()) {
                     result.error("UNAVAILABLE", "Dynamic delivery manager unavailable", null)
                     return
                 }
@@ -183,12 +143,12 @@ class AiPackBridge(
                 try {
                     val cacheDir = File(activity.noBackupFilesDir, "ai_pack")
                     if (cacheDir.exists()) cacheDir.deleteRecursively()
-                } catch (_: Throwable) {}
-                mgr.deferredUninstall(listOf(MODULE_NAME))
-                    .addOnSuccessListener { result.success(true) }
-                    .addOnFailureListener { e ->
-                        result.error("UNINSTALL_FAILED", e.message ?: "Failed to uninstall AI Pack", null)
-                    }
+                } catch (_: Throwable) {
+                }
+                distributionManager.deferredUninstall(
+                    onSuccess = { result.success(true) },
+                    onFailure = { message -> result.error("UNINSTALL_FAILED", message, null) },
+                )
             }
 
             "encodeImage" -> {
@@ -276,6 +236,7 @@ class AiPackBridge(
         engineInstance = null
         try {
             instance.javaClass.getMethod("dispose").invoke(instance)
-        } catch (_: Throwable) {}
+        } catch (_: Throwable) {
+        }
     }
 }

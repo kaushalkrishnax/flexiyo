@@ -1,5 +1,5 @@
 name: flexiyo
-description: Secure one-to-one end-to-end encrypted messaging.
+description: Private messaging with encryption in transit and at rest, and optional Strict E2EE Mode.
 
 publish_to: "none"
 
@@ -95,11 +95,11 @@ flutter:
     - assets/themes/icons/pulse/
     - assets/themes/icons/phantom/
     - assets/themes/icons/pixel/
-    - assets/themes/icons/bloom/
-    - assets/themes/icons/calc/
-    - assets/themes/icons/weather/
-    - assets/themes/icons/journal/
-    - assets/themes/icons/terminal/
+    - assets/themes/icons/petal/
+    - assets/themes/icons/slate/
+    - assets/themes/icons/sky/
+    - assets/themes/icons/paper/
+    - assets/themes/icons/cipher/
     - assets/rive_anims/
   config:
     enable-swift-package-manager: false

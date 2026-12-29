@@ -18,7 +18,6 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.Manifest
 import androidx.core.content.ContextCompat
-import com.jeppeman.globallydynamic.globalsplitcompat.GlobalSplitCompat
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -38,11 +37,11 @@ class MainActivity : FlutterFragmentActivity() {
         ".MainActivityPulse",
         ".MainActivityPhantom",
         ".MainActivityPixel",
-        ".MainActivityBloom",
-        ".MainActivityCalc",
-        ".MainActivityWeather",
-        ".MainActivityJournal",
-        ".MainActivityTerminal",
+        ".MainActivityPetal",
+        ".MainActivitySlate",
+        ".MainActivitySky",
+        ".MainActivityPaper",
+        ".MainActivityCipher",
     )
     private var pendingAlias: String? = null
     private var aiPackBridge: AiPackBridge? = null
@@ -58,9 +57,7 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(newBase)
-        try {
-            GlobalSplitCompat.install(this)
-        } catch (_: Throwable) {}
+        DistributionCompat.installApp(this)
     }
 
     override fun onDestroy() {
@@ -79,14 +76,24 @@ class MainActivity : FlutterFragmentActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "isPlayDistribution" -> result.success(BuildConfig.IS_PLAY_DISTRIBUTION)
+
                     "getVersion" -> result.success(getVersion())
 
                     "getArchitecture" -> result.success(getArchitecture())
 
-                    "canInstallPackages" -> result.success(canInstallPackages())
+                    "canInstallPackages" -> {
+                        if (BuildConfig.IS_PLAY_DISTRIBUTION) {
+                            result.success(false)
+                        } else {
+                            result.success(canInstallPackages())
+                        }
+                    }
 
                     "openInstallSettings" -> {
-                        openInstallSettings()
+                        if (!BuildConfig.IS_PLAY_DISTRIBUTION) {
+                            openInstallSettings()
+                        }
                         result.success(null)
                     }
 
@@ -101,12 +108,16 @@ class MainActivity : FlutterFragmentActivity() {
                     }
 
                     "installApk" -> {
-                        val path = call.argument<String>("path")
-                        if (path.isNullOrEmpty()) {
-                            result.error("NO_PATH", "A path argument is required", null)
+                        if (BuildConfig.IS_PLAY_DISTRIBUTION) {
+                            result.error("UNSUPPORTED_ON_PLAY", "In app APK installation is disabled on Play builds", null)
                         } else {
-                            installApk(path)
-                            result.success(null)
+                            val path = call.argument<String>("path")
+                            if (path.isNullOrEmpty()) {
+                                result.error("NO_PATH", "A path argument is required", null)
+                            } else {
+                                installApk(path)
+                                result.success(null)
+                            }
                         }
                     }
 

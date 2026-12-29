@@ -58,7 +58,7 @@ android {
         )
     }
 
-    flavorDimensions += "environment"
+    flavorDimensions += listOf("environment", "distribution")
     productFlavors {
         create("production") {
             dimension = "environment"
@@ -68,6 +68,14 @@ android {
             dimension = "environment"
             applicationIdSuffix = ".debug"
             manifestPlaceholders["appName"] = "Flexiyo Debug"
+        }
+        create("play") {
+            dimension = "distribution"
+            buildConfigField("boolean", "IS_PLAY_DISTRIBUTION", "true")
+        }
+        create("sideload") {
+            dimension = "distribution"
+            buildConfigField("boolean", "IS_PLAY_DISTRIBUTION", "false")
         }
     }
 
@@ -127,7 +135,8 @@ flutter {
 
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
-    implementation("com.jeppeman.globallydynamic.android:selfhosted:1.3.0")
+    "playImplementation"("com.google.android.play:feature-delivery:2.1.0")
+    "sideloadImplementation"("com.jeppeman.globallydynamic.android:selfhosted:1.3.0")
 }
 
 configurations.configureEach {

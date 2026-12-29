@@ -30,6 +30,10 @@ export interface AppConfig {
   resetDeleteMonthlyReadLimit: number;
   resetDeleteMonthlyWriteLimit: number;
   resetDeleteBatchSize: number;
+  serverKekCurrent?: string;
+  serverKekVersion: number;
+  serverKekPrevious?: string;
+  serverKekPreviousVersion?: number;
 }
 
 function parsePositiveInt(raw: string | undefined, fallback: number): number {
@@ -69,5 +73,11 @@ export function buildConfig(env: Env): AppConfig {
     resetDeleteMonthlyReadLimit: parsePositiveInt(env.RESET_DELETE_MONTHLY_READ_LIMIT, 50_000_000),
     resetDeleteMonthlyWriteLimit: parsePositiveInt(env.RESET_DELETE_MONTHLY_WRITE_LIMIT, 2_000_000),
     resetDeleteBatchSize: Math.min(parsePositiveInt(env.RESET_DELETE_BATCH_SIZE, 200), 500),
+    serverKekCurrent: env.SERVER_KEK_CURRENT?.trim() || undefined,
+    serverKekVersion: parsePositiveInt(env.SERVER_KEK_VERSION, 1),
+    serverKekPrevious: env.SERVER_KEK_PREVIOUS?.trim() || undefined,
+    serverKekPreviousVersion: env.SERVER_KEK_PREVIOUS_VERSION
+      ? parsePositiveInt(env.SERVER_KEK_PREVIOUS_VERSION, 0) || undefined
+      : undefined,
   };
 }

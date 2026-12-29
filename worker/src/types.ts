@@ -24,6 +24,10 @@ export interface Env {
   RESET_DELETE_MONTHLY_READ_LIMIT?: string;
   RESET_DELETE_MONTHLY_WRITE_LIMIT?: string;
   RESET_DELETE_BATCH_SIZE?: string;
+  SERVER_KEK_CURRENT?: string;
+  SERVER_KEK_VERSION?: string;
+  SERVER_KEK_PREVIOUS?: string;
+  SERVER_KEK_PREVIOUS_VERSION?: string;
   AI?: Ai;
   USER_WORKERS_AI_PER_DAY_LIMIT?: string;
   MEDIA_TTL_DAYS?: string;

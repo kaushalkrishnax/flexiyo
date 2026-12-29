@@ -213,24 +213,6 @@ class _LinkedDevicesScreenState extends ConsumerState<LinkedDevicesScreen> {
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-                child: Card(
-                  child: ListTile(
-                    leading: const HugeIcon(icon: HugeIcons.strokeRoundedKey01),
-                    title: const Text('Key Vault Passphrase'),
-                    subtitle: const Text(
-                      'Copy your passphrase to unlock another device',
-                    ),
-                    trailing: const HugeIcon(
-                      icon: HugeIcons.strokeRoundedArrowRight01,
-                      size: 20,
-                    ),
-                    onTap: () => context.push('/settings/vault/passphrase'),
-                  ),
-                ),
-              ),
-              const Divider(height: 24),
-              Padding(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
                 child: Text(
                   'THIS ACCOUNT',

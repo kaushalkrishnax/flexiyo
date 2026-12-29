@@ -27,6 +27,32 @@ class PushService {
     }
   }
 
+  static bool get shouldPromptWebPermission =>
+      kIsWeb &&
+      WebPushBridge.isSupported &&
+      WebPushBridge.permissionState == 'default';
+
+  static Future<String> requestWebPermissionAndSubscribe({
+    required Future<void> Function(String token, String platform) register,
+    Future<String?> Function()? getVapidPublicKey,
+  }) async {
+    if (!kIsWeb || !WebPushBridge.isSupported) return 'denied';
+    final perm = await WebPushBridge.requestPermission();
+    if (perm != 'granted') return perm;
+    try {
+      final publicKey = await getVapidPublicKey?.call();
+      if (publicKey != null && publicKey.trim().isNotEmpty) {
+        final subJson = await WebPushBridge.subscribe(publicKey.trim());
+        if (subJson != null && subJson.isNotEmpty) {
+          await register(subJson, 'web');
+        }
+      }
+    } catch (err) {
+      debugPrint('[WebPush] subscribe after permission failed: $err');
+    }
+    return perm;
+  }
+
   static Future<void> init({
     required Future<void> Function(String token, String platform) register,
     Future<String?> Function()? getVapidPublicKey,

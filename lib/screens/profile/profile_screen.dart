@@ -44,6 +44,8 @@ class ProfileScreen extends ConsumerStatefulWidget {
 class _ProfileScreenState extends ConsumerState<ProfileScreen>
     with WidgetsBindingObserver {
   Future<void>? _loadInFlight;
+  DateTime? _lastLoadedAt;
+  String? _lastLoadedProfileId;
   UserProfile? _profile;
   bool _loading = true;
   bool _followBusy = false;
@@ -86,9 +88,17 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
     super.dispose();
   }
 
+  bool _isStale(String? targetId) {
+    final last = _lastLoadedAt;
+    if (last == null || _lastLoadedProfileId != targetId) return true;
+    return DateTime.now().difference(last) > const Duration(seconds: 60);
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState lifecycle) {
-    if (lifecycle == AppLifecycleState.resumed && widget.isVisible) {
+    if (lifecycle == AppLifecycleState.resumed &&
+        widget.isVisible &&
+        _isStale(_resolvedProfileId)) {
       _loadProfile();
     }
   }
@@ -96,15 +106,21 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
   @override
   void didUpdateWidget(covariant ProfileScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.profileId != widget.profileId ||
-        (!oldWidget.isVisible && widget.isVisible)) {
+    if (oldWidget.profileId != widget.profileId) {
+      _loadProfile(force: true);
+    } else if (!oldWidget.isVisible &&
+        widget.isVisible &&
+        _isStale(_resolvedProfileId)) {
       _loadProfile();
     }
   }
 
-  Future<void> _loadProfile() {
+  Future<void> _loadProfile({bool force = false}) {
     final existing = _loadInFlight;
     if (existing != null) return existing;
+    if (!force && !_isStale(_resolvedProfileId) && _profile != null) {
+      return Future.value();
+    }
     final future = _runLoadProfile().whenComplete(() {
       _loadInFlight = null;
     });
@@ -180,6 +196,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
       }
 
       if (!mounted) return;
+      _lastLoadedAt = DateTime.now();
+      _lastLoadedProfileId = _resolvedProfileId ?? withOwnership.id;
       setState(() {
         _profile = withOwnership;
         _canViewFollowLists = payload.canViewFollowLists;

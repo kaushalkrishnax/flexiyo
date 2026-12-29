@@ -95,6 +95,7 @@ class AuthController extends StateNotifier<AuthState> {
       );
       unawaited(_syncOwnProfiles(preferredProfileId: savedProfileId));
       unawaited(_registerForPush());
+      unawaited(_ensureVaultInBackground(userId: me.id));
     } on UnauthorizedException {
       await invalidateSession();
     } catch (_) {
@@ -139,6 +140,7 @@ class AuthController extends StateNotifier<AuthState> {
       );
       unawaited(_syncOwnProfiles(preferredProfileId: profileId));
       unawaited(_registerForPush());
+      unawaited(_ensureVaultInBackground(userId: user.id));
     } catch (error) {
       state = state.copyWith(isLoading: false);
       rethrow;
@@ -192,6 +194,38 @@ class AuthController extends StateNotifier<AuthState> {
       state = state.copyWith(isLoading: false);
       rethrow;
     }
+  }
+
+  Future<void> _ensureVaultInBackground({required String userId}) async {
+    if (userId.isEmpty || userId == 'local-user' || userId == 'google-user') {
+      return;
+    }
+    try {
+      final vaultService = KeyVaultService(_secureKeys);
+      final existing = await vaultService.getVault();
+      if (existing != null) return;
+
+      final mk = KeyVaultCrypto.generateMasterKey();
+      try {
+        final bip39 = await Bip39Service.loadFromAsset();
+        final mnemonic = bip39.generateMnemonic();
+        final blob = await KeyVaultCrypto.wrapMasterKey(
+          userId: userId,
+          masterKey: mk,
+          mnemonic: mnemonic,
+        );
+        final vault = await vaultService.initializeVault(blob: blob);
+        final version = (vault['version'] as num?)?.toInt() ?? 1;
+        await vaultService.storeMasterKey(mk, userId: userId);
+        await vaultService.storePassphraseCache(
+          userId: userId,
+          mnemonic: mnemonic,
+          vaultVersion: version,
+        );
+      } finally {
+        KeyVaultCrypto.zeroBytes(mk);
+      }
+    } catch (_) {}
   }
 
   Future<void> _initializeVaultAfterSignup({
@@ -280,6 +314,7 @@ class AuthController extends StateNotifier<AuthState> {
       );
       unawaited(_syncOwnProfiles(preferredProfileId: profileId));
       unawaited(_registerForPush());
+      unawaited(_ensureVaultInBackground(userId: user.id));
     } catch (error) {
       state = state.copyWith(isLoading: false);
       rethrow;

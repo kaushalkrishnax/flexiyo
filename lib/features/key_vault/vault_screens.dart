@@ -819,8 +819,7 @@ class _KeyVaultPassphraseScreenState
                                 modalError = null;
                               });
                               try {
-                                await vaultService
-                                    .sendVaultOtp('rotate_passphrase');
+                                await vaultService.sendVaultOtp('change');
                                 setModalState(() => otpSent = true);
                                 WidgetsBinding.instance
                                     .addPostFrameCallback((_) {
@@ -878,7 +877,7 @@ class _KeyVaultPassphraseScreenState
                       });
                       try {
                         final token = await vaultService.verifyVaultOtp(
-                          purpose: 'rotate_passphrase',
+                          purpose: 'change',
                           code: otpCtrl.text.trim(),
                         );
                         final mk =

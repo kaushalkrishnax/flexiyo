@@ -200,29 +200,18 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
     Chat merge(Chat chat) {
       final c = cachedById[chat.id];
       if (c == null) return chat;
-      final sameLatestMessage = c.lastMessageAt != null &&
-          chat.lastMessageAt != null &&
-          c.lastMessageAt!.millisecondsSinceEpoch ~/ 1000 ==
-              chat.lastMessageAt!.millisecondsSinceEpoch ~/ 1000;
       final peerSeenAt = _laterOf(c.peerSeenAt, chat.peerSeenAt);
-      return sameLatestMessage
-          ? chat.copyWith(
-              lastMessagePreview: c.lastMessagePreview,
-              unreadCount: c.unreadCount,
-              isPinned: c.isPinned,
-              isMuted: c.isMuted,
-              isRestricted: c.isRestricted,
-              peerSeenAt: peerSeenAt,
-              lastMessageIsMine: c.lastMessageIsMine || chat.lastMessageIsMine,
-            )
-          : chat.copyWith(peerSeenAt: peerSeenAt);
+      return chat.copyWith(
+        peerSeenAt: peerSeenAt,
+        lastMessageIsMine: chat.lastMessageIsMine || c.lastMessageIsMine,
+      );
     }
 
     final incomingHydrated = await _hydrate(
       [...inbox, ...requests, ...blockedServer].map(merge).toList(),
     );
     final mergedSource =
-        (append || cached.isNotEmpty)
+        (append || hasMore)
             ? [...cached, ...incomingHydrated]
             : incomingHydrated;
 
@@ -308,22 +297,36 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
     }
   }
 
-  Future<void> load({bool forceRefresh = false}) {
+  Future<void> refreshIfStale({
+    Duration maxAge = const Duration(seconds: 60),
+  }) {
+    final last = _lastSyncAt;
+    if (!_initialized) return load();
+    if (last != null && DateTime.now().difference(last) < maxAge) {
+      unawaited(_connectInboxWs());
+      return Future.value();
+    }
+    return load(forceRefresh: true, includeMessages: false);
+  }
+
+  Future<void> load({bool forceRefresh = false, bool includeMessages = true}) {
     final existing = _loadInFlight;
     if (existing != null) return existing;
     if (_initialized && !forceRefresh) {
       unawaited(_connectInboxWs());
       return Future.value();
     }
-    final future = _runLoad().whenComplete(() {
+    final future =
+        _runLoad(includeMessages: includeMessages && !_initialized)
+            .whenComplete(() {
       _loadInFlight = null;
     });
     _loadInFlight = future;
     return future;
   }
 
-  Future<void> _runLoad() async {
-    await _connectInboxWs();
+  Future<void> _runLoad({required bool includeMessages}) async {
+    unawaited(_connectInboxWs());
     unawaited(PushService.dismissAllNotifications());
 
     if (!_initialized) {
@@ -354,6 +357,8 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
         notesLimit: 5,
         notesOffset: 0,
         flicksLimit: 5,
+        include:
+            includeMessages ? null : 'chats,requests,blocked,notes,flicks',
       );
       _ref.read(notesProvider.notifier).hydrateFromBatch(
             notes: inbox.notes,
@@ -390,7 +395,7 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
     try {
       final offset = state.chats.length;
       final page = await _api.getInbox(
-        include: 'chats,messages',
+        include: 'chats',
         chatsLimit: 10,
         chatsOffset: offset,
       );

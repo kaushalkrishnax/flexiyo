@@ -16,7 +16,6 @@ class AccountDataScreen extends ConsumerStatefulWidget {
 class _AccountDataScreenState extends ConsumerState<AccountDataScreen> {
   Map<String, dynamic>? _exportJob;
   Map<String, dynamic>? _resetJob;
-  bool _includeExport = true;
   bool _busy = false;
   Timer? _countdownTimer;
 
@@ -40,12 +39,14 @@ class _AccountDataScreenState extends ConsumerState<AccountDataScreen> {
   Future<void> _refresh() async {
     final svc = KeyVaultService(ref.read(secureKeysProvider));
     try {
-      final exportJob = await svc.getCurrentExport();
-      final resetJob = await svc.getAccountResetStatus();
+      final results = await Future.wait([
+        svc.getCurrentExport(),
+        svc.getAccountResetStatus(),
+      ]);
       if (mounted) {
         setState(() {
-          _exportJob = exportJob;
-          _resetJob = resetJob;
+          _exportJob = results[0];
+          _resetJob = results[1];
         });
       }
     } catch (_) {}
@@ -75,7 +76,7 @@ class _AccountDataScreenState extends ConsumerState<AccountDataScreen> {
     setState(() => _busy = true);
     try {
       final svc = KeyVaultService(ref.read(secureKeysProvider));
-      final job = await svc.scheduleAccountReset(includeExport: _includeExport);
+      final job = await svc.scheduleAccountReset(includeExport: false);
       if (mounted) {
         setState(() => _resetJob = job);
       }
@@ -122,72 +123,238 @@ class _AccountDataScreenState extends ConsumerState<AccountDataScreen> {
   @override
   Widget build(BuildContext context) {
     final resetStatus = _resetJob?['status'] as String?;
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
     final resetAt = (_resetJob?['resetAt'] as num?)?.toInt();
 
     return Scaffold(
-      appBar: const FlexiyoAppBar(title: 'Download & Reset', fallbackRoute: '/settings'),
+      appBar: const FlexiyoAppBar(
+        title: 'Download & Reset',
+        fallbackRoute: '/settings',
+      ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          Text('Download All Data', style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 6),
-          const Text(
-            'Creates an encrypted snapshot ZIP in private storage. When ready, you receive a password gated link valid for 24 hours.',
-          ),
-          if (_exportJob != null) ...[
-            const SizedBox(height: 10),
-            Card(
-              color: Theme.of(context).colorScheme.surfaceContainerHighest,
-              child: ListTile(
-                title: const Text('Latest Export'),
-                subtitle: Text('Status: ${_exportJob!['status'] ?? 'unknown'}'),
-                trailing: Chip(
-                  label: Text(
-                    (_exportJob!['status'] ?? 'pending').toString().toUpperCase(),
-                    style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
+          Card(
+            elevation: 0,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: BorderSide(color: cs.outlineVariant.withValues(alpha: 0.6)),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: cs.primaryContainer,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Icon(
+                          Icons.download_rounded,
+                          color: cs.onPrimaryContainer,
+                          size: 22,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Download All Data',
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            Text(
+                              'Export your account snapshot',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: cs.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Creates an encrypted snapshot ZIP in private storage. When ready, you receive a password-gated link valid for 24 hours.',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: cs.onSurfaceVariant,
+                      height: 1.4,
                     ),
                   ),
-                ),
+                  if (_exportJob != null) ...[
+                    const SizedBox(height: 14),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: cs.surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Latest Export',
+                                  style: theme.textTheme.labelLarge?.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                Text(
+                                  'Status: ${_exportJob!['status'] ?? 'unknown'}',
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: cs.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Chip(
+                            label: Text(
+                              (_exportJob!['status'] ?? 'pending')
+                                  .toString()
+                                  .toUpperCase(),
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 16),
+                  FilledButton.icon(
+                    onPressed: _busy ? null : _requestExport,
+                    icon: const Icon(Icons.archive_outlined, size: 18),
+                    label: const Text('Request Data Export'),
+                  ),
+                ],
               ),
             ),
-          ],
-          const SizedBox(height: 10),
-          FilledButton(
-            onPressed: _busy ? null : _requestExport,
-            child: const Text('Request Data Export'),
           ),
-          const Divider(height: 32),
-          Text('Reset Account', style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 6),
-          const Text(
-            'Schedules deletion of your sent messages, Flicks, and owned media after a 48 hour cancelable countdown. Your Key Vault, Master Key, login, and relationships stay intact.',
-          ),
-          if (resetStatus == 'scheduled' && resetAt != null) ...[
-            const SizedBox(height: 10),
-            Card(
-              child: ListTile(
-                title: const Text('Account Reset Scheduled'),
-                subtitle: Text(_formatCountdown(resetAt)),
-                trailing: TextButton(
-                  onPressed: _busy ? null : _cancelReset,
-                  child: const Text('Cancel Reset'),
-                ),
+          const SizedBox(height: 16),
+          Card(
+            elevation: 0,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: BorderSide(color: cs.error.withValues(alpha: 0.35)),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: cs.errorContainer,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Icon(
+                          Icons.restart_alt_rounded,
+                          color: cs.onErrorContainer,
+                          size: 22,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Reset Account',
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                fontWeight: FontWeight.w700,
+                                color: cs.error,
+                              ),
+                            ),
+                            Text(
+                              '48-hour cancelable countdown',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: cs.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Schedules deletion of your sent messages, Flicks, and owned media after a 48-hour cancelable countdown. Your Key Vault, Master Key, login, and relationships stay intact.',
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: cs.onSurfaceVariant,
+                      height: 1.4,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  if (resetStatus == 'scheduled' && resetAt != null)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: cs.errorContainer.withValues(alpha: 0.45),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Account Reset Scheduled',
+                                  style: theme.textTheme.labelLarge?.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                Text(
+                                  _formatCountdown(resetAt),
+                                  style: theme.textTheme.bodySmall,
+                                ),
+                              ],
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: _busy ? null : _cancelReset,
+                            child: const Text('Cancel Reset'),
+                          ),
+                        ],
+                      ),
+                    )
+                  else
+                    FilledButton.tonalIcon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: cs.errorContainer,
+                        foregroundColor: cs.onErrorContainer,
+                      ),
+                      onPressed: _busy ? null : _scheduleReset,
+                      icon: const Icon(Icons.delete_sweep_outlined, size: 18),
+                      label: const Text('Schedule 48h Account Reset'),
+                    ),
+                ],
               ),
             ),
-          ] else ...[
-            CheckboxListTile(
-              contentPadding: EdgeInsets.zero,
-              value: _includeExport,
-              onChanged: (v) => setState(() => _includeExport = v ?? false),
-              title: const Text('Download my data up to now before resetting'),
-            ),
-            FilledButton.tonal(
-              onPressed: _busy ? null : _scheduleReset,
-              child: const Text('Schedule 48h Account Reset'),
-            ),
-          ],
+          ),
         ],
       ),
     );

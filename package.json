@@ -16,6 +16,7 @@
     "build:web": "flutter build web --release --dart-define-from-file=.env",
     "pages:deploy": "bunx wrangler pages deploy build/web --commit-dirty=true",
     "build:android": "node scripts/build-release.js --platform android --dart-define-from-file=.env",
+    "build:play": "node scripts/build-release.js --platform play --dart-define-from-file=.env",
     "build:app": "node scripts/build-release.js --platform app --dart-define-from-file=.env",
     "build:ios": "node scripts/build-release.js --platform ios --dart-define-from-file=.env",
     "build:macos": "node scripts/build-release.js --platform macos --dart-define-from-file=.env",

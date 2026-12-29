@@ -50,6 +50,12 @@ export class ProfilesService {
           'Username must be 3-24 characters using lowercase letters, numbers, dots, or underscores.',
       };
     }
+    if (username.startsWith('.') || username.endsWith('.')) {
+      return {
+        available: false,
+        message: 'Username cannot start or end with a dot.',
+      };
+    }
     const exists = await this.profilesRepo.usernameExists(
       username,
       excludeProfileId.trim() || undefined,

@@ -42,7 +42,7 @@ class LocalDb {
 
     final database = await openDatabase(
       path,
-      version: 18,
+      version: 19,
       onCreate: _createSchema,
       onUpgrade: _onUpgrade,
     );
@@ -80,7 +80,9 @@ class LocalDb {
         reply_to_id TEXT,
         reaction TEXT,
         read_at INTEGER,
-        effect_id TEXT
+        effect_id TEXT,
+        is_forwarded INTEGER NOT NULL DEFAULT 0,
+        is_pinned INTEGER NOT NULL DEFAULT 0
       );
     ''');
 
@@ -384,6 +386,19 @@ class LocalDb {
       if (!colRows.any((row) => row['name'] == 'is_private')) {
         await database.execute(
           'ALTER TABLE user_profiles ADD COLUMN is_private INTEGER NOT NULL DEFAULT 0;',
+        );
+      }
+    }
+    if (oldVersion < 19) {
+      final colRows = await database.rawQuery('PRAGMA table_info(messages)');
+      if (!colRows.any((row) => row['name'] == 'is_forwarded')) {
+        await database.execute(
+          'ALTER TABLE messages ADD COLUMN is_forwarded INTEGER NOT NULL DEFAULT 0;',
+        );
+      }
+      if (!colRows.any((row) => row['name'] == 'is_pinned')) {
+        await database.execute(
+          'ALTER TABLE messages ADD COLUMN is_pinned INTEGER NOT NULL DEFAULT 0;',
         );
       }
     }

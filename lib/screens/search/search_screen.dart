@@ -27,6 +27,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
   final FocusNode _focusNode = FocusNode();
   Timer? _debounce;
   int _searchSeq = 0;
+  final Map<String, List<UserProfile>> _searchCache = {};
   String _query = '';
   bool _loading = false;
   List<UserProfile> _results = [];
@@ -107,9 +108,18 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       });
       return;
     }
+    final cacheKey = trimmed.toLowerCase();
+    final cached = _searchCache[cacheKey];
+    if (cached != null) {
+      setState(() {
+        _results = cached;
+        _loading = false;
+      });
+      return;
+    }
     setState(() => _loading = true);
     _debounce =
-        Timer(const Duration(milliseconds: 280), () => _runSearch(trimmed));
+        Timer(const Duration(milliseconds: 180), () => _runSearch(trimmed));
   }
 
   Future<void> _runSearch(String query) async {
@@ -118,8 +128,10 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       final list = await ref.read(apiServiceProvider).searchUsers(query);
       if (!mounted || seq != _searchSeq) return;
       final ownUserId = ref.read(authProvider).user?.id;
+      final filtered = list.where((u) => u.userId != ownUserId).toList();
+      _searchCache[query.toLowerCase()] = filtered;
       setState(() {
-        _results = list.where((u) => u.userId != ownUserId).toList();
+        _results = filtered;
         _loading = false;
       });
     } catch (_) {

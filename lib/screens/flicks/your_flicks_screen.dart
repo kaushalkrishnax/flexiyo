@@ -111,11 +111,7 @@ class _YourFlicksScreenState extends ConsumerState<YourFlicksScreen> {
         _remoteFlicks = own;
         _loading = false;
       });
-      for (final item in own) {
-        if (!_imageCache.containsKey(item.id) && item.flickUrl.isNotEmpty) {
-          unawaited(_fetchImage(item));
-        }
-      }
+      unawaited(_fetchImagesInBatches(own));
       final targetId = widget.initialFlickId;
       if (!_openedInitialFlick && targetId != null && targetId.isNotEmpty) {
         final match = own.where((f) => f.id == targetId).firstOrNull;
@@ -167,6 +163,18 @@ class _YourFlicksScreenState extends ConsumerState<YourFlicksScreen> {
       setState(() {
         _remoteFlicks = _remoteFlicks.where((f) => f.id != item.id).toList();
       });
+    }
+  }
+
+  Future<void> _fetchImagesInBatches(List<FlickItem> items) async {
+    const batchSize = 4;
+    final pending = items
+        .where((i) => !_imageCache.containsKey(i.id) && i.flickUrl.isNotEmpty)
+        .toList();
+    for (var i = 0; i < pending.length; i += batchSize) {
+      if (!mounted) return;
+      final end = (i + batchSize < pending.length) ? i + batchSize : pending.length;
+      await Future.wait(pending.sublist(i, end).map(_fetchImage));
     }
   }
 

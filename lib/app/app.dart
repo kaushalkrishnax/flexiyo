@@ -7,6 +7,7 @@ import 'package:flexiyo/features/calls/providers/call_provider.dart';
 import 'package:flexiyo/features/calls/screens/call_screen.dart';
 import 'package:flexiyo/providers/app_theme_provider.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
+import 'package:flexiyo/providers/chat/chat_provider.dart';
 import 'package:flexiyo/providers/notification_settings_provider.dart';
 import 'package:flexiyo/providers/theme_provider.dart';
 import 'package:flexiyo/providers/update_provider.dart';
@@ -14,6 +15,7 @@ import 'package:flexiyo/services/background_message_handler.dart';
 import 'package:flexiyo/services/local_notifications_service.dart';
 import 'package:flexiyo/services/push_service.dart';
 import 'package:flexiyo/widgets/app_update_dialog.dart';
+import 'package:flexiyo/widgets/chat/avatar.dart';
 import 'package:flexiyo/widgets/settings/app_lock_gate.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -26,7 +28,13 @@ class FlexiyoApp extends ConsumerStatefulWidget {
 }
 
 class _FlexiyoAppState extends ConsumerState<FlexiyoApp> {
-  ({String chatId, String title, String body})? _banner;
+  ({
+    String chatId,
+    String title,
+    String body,
+    String? username,
+    String? avatarUrl,
+  })? _banner;
   final Map<String, int> _fgUnreadByConv = {};
   Timer? _bannerTimer;
   String? _lastBannerKey;
@@ -97,9 +105,27 @@ class _FlexiyoAppState extends ConsumerState<FlexiyoApp> {
             ? _formatStandingCount(nextCount)
             : body;
 
+    final chatsState = ref.read(chatsProvider);
+    final senderChat = chatsState.chats
+            .where((c) => c.id == chatId)
+            .firstOrNull ??
+        chatsState.restrictedChats.where((c) => c.id == chatId).firstOrNull;
+    final senderTitle =
+        (senderChat?.otherName?.trim().isNotEmpty == true)
+            ? senderChat!.otherName!
+            : (senderChat?.otherUsername.isNotEmpty == true
+                ? senderChat!.otherUsername
+                : title);
+
     _bannerTimer?.cancel();
     setState(() {
-      _banner = (chatId: chatId, title: title, body: displayBody);
+      _banner = (
+        chatId: chatId,
+        title: senderTitle,
+        body: displayBody,
+        username: senderChat?.otherUsername,
+        avatarUrl: senderChat?.otherAvatarUrl,
+      );
     });
     _bannerTimer = Timer(const Duration(seconds: 4), () {
       if (mounted) setState(() => _banner = null);
@@ -208,15 +234,12 @@ class _FlexiyoAppState extends ConsumerState<FlexiyoApp> {
                       ),
                       child: Row(
                         children: [
-                          Container(
-                            width: 8,
-                            height: 8,
-                            decoration: BoxDecoration(
-                              color: Theme.of(context).colorScheme.primary,
-                              shape: BoxShape.circle,
-                            ),
+                          UserAvatar(
+                            username: banner.username ?? banner.title,
+                            avatarUrl: banner.avatarUrl,
+                            radius: 19,
                           ),
-                          const SizedBox(width: 10),
+                          const SizedBox(width: 12),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -227,12 +250,12 @@ class _FlexiyoAppState extends ConsumerState<FlexiyoApp> {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
-                                    fontSize: 13.5,
+                                    fontSize: 14,
                                     fontWeight: FontWeight.w700,
                                     color: isDark ? Colors.white : Colors.black,
                                   ),
                                 ),
-                                const SizedBox(height: 1),
+                                const SizedBox(height: 2),
                                 Text(
                                   banner.body,
                                   maxLines: 1,

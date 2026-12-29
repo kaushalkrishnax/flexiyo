@@ -9,6 +9,7 @@ import 'package:flexiyo/providers/chat_crypto_provider.dart';
 import 'package:flexiyo/providers/notes_provider.dart';
 import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/services/profile_media_cache.dart';
+import 'package:flexiyo/services/push_service.dart';
 import 'package:flexiyo/widgets/chat/app_popup_menu.dart';
 import 'package:flexiyo/widgets/confirm_popup.dart';
 import 'package:flexiyo/widgets/chats/inbox_tiles.dart';
@@ -45,6 +46,8 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
   bool _searchingUsers = false;
   Timer? _userSearchDebounce;
   int _userSearchSeq = 0;
+  final Map<String, List<UserProfile>> _userSearchCache = {};
+  bool _webPushBannerDismissed = false;
 
   @override
   void initState() {
@@ -67,7 +70,7 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState lifecycle) {
     if (lifecycle == AppLifecycleState.resumed) {
-      ref.read(chatsProvider.notifier).load(forceRefresh: true);
+      ref.read(chatsProvider.notifier).refreshIfStale();
     }
   }
 
@@ -85,9 +88,19 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
       return;
     }
 
+    final cacheKey = query.toLowerCase();
+    final cached = _userSearchCache[cacheKey];
+    if (cached != null) {
+      setState(() {
+        _userResults = cached;
+        _searchingUsers = false;
+      });
+      return;
+    }
+
     setState(() => _searchingUsers = true);
     _userSearchDebounce = Timer(
-      const Duration(milliseconds: 280),
+      const Duration(milliseconds: 180),
       () => _searchUsers(query),
     );
   }
@@ -97,6 +110,7 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
     try {
       final users = await ref.read(apiServiceProvider).searchUsers(query);
       if (!mounted || seq != _userSearchSeq) return;
+      _userSearchCache[query.toLowerCase()] = users;
       setState(() {
         _userResults = users;
         _searchingUsers = false;
@@ -193,9 +207,9 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
                 SliverToBoxAdapter(
                   child: Padding(
                     padding:
-                        const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                        const EdgeInsets.fromLTRB(16, 4, 16, 0),
                     child: SizedBox(
-                      height: 58,
+                      height: 46,
                       child: Row(
                         children: [
                           ClipRRect(
@@ -269,7 +283,7 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
                 ),
                 SliverToBoxAdapter(
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
                     child: CompactSearchBar(
                       controller: _searchController,
                       focusNode: _searchFocus,
@@ -361,6 +375,71 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
                       ),
                     ),
                   ),
+                  if (PushService.shouldPromptWebPermission &&
+                      !_webPushBannerDismissed)
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                        child: Material(
+                          color: colorScheme.primaryContainer
+                              .withValues(alpha: 0.65),
+                          borderRadius: BorderRadius.circular(12),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.notifications_active_outlined,
+                                  size: 18,
+                                  color: colorScheme.onPrimaryContainer,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    'Enable browser notifications for new messages',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w500,
+                                      color: colorScheme.onPrimaryContainer,
+                                    ),
+                                  ),
+                                ),
+                                TextButton(
+                                  onPressed: () async {
+                                    final api = ref.read(apiServiceProvider);
+                                    await PushService
+                                        .requestWebPermissionAndSubscribe(
+                                      register: (token, platform) =>
+                                          api.registerPushToken(
+                                        token,
+                                        platform: platform,
+                                      ),
+                                      getVapidPublicKey: api.getVapidPublicKey,
+                                    );
+                                    if (mounted) {
+                                      setState(
+                                        () => _webPushBannerDismissed = true,
+                                      );
+                                    }
+                                  },
+                                  child: const Text('Enable'),
+                                ),
+                                IconButton(
+                                  icon: const Icon(Icons.close, size: 16),
+                                  visualDensity: VisualDensity.compact,
+                                  onPressed: () => setState(
+                                    () => _webPushBannerDismissed = true,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                 if (authState.user == null ||
                     (!chatsState.hasLoaded &&
                         chatsState.chats.isEmpty &&

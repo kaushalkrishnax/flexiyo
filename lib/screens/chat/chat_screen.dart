@@ -569,7 +569,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState lifecycle) {
     if (lifecycle == AppLifecycleState.resumed) {
-      unawaited(ref.read(chatProvider(widget.chatId).notifier).initialize());
+      final chatState = ref.read(chatProvider(widget.chatId));
+      if (chatState.messages.isEmpty) {
+        unawaited(ref.read(chatProvider(widget.chatId).notifier).initialize());
+      }
     }
   }
 
@@ -2057,6 +2060,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
         .toList();
     if (!mounted) return;
     final selectedIds = <String>{};
+    const maxForwardTargets = 5;
     final targets = await showModalBottomSheet<List<Chat>>(
       context: context,
       isScrollControlled: true,
@@ -2064,6 +2068,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheetState) {
           final theme = Theme.of(ctx);
+          final atLimit = selectedIds.length >= maxForwardTargets;
           return FractionallySizedBox(
             heightFactor: 0.88,
             child: SafeArea(
@@ -2080,7 +2085,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                         ),
                         Expanded(
                           child: Text(
-                            'Forward to',
+                            selectedIds.isEmpty
+                                ? 'Forward to'
+                                : 'Forward (${selectedIds.length}/$maxForwardTargets)',
                             textAlign: TextAlign.center,
                             style: theme.textTheme.titleMedium?.copyWith(
                               fontWeight: FontWeight.w700,
@@ -2123,6 +2130,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                         itemBuilder: (_, idx) {
                           final chat = chats[idx];
                           final isSelected = selectedIds.contains(chat.id);
+                          final disabled = !isSelected && atLimit;
                           return ListTile(
                             leading: UserAvatar(
                               username: chat.otherUsername,
@@ -2133,36 +2141,48 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                             trailing: isSelected
                                 ? OutlinedButton(
                                     style: OutlinedButton.styleFrom(
-                                      visualDensity: VisualDensity.compact,
                                       padding: const EdgeInsets.symmetric(
-                                        horizontal: 14,
-                                        vertical: 4,
+                                        horizontal: 18,
+                                        vertical: 10,
                                       ),
-                                      minimumSize: const Size(64, 30),
+                                      minimumSize: const Size(78, 38),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
                                     ),
                                     onPressed: () => setSheetState(
                                       () => selectedIds.remove(chat.id),
                                     ),
                                     child: const Text(
                                       'Undo',
-                                      style: TextStyle(fontSize: 13),
+                                      style: TextStyle(
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w600,
+                                      ),
                                     ),
                                   )
                                 : FilledButton(
                                     style: FilledButton.styleFrom(
-                                      visualDensity: VisualDensity.compact,
                                       padding: const EdgeInsets.symmetric(
-                                        horizontal: 14,
-                                        vertical: 4,
+                                        horizontal: 18,
+                                        vertical: 10,
                                       ),
-                                      minimumSize: const Size(64, 30),
+                                      minimumSize: const Size(78, 38),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
                                     ),
-                                    onPressed: () => setSheetState(
-                                      () => selectedIds.add(chat.id),
-                                    ),
+                                    onPressed: disabled
+                                        ? null
+                                        : () => setSheetState(
+                                              () => selectedIds.add(chat.id),
+                                            ),
                                     child: const Text(
                                       'Send',
-                                      style: TextStyle(fontSize: 13),
+                                      style: TextStyle(
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w600,
+                                      ),
                                     ),
                                   ),
                           );
@@ -2177,21 +2197,23 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       ),
     );
     if (targets == null || targets.isEmpty || !mounted) return;
-    var successCount = 0;
-    var failureCount = 0;
     final notifier = ref.read(chatProvider(widget.chatId).notifier);
-    for (final target in targets) {
-      try {
-        await notifier.forwardMessageTo(
-          targetChatId: target.id,
-          recipientId: target.otherProfileId,
-          text: text,
-        );
-        successCount++;
-      } catch (_) {
-        failureCount++;
-      }
-    }
+    final results = await Future.wait(
+      targets.map((target) async {
+        try {
+          await notifier.forwardMessageTo(
+            targetChatId: target.id,
+            recipientId: target.otherProfileId,
+            text: text,
+          );
+          return true;
+        } catch (_) {
+          return false;
+        }
+      }),
+    );
+    final successCount = results.where((ok) => ok).length;
+    final failureCount = results.length - successCount;
     if (!mounted) return;
     final msg = failureCount == 0
         ? (successCount == 1

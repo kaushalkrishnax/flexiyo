@@ -102,6 +102,15 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
       return;
     }
 
+    if (raw.startsWith('.') || raw.endsWith('.')) {
+      setState(() {
+        _isCheckingUsername = false;
+        _isUsernameAvailable = false;
+        _usernameError = 'Username cannot start or end with a dot.';
+      });
+      return;
+    }
+
     setState(() {
       _isCheckingUsername = true;
       _usernameError = null;

@@ -56,6 +56,14 @@ class WebPushBridge {
     return base64Decode(normalized);
   }
 
+  static Future<String> requestPermission() async {
+    if (!isSupported) return 'denied';
+    final current = web.Notification.permission;
+    if (current != 'default') return current;
+    final perm = await web.Notification.requestPermission().toDart;
+    return perm.toDart;
+  }
+
   static Future<String?> subscribe(String vapidPublicKey) async {
     if (!isSupported) return null;
     if (web.Notification.permission == 'default') {

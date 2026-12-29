@@ -4,6 +4,7 @@
 //
 //   node scripts/build-release.js --platform android  # per-ABI APKs
 //   node scripts/build-release.js --platform aab      # universal Android App Bundle
+//   node scripts/build-release.js --platform play     # production Play Store AAB
 //   node scripts/build-release.js --platform ios      # unsigned iOS .app
 //   node scripts/build-release.js --platform app      # signed iOS IPA
 //   node scripts/build-release.js --platform macos    # universal macOS .app (arm64 + x86_64)
@@ -19,11 +20,11 @@ const ROOT = path.resolve(__dirname, '..');
 const platformArg = process.argv[2];
 const platform = process.argv[3];
 const extraFlutterArgs = process.argv.slice(4);
-const supported = new Set(['android', 'aab', 'ios', 'app', 'macos']);
+const supported = new Set(['android', 'aab', 'play', 'ios', 'app', 'macos']);
 
 if (platformArg !== '--platform' || !supported.has(platform)) {
   console.error(
-    'Usage: node scripts/build-release.js --platform <android|aab|ios|app|macos>',
+    'Usage: node scripts/build-release.js --platform <android|aab|play|ios|app|macos>',
   );
   process.exit(1);
 }
@@ -118,6 +119,38 @@ if (platform === 'android') {
   const targetAab = path.join(outputDir, `Flexiyo-${version}-universal-RELEASE.aab`);
   fs.copyFileSync(sourceAab, targetAab);
   console.log(`\nRelease AAB:\n${path.relative(ROOT, targetAab)}`);
+} else if (platform === 'play') {
+  const outputDir = path.join(ROOT, 'dist', 'android');
+  const bundleOutputRoot = path.join(ROOT, 'build', 'app', 'outputs', 'bundle');
+  const sourceCandidates = [
+    path.join(bundleOutputRoot, 'productionRelease', 'app-production-release.aab'),
+    path.join(bundleOutputRoot, 'production', 'release', 'app-production-release.aab'),
+    path.join(bundleOutputRoot, 'release', 'app-release.aab'),
+  ];
+
+  fs.rmSync(bundleOutputRoot, { recursive: true, force: true });
+
+  runFlutter([
+    'build',
+    'appbundle',
+    '--release',
+    '--flavor',
+    'production',
+    '--obfuscate',
+    '--split-debug-info=dist/symbols/android',
+    ...dartDefines(version),
+  ]);
+
+  const sourceAab = sourceCandidates.find((candidate) => fs.existsSync(candidate));
+  if (!sourceAab) {
+    console.error(`Expected AAB not found; looked in:\n${sourceCandidates.join('\n')}`);
+    process.exit(1);
+  }
+
+  fs.mkdirSync(outputDir, { recursive: true });
+  const targetAab = path.join(outputDir, `Flexiyo-${version}-prod.aab`);
+  fs.copyFileSync(sourceAab, targetAab);
+  console.log(`\nPlay Store AAB:\n${path.relative(ROOT, targetAab)}`);
 } else if (platform === 'ios') {
   const outputDir = path.join(ROOT, 'dist', 'ios');
   const deviceApp = path.join(ROOT, 'build', 'ios', 'iphoneos', 'Runner.app');

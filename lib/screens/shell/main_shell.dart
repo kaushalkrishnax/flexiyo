@@ -39,11 +39,6 @@ class _MainShellState extends ConsumerState<MainShell> {
     super.initState();
     _currentIndex = widget.initialTab.clamp(0, 2);
     BackDismissRegistry.instance.addListener(_onBackRegistryChanged);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        ref.read(flicksBadgeProvider.notifier).refresh();
-      }
-    });
   }
 
   @override
@@ -65,7 +60,7 @@ class _MainShellState extends ConsumerState<MainShell> {
       _currentIndex = index;
     });
     if (index == 0) {
-      ref.read(chatsProvider.notifier).load(forceRefresh: true);
+      ref.read(chatsProvider.notifier).refreshIfStale();
     }
   }
 
@@ -80,10 +75,10 @@ class _MainShellState extends ConsumerState<MainShell> {
       final previousIndex = _currentIndex;
       _currentIndex = widget.initialTab.clamp(0, 2);
       if (_currentIndex == 0 && (previousIndex != 0 || wasInChat)) {
-        ref.read(chatsProvider.notifier).load(forceRefresh: true);
+        ref.read(chatsProvider.notifier).refreshIfStale();
       }
     } else if (wasInChat && widget.chatId == null && _currentIndex == 0) {
-      ref.read(chatsProvider.notifier).load(forceRefresh: true);
+      ref.read(chatsProvider.notifier).refreshIfStale();
     }
   }
 
@@ -123,13 +118,13 @@ class _MainShellState extends ConsumerState<MainShell> {
             _currentIndex = next;
           });
           if (next == 0) {
-            ref.read(chatsProvider.notifier).load(forceRefresh: true);
+            ref.read(chatsProvider.notifier).refreshIfStale();
           }
           return;
         }
         if (_currentIndex != 0) {
           setState(() => _currentIndex = 0);
-          ref.read(chatsProvider.notifier).load(forceRefresh: true);
+          ref.read(chatsProvider.notifier).refreshIfStale();
         }
       },
       child: Scaffold(

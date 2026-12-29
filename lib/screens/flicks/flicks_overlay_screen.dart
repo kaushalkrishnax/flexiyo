@@ -987,7 +987,7 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
       await _cameraController?.dispose();
       final controller = CameraController(
         selected,
-        ResolutionPreset.max,
+        ResolutionPreset.high,
         enableAudio: false,
         imageFormatGroup: ImageFormatGroup.jpeg,
       );
@@ -997,8 +997,12 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
       var minZoom = 1.0;
       var maxZoom = 1.0;
       try {
-        minZoom = await controller.getMinZoomLevel();
-        maxZoom = await controller.getMaxZoomLevel();
+        final zooms = await Future.wait([
+          controller.getMinZoomLevel(),
+          controller.getMaxZoomLevel(),
+        ]);
+        minZoom = zooms[0];
+        maxZoom = zooms[1];
       } catch (_) {}
       final initialZoom = 1.0.clamp(minZoom, maxZoom);
       try {

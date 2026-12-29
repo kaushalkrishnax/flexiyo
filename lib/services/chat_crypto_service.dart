@@ -27,6 +27,7 @@ class ChatCryptoService {
   static final Hkdf _hkdf = Hkdf(hmac: Hmac.sha256(), outputLength: 32);
   final Map<String, Uint8List> _keyCache = {};
   final Map<String, int> _registeredDeviceIds = {};
+  final Map<String, Future<int>> _ensureDeviceInFlight = {};
 
   String _cacheId(String userId, String chatId, int epoch) =>
       '$userId:$chatId:$epoch';
@@ -92,9 +93,18 @@ class ChatCryptoService {
     return encoded;
   }
 
-  Future<int> ensureDeviceRegistered({required String userId}) async {
+  Future<int> ensureDeviceRegistered({required String userId}) {
     final cached = _registeredDeviceIds[userId];
-    if (cached != null) return cached;
+    if (cached != null) return Future.value(cached);
+    final inFlight = _ensureDeviceInFlight[userId];
+    if (inFlight != null) return inFlight;
+    final future = _ensureDeviceRegisteredInternal(userId: userId)
+        .whenComplete(() => _ensureDeviceInFlight.remove(userId));
+    _ensureDeviceInFlight[userId] = future;
+    return future;
+  }
+
+  Future<int> _ensureDeviceRegisteredInternal({required String userId}) async {
 
     final existingDeviceId = await _store.readDeviceId(userId);
     final installationId = await _store.getOrCreateInstallationId();

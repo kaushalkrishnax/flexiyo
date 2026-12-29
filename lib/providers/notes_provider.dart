@@ -46,11 +46,15 @@ class NotesState {
 }
 
 class NotesNotifier extends Notifier<NotesState> {
-  final Map<String, NotePreview?> _previewCache = {};
+  static const _previewCacheTtl = Duration(seconds: 60);
+  static const _maxPreviewCacheEntries = 20;
+  final Map<String, ({NotePreview preview, DateTime cachedAt})> _previewCache =
+      {};
 
   @override
   NotesState build() {
     ref.watch(authProvider.select((s) => s.activeProfile?.id));
+    _previewCache.clear();
     return const NotesState();
   }
 
@@ -203,17 +207,22 @@ class NotesNotifier extends Notifier<NotesState> {
       _previewCache.remove(noteId);
       return null;
     }
-    if (_previewCache.containsKey(noteId)) {
-      final cached = _previewCache[noteId];
-      if (cached == null || cached.isExpired) {
+    final entry = _previewCache[noteId];
+    if (entry != null) {
+      final isFresh =
+          DateTime.now().difference(entry.cachedAt) <= _previewCacheTtl;
+      if (!isFresh || entry.preview.isExpired) {
         _previewCache.remove(noteId);
-        return null;
+      } else {
+        return entry.preview;
       }
-      return cached;
     }
     final fetched = await ref.read(apiServiceProvider).getNotePreview(noteId);
     if (fetched != null && !fetched.isExpired) {
-      _previewCache[noteId] = fetched;
+      if (_previewCache.length >= _maxPreviewCacheEntries) {
+        _previewCache.remove(_previewCache.keys.first);
+      }
+      _previewCache[noteId] = (preview: fetched, cachedAt: DateTime.now());
       return fetched;
     }
     return null;

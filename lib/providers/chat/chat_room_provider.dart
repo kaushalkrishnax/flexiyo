@@ -174,25 +174,29 @@ class ChatNotifier extends StateNotifier<ChatState> {
     var hasMoreMessages = false;
     var hasLocalMessages = false;
 
-    try {
-      final cachedRows = await LocalDb.instance.getMessages(chatId, limit: 20);
-      final cached = cachedRows.reversed
-          .map(Message.fromDbJson)
-          .where((m) =>
-              m.decryptedText != null ||
-              m.isUnsent ||
-              m.encryptedPayload == null)
-          .toList();
-      if (cached.isNotEmpty) {
-        hasLocalMessages = true;
-        hasMoreMessages = hasOlderPage(fetched: cachedRows.length);
-        state = state.copyWith(
-          messages: cached,
-          isLoading: false,
-          hasMoreMessages: hasMoreMessages,
-        );
-      }
-    } catch (_) {}
+    if (state.messages.isEmpty) {
+      try {
+        final cachedRows = await LocalDb.instance.getMessages(chatId, limit: 20);
+        final cached = cachedRows.reversed
+            .map(Message.fromDbJson)
+            .where((m) =>
+                m.decryptedText != null ||
+                m.isUnsent ||
+                m.encryptedPayload == null)
+            .toList();
+        if (cached.isNotEmpty) {
+          hasLocalMessages = true;
+          hasMoreMessages = hasOlderPage(fetched: cachedRows.length);
+          state = state.copyWith(
+            messages: cached,
+            isLoading: false,
+            hasMoreMessages: hasMoreMessages,
+          );
+        }
+      } catch (_) {}
+    } else {
+      hasLocalMessages = true;
+    }
 
     if (!hasLocalMessages && state.messages.isEmpty) {
       state = state.copyWith(isLoading: true);
@@ -484,6 +488,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
   }
 
   Future<void> _connectWs() async {
+    if (_ws != null && _ws!.isConnected) return;
     try {
       final wsUrl = await _api.buildWsUrl(chatId, profileId: _myProfileId);
       String finalUrl = wsUrl;
@@ -492,6 +497,8 @@ class ChatNotifier extends StateNotifier<ChatState> {
         final deviceId = await crypto.ensureDeviceRegistered(userId: _myUserId);
         finalUrl = '$wsUrl&deviceId=$deviceId';
       } catch (_) {}
+      await _wsSub?.cancel();
+      _ws?.dispose();
       _ws = WsService(chatId: chatId, wsUrl: finalUrl);
       _wsSub = _ws!.events.listen((event) => _handleWsEvent(event));
       _ref.read(p2pTransferProvider.notifier).registerWsSender(

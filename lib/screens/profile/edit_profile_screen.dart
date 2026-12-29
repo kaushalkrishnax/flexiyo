@@ -5,10 +5,9 @@ import 'package:flexiyo/models/user_profile.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/services/profile_media_cache.dart';
-import 'package:flexiyo/services/media/network_media_cache.dart';
 import 'package:flexiyo/widgets/app_popup.dart';
-import 'package:flexiyo/widgets/media/cached_network_image.dart';
 import 'package:flexiyo/widgets/profile/banner_network_painter.dart';
+import 'package:flexiyo/widgets/profile/cached_profile_media.dart';
 import 'package:flexiyo/widgets/profile/image_cropper_dialog.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
@@ -313,10 +312,13 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
       });
       return;
     }
-    if (!RegExp(r'^[a-z0-9._]{3,24}$').hasMatch(handle)) {
+    if (!RegExp(r'^[a-z0-9._]{3,24}$').hasMatch(handle) ||
+        handle.startsWith('.') ||
+        handle.endsWith('.')) {
       setState(() {
         _usernameAvailable = false;
-        _usernameStatus = '3-24 lowercase letters, numbers, . or _';
+        _usernameStatus =
+            '3-24 lowercase letters, numbers, . or _ (cannot start or end with a dot)';
         _checkingUsername = false;
       });
       return;
@@ -636,13 +638,12 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                       children: [
                         if (_profile.bannerUrl != null &&
                             _profile.bannerUrl!.isNotEmpty)
-                          CachedNetworkImageView(
-                            url: _profile.bannerUrl!,
+                          CachedBanner(
+                            url: _profile.bannerUrl,
+                            width: double.infinity,
+                            height: 130,
                             fit: BoxFit.cover,
-                            ttl: NetworkMediaCache.profileTtl,
-                            refreshOnManualReload: true,
                             placeholder: const BannerNetworkFallback(),
-                            errorWidget: const BannerNetworkFallback(),
                           )
                         else
                           const BannerNetworkFallback(),

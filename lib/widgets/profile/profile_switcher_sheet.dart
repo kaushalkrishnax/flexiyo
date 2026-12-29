@@ -53,10 +53,12 @@ class ProfileSwitcherSheet extends ConsumerWidget {
                   ? null
                   : () async {
                       final handle = usernameCtrl.text.trim();
-                      if (!RegExp(r'^[a-z0-9._]{3,24}$').hasMatch(handle)) {
+                      if (!RegExp(r'^[a-z0-9._]{3,24}$').hasMatch(handle) ||
+                          handle.startsWith('.') ||
+                          handle.endsWith('.')) {
                         setState(() {
                           errorText =
-                              'Use 3-24 lowercase letters, numbers, . or _';
+                              'Use 3-24 lowercase letters, numbers, . or _ (cannot start or end with a dot)';
                         });
                         return;
                       }
@@ -193,20 +195,31 @@ class ProfileSwitcherSheet extends ConsumerWidget {
             }),
             const SizedBox(height: 4),
             ListTile(
+              enabled: false,
               contentPadding: const EdgeInsets.symmetric(horizontal: 6),
               leading: CircleAvatar(
                 radius: 22,
-                backgroundColor: cs.surfaceContainerHighest,
-                child: Icon(Icons.add, color: cs.onSurface),
+                backgroundColor: cs.surfaceContainerHighest.withValues(alpha: 0.6),
+                child: Icon(
+                  Icons.add,
+                  color: cs.onSurface.withValues(alpha: 0.4),
+                ),
               ),
               title: Text(
                 'Create Profile',
                 style: TextStyle(
-                  color: cs.onSurface,
+                  color: cs.onSurface.withValues(alpha: 0.45),
                   fontWeight: FontWeight.w600,
                 ),
               ),
-              onTap: () => _showCreateProfileDialog(context, ref),
+              subtitle: Text(
+                'Coming soon',
+                style: TextStyle(
+                  color: cs.onSurfaceVariant.withValues(alpha: 0.6),
+                  fontSize: 12,
+                ),
+              ),
+              onTap: null,
             ),
           ],
         ),

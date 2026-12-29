@@ -4,6 +4,7 @@ class WebPushBridge {
   static bool get isSupported => false;
   static String get permissionState => 'denied';
 
+  static Future<String> requestPermission() async => 'denied';
   static Future<String?> subscribe(String vapidPublicKey) async => null;
   static Future<String?> currentSubscriptionJson() async => null;
   static Future<bool> unsubscribe() async => false;

@@ -81,6 +81,8 @@ function bundletool(args, capture = false) {
 function findAab() {
   const root = path.join(ROOT, 'build', 'app', 'outputs', 'bundle');
   const candidates = [
+    path.join(root, 'productionSideloadRelease', 'app-production-sideload-release.aab'),
+    path.join(root, 'productionSideload', 'release', 'app-production-sideload-release.aab'),
     path.join(root, 'productionRelease', 'app-production-release.aab'),
     path.join(root, 'production', 'release', 'app-production-release.aab'),
     path.join(root, 'release', 'app-release.aab'),

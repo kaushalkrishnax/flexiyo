@@ -93,6 +93,7 @@ class CallPlatformBridge {
     bool screenSharing = false,
     bool isRinging = false,
     bool isMuted = false,
+    bool isSpeakerOn = false,
   }) async {
     if (kIsWeb) {
       CallWebNotifier.showOngoing(
@@ -116,6 +117,7 @@ class CallPlatformBridge {
         'screenSharing': screenSharing,
         'isRinging': isRinging,
         'isMuted': isMuted,
+        'isSpeakerOn': isSpeakerOn,
       });
     } catch (_) {}
   }
@@ -128,6 +130,7 @@ class CallPlatformBridge {
     String peerAvatarUrl = '',
     bool isRinging = false,
     bool isMuted = false,
+    bool isSpeakerOn = false,
   }) async {
     if (!_isAndroid) return true;
     try {
@@ -141,6 +144,7 @@ class CallPlatformBridge {
           'peerAvatarUrl': peerAvatarUrl,
           'isRinging': isRinging,
           'isMuted': isMuted,
+          'isSpeakerOn': isSpeakerOn,
         },
       );
       return ok ?? false;

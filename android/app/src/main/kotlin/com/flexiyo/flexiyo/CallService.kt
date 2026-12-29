@@ -21,6 +21,9 @@ import android.net.Uri
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import androidx.core.app.NotificationCompat
 import androidx.core.app.Person
 import androidx.core.graphics.drawable.IconCompat
@@ -84,6 +87,7 @@ class CallService : Service() {
                 val screenSharing = intent.getBooleanExtra(EXTRA_SCREEN_SHARING, false)
                 val isRinging = intent.getBooleanExtra(EXTRA_IS_RINGING, false)
                 val isMuted = intent.getBooleanExtra(EXTRA_IS_MUTED, false)
+                val isSpeaker = intent.getBooleanExtra(EXTRA_IS_SPEAKER, false)
                 stopRingtone()
                 acquireWakeLock()
                 val notification = buildOngoingNotification(
@@ -94,6 +98,7 @@ class CallService : Service() {
                     screenSharing = screenSharing,
                     isRinging = isRinging,
                     isMuted = isMuted,
+                    isSpeaker = isSpeaker,
                     avatarBitmap = null,
                 )
                 val projectionOk = startCallForeground(
@@ -116,6 +121,7 @@ class CallService : Service() {
                             screenSharing = screenSharing,
                             isRinging = isRinging,
                             isMuted = isMuted,
+                            isSpeaker = isSpeaker,
                             avatarBitmap = rounded,
                         )
                         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -487,6 +493,7 @@ class CallService : Service() {
         screenSharing: Boolean,
         isRinging: Boolean,
         isMuted: Boolean,
+        isSpeaker: Boolean,
         avatarBitmap: Bitmap?,
     ): Notification {
         val openPending = buildOpenIntent(
@@ -519,6 +526,16 @@ class CallService : Service() {
             CallActionReceiver.ACTION_TOGGLE_MUTE,
             5108,
         )
+        val speakerPending = buildReceiverIntent(
+            callId,
+            chatId,
+            callType,
+            peerName,
+            peerName,
+            "",
+            CallActionReceiver.ACTION_TOGGLE_SPEAKER,
+            5109,
+        )
         val personBuilder = Person.Builder()
             .setName(peerName)
             .setImportant(true)
@@ -532,11 +549,25 @@ class CallService : Service() {
             callType == "video" -> "Video call in progress"
             else -> "Audio call in progress"
         }
-        val muteLabel = if (isMuted) "Unmute" else "Mute"
+        val muteLabel = if (isMuted) {
+            SpannableString("Unmute").apply {
+                setSpan(ForegroundColorSpan(0xFFFFFFFF.toInt()), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        } else {
+            SpannableString("Mute").apply {
+                setSpan(ForegroundColorSpan(0xFF9E9E9E.toInt()), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
         val muteIcon = if (isMuted) {
             R.drawable.ic_call_mic_off
         } else {
             R.drawable.ic_call_mic
+        }
+        val speakerLabel = if (isSpeaker) "Speaker On" else "Speaker"
+        val speakerIcon = if (isSpeaker) {
+            R.drawable.ic_call_speaker_on
+        } else {
+            R.drawable.ic_call_speaker_off
         }
         val builder = NotificationCompat.Builder(this, CHANNEL_ONGOING_ID)
             .setSmallIcon(resolveNotificationIcon())
@@ -548,6 +579,7 @@ class CallService : Service() {
             .setUsesChronometer(!isRinging)
             .setContentIntent(openPending)
             .addAction(muteIcon, muteLabel, mutePending)
+            .addAction(speakerIcon, speakerLabel, speakerPending)
             .setStyle(
                 NotificationCompat.CallStyle.forOngoingCall(
                     person,
@@ -699,6 +731,7 @@ class CallService : Service() {
         const val EXTRA_SCREEN_SHARING = "screen_sharing"
         const val EXTRA_IS_RINGING = "is_ringing"
         const val EXTRA_IS_MUTED = "is_muted"
+        const val EXTRA_IS_SPEAKER = "is_speaker"
         @Volatile
         var onMediaProjectionReady: ((Boolean) -> Unit)? = null
     }

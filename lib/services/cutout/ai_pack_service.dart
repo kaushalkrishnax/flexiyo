@@ -43,23 +43,27 @@ class AiPackService {
       ValueNotifier<AiPackState>(const AiPackNotInstalled());
 
   bool _initialized = false;
+  bool _statusChecked = false;
   StreamSubscription<dynamic>? _eventSub;
 
   Future<void> initialize() async {
-    if (_initialized) return;
-    _initialized = true;
     if (!isSupported) return;
-    _eventSub ??= _events.receiveBroadcastStream().listen(
-      _onEvent,
-      onError: (Object error) {
-        if (state.value is AiPackInstalling) {
-          state.value = const AiPackError(
-            'AI Pack download failed unexpectedly. Please try again later.',
-          );
-        }
-      },
-    );
-    await refreshStatus();
+    if (!_initialized) {
+      _initialized = true;
+      _eventSub ??= _events.receiveBroadcastStream().listen(
+        _onEvent,
+        onError: (Object error) {
+          if (state.value is AiPackInstalling) {
+            state.value = const AiPackError(
+              'AI Pack download failed unexpectedly. Please try again later.',
+            );
+          }
+        },
+      );
+    }
+    if (!_statusChecked) {
+      await refreshStatus();
+    }
   }
 
   void _onEvent(dynamic raw) {
@@ -108,23 +112,31 @@ class AiPackService {
     };
   }
 
-  Future<bool> isInstalled() async {
+  Future<bool?> _queryInstalled() async {
     if (!isSupported) return false;
     try {
       final installed = await _channel.invokeMethod<bool>('isInstalled');
       return installed == true;
     } on MissingPluginException {
-      return false;
+      return null;
     } on PlatformException {
-      return false;
+      return null;
     }
   }
 
+  Future<bool> isInstalled() async {
+    return (await _queryInstalled()) ?? (state.value is AiPackInstalled);
+  }
+
   Future<bool> refreshStatus() async {
-    final installed = await isInstalled();
-    state.value =
-        installed ? const AiPackInstalled() : const AiPackNotInstalled();
-    return installed;
+    final result = await _queryInstalled();
+    if (result != null) {
+      _statusChecked = true;
+      state.value =
+          result ? const AiPackInstalled() : const AiPackNotInstalled();
+      return result;
+    }
+    return state.value is AiPackInstalled;
   }
 
   Future<void> install() async {

@@ -4,6 +4,7 @@ import 'dart:ui';
 import 'package:flexiyo/features/calls/models/call_models.dart';
 import 'package:flexiyo/features/calls/providers/call_provider.dart';
 import 'package:flexiyo/features/calls/services/call_avatar_gradient.dart';
+import 'package:flexiyo/features/calls/services/call_webrtc_service.dart';
 import 'package:flexiyo/widgets/chat/avatar.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,11 +12,40 @@ import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 
-class CallOverlayHost extends ConsumerWidget {
+class CallOverlayHost extends ConsumerStatefulWidget {
   const CallOverlayHost({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<CallOverlayHost> createState() => _CallOverlayHostState();
+}
+
+class _CallOverlayHostState extends ConsumerState<CallOverlayHost>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  Future<bool> didPopRoute() async {
+    final session = ref.read(callProvider);
+    if (session != null && session.isActive && !session.isMinimized) {
+      ref.read(callProvider.notifier).minimizeCall();
+      CallController.onOpenChatRequested?.call(session.chatId);
+      return true;
+    }
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final session = ref.watch(callProvider);
     if (session == null || session.phase == CallPhase.idle) {
       return const SizedBox.shrink();
@@ -45,6 +75,7 @@ class _MinimizedCallPipState extends ConsumerState<_MinimizedCallPip> {
   List<Color> _gradient = CallAvatarGradient.fallbackFor('remote');
   String? _loadedKey;
   Offset? _offset;
+  bool _isDragging = false;
 
   @override
   void initState() {
@@ -93,21 +124,43 @@ class _MinimizedCallPipState extends ConsumerState<_MinimizedCallPip> {
         (widget.session.remote.cameraOn ||
             widget.session.remote.screenSharing);
 
-    return Positioned(
+    return AnimatedPositioned(
+      duration: _isDragging
+          ? Duration.zero
+          : const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
       left: current.dx.clamp(8.0, size.width - pipWidth - 8.0),
       top: current.dy.clamp(padding.top + 8.0, size.height - pipHeight - padding.bottom - 8.0),
       child: GestureDetector(
         onTap: controller.maximizeCall,
+        onPanStart: (_) {
+          setState(() => _isDragging = true);
+        },
         onPanUpdate: (details) {
           setState(() {
             _offset = current + details.delta;
           });
         },
         onPanEnd: (_) {
-          final dx = (_offset ?? current).dx;
-          if (dx < -16 || dx > size.width - pipWidth + 16) {
+          final pos = _offset ?? current;
+          if (pos.dx < -16 || pos.dx > size.width - pipWidth + 16) {
+            setState(() => _isDragging = false);
             controller.dismissPip();
+            return;
           }
+          final leftEdge = 8.0;
+          final rightEdge = (size.width - pipWidth - 8.0).clamp(8.0, double.infinity);
+          final topCorner = padding.top + 8.0;
+          final bottomCorner =
+              (size.height - pipHeight - padding.bottom - 12.0).clamp(topCorner, double.infinity);
+          final snappedX =
+              (pos.dx + pipWidth / 2) < size.width / 2 ? leftEdge : rightEdge;
+          final snappedY =
+              (pos.dy + pipHeight / 2) < size.height / 2 ? topCorner : bottomCorner;
+          setState(() {
+            _isDragging = false;
+            _offset = Offset(snappedX, snappedY);
+          });
         },
         child: Material(
           color: Colors.transparent,
@@ -549,6 +602,7 @@ class _CallScreenState extends ConsumerState<CallScreen> {
             isLocal: true,
             isCompact: isConnected && !isSwapped,
             onStopSharing: controller.toggleScreenShare,
+            rtc: rtc,
           );
 
     Widget remoteSurface = _ParticipantSurface(
@@ -723,6 +777,7 @@ class _ParticipantSurface extends StatelessWidget {
     required this.isLocal,
     required this.isCompact,
     this.onStopSharing,
+    this.rtc,
   });
 
   final CallParticipant participant;
@@ -733,6 +788,7 @@ class _ParticipantSurface extends StatelessWidget {
   final bool isLocal;
   final bool isCompact;
   final VoidCallback? onStopSharing;
+  final CallWebRtcService? rtc;
 
   @override
   Widget build(BuildContext context) {
@@ -803,18 +859,36 @@ class _ParticipantSurface extends StatelessWidget {
     final showVideo = hasTrack &&
         (participant.cameraOn || participant.screenSharing);
 
+    final Widget rawVideo = ColoredBox(
+      color: Colors.black,
+      child: RTCVideoView(
+        renderer!,
+        key: videoKey,
+        mirror: mirror,
+        objectFit: !isLocal && participant.screenSharing
+            ? RTCVideoViewObjectFit.RTCVideoViewObjectFitContain
+            : RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+      ),
+    );
+
+    final Widget videoContent;
+    if (!isLocal && participant.screenSharing) {
+      videoContent = InteractiveViewer(
+        minScale: 1.0,
+        maxScale: 4.0,
+        child: rawVideo,
+      );
+    } else if (isLocal && participant.cameraOn && !participant.screenSharing && rtc != null) {
+      videoContent = _LocalCameraZoomDetector(
+        rtc: rtc!,
+        child: rawVideo,
+      );
+    } else {
+      videoContent = rawVideo;
+    }
+
     final Widget baseContent = showVideo
-        ? ColoredBox(
-            color: Colors.black,
-            child: RTCVideoView(
-              renderer!,
-              key: videoKey,
-              mirror: mirror,
-              objectFit: !isLocal && participant.screenSharing
-                  ? RTCVideoViewObjectFit.RTCVideoViewObjectFitContain
-                  : RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
-            ),
-          )
+        ? videoContent
         : DecoratedBox(
             decoration: BoxDecoration(
               gradient: LinearGradient(
@@ -855,6 +929,38 @@ class _ParticipantSurface extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _LocalCameraZoomDetector extends StatefulWidget {
+  const _LocalCameraZoomDetector({
+    required this.rtc,
+    required this.child,
+  });
+
+  final CallWebRtcService rtc;
+  final Widget child;
+
+  @override
+  State<_LocalCameraZoomDetector> createState() => _LocalCameraZoomDetectorState();
+}
+
+class _LocalCameraZoomDetectorState extends State<_LocalCameraZoomDetector> {
+  double _baseZoom = 1.0;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onScaleStart: (_) {
+        _baseZoom = widget.rtc.cameraZoom;
+      },
+      onScaleUpdate: (details) {
+        if (details.pointerCount < 2) return;
+        unawaited(widget.rtc.setCameraZoom(_baseZoom * details.scale));
+      },
+      child: widget.child,
     );
   }
 }

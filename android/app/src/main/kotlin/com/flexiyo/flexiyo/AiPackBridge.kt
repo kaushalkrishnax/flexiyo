@@ -89,10 +89,16 @@ class AiPackBridge(
 
     private fun isModuleInstalled(): Boolean {
         if (resolveEngineClass() != null) return true
-        if (!distributionManager.isInstalled()) return false
-        DistributionCompat.installApp(activity.applicationContext)
-        DistributionCompat.installActivity(activity)
-        return resolveEngineClass() != null
+        val installed = distributionManager.isInstalled()
+        if (installed) {
+            try {
+                DistributionCompat.installApp(activity.applicationContext)
+                DistributionCompat.installActivity(activity)
+            } catch (_: Throwable) {
+            }
+            if (resolveEngineClass() != null) return true
+        }
+        return installed
     }
 
     private fun getOrCreateEngine(): Any {
@@ -108,7 +114,9 @@ class AiPackBridge(
 
     private fun splitContext(): Context {
         return try {
-            activity.createPackageContext(activity.packageName, 0)
+            val ctx = activity.createPackageContext(activity.packageName, 0)
+            DistributionCompat.installApp(ctx)
+            ctx
         } catch (_: Throwable) {
             activity
         }

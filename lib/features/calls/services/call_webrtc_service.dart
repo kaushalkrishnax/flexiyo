@@ -287,7 +287,7 @@ class CallWebRtcService {
         _refreshRemoteRenderer();
         track.onUnMute = () {
           if (_disposed) return;
-          _refreshRemoteRenderer();
+          _refreshRemoteRenderer(force: true);
           onRemoteVideoChanged?.call(true);
           onRenderersUpdated?.call();
         };
@@ -355,9 +355,12 @@ class CallWebRtcService {
     return pc;
   }
 
-  void _refreshRemoteRenderer() {
+  void _refreshRemoteRenderer({bool force = false}) {
     final remote = _remoteVideoStream;
     if (remote == null || _disposed || !_renderersReady) return;
+    if (kIsWeb && force && remoteRenderer.srcObject == remote) {
+      remoteRenderer.srcObject = null;
+    }
     remoteRenderer.srcObject = remote;
   }
 
@@ -652,6 +655,8 @@ class CallWebRtcService {
     onRenegotiationNeeded?.call();
   }
 
+  double _cameraZoom = 1.0;
+
   Future<void> switchCamera() async {
     if (kIsWeb ||
         (defaultTargetPlatform != TargetPlatform.android &&
@@ -662,6 +667,24 @@ class CallWebRtcService {
     if (tracks.isEmpty) return;
     try {
       await Helper.switchCamera(tracks.first);
+      _cameraZoom = 1.0;
+    } catch (_) {}
+  }
+
+  double get cameraZoom => _cameraZoom;
+
+  Future<void> setCameraZoom(double zoomLevel) async {
+    if (kIsWeb ||
+        (defaultTargetPlatform != TargetPlatform.android &&
+            defaultTargetPlatform != TargetPlatform.iOS)) {
+      return;
+    }
+    final tracks = _localCameraStream?.getVideoTracks() ?? const [];
+    if (tracks.isEmpty) return;
+    final clamped = zoomLevel.clamp(1.0, 4.0);
+    try {
+      await Helper.setZoom(tracks.first, clamped);
+      _cameraZoom = clamped;
     } catch (_) {}
   }
 

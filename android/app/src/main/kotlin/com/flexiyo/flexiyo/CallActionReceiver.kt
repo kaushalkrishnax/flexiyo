@@ -19,10 +19,11 @@ class CallActionReceiver : BroadcastReceiver() {
             ACTION_DECLINE -> "decline"
             ACTION_END -> "end"
             ACTION_TOGGLE_MUTE -> "toggle_mute"
+            ACTION_TOGGLE_SPEAKER -> "toggle_speaker"
             else -> return
         }
 
-        if (mappedAction != "toggle_mute") {
+        if (mappedAction != "toggle_mute" && mappedAction != "toggle_speaker") {
             val stopIntent = Intent(context, CallService::class.java).apply {
                 this.action = CallService.ACTION_DISMISS
             }
@@ -45,5 +46,6 @@ class CallActionReceiver : BroadcastReceiver() {
         const val ACTION_DECLINE = "com.flexiyo.flexiyo.calls.ACTION_DECLINE"
         const val ACTION_END = "com.flexiyo.flexiyo.calls.ACTION_END"
         const val ACTION_TOGGLE_MUTE = "com.flexiyo.flexiyo.calls.ACTION_TOGGLE_MUTE"
+        const val ACTION_TOGGLE_SPEAKER = "com.flexiyo.flexiyo.calls.ACTION_TOGGLE_SPEAKER"
     }
 }

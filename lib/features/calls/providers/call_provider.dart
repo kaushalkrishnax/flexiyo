@@ -116,6 +116,10 @@ class CallController extends Notifier<CallSession?> {
       toggleMute();
       return;
     }
+    if (payload.action == 'toggle_speaker') {
+      unawaited(toggleSpeaker());
+      return;
+    }
     if (payload.action == 'return_to_call') {
       if (state != null) {
         maximizeCall();
@@ -241,6 +245,7 @@ class CallController extends Notifier<CallSession?> {
       peerAvatarUrl: remote.avatarUrl ?? '',
       isRinging: true,
       isMuted: false,
+      isSpeakerOn: initialRoute == AudioRoute.speaker,
     ));
     ref.read(callSnapshotProvider.notifier).setStatus(
           callId,
@@ -502,6 +507,9 @@ class CallController extends Notifier<CallSession?> {
         chatId: session.chatId,
         callType: session.initialType,
         peerName: session.remote.label,
+        peerAvatarUrl: session.remote.avatarUrl ?? '',
+        isMuted: !session.local.micOn,
+        isSpeakerOn: session.audioRoute == AudioRoute.speaker,
       );
 
       ref.read(callSnapshotProvider.notifier).setStatus(
@@ -576,6 +584,7 @@ class CallController extends Notifier<CallSession?> {
         screenSharing: updated.local.screenSharing,
         isRinging: updated.isRinging,
         isMuted: !updated.local.micOn,
+        isSpeakerOn: updated.audioRoute == AudioRoute.speaker,
       ));
     }
   }
@@ -605,7 +614,10 @@ class CallController extends Notifier<CallSession?> {
         chatId: updated.chatId,
         callType: nextCamera ? CallMediaType.video : updated.initialType,
         peerName: updated.remote.label,
+        peerAvatarUrl: updated.remote.avatarUrl ?? '',
         screenSharing: updated.local.screenSharing,
+        isMuted: !updated.local.micOn,
+        isSpeakerOn: updated.audioRoute == AudioRoute.speaker,
       ));
     }
   }
@@ -640,7 +652,47 @@ class CallController extends Notifier<CallSession?> {
     }
     await (_rtc?.applyAudioRoute(next) ??
         CallPlatformBridge.setAudioRoute(next));
-    state = session.copyWith(audioRoute: next, hasBluetooth: hasBt);
+    final updated = session.copyWith(audioRoute: next, hasBluetooth: hasBt);
+    state = updated;
+    if (updated.isActive) {
+      unawaited(CallPlatformBridge.showOngoingCall(
+        callId: updated.callId,
+        chatId: updated.chatId,
+        callType: updated.initialType,
+        peerName: updated.remote.label,
+        peerAvatarUrl: updated.remote.avatarUrl ?? '',
+        screenSharing: updated.local.screenSharing,
+        isRinging: updated.isRinging,
+        isMuted: !updated.local.micOn,
+        isSpeakerOn: updated.audioRoute == AudioRoute.speaker,
+      ));
+    }
+  }
+
+  Future<void> toggleSpeaker() async {
+    final session = state;
+    if (session == null) return;
+    final hasBt = await CallPlatformBridge.hasBluetoothAudio();
+    final next = session.audioRoute == AudioRoute.speaker
+        ? AudioRoute.earpiece
+        : AudioRoute.speaker;
+    await (_rtc?.applyAudioRoute(next) ??
+        CallPlatformBridge.setAudioRoute(next));
+    final updated = session.copyWith(audioRoute: next, hasBluetooth: hasBt);
+    state = updated;
+    if (updated.isActive) {
+      unawaited(CallPlatformBridge.showOngoingCall(
+        callId: updated.callId,
+        chatId: updated.chatId,
+        callType: updated.initialType,
+        peerName: updated.remote.label,
+        peerAvatarUrl: updated.remote.avatarUrl ?? '',
+        screenSharing: updated.local.screenSharing,
+        isRinging: updated.isRinging,
+        isMuted: !updated.local.micOn,
+        isSpeakerOn: updated.audioRoute == AudioRoute.speaker,
+      ));
+    }
   }
 
   Future<void> toggleScreenShare() async {
@@ -659,7 +711,10 @@ class CallController extends Notifier<CallSession?> {
         chatId: updated.chatId,
         callType: updated.initialType,
         peerName: updated.remote.label,
+        peerAvatarUrl: updated.remote.avatarUrl ?? '',
         screenSharing: false,
+        isMuted: !updated.local.micOn,
+        isSpeakerOn: updated.audioRoute == AudioRoute.speaker,
       ));
       return;
     }
@@ -673,6 +728,7 @@ class CallController extends Notifier<CallSession?> {
             peerAvatarUrl: session.remote.avatarUrl ?? '',
             isRinging: session.isRinging,
             isMuted: !session.local.micOn,
+            isSpeakerOn: session.audioRoute == AudioRoute.speaker,
           ),
           onStartFailed: () async {
             await CallPlatformBridge.showOngoingCall(
@@ -684,6 +740,7 @@ class CallController extends Notifier<CallSession?> {
               screenSharing: false,
               isRinging: session.isRinging,
               isMuted: !session.local.micOn,
+              isSpeakerOn: session.audioRoute == AudioRoute.speaker,
             );
           },
         ) ??
@@ -707,6 +764,7 @@ class CallController extends Notifier<CallSession?> {
         screenSharing: updated.local.screenSharing,
         isRinging: updated.isRinging,
         isMuted: !updated.local.micOn,
+        isSpeakerOn: updated.audioRoute == AudioRoute.speaker,
       ));
     }
   }
@@ -1016,6 +1074,9 @@ class CallController extends Notifier<CallSession?> {
             chatId: session.chatId,
             callType: session.initialType,
             peerName: session.remote.label,
+            peerAvatarUrl: session.remote.avatarUrl ?? '',
+            isMuted: !session.local.micOn,
+            isSpeakerOn: session.audioRoute == AudioRoute.speaker,
           ));
         }
         // Resend the local SDP offer and buffered ICE candidates once the callee joins the room socket.
@@ -1108,13 +1169,19 @@ class CallController extends Notifier<CallSession?> {
         break;
 
       case 'call_media_state':
+        final nextScreenSharing = event['screenSharing'] == true;
+        final startedScreenShare =
+            !session.remote.screenSharing && nextScreenSharing;
         state = session.copyWith(
           remote: session.remote.copyWith(
             cameraOn: event['cameraOn'] == true,
             micOn: event['micOn'] != false,
-            screenSharing: event['screenSharing'] == true,
+            screenSharing: nextScreenSharing,
           ),
         );
+        if (startedScreenShare) {
+          unawaited(CallRingbackPlayer.instance.playScreenShareStart());
+        }
         break;
 
       case 'call_decline':

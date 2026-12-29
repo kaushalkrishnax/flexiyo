@@ -273,6 +273,7 @@ class MainActivity : FlutterFragmentActivity() {
                         putExtra(CallService.EXTRA_SCREEN_SHARING, call.argument<Boolean>("screenSharing") ?: false)
                         putExtra(CallService.EXTRA_IS_RINGING, call.argument<Boolean>("isRinging") ?: false)
                         putExtra(CallService.EXTRA_IS_MUTED, call.argument<Boolean>("isMuted") ?: false)
+                        putExtra(CallService.EXTRA_IS_SPEAKER, call.argument<Boolean>("isSpeakerOn") ?: false)
                     }
                     startCallService(intent)
                     result.success(null)
@@ -299,6 +300,7 @@ class MainActivity : FlutterFragmentActivity() {
                         putExtra(CallService.EXTRA_SCREEN_SHARING, true)
                         putExtra(CallService.EXTRA_IS_RINGING, call.argument<Boolean>("isRinging") ?: false)
                         putExtra(CallService.EXTRA_IS_MUTED, call.argument<Boolean>("isMuted") ?: false)
+                        putExtra(CallService.EXTRA_IS_SPEAKER, call.argument<Boolean>("isSpeakerOn") ?: false)
                     }
                     try {
                         startCallService(intent)

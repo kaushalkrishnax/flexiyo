@@ -137,7 +137,7 @@ class _CameraScreenState extends ConsumerState<CameraScreen> {
     await _controller?.dispose();
     final controller = CameraController(
       _cameras[index],
-      ResolutionPreset.high,
+      ResolutionPreset.ultraHigh,
       enableAudio: false,
     );
     await controller.initialize();

@@ -1,11 +1,12 @@
 import 'dart:async';
 
+import 'package:flexiyo/core/layout/breakpoints.dart';
 import 'package:flexiyo/core/screen_security.dart';
 import 'package:flexiyo/providers/accounts_provider.dart';
 import 'package:flexiyo/services/api_service.dart';
+import 'package:flexiyo/widgets/auth/password_visibility_toggle.dart';
 import 'package:flexiyo/widgets/common/flexiyo_top_bar.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 
 class ChangePasswordScreen extends ConsumerStatefulWidget {
@@ -325,8 +326,10 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
         fallbackRoute: widget.isForgotFlow ? '/login' : '/settings/accounts',
       ),
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(16),
+        child: ResponsiveCenter(
+          maxWidth: 720,
+          child: ListView(
+            padding: const EdgeInsets.all(16),
           children: [
             Text(
               'Set a new password for your account.',
@@ -343,15 +346,10 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
                 decoration: InputDecoration(
                   labelText: 'Current Password',
                   border: const OutlineInputBorder(),
-                  suffixIcon: IconButton(
+                  suffixIcon: PasswordVisibilityToggle(
+                    obscure: _obscureCurrent,
                     onPressed: () =>
                         setState(() => _obscureCurrent = !_obscureCurrent),
-                    icon: HugeIcon(
-                      icon: _obscureCurrent
-                          ? HugeIcons.strokeRoundedView
-                          : HugeIcons.strokeRoundedViewOffSlash,
-                      size: 20,
-                    ),
                   ),
                 ),
               ),
@@ -365,14 +363,9 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
                 labelText: 'New Password',
                 helperText: 'Minimum 8 characters',
                 border: const OutlineInputBorder(),
-                suffixIcon: IconButton(
+                suffixIcon: PasswordVisibilityToggle(
+                  obscure: _obscureNew,
                   onPressed: () => setState(() => _obscureNew = !_obscureNew),
-                  icon: HugeIcon(
-                    icon: _obscureNew
-                        ? HugeIcons.strokeRoundedView
-                        : HugeIcons.strokeRoundedViewOffSlash,
-                    size: 20,
-                  ),
                 ),
               ),
             ),
@@ -385,15 +378,10 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
                 labelText: 'Confirm Password',
                 border: const OutlineInputBorder(),
                 errorText: mismatch ? 'Passwords do not match' : null,
-                suffixIcon: IconButton(
+                suffixIcon: PasswordVisibilityToggle(
+                  obscure: _obscureConfirm,
                   onPressed: () =>
                       setState(() => _obscureConfirm = !_obscureConfirm),
-                  icon: HugeIcon(
-                    icon: _obscureConfirm
-                        ? HugeIcons.strokeRoundedView
-                        : HugeIcons.strokeRoundedViewOffSlash,
-                    size: 20,
-                  ),
                 ),
               ),
             ),
@@ -425,6 +413,7 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
               ),
             ],
           ],
+        ),
         ),
       ),
     );

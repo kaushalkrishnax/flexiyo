@@ -82,8 +82,6 @@ Offset _superellipsePoint(
 }
 
 Path buildFlickAperturePath(Size size) {
-  final w = size.width;
-  double ry(double f) => f * w;
   final bounds = flickSquircleBounds(size);
   final cx = bounds.center.dx;
   final cy = bounds.center.dy;
@@ -91,33 +89,11 @@ Path buildFlickAperturePath(Size size) {
   final b = bounds.height * 0.5;
   final path = Path();
 
-  const topLeftEndTheta = 4.562;
-  const topRightStartTheta = 3.0 * math.pi - topLeftEndTheta;
-  final topLeftEnd = _superellipsePoint(cx, cy, a, b, topLeftEndTheta);
-  final topRightStart = _superellipsePoint(cx, cy, a, b, topRightStartTheta);
-
-  path.moveTo(topLeftEnd.dx, topLeftEnd.dy);
-  path.cubicTo(
-    w * 0.3600,
-    topLeftEnd.dy,
-    w * 0.4350,
-    ry(0.1500),
-    w * 0.5000,
-    ry(0.1500),
-  );
-  path.cubicTo(
-    w * 0.5650,
-    ry(0.1500),
-    w * 0.6400,
-    topRightStart.dy,
-    topRightStart.dx,
-    topRightStart.dy,
-  );
-
-  const arcSteps = 112;
-  const sweep = (2.0 * math.pi - topRightStartTheta) + topLeftEndTheta;
+  const arcSteps = 128;
+  final start = _superellipsePoint(cx, cy, a, b, 0);
+  path.moveTo(start.dx, start.dy);
   for (var i = 1; i <= arcSteps; i++) {
-    final theta = topRightStartTheta + sweep * (i / arcSteps);
+    final theta = (2.0 * math.pi) * (i / arcSteps);
     final p = _superellipsePoint(cx, cy, a, b, theta);
     path.lineTo(p.dx, p.dy);
   }

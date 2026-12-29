@@ -30,8 +30,9 @@ class _ManageEmailsScreenState extends ConsumerState<ManageEmailsScreen> {
   void initState() {
     super.initState();
     _primaryOtpCtrl.addListener(() {
-      if (mounted)
+      if (mounted) {
         setState(() => _primaryOtpText = _primaryOtpCtrl.text.trim());
+      }
     });
     _recoveryOtpCtrl.addListener(() {
       if (mounted) {

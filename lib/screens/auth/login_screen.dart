@@ -1,11 +1,16 @@
 import 'package:flexiyo/core/exceptions.dart';
 import 'package:flexiyo/core/theme.dart';
+import 'package:flexiyo/features/key_vault/key_vault_crypto.dart';
+import 'package:flexiyo/features/key_vault/key_vault_service.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
+import 'package:flexiyo/providers/chat_crypto_provider.dart';
 import 'package:flexiyo/providers/update_provider.dart';
 import 'package:flexiyo/services/google_auth_service.dart';
+import 'package:flexiyo/storage/secure_keys.dart';
 import 'package:flexiyo/widgets/app_popup.dart';
 import 'package:flexiyo/widgets/auth/auth_background.dart';
 import 'package:flexiyo/widgets/auth/auth_text_field.dart';
+import 'package:flexiyo/widgets/auth/password_visibility_toggle.dart';
 import 'package:flexiyo/widgets/google_sign_in/google_sign_in_button.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -103,11 +108,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     });
 
     try {
-      await ref.read(authProvider.notifier).login(
+      final needsRecoveryUnlock = await ref.read(authProvider.notifier).login(
             username: username,
             password: password,
           );
       if (!mounted) return;
+      if (needsRecoveryUnlock) {
+        final proceed = await _promptPassphraseAndRegisterDevice();
+        if (!mounted || !proceed) return;
+      }
       context.go('/chats');
     } catch (error) {
       if (!mounted) return;
@@ -133,11 +142,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     });
 
     try {
-      await ref.read(authProvider.notifier).loginWithGoogle(
-            idToken: idToken,
-          );
+      final needsRecoveryUnlock =
+          await ref.read(authProvider.notifier).loginWithGoogle(
+                idToken: idToken,
+              );
 
       if (!mounted) return;
+      if (needsRecoveryUnlock) {
+        final proceed = await _promptPassphraseAndRegisterDevice();
+        if (!mounted || !proceed) return;
+      }
       context.go('/chats');
     } catch (e) {
       if (!mounted) return;
@@ -149,45 +163,132 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     }
   }
 
+  Future<bool> _promptPassphraseAndRegisterDevice() async {
+    final userId = ref.read(authProvider).user?.id;
+    if (userId == null || userId.isEmpty) return true;
+
+    final phraseCtrl = TextEditingController();
+    var busy = false;
+    var obscure = true;
+    String? dialogError;
+
+    try {
+      final recovered = await showAppPopup<bool>(
+        context: context,
+        barrierDismissible: false,
+        maxWidth: 420,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            Future<void> submit() async {
+              final phrase = phraseCtrl.text.trim();
+              if (phrase.isEmpty) {
+                setDialogState(
+                  () => dialogError = 'Enter your Key Vault passphrase.',
+                );
+                return;
+              }
+              setDialogState(() {
+                busy = true;
+                dialogError = null;
+              });
+              try {
+                final vaultService =
+                    KeyVaultService(ref.read(secureKeysProvider));
+                final vault = await vaultService.getVault();
+                if (vault == null) {
+                  throw StateError('No Key Vault found for this account.');
+                }
+                final blob = EncryptedVaultBlob.fromJson(vault);
+                final mk = await KeyVaultCrypto.unwrapMasterKey(
+                  userId: userId,
+                  mnemonic: phrase,
+                  blob: blob,
+                );
+                try {
+                  await vaultService.storeMasterKey(mk, userId: userId);
+                  final version = (vault['version'] as num?)?.toInt() ?? 1;
+                  await vaultService.storePassphraseCache(
+                    userId: userId,
+                    mnemonic: phrase,
+                    vaultVersion: version,
+                  );
+                } finally {
+                  KeyVaultCrypto.zeroBytes(mk);
+                }
+                await ref
+                    .read(chatCryptoProvider)
+                    .ensureDeviceRegistered(userId: userId);
+                if (ctx.mounted) Navigator.of(ctx).pop(true);
+              } catch (e) {
+                setDialogState(() {
+                  busy = false;
+                  dialogError = _formatError(e);
+                });
+              }
+            }
+
+            return AppPopup(
+              title: 'Unlock Your Chats',
+              actions: [
+                TextButton(
+                  onPressed: busy
+                      ? null
+                      : () {
+                          Navigator.of(ctx).pop(false);
+                          context.go('/settings/vault/recover');
+                        },
+                  child: const Text('Use Recovery'),
+                ),
+                FilledButton(
+                  onPressed: busy ? null : submit,
+                  child: busy
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text('Unlock'),
+                ),
+              ],
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    'Enter your Key Vault passphrase to register this device and restore encrypted chats.',
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: phraseCtrl,
+                    obscureText: obscure,
+                    enabled: !busy,
+                    decoration: InputDecoration(
+                      labelText: 'Key Vault Passphrase',
+                      border: const OutlineInputBorder(),
+                      errorText: dialogError,
+                      suffixIcon: PasswordVisibilityToggle(
+                        obscure: obscure,
+                        onPressed: () =>
+                            setDialogState(() => obscure = !obscure),
+                      ),
+                    ),
+                    onSubmitted: (_) => submit(),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+      );
+      return recovered ?? false;
+    } finally {
+      phraseCtrl.dispose();
+    }
+  }
+
   void _handleGoogleError(Object error) {
     if (!mounted) return;
     setState(() => _error = _formatError(error));
-  }
-
-  void _showForgotPasswordDialog() {
-    showAppPopup<void>(
-      context: context,
-      maxWidth: 420,
-      builder: (ctx) {
-        final cs = Theme.of(ctx).colorScheme;
-        return AppPopup(
-          title: 'Account Recovery',
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text(
-                'OK',
-                style: TextStyle(
-                  color: AppTheme.primary,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ),
-          ],
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: FlexiyoSpacing.s20),
-            child: Text(
-              'Chats are encrypted in transit and at rest. If you linked an email address, you can recover your account and use Server-Assisted Recovery if enabled.\n\nIf you turned on Strict E2EE Mode, only your Key Vault Passphrase or another logged-in device can unlock your chats.',
-              style: TextStyle(
-                color: cs.onSurfaceVariant,
-                fontSize: 14,
-                height: 1.4,
-              ),
-            ),
-          ),
-        );
-      },
-    );
   }
 
   @override
@@ -266,14 +367,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             obscureText: _obscurePassword,
                             textInputAction: TextInputAction.done,
                             onSubmitted: (_) => _submit(),
-                            trailing: IconButton(
-                              icon: HugeIcon(
-                                icon: _obscurePassword
-                                    ? HugeIcons.strokeRoundedViewOff
-                                    : HugeIcons.strokeRoundedView,
-                                size: 20,
-                                color: isDark ? Colors.white54 : Colors.black54,
-                              ),
+                            trailing: PasswordVisibilityToggle(
+                              obscure: _obscurePassword,
                               onPressed: () => setState(
                                   () => _obscurePassword = !_obscurePassword),
                             ),

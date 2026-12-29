@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flexiyo/core/layout/breakpoints.dart';
 import 'package:flexiyo/models/user_profile.dart';
-import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/widgets/chat/skeleton.dart';
 import 'package:flexiyo/widgets/media/compact_search_bar.dart';
@@ -127,11 +127,9 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     try {
       final list = await ref.read(apiServiceProvider).searchUsers(query);
       if (!mounted || seq != _searchSeq) return;
-      final ownUserId = ref.read(authProvider).user?.id;
-      final filtered = list.where((u) => u.userId != ownUserId).toList();
-      _searchCache[query.toLowerCase()] = filtered;
+      _searchCache[query.toLowerCase()] = list;
       setState(() {
-        _results = filtered;
+        _results = list;
         _loading = false;
       });
     } catch (_) {
@@ -151,9 +149,11 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       backgroundColor: cs.surface,
       body: SafeArea(
         bottom: false,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
+        child: ResponsiveCenter(
+          maxWidth: 720,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
               child: CompactSearchBar(
@@ -300,6 +300,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                             ),
             ),
           ],
+          ),
         ),
       ),
     );

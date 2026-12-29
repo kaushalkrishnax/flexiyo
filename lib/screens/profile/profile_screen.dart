@@ -20,7 +20,6 @@ import 'package:flexiyo/widgets/external_link_dialog.dart';
 import 'package:flexiyo/widgets/profile/cached_profile_media.dart';
 import 'package:flexiyo/widgets/profile/banner_network_painter.dart';
 import 'package:flexiyo/widgets/profile/follow_list_sheet.dart';
-import 'package:flexiyo/widgets/profile/image_cropper_dialog.dart';
 import 'package:flexiyo/widgets/profile/profile_avatar_overlay.dart';
 import 'package:flexiyo/widgets/profile/profile_switcher_sheet.dart';
 import 'package:material_ui/material_ui.dart';
@@ -28,7 +27,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons/hugeicons.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:share_plus/share_plus.dart';
 
 class ProfileScreen extends ConsumerStatefulWidget {
@@ -51,6 +49,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
   bool _followBusy = false;
   bool _messageBusy = false;
   bool _canViewFollowLists = true;
+  bool? _localBlockedOverride;
+  bool? _localRestrictedOverride;
   List<UserProfile> _initialFollowers = const [];
   List<UserProfile> _initialFollowing = const [];
   List<SuggestedProfile> _suggestedProfiles = const [];
@@ -95,13 +95,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
   }
 
   @override
-  void didChangeAppLifecycleState(AppLifecycleState lifecycle) {
-    if (lifecycle == AppLifecycleState.resumed &&
-        widget.isVisible &&
-        _isStale(_resolvedProfileId)) {
-      _loadProfile();
-    }
-  }
+  void didChangeAppLifecycleState(AppLifecycleState lifecycle) {}
 
   @override
   void didUpdateWidget(covariant ProfileScreen oldWidget) {
@@ -399,44 +393,107 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
     }
   }
 
-  Future<void> _openEdit() async {
+  Future<void> _openEdit({bool autoPickAvatar = false}) async {
     final p = _profile;
     if (p == null) return;
     final updated = await Navigator.of(context).push<UserProfile>(
-      MaterialPageRoute(builder: (_) => EditProfileScreen(profile: p)),
+      MaterialPageRoute(
+        builder: (_) => EditProfileScreen(
+          profile: p,
+          autoPickAvatar: autoPickAvatar,
+        ),
+      ),
     );
     if (updated != null && mounted) {
       setState(() => _profile = updated);
     }
   }
 
-  Future<void> _pickAndUploadAvatar(UserProfile p) async {
-    final picked = await ImagePicker().pickImage(source: ImageSource.gallery);
-    if (picked == null || !mounted) return;
-    final rawBytes = await picked.readAsBytes();
-    if (!mounted) return;
-    final croppedWebp = await ImageCropperDialog.show(
-      context,
-      imageBytes: rawBytes,
-      aspectRatio: 1.0,
-      title: 'Crop Avatar (1:1)',
-      maxOutputWidth: 512,
-    );
-    if (croppedWebp == null || !mounted) return;
+  bool _isProfileBlocked(UserProfile profile) {
+    if (_localBlockedOverride != null) return _localBlockedOverride!;
+    return ref
+        .read(chatsProvider)
+        .blockedChats
+        .any((c) => c.otherProfileId == profile.id);
+  }
+
+  bool _isProfileRestricted(UserProfile profile) {
+    if (_localRestrictedOverride != null) return _localRestrictedOverride!;
+    return ref
+        .read(chatsProvider)
+        .restrictedChats
+        .any((c) => c.otherProfileId == profile.id);
+  }
+
+  Future<void> _toggleRestrictProfile(UserProfile profile) async {
+    final wasRestricted = _isProfileRestricted(profile);
+    setState(() => _localRestrictedOverride = !wasRestricted);
     try {
-      final updated = await ref
-          .read(apiServiceProvider)
-          .uploadProfileAvatar(p.id, croppedWebp);
+      final chatsState = ref.read(chatsProvider);
+      final existing = [
+        ...chatsState.chats,
+        ...chatsState.restrictedChats,
+      ].where((c) => c.otherProfileId == profile.id).firstOrNull;
+      final chatId = existing?.id ??
+          (await ref.read(apiServiceProvider).createChatWithProfile(profile.id))
+              .id;
+      if (wasRestricted) {
+        await ref.read(chatsProvider.notifier).unrestrict(chatId);
+      } else {
+        await ref.read(chatsProvider.notifier).toggleRestrict(chatId);
+      }
       if (!mounted) return;
-      setState(() => _profile = updated);
-      ref.read(authProvider.notifier).updateCachedProfile(updated);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Avatar updated')),
+        SnackBar(
+          content: Text(
+            wasRestricted
+                ? 'Unrestricted @${profile.username}'
+                : 'Restricted @${profile.username}',
+          ),
+        ),
       );
     } catch (e) {
       if (!mounted) return;
+      setState(() => _localRestrictedOverride = wasRestricted);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Upload failed: $e')),
+        SnackBar(content: Text('Failed to update restriction: $e')),
+      );
+    }
+  }
+
+  Future<void> _toggleBlockProfile(UserProfile profile) async {
+    final wasBlocked = _isProfileBlocked(profile);
+    setState(() => _localBlockedOverride = !wasBlocked);
+    try {
+      final chatsState = ref.read(chatsProvider);
+      final existing = [
+        ...chatsState.chats,
+        ...chatsState.blockedChats,
+        ...chatsState.restrictedChats,
+      ].where((c) => c.otherProfileId == profile.id).firstOrNull;
+      final chatId = existing?.id ??
+          (await ref.read(apiServiceProvider).createChatWithProfile(profile.id))
+              .id;
+      if (wasBlocked) {
+        await ref.read(chatsProvider.notifier).unblock(chatId);
+      } else {
+        await ref.read(chatsProvider.notifier).toggleBlock(chatId);
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            wasBlocked
+                ? 'Unblocked @${profile.username}'
+                : 'Blocked @${profile.username}',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _localBlockedOverride = wasBlocked);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to update block status: $e')),
       );
     }
   }
@@ -483,14 +540,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
         icon: HugeIcons.strokeRoundedShare08,
       ),
       if (!isOwn) ...[
-        const FlexiyoContextMenuItem(
+        FlexiyoContextMenuItem(
           id: 'restrict',
-          label: 'Restrict',
+          label: _isProfileRestricted(profile) ? 'Unrestrict' : 'Restrict',
           icon: HugeIcons.strokeRoundedUserBlock01,
         ),
-        const FlexiyoContextMenuItem(
+        FlexiyoContextMenuItem(
           id: 'block',
-          label: 'Block',
+          label: _isProfileBlocked(profile) ? 'Unblock' : 'Block',
           icon: HugeIcons.strokeRoundedCircleSlash2,
         ),
         const FlexiyoContextMenuItem(
@@ -520,57 +577,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
       case 'share':
         _shareProfile(profile);
       case 'restrict':
-        try {
-          final existing = ref
-              .read(chatsProvider)
-              .chats
-              .where((c) => c.otherProfileId == profile.id)
-              .firstOrNull;
-          final chatId = existing?.id ??
-              (await ref
-                  .read(apiServiceProvider)
-                  .createChatWithProfile(profile.id))
-                  .id;
-          await ref.read(chatsProvider.notifier).toggleRestrict(chatId);
-          if (!mounted) return;
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Updated restriction for @${profile.username}')),
-          );
-        } catch (e) {
-          if (!mounted) return;
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Failed to restrict @${profile.username}: $e')),
-          );
-        }
+        await _toggleRestrictProfile(profile);
       case 'block':
-        try {
-          final existing = ref
-              .read(chatsProvider)
-              .chats
-              .where((c) => c.otherProfileId == profile.id)
-              .firstOrNull;
-          final blockedExisting = ref
-              .read(chatsProvider)
-              .blockedChats
-              .where((c) => c.otherProfileId == profile.id)
-              .firstOrNull;
-          final chatId = existing?.id ??
-              blockedExisting?.id ??
-              (await ref
-                  .read(apiServiceProvider)
-                  .createChatWithProfile(profile.id))
-                  .id;
-          await ref.read(chatsProvider.notifier).toggleBlock(chatId);
-          if (!mounted) return;
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Updated block status for @${profile.username}')),
-          );
-        } catch (e) {
-          if (!mounted) return;
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Failed to block @${profile.username}: $e')),
-          );
-        }
+        await _toggleBlockProfile(profile);
       case 'report':
         await showReportSheet(
           context,
@@ -643,7 +652,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
   Widget build(BuildContext context) {
     final auth = ref.watch(authProvider);
     final profile = _profile;
-    if (profile != null) {
+    if (widget.isVisible && profile != null) {
       syncBrowserProfilePath(profile.username);
     }
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -872,8 +881,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
                         context,
                         profile: profile,
                         isOwnProfile: isOwn,
-                        onEditAvatar:
-                            isOwn ? () => _pickAndUploadAvatar(profile) : null,
+                        onEditAvatar: isOwn
+                            ? () => _openEdit(autoPickAvatar: true)
+                            : null,
                         onToggleFollow: isOwn ? null : _toggleFollow,
                       ),
                       child: ProfileAvatarImage(
@@ -942,17 +952,27 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
                                 : [
                                     Expanded(
                                       child: _ActionPill(
-                                        label: followLabel,
-                                        backgroundColor: isFollowOutlined
-                                            ? Colors.transparent
-                                            : cs.primary,
-                                        textColor: isFollowOutlined
-                                            ? primaryText
-                                            : cs.onPrimary,
-                                        borderColor: isFollowOutlined
-                                            ? cs.outlineVariant
-                                            : null,
-                                        onTap: _toggleFollow,
+                                        label: _isProfileBlocked(profile)
+                                            ? 'Unblock'
+                                            : followLabel,
+                                        backgroundColor:
+                                            !_isProfileBlocked(profile) &&
+                                                    isFollowOutlined
+                                                ? Colors.transparent
+                                                : cs.primary,
+                                        textColor:
+                                            !_isProfileBlocked(profile) &&
+                                                    isFollowOutlined
+                                                ? primaryText
+                                                : cs.onPrimary,
+                                        borderColor:
+                                            !_isProfileBlocked(profile) &&
+                                                    isFollowOutlined
+                                                ? cs.outlineVariant
+                                                : null,
+                                        onTap: _isProfileBlocked(profile)
+                                            ? () => _toggleBlockProfile(profile)
+                                            : _toggleFollow,
                                       ),
                                     ),
                                     const SizedBox(width: 10),
@@ -965,7 +985,11 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
                                             : Colors.black
                                                 .withValues(alpha: 0.08),
                                         textColor: primaryText,
-                                        onTap: _openMessage,
+                                        onTap: (_isProfileBlocked(profile) ||
+                                                (profile.isPrivate &&
+                                                    !profile.isFollowing))
+                                            ? null
+                                            : _openMessage,
                                       ),
                                     ),
                                   ],
@@ -1137,6 +1161,42 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
                         ),
                       ),
                     ],
+                  ),
+                ],
+              ),
+            ),
+          )
+        else if (!isOwn && _isProfileBlocked(profile))
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 24),
+            child: SizedBox(
+              width: double.infinity,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  HugeIcon(
+                    icon: HugeIcons.strokeRoundedCircleSlash2,
+                    size: 52,
+                    color: primaryText.withValues(alpha: 0.6),
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    'You have blocked this profile',
+                    style: TextStyle(
+                      color: primaryText,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Unblock to message or see suggestions.',
+                    style: TextStyle(
+                      color: cs.onSurfaceVariant,
+                      fontSize: 13,
+                    ),
+                    textAlign: TextAlign.center,
                   ),
                 ],
               ),
@@ -1579,31 +1639,34 @@ class _ActionPill extends StatelessWidget {
   final Color backgroundColor;
   final Color textColor;
   final Color? borderColor;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: backgroundColor,
-      borderRadius: BorderRadius.circular(999),
-      child: InkWell(
+    return Opacity(
+      opacity: onTap == null ? 0.45 : 1.0,
+      child: Material(
+        color: backgroundColor,
         borderRadius: BorderRadius.circular(999),
-        onTap: onTap,
-        child: Container(
-          height: 36,
-          alignment: Alignment.center,
-          decoration: borderColor != null
-              ? BoxDecoration(
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(color: borderColor!),
-                )
-              : null,
-          child: Text(
-            label,
-            style: TextStyle(
-              color: textColor,
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(999),
+          onTap: onTap,
+          child: Container(
+            height: 36,
+            alignment: Alignment.center,
+            decoration: borderColor != null
+                ? BoxDecoration(
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: borderColor!),
+                  )
+                : null,
+            child: Text(
+              label,
+              style: TextStyle(
+                color: textColor,
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
         ),

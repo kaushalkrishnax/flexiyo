@@ -51,6 +51,18 @@ class _MainShellState extends ConsumerState<MainShell> {
     if (mounted) setState(() {});
   }
 
+  void _syncWebTabUrl(int index) {
+    if (!mounted) return;
+    if (index == 0) {
+      context.go('/chats');
+    } else if (index == 1) {
+      context.go('/search');
+    } else {
+      final username = ref.read(authProvider).activeProfile?.username;
+      context.go(username != null && username.isNotEmpty ? '/$username' : '/chats');
+    }
+  }
+
   void _selectTab(int index) {
     if (index == _currentIndex) return;
     setState(() {
@@ -59,6 +71,7 @@ class _MainShellState extends ConsumerState<MainShell> {
       _tabHistory.add(_currentIndex);
       _currentIndex = index;
     });
+    _syncWebTabUrl(index);
     if (index == 0) {
       ref.read(chatsProvider.notifier).refreshIfStale();
     }
@@ -117,6 +130,7 @@ class _MainShellState extends ConsumerState<MainShell> {
           setState(() {
             _currentIndex = next;
           });
+          _syncWebTabUrl(next);
           if (next == 0) {
             ref.read(chatsProvider.notifier).refreshIfStale();
           }
@@ -124,6 +138,7 @@ class _MainShellState extends ConsumerState<MainShell> {
         }
         if (_currentIndex != 0) {
           setState(() => _currentIndex = 0);
+          _syncWebTabUrl(0);
           ref.read(chatsProvider.notifier).refreshIfStale();
         }
       },

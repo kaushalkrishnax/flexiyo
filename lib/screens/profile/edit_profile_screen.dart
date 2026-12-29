@@ -15,9 +15,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
 class EditProfileScreen extends ConsumerStatefulWidget {
-  const EditProfileScreen({super.key, required this.profile});
+  const EditProfileScreen({
+    super.key,
+    required this.profile,
+    this.autoPickAvatar = false,
+  });
 
   final UserProfile profile;
+  final bool autoPickAvatar;
 
   @override
   ConsumerState<EditProfileScreen> createState() => _EditProfileScreenState();
@@ -283,6 +288,11 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
         setState(() => _showCountryDropdown = _basedInFocus.hasFocus);
       }
     });
+    if (widget.autoPickAvatar) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _pickAndUploadImage(isAvatar: true);
+      });
+    }
   }
 
   @override
@@ -724,8 +734,8 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                           if (_profile.avatarUrl != null &&
                               _profile.avatarUrl!.isNotEmpty)
                             Positioned(
-                              right: -2,
-                              bottom: -2,
+                              right: 2,
+                              bottom: 2,
                               child: Material(
                                 color: Theme.of(context).colorScheme.surface,
                                 shape: const CircleBorder(),
@@ -778,7 +788,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
                           : const Icon(Icons.face_retouching_natural, size: 18),
-                      label: const Text('Change Avatar (1:1)'),
+                      label: const Text('Change Profile Picture'),
                     ),
                   ],
                 ),

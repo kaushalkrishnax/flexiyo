@@ -1,4 +1,5 @@
 import 'package:flexiyo/core/exceptions.dart';
+import 'package:flexiyo/core/layout/breakpoints.dart';
 import 'package:flexiyo/models/paired_device.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/providers/chat_crypto_provider.dart';
@@ -183,7 +184,7 @@ class _LinkedDevicesScreenState extends ConsumerState<LinkedDevicesScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Linked devices'),
+        title: const Text('Logged In Devices'),
         leading: IconButton(
           icon: const HugeIcon(icon: HugeIcons.strokeRoundedArrowLeft02),
           onPressed: () =>
@@ -192,8 +193,10 @@ class _LinkedDevicesScreenState extends ConsumerState<LinkedDevicesScreen> {
         ),
       ),
       body: SafeArea(
-        child: RefreshIndicator(
-          onRefresh: _load,
+        child: ResponsiveCenter(
+          maxWidth: 720,
+          child: RefreshIndicator(
+            onRefresh: _load,
           child: ListView(
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.symmetric(vertical: 8),
@@ -298,6 +301,7 @@ class _LinkedDevicesScreenState extends ConsumerState<LinkedDevicesScreen> {
                 ),
               ),
             ],
+          ),
           ),
         ),
       ),

@@ -12,12 +12,12 @@ import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 
 const List<List<String>> _kBubbleColorGroups = [
-  [kNoteDefaultColorHex, '#3A3D47', '#525663', '#6E7382', '#9CA0AC', '#E5E7EB'],
   ['#B892FF', '#7B42F6', '#4C14B8', '#FF99F5', '#D904B5', '#8C0B7A'],
   ['#93C5FD', '#3B82F6', '#1D4ED8', '#67E8F9', '#06B6D4', '#0E7490'],
   ['#86EFAC', '#22C55E', '#15803D', '#BEF264', '#84CC16', '#4D7C0F'],
   ['#FDE047', '#FACC15', '#CA8A04', '#FDBA74', '#F97316', '#C2410C'],
   ['#FCA5A5', '#EF4444', '#B91C1C', '#F9A8D4', '#EC4899', '#BE185D'],
+  [kNoteDefaultColorHex, '#3A3D47', '#525663', '#6E7382', '#9CA0AC', '#E5E7EB'],
 ];
 
 class AddNoteScreen extends ConsumerStatefulWidget {
@@ -618,8 +618,10 @@ class _AddNoteScreenState extends ConsumerState<AddNoteScreen> {
                         const SizedBox(height: 20),
                         Material(
                           color: _selectedMusic != null
-                              ? const Color(0xFF2A1822)
-                              : const Color(0xFF1A1C22),
+                              ? accentPink.withValues(alpha: 0.16)
+                              : Theme.of(context)
+                                  .colorScheme
+                                  .surfaceContainerHighest,
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(14),
                           ),
@@ -690,8 +692,11 @@ class _AddNoteScreenState extends ConsumerState<AddNoteScreen> {
                             height: 6,
                             decoration: BoxDecoration(
                               color: i == _colorPage
-                                  ? Colors.white
-                                  : Colors.white30,
+                                  ? Theme.of(context).colorScheme.onSurface
+                                  : Theme.of(context)
+                                      .colorScheme
+                                      .onSurface
+                                      .withValues(alpha: 0.3),
                               shape: BoxShape.circle,
                             ),
                           ),
@@ -752,22 +757,24 @@ class _AddNoteScreenState extends ConsumerState<AddNoteScreen> {
                             size: 18,
                             color: _audience == NoteAudience.closeFriends
                                 ? const Color(0xFF22C55E)
-                                : Colors.white,
+                                : Theme.of(context).colorScheme.onSurface,
                           ),
                           const SizedBox(width: 8),
                           Text(
                             'Share with ${_audience.label}',
-                            style: const TextStyle(
-                              color: Colors.white,
+                            style: TextStyle(
+                              color: Theme.of(context).colorScheme.onSurface,
                               fontSize: 14,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
                           const SizedBox(width: 4),
-                          const HugeIcon(
+                          HugeIcon(
                             icon: HugeIcons.strokeRoundedChevronRight,
                             size: 18,
-                            color: Colors.white70,
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onSurfaceVariant,
                           ),
                         ],
                       ),

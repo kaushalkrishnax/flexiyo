@@ -244,8 +244,8 @@ class _EmptyMyNoteTile extends StatelessWidget {
               bottom: 0,
               right: -2,
               child: Container(
-                width: 22,
-                height: 22,
+                width: 26,
+                height: 26,
                 decoration: BoxDecoration(
                   color: isDark ? const Color(0xFF33363E) : Colors.white,
                   shape: BoxShape.circle,
@@ -257,7 +257,7 @@ class _EmptyMyNoteTile extends StatelessWidget {
                 child: Center(
                   child: HugeIcon(
                     icon: HugeIcons.strokeRoundedAdd01,
-                    size: 13,
+                    size: 15,
                     color: isDark ? Colors.white : Colors.black,
                   ),
                 ),

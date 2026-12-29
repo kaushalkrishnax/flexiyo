@@ -1,3 +1,4 @@
+import 'package:flexiyo/core/layout/breakpoints.dart';
 import 'package:flexiyo/providers/accounts_provider.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/widgets/common/flexiyo_top_bar.dart';
@@ -255,9 +256,11 @@ class _ManageProfilesScreenState extends ConsumerState<ManageProfilesScreen> {
         title: 'Manage Profiles',
         fallbackRoute: '/settings/accounts',
       ),
-      body: RefreshIndicator(
-        onRefresh: () => ref.read(accountsProvider.notifier).load(),
-        child: ListView(
+      body: ResponsiveCenter(
+        maxWidth: 720,
+        child: RefreshIndicator(
+          onRefresh: () => ref.read(accountsProvider.notifier).load(),
+          child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 36),
           children: [
             Row(
@@ -274,7 +277,7 @@ class _ManageProfilesScreenState extends ConsumerState<ManageProfilesScreen> {
                 ),
                 if (state.profiles.length < quota)
                   FilledButton.tonalIcon(
-                    onPressed: null,
+                    onPressed: _createNewProfileDialog,
                     icon: const HugeIcon(
                       icon: HugeIcons.strokeRoundedPlusSign,
                       size: 18,
@@ -341,6 +344,7 @@ class _ManageProfilesScreenState extends ConsumerState<ManageProfilesScreen> {
               );
             }),
           ],
+        ),
         ),
       ),
     );

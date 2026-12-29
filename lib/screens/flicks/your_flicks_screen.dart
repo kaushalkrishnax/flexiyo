@@ -1396,13 +1396,7 @@ class _YourFlickDetailScreenState
                                 constraints.maxWidth,
                                 constraints.maxHeight,
                               );
-                              final sq = flickSquircleBounds(boxSize);
-                              final fillRect = Rect.fromLTRB(
-                                sq.left,
-                                boxSize.width * 0.145,
-                                sq.right,
-                                sq.bottom,
-                              );
+                              final fillRect = flickSquircleBounds(boxSize);
                               return Stack(
                                 children: [
                                   Positioned.fromRect(

@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:flexiyo/features/key_vault/key_vault_service.dart';
 import 'package:flexiyo/storage/secure_keys.dart';
+import 'package:flexiyo/core/layout/breakpoints.dart';
 import 'package:flexiyo/widgets/common/flexiyo_top_bar.dart';
+import 'package:hugeicons/hugeicons.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -132,8 +134,10 @@ class _AccountDataScreenState extends ConsumerState<AccountDataScreen> {
         title: 'Download & Reset',
         fallbackRoute: '/settings',
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
+      body: ResponsiveCenter(
+        maxWidth: 720,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
         children: [
           Card(
             elevation: 0,
@@ -154,8 +158,8 @@ class _AccountDataScreenState extends ConsumerState<AccountDataScreen> {
                           color: cs.primaryContainer,
                           borderRadius: BorderRadius.circular(12),
                         ),
-                        child: Icon(
-                          Icons.download_rounded,
+                        child: HugeIcon(
+                          icon: HugeIcons.strokeRoundedDownload01,
                           color: cs.onPrimaryContainer,
                           size: 22,
                         ),
@@ -240,7 +244,10 @@ class _AccountDataScreenState extends ConsumerState<AccountDataScreen> {
                   const SizedBox(height: 16),
                   FilledButton.icon(
                     onPressed: _busy ? null : _requestExport,
-                    icon: const Icon(Icons.archive_outlined, size: 18),
+                    icon: const HugeIcon(
+                      icon: HugeIcons.strokeRoundedArchive,
+                      size: 18,
+                    ),
                     label: const Text('Request Data Export'),
                   ),
                 ],
@@ -267,8 +274,8 @@ class _AccountDataScreenState extends ConsumerState<AccountDataScreen> {
                           color: cs.errorContainer,
                           borderRadius: BorderRadius.circular(12),
                         ),
-                        child: Icon(
-                          Icons.restart_alt_rounded,
+                        child: HugeIcon(
+                          icon: HugeIcons.strokeRoundedRefresh,
                           color: cs.onErrorContainer,
                           size: 22,
                         ),
@@ -348,7 +355,10 @@ class _AccountDataScreenState extends ConsumerState<AccountDataScreen> {
                         foregroundColor: cs.onErrorContainer,
                       ),
                       onPressed: _busy ? null : _scheduleReset,
-                      icon: const Icon(Icons.delete_sweep_outlined, size: 18),
+                      icon: const HugeIcon(
+                        icon: HugeIcons.strokeRoundedDelete02,
+                        size: 18,
+                      ),
                       label: const Text('Schedule 48h Account Reset'),
                     ),
                 ],
@@ -356,6 +366,7 @@ class _AccountDataScreenState extends ConsumerState<AccountDataScreen> {
             ),
           ),
         ],
+        ),
       ),
     );
   }

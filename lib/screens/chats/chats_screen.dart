@@ -68,11 +68,7 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
   }
 
   @override
-  void didChangeAppLifecycleState(AppLifecycleState lifecycle) {
-    if (lifecycle == AppLifecycleState.resumed) {
-      ref.read(chatsProvider.notifier).refreshIfStale();
-    }
-  }
+  void didChangeAppLifecycleState(AppLifecycleState lifecycle) {}
 
   void _onSearchChanged(String value) {
     setState(() => _searchQuery = value);
@@ -163,11 +159,7 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
       });
     }
 
-    final totalUnread = chatsState.chats.fold<int>(
-      0,
-      (sum, conv) => sum + conv.unreadCount,
-    );
-    final hasActivityBadge = totalUnread > 0 || chatsState.requestCount > 0;
+    final hasNotificationBadge = chatsState.hasNotifications;
 
     final isSearching = _searchQuery.trim().isNotEmpty;
     final chats = chatsState.chats.where((conv) {
@@ -199,7 +191,7 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
           child: RefreshIndicator(
             onRefresh: () async {
               final urls = chats.map((c) => c.otherAvatarUrl).toList();
-              await ProfileMediaCacheManager.evictUrls(urls);
+              unawaited(ProfileMediaCacheManager.evictUrls(urls));
               await ref.read(chatsProvider.notifier).load(forceRefresh: true);
             },
             child: CustomScrollView(
@@ -252,28 +244,44 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
                                         ),
                                   ),
                                 ),
-                                if (hasActivityBadge) ...[
-                                  const SizedBox(width: 7),
-                                  Container(
-                                    width: 8,
-                                    height: 8,
-                                    decoration: const BoxDecoration(
-                                      color: Color(0xFFFF3040),
-                                      shape: BoxShape.circle,
-                                    ),
-                                  ),
-                                ],
                               ],
                             ),
                           ),
                           const WebAndroidDownloadButton(),
                           IconButton(
-                            onPressed: () => context.push('/notifications'),
+                            onPressed: () {
+                              ref
+                                  .read(chatsProvider.notifier)
+                                  .clearNotificationsBadge();
+                              context.push('/notifications');
+                            },
                             tooltip: 'Notifications',
-                            icon: HugeIcon(
-                              icon: HugeIcons.strokeRoundedNotification01,
-                              size: 26,
-                              color: isDark ? Colors.white : Colors.black,
+                            icon: Stack(
+                              clipBehavior: Clip.none,
+                              children: [
+                                HugeIcon(
+                                  icon: HugeIcons.strokeRoundedNotification01,
+                                  size: 26,
+                                  color: isDark ? Colors.white : Colors.black,
+                                ),
+                                if (hasNotificationBadge)
+                                  Positioned(
+                                    top: 0,
+                                    right: 0,
+                                    child: Container(
+                                      width: 8,
+                                      height: 8,
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFFF3040),
+                                        shape: BoxShape.circle,
+                                        border: Border.all(
+                                          color: colorScheme.surface,
+                                          width: 1.5,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
                             ),
                           ),
                         ],

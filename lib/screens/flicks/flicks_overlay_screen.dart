@@ -503,6 +503,16 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
             .recordFlickView(flick.id)
             .catchError((_) {}),
       );
+      final remaining =
+          _flicks.where((f) => !_recordedViewIds.contains(f.id)).toList();
+      final nextFlick = remaining.isNotEmpty ? remaining.first : null;
+      unawaited(
+        ref.read(flicksBadgeProvider.notifier).markFlickViewed(
+              flick.id,
+              remainingCount: remaining.length,
+              nextFlick: nextFlick,
+            ),
+      );
     }
   }
 
@@ -838,12 +848,7 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
     canvas.clipPath(aperture);
     final srcSize = Size(raw.width.toDouble(), raw.height.toDouble());
     final squareBounds = flickSquircleBounds(stageSize);
-    final fillBounds = Rect.fromLTRB(
-      squareBounds.left,
-      stageSize.width * 0.145,
-      squareBounds.right,
-      squareBounds.bottom,
-    );
+    final fillBounds = squareBounds;
     final fitted = applyBoxFit(BoxFit.cover, srcSize, fillBounds.size);
     final srcRect = Alignment.center.inscribe(
       fitted.source,
@@ -987,7 +992,7 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
       await _cameraController?.dispose();
       final controller = CameraController(
         selected,
-        ResolutionPreset.high,
+        ResolutionPreset.max,
         enableAudio: false,
         imageFormatGroup: ImageFormatGroup.jpeg,
       );
@@ -1450,20 +1455,59 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
                               Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
+                                  Stack(
+                                    clipBehavior: Clip.none,
+                                    children: [
+                                      _TopChromeButton(
+                                        icon: HugeIcons
+                                            .strokeRoundedDashboardSquare01,
+                                        tooltip: 'Your Flicks',
+                                        iconColor: isScreenFlash
+                                            ? Colors.black
+                                            : colorScheme.onSurface,
+                                        onTap: _openYourFlicks,
+                                      ),
+                                      if (ref
+                                          .watch(flicksBadgeProvider)
+                                          .hasUnseenReactions)
+                                        Positioned(
+                                          top: 6,
+                                          right: 6,
+                                          child: IgnorePointer(
+                                            child: Container(
+                                              width: 9,
+                                              height: 9,
+                                              decoration: const BoxDecoration(
+                                                color: Color(0xFFFF3040),
+                                                shape: BoxShape.circle,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
                                   if (_mode == _FlicksMode.camera &&
                                       ref
                                               .watch(flicksBadgeProvider)
                                               .unviewedCount >
                                           0) ...[
+                                    const SizedBox(width: 8),
                                     Builder(
                                       builder: (ctx) {
                                         final badge =
                                             ref.watch(flicksBadgeProvider);
+                                        final unviewed = _flicks
+                                            .where((f) => !_recordedViewIds
+                                                .contains(f.id))
+                                            .toList();
                                         return GestureDetector(
                                           onTap: () {
-                                            if (_flicks.isNotEmpty) {
-                                              setState(() => _mode =
-                                                  _FlicksMode.browsing);
+                                            if (unviewed.isNotEmpty) {
+                                              setState(() {
+                                                _flicks = unviewed;
+                                                _currentIndex = 0;
+                                                _mode = _FlicksMode.browsing;
+                                              });
                                             } else {
                                               unawaited(_bootstrapFlicks());
                                             }
@@ -1550,40 +1594,7 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
                                         );
                                       },
                                     ),
-                                    const SizedBox(width: 8),
-                                  ],
-                                  Stack(
-                                    clipBehavior: Clip.none,
-                                    children: [
-                                      _TopChromeButton(
-                                        icon: HugeIcons
-                                            .strokeRoundedDashboardSquare01,
-                                        tooltip: 'Your Flicks',
-                                        iconColor: isScreenFlash
-                                            ? Colors.black
-                                            : colorScheme.onSurface,
-                                        onTap: _openYourFlicks,
-                                      ),
-                                      if (ref
-                                          .watch(flicksBadgeProvider)
-                                          .hasUnseenReactions)
-                                        Positioned(
-                                          top: 6,
-                                          right: 6,
-                                          child: IgnorePointer(
-                                            child: Container(
-                                              width: 9,
-                                              height: 9,
-                                              decoration: const BoxDecoration(
-                                                color: Color(0xFFFF3040),
-                                                shape: BoxShape.circle,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                                  if (_mode == _FlicksMode.browsing) ...[
+                                  ] else if (_mode == _FlicksMode.browsing) ...[
                                     const SizedBox(width: 8),
                                     _TopChromeButton(
                                       icon: HugeIcons.strokeRoundedCamera01,
@@ -1811,7 +1822,7 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
                 duration: const Duration(milliseconds: 180),
                 curve: Curves.easeOutCubic,
                 child: Transform.translate(
-                  offset: Offset(0, stageWidth * 0.0118),
+                  offset: Offset(0, stageWidth * 0.0165),
                   child: RiveWidgetBuilder(
                     key: ValueKey(_riveGeneration),
                     fileLoader: _fileLoader,
@@ -1970,13 +1981,7 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
     }
 
     final stageSize = _stageSize();
-    final squareBounds = flickSquircleBounds(stageSize);
-    final fillRect = Rect.fromLTRB(
-      squareBounds.left,
-      stageSize.width * 0.145,
-      squareBounds.right,
-      squareBounds.bottom,
-    );
+    final fillRect = flickSquircleBounds(stageSize);
     return ClipPath(
       clipper: const FlickApertureClipper(),
       child: Stack(

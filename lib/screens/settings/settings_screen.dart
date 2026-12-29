@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flexiyo/core/layout/breakpoints.dart';
 import 'package:flexiyo/core/theme.dart';
 import 'package:flexiyo/features/key_vault/key_vault_service.dart';
 import 'package:flexiyo/features/p2p_transfer/widgets/p2p_auto_accept_settings_section.dart';
@@ -25,11 +26,67 @@ import 'package:go_router/go_router.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-class SettingsScreen extends ConsumerWidget {
-  const SettingsScreen({super.key});
+class SettingsScreen extends ConsumerStatefulWidget {
+  const SettingsScreen({super.key, this.highlightAiPack = false});
+
+  final bool highlightAiPack;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends ConsumerState<SettingsScreen> {
+  final _scrollController = ScrollController();
+  final _aiPackKey = GlobalKey();
+  bool _aiPackHighlighted = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.highlightAiPack) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _scrollToAndHighlightAiPack();
+      });
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant SettingsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.highlightAiPack && !oldWidget.highlightAiPack) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _scrollToAndHighlightAiPack();
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _scrollToAndHighlightAiPack() async {
+    await Future<void>.delayed(const Duration(milliseconds: 120));
+    final targetContext = _aiPackKey.currentContext;
+    if (targetContext != null && targetContext.mounted) {
+      await Scrollable.ensureVisible(
+        targetContext,
+        duration: const Duration(milliseconds: 420),
+        curve: Curves.easeOutCubic,
+        alignment: 0.5,
+      );
+    }
+    if (!mounted) return;
+    setState(() => _aiPackHighlighted = true);
+    await Future<void>.delayed(const Duration(milliseconds: 1400));
+    if (mounted) {
+      setState(() => _aiPackHighlighted = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final authState = ref.watch(authProvider);
     final themeMode = ref.watch(themeModeProvider);
     final appThemePreset = ref.watch(appThemePresetProvider);
@@ -50,7 +107,10 @@ class SettingsScreen extends ConsumerWidget {
           fallbackRoute: isAuthenticated ? '/chats' : '/login',
         ),
         body: SafeArea(
-          child: ListView(
+          child: ResponsiveCenter(
+            maxWidth: 720,
+            child: ListView(
+              controller: _scrollController,
             children: [
               if (isAuthenticated && user != null) ...[
                 Material(
@@ -64,95 +124,26 @@ class SettingsScreen extends ConsumerWidget {
                     ),
                     subtitle:
                         const Text('Account details, security, and profiles'),
-                    trailing: Icon(
-                      Icons.chevron_right_rounded,
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    trailing: const HugeIcon(
+                      icon: HugeIcons.strokeRoundedArrowRight01,
+                      size: 18,
                     ),
                     onTap: () => context.push('/settings/accounts'),
                   ),
                 ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                  child: Text(
-                    'Security & Privacy',
-                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                          color: Theme.of(context).colorScheme.primary,
-                          fontWeight: FontWeight.w700,
-                        ),
-                  ),
-                ),
-                const ListTile(
-                  leading: HugeIcon(icon: HugeIcons.strokeRoundedLock),
-                  title: Text('Privacy'),
-                  subtitle: Text('Encrypted in transit and at rest'),
-                ),
-                ListTile(
-                  leading: const HugeIcon(icon: HugeIcons.strokeRoundedMoon02),
-                  title: const Text('Appearance'),
-                  subtitle: Text(
-                    themeMode == ThemeMode.system
-                        ? 'Follow system theme'
-                        : (themeMode == ThemeMode.light
-                            ? 'Light mode'
-                            : 'Dark mode'),
-                  ),
-                  onTap: () => _showThemeDialog(context, ref, themeMode),
-                ),
-                ListTile(
-                  leading: const HugeIcon(
-                      icon: HugeIcons.strokeRoundedComputerPhoneSync),
-                  title: const Text('Linked devices'),
-                  subtitle: const Text('Pair a device or revoke access'),
-                  trailing: Icon(
-                    Icons.chevron_right_rounded,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                  onTap: () => context.push('/settings/devices'),
-                ),
-                ListTile(
-                  leading: const HugeIcon(icon: HugeIcons.strokeRoundedLockKey),
-                  title: const Text('App Lock'),
-                  subtitle: Text(appLockSubtitle(appLock.mode)),
-                  onTap: () => showAppLockSheet(context),
-                ),
-              ] else ...[
-                ListTile(
-                  leading: const HugeIcon(icon: HugeIcons.strokeRoundedMoon02),
-                  title: const Text('Appearance'),
-                  subtitle: Text(
-                    themeMode == ThemeMode.system
-                        ? 'Follow system theme'
-                        : (themeMode == ThemeMode.light
-                            ? 'Light mode'
-                            : 'Dark mode'),
-                  ),
-                  onTap: () => _showThemeDialog(context, ref, themeMode),
-                ),
+                const Divider(),
               ],
-              if (isAuthenticated)
-                ListTile(
-                  leading: const HugeIcon(
-                      icon: HugeIcons.strokeRoundedPaintBoard),
-                  title: const Text('App Theme'),
-                  subtitle: Text(appThemePreset.title),
-                  trailing: Icon(
-                    Icons.chevron_right_rounded,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                  onTap: () => context.push('/settings/app-theme'),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                child: Text(
+                  'Profile & Notifications',
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        color: Theme.of(context).colorScheme.primary,
+                        fontWeight: FontWeight.w700,
+                      ),
                 ),
-              const Divider(),
+              ),
               if (authState.activeProfile != null) ...[
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                  child: Text(
-                    'Profile',
-                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                          color: Theme.of(context).colorScheme.primary,
-                          fontWeight: FontWeight.w700,
-                        ),
-                  ),
-                ),
                 ListTile(
                   leading: const HugeIcon(icon: HugeIcons.strokeRoundedUser),
                   title: const Text('Profile type'),
@@ -214,18 +205,7 @@ class SettingsScreen extends ConsumerWidget {
                     }
                   },
                 ),
-                const Divider(),
               ],
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                child: Text(
-                  'Notifications',
-                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                        color: Theme.of(context).colorScheme.primary,
-                        fontWeight: FontWeight.w700,
-                      ),
-                ),
-              ),
               Builder(
                 builder: (context) {
                   final notifSettings = ref.watch(notificationSettingsProvider);
@@ -276,23 +256,115 @@ class SettingsScreen extends ConsumerWidget {
                   );
                 },
               ),
-              if (isAuthenticated && user != null) ...[
-                const Divider(),
-                const P2pAutoAcceptSettingsSection(),
-              ],
               const Divider(),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
                 child: Text(
-                  'Storage',
+                  'Privacy & Security',
                   style: Theme.of(context).textTheme.labelMedium?.copyWith(
                         color: Theme.of(context).colorScheme.primary,
                         fontWeight: FontWeight.w700,
                       ),
                 ),
               ),
-              if (AiPackService.isSupported)
-                ValueListenableBuilder<AiPackState>(
+              if (isAuthenticated && user != null) ...[
+                const ListTile(
+                  leading: HugeIcon(icon: HugeIcons.strokeRoundedLock),
+                  title: Text('Privacy'),
+                  subtitle: Text('Encrypted in transit and at rest'),
+                ),
+                ListTile(
+                  leading: const HugeIcon(icon: HugeIcons.strokeRoundedMoon02),
+                  title: const Text('Appearance'),
+                  subtitle: Text(
+                    themeMode == ThemeMode.system
+                        ? 'Follow system theme'
+                        : (themeMode == ThemeMode.light
+                            ? 'Light mode'
+                            : 'Dark mode'),
+                  ),
+                  onTap: () => _showThemeDialog(context, ref, themeMode),
+                ),
+                ListTile(
+                  leading: const HugeIcon(
+                      icon: HugeIcons.strokeRoundedPaintBoard),
+                  title: const Text('App Theme'),
+                  subtitle: Text(appThemePreset.title),
+                  trailing: const HugeIcon(
+                    icon: HugeIcons.strokeRoundedArrowRight01,
+                    size: 18,
+                  ),
+                  onTap: () => context.push('/settings/app-theme'),
+                ),
+                ListTile(
+                  leading: const HugeIcon(icon: HugeIcons.strokeRoundedKey01),
+                  title: const Text('Key Vault'),
+                  subtitle: const Text('Manage passphrase and recovery'),
+                  trailing: const HugeIcon(
+                    icon: HugeIcons.strokeRoundedArrowRight01,
+                    size: 18,
+                  ),
+                  onTap: () => context.push('/settings/vault/passphrase'),
+                ),
+                ListTile(
+                  leading: const HugeIcon(
+                      icon: HugeIcons.strokeRoundedComputerPhoneSync),
+                  title: const Text('Logged In Devices'),
+                  subtitle: const Text('Pair a device or revoke access'),
+                  trailing: const HugeIcon(
+                    icon: HugeIcons.strokeRoundedArrowRight01,
+                    size: 18,
+                  ),
+                  onTap: () => context.push('/settings/devices'),
+                ),
+                ListTile(
+                  leading: const HugeIcon(icon: HugeIcons.strokeRoundedLockKey),
+                  title: const Text('App Lock'),
+                  subtitle: Text(appLockSubtitle(appLock.mode)),
+                  onTap: () => showAppLockSheet(context),
+                ),
+              ] else ...[
+                ListTile(
+                  leading: const HugeIcon(icon: HugeIcons.strokeRoundedMoon02),
+                  title: const Text('Appearance'),
+                  subtitle: Text(
+                    themeMode == ThemeMode.system
+                        ? 'Follow system theme'
+                        : (themeMode == ThemeMode.light
+                            ? 'Light mode'
+                            : 'Dark mode'),
+                  ),
+                  onTap: () => _showThemeDialog(context, ref, themeMode),
+                ),
+              ],
+              const Divider(),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                child: Text(
+                  'Storage & P2P',
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        color: Theme.of(context).colorScheme.primary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                ),
+              ),
+              if (isAuthenticated && user != null)
+                const P2pAutoAcceptSettingsSection(showHeader: false),
+              AnimatedContainer(
+                key: _aiPackKey,
+                duration: const Duration(milliseconds: 280),
+                curve: Curves.easeOutCubic,
+                decoration: BoxDecoration(
+                  color: _aiPackHighlighted
+                      ? Theme.of(context)
+                          .colorScheme
+                          .primaryContainer
+                          .withValues(alpha: 0.55)
+                      : Colors.transparent,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: AiPackService.isSupported
+                    ? ValueListenableBuilder<AiPackState>(
                   valueListenable: AiPackService.instance.state,
                   builder: (context, aiState, _) {
                     AiPackService.instance.initialize();
@@ -387,8 +459,7 @@ class SettingsScreen extends ConsumerWidget {
                     );
                   },
                 )
-              else
-                ValueListenableBuilder<CutoutPackState>(
+                    : ValueListenableBuilder<CutoutPackState>(
                   valueListenable: CutoutModelManager.instance.state,
                   builder: (context, packState, _) {
                     CutoutModelManager.instance.initialize();
@@ -427,6 +498,7 @@ class SettingsScreen extends ConsumerWidget {
                     );
                   },
                 ),
+              ),
               const Divider(),
               FutureBuilder<bool>(
                 future: UpdateService(ref.read(apiServiceProvider))
@@ -511,6 +583,7 @@ class SettingsScreen extends ConsumerWidget {
                 ),
               ],
             ],
+            ),
           ),
         ),
       ),
@@ -710,12 +783,10 @@ class _LogoutConfirmDialogState extends State<_LogoutConfirmDialog> {
           child: const Text('Cancel'),
         ),
         FilledButton(
-          style: _recoveryOff
-              ? FilledButton.styleFrom(
-                  backgroundColor: theme.colorScheme.error,
-                  foregroundColor: theme.colorScheme.onError,
-                )
-              : null,
+          style: FilledButton.styleFrom(
+            backgroundColor: theme.colorScheme.error,
+            foregroundColor: theme.colorScheme.onError,
+          ),
           onPressed: () => Navigator.of(context).pop(true),
           child: const Text('Log out'),
         ),

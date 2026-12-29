@@ -1,16 +1,7 @@
 import 'dart:async';
-import 'dart:convert';
-import 'dart:io';
 
-import 'package:flexiyo/features/key_vault/key_vault_crypto.dart';
-import 'package:flexiyo/features/key_vault/key_vault_service.dart';
+import 'package:flexiyo/core/layout/breakpoints.dart';
 import 'package:flexiyo/providers/accounts_provider.dart';
-import 'package:flexiyo/providers/auth_provider.dart';
-import 'package:flexiyo/storage/secure_keys.dart';
-import 'package:flexiyo/screens/settings/manage_emails_screen.dart';
-import 'package:flexiyo/screens/settings/manage_profiles_screen.dart';
-import 'package:flexiyo/services/api_service.dart';
-import 'package:flexiyo/storage/local_db.dart';
 import 'package:flexiyo/widgets/chat/skeleton.dart';
 import 'package:flexiyo/widgets/common/flexiyo_top_bar.dart';
 import 'package:flexiyo/widgets/confirm_popup.dart';
@@ -20,8 +11,6 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons/hugeicons.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:share_plus/share_plus.dart';
 
 class FlexiyoAccountsScreen extends ConsumerStatefulWidget {
   const FlexiyoAccountsScreen({super.key});
@@ -33,15 +22,9 @@ class FlexiyoAccountsScreen extends ConsumerStatefulWidget {
 
 class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
   final _accountNameCtrl = TextEditingController();
-  final _passwordOtpCtrl = TextEditingController();
-  final _newPasswordCtrl = TextEditingController();
 
   String? _dob;
   bool _syncedControllers = false;
-  bool _showPasswordResetBox = false;
-  bool _obscureNewPassword = true;
-  int _passwordOtpSecondsLeft = 0;
-  Timer? _passwordOtpTimer;
 
   @override
   void initState() {
@@ -53,10 +36,7 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
 
   @override
   void dispose() {
-    _passwordOtpTimer?.cancel();
     _accountNameCtrl.dispose();
-    _passwordOtpCtrl.dispose();
-    _newPasswordCtrl.dispose();
     super.dispose();
   }
 
@@ -106,153 +86,6 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
     await _saveDetails(currentEmail);
   }
 
-  void _startPasswordTimer(int seconds) {
-    _passwordOtpTimer?.cancel();
-    setState(() => _passwordOtpSecondsLeft = seconds);
-    _passwordOtpTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (!mounted) {
-        timer.cancel();
-        return;
-      }
-      if (_passwordOtpSecondsLeft <= 1) {
-        timer.cancel();
-        setState(() => _passwordOtpSecondsLeft = 0);
-      } else {
-        setState(() => _passwordOtpSecondsLeft--);
-      }
-    });
-  }
-
-  Future<void> _requestPasswordOtp() async {
-    try {
-      final res =
-          await ref.read(accountsProvider.notifier).requestPasswordOtp();
-      final ttl = (res['ttl_seconds'] as int?) ?? 300;
-      if (!mounted) return;
-      setState(() => _showPasswordResetBox = true);
-      _startPasswordTimer(ttl);
-      _showSnack('Password OTP sent to ${res['email']}');
-    } catch (e) {
-      _showSnack(e.toString(), isError: true);
-    }
-  }
-
-  Future<void> _changePassword() async {
-    final newPassword = _newPasswordCtrl.text;
-    try {
-      await ref.read(accountsProvider.notifier).changePassword(
-            otp: _passwordOtpCtrl.text.trim(),
-            newPassword: newPassword,
-          );
-      final userId = ref.read(authProvider).user?.id;
-      if (userId != null && userId.isNotEmpty) {
-        final vaultService = KeyVaultService(ref.read(secureKeysProvider));
-        final mk = await vaultService.readMasterKey(userId: userId);
-        if (mk != null) {
-          try {
-            final vault = await vaultService.getVault();
-            if (vault?['serverRecoveryEnabled'] == true) {
-              final prepared =
-                  await vaultService.prepareRecovery(password: newPassword);
-              final pepper = KeyVaultCrypto.decodeBase64Url(
-                prepared['perUserPepper'] as String,
-              );
-              try {
-                final recoveryBlob =
-                    await KeyVaultCrypto.wrapMasterKeyForRecovery(
-                  userId: userId,
-                  masterKey: mk,
-                  password: newPassword,
-                  perUserPepper: pepper,
-                );
-                await vaultService.commitRecovery(
-                  pepperTicket: prepared['pepperTicket'] as String,
-                  recoveryBlob: recoveryBlob,
-                  password: newPassword,
-                );
-              } finally {
-                KeyVaultCrypto.zeroBytes(pepper);
-              }
-            }
-          } catch (_) {
-          } finally {
-            KeyVaultCrypto.zeroBytes(mk);
-          }
-        }
-      }
-      _passwordOtpTimer?.cancel();
-      _passwordOtpCtrl.clear();
-      _newPasswordCtrl.clear();
-      if (!mounted) return;
-      setState(() {
-        _showPasswordResetBox = false;
-        _passwordOtpSecondsLeft = 0;
-      });
-      _showSnack('Password updated and other sessions revoked');
-    } catch (e) {
-      _showSnack(e.toString(), isError: true);
-    }
-  }
-
-  Future<void> _downloadMyData() async {
-    try {
-      final serverExport =
-          await ref.read(apiServiceProvider).exportAccountData();
-      final db = await LocalDb.instance.db;
-      final localMessages = await db.query(
-        'messages',
-        columns: [
-          'id',
-          'chat_id',
-          'sender_id',
-          'decrypted_text',
-          'message_type',
-          'created_at',
-        ],
-        orderBy: 'created_at DESC',
-        limit: 5000,
-      );
-      final combined = {
-        ...serverExport,
-        'local_decrypted_messages': localMessages,
-      };
-      final dir = await getTemporaryDirectory();
-      final file = File(
-        '${dir.path}/flexiyo_account_export_${DateTime.now().millisecondsSinceEpoch}.json',
-      );
-      await file
-          .writeAsString(const JsonEncoder.withIndent('  ').convert(combined));
-      await SharePlus.instance.share(
-        ShareParams(
-          files: [XFile(file.path)],
-          subject: 'Flexiyo Account Data Export',
-        ),
-      );
-    } catch (e) {
-      _showSnack(e.toString(), isError: true);
-    }
-  }
-
-  Future<void> _toggleAccountReset(bool isScheduled) async {
-    if (!isScheduled) {
-      final confirmed = await ConfirmPopup.show(
-        context,
-        title: 'Reset Account Data',
-        message:
-            'Your chats and messages will be scheduled for permanent reset in 15 days. You can cancel anytime before then.',
-        confirmLabel: 'Schedule Reset',
-        cancelLabel: 'Cancel',
-        destructive: true,
-      );
-      if (!confirmed) return;
-    }
-    try {
-      await ref.read(accountsProvider.notifier).toggleReset(isScheduled);
-    } catch (e) {
-      _showSnack(e.toString(), isError: true);
-    }
-  }
-
   Future<void> _toggleAccountDeletion(bool isScheduled) async {
     if (!isScheduled) {
       final confirmed = await ConfirmPopup.show(
@@ -283,32 +116,6 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
     return '$hours hour${hours == 1 ? '' : 's'} remaining';
   }
 
-  String _formatLastSeen(int? epochSeconds) {
-    if (epochSeconds == null || epochSeconds <= 0) return 'Last seen unknown';
-    final diff = DateTime.now().difference(
-      DateTime.fromMillisecondsSinceEpoch(epochSeconds * 1000),
-    );
-    if (diff.inMinutes < 2) return 'Last seen just now';
-    if (diff.inMinutes < 60) {
-      final m = diff.inMinutes;
-      return 'Last seen $m ${m == 1 ? 'minute' : 'minutes'} ago';
-    }
-    if (diff.inHours < 24) {
-      final h = diff.inHours;
-      return 'Last seen $h ${h == 1 ? 'hour' : 'hours'} ago';
-    }
-    if (diff.inDays < 30) {
-      final d = diff.inDays;
-      return 'Last seen $d ${d == 1 ? 'day' : 'days'} ago';
-    }
-    if (diff.inDays < 365) {
-      final mo = (diff.inDays / 30).floor().clamp(1, 11);
-      return 'Last seen $mo ${mo == 1 ? 'month' : 'months'} ago';
-    }
-    final y = (diff.inDays / 365).floor().clamp(1, 99);
-    return 'Last seen $y ${y == 1 ? 'year' : 'years'} ago';
-  }
-
   Widget _buildSectionHeader(BuildContext context, String title) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
@@ -331,7 +138,6 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
 
     final primaryEmail = ((state.account['email'] as String?) ?? '').trim();
     final hasPrimary = primaryEmail.isNotEmpty;
-    final resetScheduledAt = state.account['data_reset_scheduled_at'] as int?;
     final deletionScheduledAt = state.account['deletion_scheduled_at'] as int?;
     final quota =
         (state.account['profile_quota'] as int?) ?? (hasPrimary ? 3 : 1);
@@ -341,7 +147,9 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
         title: 'Flexiyo Accounts',
         fallbackRoute: '/settings',
       ),
-      body: state.isLoading
+      body: ResponsiveCenter(
+        maxWidth: 720,
+        child: state.isLoading
           ? const AccountsSkeleton()
           : state.error != null && state.account.isEmpty
               ? Center(
@@ -387,11 +195,7 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
                           icon: HugeIcons.strokeRoundedArrowRight01,
                           size: 18,
                         ),
-                        onTap: () => Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => const ManageEmailsScreen(),
-                          ),
-                        ),
+                        onTap: () => context.push('/settings/accounts/emails'),
                       ),
                       ListTile(
                         leading: const HugeIcon(
@@ -405,11 +209,7 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
                           icon: HugeIcons.strokeRoundedArrowRight01,
                           size: 18,
                         ),
-                        onTap: () => Navigator.of(context).push(
-                          MaterialPageRoute<void>(
-                            builder: (_) => const ManageProfilesScreen(),
-                          ),
-                        ),
+                        onTap: () => context.push('/settings/accounts/profiles'),
                       ),
                       const SizedBox(height: 8),
                       Padding(
@@ -497,13 +297,6 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
                       ),
                       ListTile(
                         leading: const HugeIcon(
-                            icon: HugeIcons.strokeRoundedDownload01),
-                        title: const Text('Download My Data'),
-                        subtitle: const Text('Download a copy of your data'),
-                        onTap: state.isBusy ? null : _downloadMyData,
-                      ),
-                      ListTile(
-                        leading: const HugeIcon(
                             icon: HugeIcons.strokeRoundedArchive),
                         title: const Text('Download & Reset Account'),
                         subtitle: const Text('Save an export or reset data'),
@@ -567,69 +360,10 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
                               ? null
                               : () => _toggleAccountDeletion(false),
                         ),
-                      const SizedBox(height: 8),
-                      _buildSectionHeader(context, "Where You're Logged In"),
-                      Card(
-                        margin: const EdgeInsets.symmetric(
-                            horizontal: 16, vertical: 4),
-                        child: state.sessions.isEmpty
-                            ? const Padding(
-                                padding: EdgeInsets.all(16),
-                                child: Text('No active sessions'),
-                              )
-                            : Column(
-                                children: [
-                                  for (var i = 0;
-                                      i < state.sessions.length;
-                                      i++) ...[
-                                    if (i > 0) const Divider(height: 1),
-                                    Builder(
-                                      builder: (context) {
-                                        final s = state.sessions[i];
-                                        final isCurrent =
-                                            s['is_current'] == true;
-                                        final id = s['id'] as int;
-                                        final lastSeen =
-                                            (s['last_seen_at'] as int?) ??
-                                                (s['created_at'] as int?);
-                                        return ListTile(
-                                          leading: const HugeIcon(
-                                            icon: HugeIcons
-                                                .strokeRoundedSmartPhone01,
-                                          ),
-                                          title: Text(
-                                            isCurrent
-                                                ? 'This device'
-                                                : 'Other device',
-                                          ),
-                                          subtitle: Text(
-                                            isCurrent
-                                                ? 'Last seen just now'
-                                                : _formatLastSeen(lastSeen),
-                                          ),
-                                          trailing: isCurrent
-                                              ? const Chip(
-                                                  label: Text('Current'),
-                                                )
-                                              : TextButton(
-                                                  onPressed: state.isBusy
-                                                      ? null
-                                                      : () => ref
-                                                          .read(accountsProvider
-                                                              .notifier)
-                                                          .revokeSession(id),
-                                                  child: const Text('Revoke'),
-                                                ),
-                                        );
-                                      },
-                                    ),
-                                  ],
-                                ],
-                              ),
-                      ),
                     ],
                   ),
                 ),
+      ),
     );
   }
 }

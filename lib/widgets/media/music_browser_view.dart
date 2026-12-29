@@ -16,11 +16,17 @@ class MusicBrowserView extends StatefulWidget {
     required this.onBack,
     required this.onSend,
     this.onSearchFocus,
+    this.onVerticalDragUpdate,
+    this.onVerticalDragEnd,
+    this.onVerticalDragCancel,
   });
 
   final VoidCallback onBack;
   final ValueChanged<MusicTrackRef> onSend;
   final VoidCallback? onSearchFocus;
+  final GestureDragUpdateCallback? onVerticalDragUpdate;
+  final GestureDragEndCallback? onVerticalDragEnd;
+  final GestureDragCancelCallback? onVerticalDragCancel;
 
   @override
   State<MusicBrowserView> createState() => _MusicBrowserViewState();
@@ -189,108 +195,140 @@ class _MusicBrowserViewState extends State<MusicBrowserView> {
 
     return Column(
       children: [
-        SizedBox(
-          height: 44,
-          child: Row(
+        GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onVerticalDragUpdate: widget.onVerticalDragUpdate,
+          onVerticalDragEnd: widget.onVerticalDragEnd,
+          onVerticalDragCancel: widget.onVerticalDragCancel,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
               SizedBox(
-                width: 48,
-                child: IconButton(
-                  onPressed: widget.onBack,
-                  padding: EdgeInsets.zero,
-                  icon: Icon(Icons.chevron_left_rounded, size: 28, color: fg),
-                  tooltip: 'Back to stickers',
+                height: 44,
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 48,
+                      child: IconButton(
+                        onPressed: widget.onBack,
+                        padding: EdgeInsets.zero,
+                        icon: Icon(
+                          Icons.chevron_left_rounded,
+                          size: 28,
+                          color: fg,
+                        ),
+                        tooltip: 'Back to stickers',
+                      ),
+                    ),
+                    Expanded(
+                      child: Center(
+                        child: Text(
+                          'Music',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: fg,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 48),
+                  ],
                 ),
               ),
-              Expanded(
-                child: Center(
-                  child: Text(
-                    'Music',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                      color: fg,
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 4, 14, 10),
+                child: Row(
+                  children: [
+                    if (isTyping) ...[
+                      IconButton(
+                        onPressed: _clearSearch,
+                        padding: EdgeInsets.zero,
+                        constraints:
+                            const BoxConstraints(minWidth: 36, minHeight: 36),
+                        visualDensity: VisualDensity.compact,
+                        icon: Icon(
+                          Icons.arrow_back_rounded,
+                          size: 22,
+                          color: fg,
+                        ),
+                        tooltip: 'Clear search',
+                      ),
+                      const SizedBox(width: 6),
+                    ],
+                    Expanded(
+                      child: CompactSearchBar(
+                        controller: _searchController,
+                        focusNode: _searchFocus,
+                        hintText: 'Search...',
+                        onChanged: _onQueryChanged,
+                        onClear: _clearSearch,
+                      ),
                     ),
+                  ],
+                ),
+              ),
+              if (!isTyping) ...[
+                SizedBox(
+                  height: 34,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    itemCount: _vibeCategories.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 8),
+                    itemBuilder: (context, index) {
+                      final cat = _vibeCategories[index];
+                      final selected = _selectedCategory == cat;
+                      return _FilterPill(
+                        label: cat,
+                        selected: selected,
+                        isDark: isDark,
+                        onTap: () => _loadCategory(cat),
+                      );
+                    },
                   ),
                 ),
-              ),
-              const SizedBox(width: 48),
-            ],
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(14, 4, 14, 10),
-          child: Row(
-            children: [
-              if (isTyping) ...[
-                IconButton(
-                  onPressed: _clearSearch,
-                  padding: EdgeInsets.zero,
-                  constraints:
-                      const BoxConstraints(minWidth: 36, minHeight: 36),
-                  visualDensity: VisualDensity.compact,
-                  icon: Icon(Icons.arrow_back_rounded, size: 22, color: fg),
-                  tooltip: 'Clear search',
-                ),
-                const SizedBox(width: 6),
+                const SizedBox(height: 8),
               ],
-              Expanded(
-                child: CompactSearchBar(
-                  controller: _searchController,
-                  focusNode: _searchFocus,
-                  hintText: 'Search...',
-                  onChanged: _onQueryChanged,
-                  onClear: _clearSearch,
-                ),
-              ),
             ],
           ),
         ),
-        if (!isTyping) ...[
-          SizedBox(
-            height: 34,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              itemCount: _vibeCategories.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 8),
-              itemBuilder: (context, index) {
-                final cat = _vibeCategories[index];
-                final selected = _selectedCategory == cat;
-                return _FilterPill(
-                  label: cat,
-                  selected: selected,
-                  isDark: isDark,
-                  onTap: () => _loadCategory(cat),
-                );
-              },
-            ),
-          ),
-          const SizedBox(height: 8),
-        ],
         Expanded(
           child: Stack(
             children: [
               _loading
                   ? const _MusicSkeletonList()
                   : _error != null
-                      ? Center(
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 20),
-                            child: Text(
-                              _error!,
-                              textAlign: TextAlign.center,
-                              style: TextStyle(color: cs.error, fontSize: 13),
+                      ? GestureDetector(
+                          behavior: HitTestBehavior.translucent,
+                          onVerticalDragUpdate: widget.onVerticalDragUpdate,
+                          onVerticalDragEnd: widget.onVerticalDragEnd,
+                          onVerticalDragCancel: widget.onVerticalDragCancel,
+                          child: Center(
+                            child: Padding(
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 20),
+                              child: Text(
+                                _error!,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(color: cs.error, fontSize: 13),
+                              ),
                             ),
                           ),
                         )
                       : _tracks.isEmpty
-                          ? Center(
-                              child: Text(
-                                _selectedCategory == 'Recents' && !isTyping
-                                    ? 'No recent songs yet'
-                                    : 'No songs found',
-                                style: TextStyle(color: cs.onSurfaceVariant),
+                          ? GestureDetector(
+                              behavior: HitTestBehavior.translucent,
+                              onVerticalDragUpdate: widget.onVerticalDragUpdate,
+                              onVerticalDragEnd: widget.onVerticalDragEnd,
+                              onVerticalDragCancel: widget.onVerticalDragCancel,
+                              child: Center(
+                                child: Text(
+                                  _selectedCategory == 'Recents' && !isTyping
+                                      ? 'No recent songs yet'
+                                      : 'No songs found',
+                                  style: TextStyle(color: cs.onSurfaceVariant),
+                                ),
                               ),
                             )
                           : ValueListenableBuilder<MusicPlaybackState>(
@@ -338,19 +376,25 @@ class _MusicBrowserViewState extends State<MusicBrowserView> {
                       final track = _selectedTrack!;
                       final isActive =
                           pb.trackId == track.trackId && pb.isActive;
-                      return _MiniPlayerBar(
-                        track: track,
-                        tint: _miniPlayerTint,
-                        isPlaying: isActive,
-                        onTogglePlay: () => _playback.togglePlay(track),
-                        onSend: () {
-                          _playback.stop();
-                          _searchFocus.unfocus();
-                          FocusScope.of(context).unfocus();
-                          setState(() => _selectedTrack = null);
-                          unawaited(_service.recordRecent(track));
-                          widget.onSend(track);
-                        },
+                      return GestureDetector(
+                        behavior: HitTestBehavior.translucent,
+                        onVerticalDragUpdate: widget.onVerticalDragUpdate,
+                        onVerticalDragEnd: widget.onVerticalDragEnd,
+                        onVerticalDragCancel: widget.onVerticalDragCancel,
+                        child: _MiniPlayerBar(
+                          track: track,
+                          tint: _miniPlayerTint,
+                          isPlaying: isActive,
+                          onTogglePlay: () => _playback.togglePlay(track),
+                          onSend: () {
+                            _playback.stop();
+                            _searchFocus.unfocus();
+                            FocusScope.of(context).unfocus();
+                            setState(() => _selectedTrack = null);
+                            unawaited(_service.recordRecent(track));
+                            widget.onSend(track);
+                          },
+                        ),
                       );
                     },
                   ),

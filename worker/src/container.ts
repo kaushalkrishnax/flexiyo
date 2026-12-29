@@ -1,3 +1,4 @@
+import { AesGcmPepperCipherAdapter } from './adapters/aes-gcm-pepper-cipher.adapter.js';
 import { BrevoMailAdapter } from './adapters/brevo-mail.adapter.js';
 import { CloudflareTurnAdapter } from './adapters/cloudflare-turn.adapter.js';
 import { DurableObjectRealtimeAdapter } from './adapters/durable-object.adapter.js';
@@ -29,6 +30,7 @@ import { P2pService, P2pTursoRepository } from './modules/p2p/index.js';
 import { PairingService, PairingTursoRepository } from './modules/pairing/index.js';
 import { ProfilesService, ProfilesTursoRepository } from './modules/profiles/index.js';
 import { PushService, PushTursoRepository } from './modules/push/index.js';
+import { ReportsService, ReportsTursoRepository } from './modules/reports/index.js';
 import { RequestsService, RequestsTursoRepository } from './modules/requests/index.js';
 import { StickersService, StickersTursoRepository } from './modules/stickers/index.js';
 import { UpdateService } from './modules/update/index.js';
@@ -47,6 +49,7 @@ export interface AppContainer {
   readonly usersService: UsersService;
   readonly accountsService: AccountsService;
   readonly profilesService: ProfilesService;
+  readonly reportsService: ReportsService;
   readonly requestsService: RequestsService;
   readonly chatsService: ChatsService;
   readonly messagesService: MessagesService;
@@ -177,12 +180,23 @@ export function createAppContainer(env: Env, _ctx?: ExecutionContext): AppContai
     clock,
   );
 
+  const keyVaultRepo = new KeyVaultTursoRepository(db);
+  const pepperCipher = new AesGcmPepperCipherAdapter({
+    currentKeyBase64Url: config.serverKekCurrent,
+    currentVersion: config.serverKekVersion,
+    previousKeyBase64Url: config.serverKekPrevious,
+    previousVersion: config.serverKekPreviousVersion,
+  });
+  const keyVaultService = new KeyVaultService(keyVaultRepo, pepperCipher, mail, realtime, clock);
   const usersService = new UsersService(new UsersTursoRepository(db));
   const accountsService = new AccountsService(
     new AccountsTursoRepository(db),
     authService,
     mail,
     clock,
+    async (userId) => {
+      await keyVaultService.markRecoveryNeedsRewrap(userId);
+    },
   );
 
   const profilesService = new ProfilesService(
@@ -204,6 +218,7 @@ export function createAppContainer(env: Env, _ctx?: ExecutionContext): AppContai
     clock,
   );
 
+  const reportsService = new ReportsService(new ReportsTursoRepository(db), clock);
   const requestsService = new RequestsService(
     new RequestsTursoRepository(db),
     realtime,
@@ -225,7 +240,6 @@ export function createAppContainer(env: Env, _ctx?: ExecutionContext): AppContai
     clock,
   );
   const keysService = new KeysService(new KeysTursoRepository(db), clock);
-  const keyVaultService = new KeyVaultService(new KeyVaultTursoRepository(db), clock);
   const dataExportService = new DataExportService(
     new DataExportTursoRepository(db),
     storage,
@@ -296,6 +310,7 @@ export function createAppContainer(env: Env, _ctx?: ExecutionContext): AppContai
     usersService,
     accountsService,
     profilesService,
+    reportsService,
     requestsService,
     chatsService,
     messagesService,

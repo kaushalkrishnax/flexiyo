@@ -22,6 +22,13 @@ export interface AuthExistingUser {
   googleId: string | null;
 }
 
+export interface AuthVaultSummary {
+  hasKeyVault: boolean;
+  vaultVersion: number | null;
+  serverRecoveryEnabled: boolean;
+  recoveryNeedsRewrap: boolean;
+}
+
 export interface EmailVerificationRecord {
   codeHash: string;
   email: string;
@@ -45,6 +52,8 @@ export interface AuthRepository {
   reactivateProfile(profileId: string, nowSec: number): Promise<void>;
   revokeToken(jti: string, userId: string, expiresAt: number): Promise<void>;
   findMe(userId: string): Promise<AuthUserSummary | null>;
+  findPasswordHash(userId: string): Promise<string | null>;
+  findVaultSummary(userId: string): Promise<AuthVaultSummary>;
   findByGoogleId(googleId: string): Promise<AuthExistingUser | null>;
   findByEmail(email: string): Promise<AuthExistingUser | null>;
   updateUserFields(

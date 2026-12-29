@@ -163,5 +163,55 @@ export function createAuthRouter(getService: (request: Request, env: Env) => Aut
     },
   );
 
+  router.post(
+    '/verify-password',
+    rateLimitMiddleware({ limit: 10, windowMs: 60_000 }) as never,
+    (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
+    async (request: IRequest, env: Env): Promise<Response> => {
+      const authReq = request as unknown as AuthenticatedRequest;
+      const bodyResult = await readJsonBody(request);
+      if (!bodyResult.ok) return bodyResult.response;
+      const body = bodyResult.body as { password?: string };
+      try {
+        const result = await getService(request, env).verifyCurrentPassword(
+          authReq.user.sub,
+          typeof body.password === 'string' ? body.password : '',
+        );
+        return jsonResponse(result, 200);
+      } catch (error) {
+        if (isAppError(error)) return appErrorToResponse(error);
+        throw error;
+      }
+    },
+  );
+
+  return router;
+}
+
+export function createAuthV1Router(getService: (request: Request, env: Env) => AuthService) {
+  const router = Router({ base: '/api/v1/auth' });
+
+  router.post(
+    '/verify-password',
+    rateLimitMiddleware({ limit: 10, windowMs: 60_000 }) as never,
+    (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
+    async (request: IRequest, env: Env): Promise<Response> => {
+      const authReq = request as unknown as AuthenticatedRequest;
+      const bodyResult = await readJsonBody(request);
+      if (!bodyResult.ok) return bodyResult.response;
+      const body = bodyResult.body as { password?: string };
+      try {
+        const result = await getService(request, env).verifyCurrentPassword(
+          authReq.user.sub,
+          typeof body.password === 'string' ? body.password : '',
+        );
+        return jsonResponse(result, 200);
+      } catch (error) {
+        if (isAppError(error)) return appErrorToResponse(error);
+        throw error;
+      }
+    },
+  );
+
   return router;
 }

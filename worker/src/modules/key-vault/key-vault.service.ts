@@ -1,20 +1,47 @@
 import { AppError } from '../../core/app-error.js';
 import type { Clock } from '../../core/clock.js';
 import type { CursorPage } from '../../core/pagination.js';
-import { generateId } from '../../ports/crypto.port.js';
+import {
+  base64urlEncode,
+  generateId,
+  generateNumericCode,
+  generateRandomToken,
+  sha256Hex,
+  timingSafeEqualString,
+  verifyPassword,
+} from '../../ports/crypto.port.js';
+import type { MailPort } from '../../ports/mail.port.js';
+import type { PepperCipherPort } from '../../ports/pepper-cipher.port.js';
+import type { RealtimePort } from '../../ports/realtime.port.js';
 import type {
   ChangePassphraseInput,
+  CommitRecoveryInput,
+  DisableRecoveryInput,
   InitializeVaultInput,
+  PrepareRecoveryInput,
+  ResetVaultInput,
+  UnlockRecoveryInput,
   WrappedKeyItemInput,
 } from './key-vault.dto.js';
 import type { KeyVaultRepository } from './key-vault.repository.interface.js';
 import {
+  parseKdfParams,
   toVaultDto,
   toWrappedKeyDto,
+  type OtherDeviceDto,
   type VaultDto,
+  type VaultOtpPurpose,
   type WrappedKeyDto,
   type WrappedKeyScope,
 } from './key-vault.types.js';
+
+const OTP_TTL_SECONDS = 10 * 60;
+const OTP_COOLDOWN_SECONDS = 60;
+const OTP_MAX_ATTEMPTS = 5;
+const OTP_TOKEN_TTL_SECONDS = 10 * 60;
+const PEPPER_TICKET_TTL_SECONDS = 10 * 60;
+const RECOVERY_MAX_FAILED_ATTEMPTS = 5;
+const RECOVERY_LOCK_SECONDS = 15 * 60;
 
 function normalizeKdfParamsJson(
   kdfParams?: Record<string, unknown> | string,
@@ -59,9 +86,25 @@ function decodeCursor(raw?: string | null): { createdAt: number; id: string } | 
   return { createdAt: ts, id };
 }
 
+function purposeLabel(purpose: VaultOtpPurpose): string {
+  switch (purpose) {
+    case 'change':
+      return 'change your Key Vault Passphrase';
+    case 'recover':
+      return 'recover your Key Vault';
+    case 'reset':
+      return 'reset your Key Vault';
+    case 'toggle_recovery':
+      return 'update Server Assisted Recovery settings';
+  }
+}
+
 export class KeyVaultService {
   constructor(
     private readonly repo: KeyVaultRepository,
+    private readonly pepperCipher: PepperCipherPort,
+    private readonly mail: MailPort,
+    private readonly realtime: RealtimePort,
     private readonly clock: Clock,
   ) {}
 
@@ -90,6 +133,18 @@ export class KeyVaultService {
       kdfAlgo: input.kdfAlgo,
       kdfParamsJson,
       cipherAlgo: input.cipherAlgo,
+      serverRecoveryEnabled: false,
+      recoveryBlob: null,
+      recoverySalt: null,
+      recoveryKdfAlgo: null,
+      recoveryKdfParamsJson: null,
+      recoveryCipherAlgo: null,
+      perUserPepperEnc: null,
+      serverKekVersion: null,
+      recoveryUpdatedAt: null,
+      recoveryFailedAttempts: 0,
+      recoveryLockedUntil: null,
+      recoveryNeedsRewrap: false,
       createdAt: nowSec,
       updatedAt: nowSec,
     };
@@ -158,6 +213,367 @@ export class KeyVaultService {
     };
   }
 
+  async sendVaultOtp(userId: string, purpose: VaultOtpPurpose) {
+    const authInfo = await this.repo.getUserAuthInfo(userId);
+    if (!authInfo) {
+      throw new AppError('ACCOUNT_NOT_FOUND', 'Account not found', 404);
+    }
+    const destination =
+      authInfo.email && authInfo.email.trim().length > 0
+        ? authInfo.email.trim()
+        : authInfo.recoveryEmailVerified && authInfo.recoveryEmail
+          ? authInfo.recoveryEmail.trim()
+          : null;
+    if (!destination) {
+      throw new AppError(
+        'EMAIL_VERIFY_REQUIRED',
+        'Verify an email address before requesting a Key Vault code',
+        403,
+      );
+    }
+
+    const nowSec = this.clock.nowSeconds();
+    const existing = await this.repo.getOtpChallenge(userId, purpose);
+    if (existing && nowSec - existing.lastSentAt < OTP_COOLDOWN_SECONDS) {
+      const retryAfter = OTP_COOLDOWN_SECONDS - (nowSec - existing.lastSentAt);
+      throw new AppError('OTP_COOLDOWN', 'Wait before requesting another code', 429, {
+        legacyBody: {
+          code: 'OTP_COOLDOWN',
+          error: 'Wait before requesting another code',
+          retryAfterSeconds: retryAfter,
+        },
+      });
+    }
+
+    const code = generateNumericCode(6);
+    const codeHash = await sha256Hex(`${userId}:${purpose}:${code}`);
+    const expiresAt = nowSec + OTP_TTL_SECONDS;
+    await this.repo.upsertOtpChallenge({
+      userId,
+      purpose,
+      codeHash,
+      attempts: 0,
+      lastSentAt: nowSec,
+      expiresAt,
+    });
+
+    const mailResult = await this.mail.send({
+      to: destination,
+      subject: `Your Flexiyo Key Vault code: ${code}`,
+      text: `Use code ${code} to ${purposeLabel(purpose)}. It expires in 10 minutes.`,
+      html: `<p>Use code <strong>${code}</strong> to ${purposeLabel(purpose)}.</p><p>This code expires in 10 minutes.</p>`,
+    });
+    if (!mailResult.ok) {
+      throw new AppError('MAIL_FAILED', mailResult.error || 'Failed to send code', 502);
+    }
+
+    return {
+      sent: true,
+      expiresAt,
+      cooldownSeconds: OTP_COOLDOWN_SECONDS,
+    };
+  }
+
+  async verifyVaultOtp(userId: string, purpose: VaultOtpPurpose, code: string) {
+    const nowSec = this.clock.nowSeconds();
+    const challenge = await this.repo.getOtpChallenge(userId, purpose);
+    if (!challenge || challenge.expiresAt < nowSec || challenge.attempts >= OTP_MAX_ATTEMPTS) {
+      throw new AppError('INVALID_OTP', 'Code is invalid or expired', 400);
+    }
+
+    const candidateHash = await sha256Hex(`${userId}:${purpose}:${code.trim()}`);
+    if (!timingSafeEqualString(candidateHash, challenge.codeHash)) {
+      await this.repo.incrementOtpAttempts(userId, purpose);
+      throw new AppError('INVALID_OTP', 'Code is invalid or expired', 400);
+    }
+
+    await this.repo.deleteOtpChallenge(userId, purpose);
+    const vaultOtpToken = generateRandomToken(32);
+    const tokenHash = await sha256Hex(vaultOtpToken);
+    const expiresAt = nowSec + OTP_TOKEN_TTL_SECONDS;
+    await this.repo.storeOtpToken({
+      tokenHash,
+      userId,
+      purpose,
+      expiresAt,
+      createdAt: nowSec,
+    });
+
+    return { vaultOtpToken, expiresAt, purpose };
+  }
+
+  async listOtherDevices(userId: string, currentJti: string): Promise<{ devices: OtherDeviceDto[] }> {
+    const devices = await this.repo.listOtherActiveDevices(userId, currentJti);
+    return { devices };
+  }
+
+  private async verifyOtpOrPassword(params: {
+    userId: string;
+    purpose: VaultOtpPurpose;
+    vaultOtpToken?: string;
+    password?: string;
+    allowFreshInit?: boolean;
+    isFreshInit?: boolean;
+  }): Promise<void> {
+    const nowSec = this.clock.nowSeconds();
+    if (params.vaultOtpToken) {
+      const tokenHash = await sha256Hex(params.vaultOtpToken);
+      const ok = await this.repo.consumeOtpToken({
+        tokenHash,
+        userId: params.userId,
+        purpose: params.purpose,
+        nowSec,
+      });
+      if (!ok) {
+        throw new AppError('INVALID_OTP_TOKEN', 'Verification token is invalid or expired', 403);
+      }
+      return;
+    }
+
+    if (params.password) {
+      const authInfo = await this.repo.getUserAuthInfo(params.userId);
+      if (!authInfo || !(await verifyPassword(params.password, authInfo.passwordHash))) {
+        throw new AppError('INVALID_CREDENTIALS', 'Incorrect password', 401);
+      }
+      return;
+    }
+
+    if (params.allowFreshInit && params.isFreshInit) {
+      const vault = await this.repo.getVault(params.userId);
+      if (vault && !vault.serverRecoveryEnabled && vault.recoveryBlob === null) {
+        return;
+      }
+    }
+
+    throw new AppError('VERIFICATION_REQUIRED', 'Email OTP or password verification required', 403);
+  }
+
+  async prepareRecovery(userId: string, input: PrepareRecoveryInput) {
+    if (!this.pepperCipher.isConfigured()) {
+      throw new AppError(
+        'SERVER_KEK_NOT_CONFIGURED',
+        'Server Assisted Recovery is not configured on this server',
+        503,
+      );
+    }
+
+    const authInfo = await this.repo.getUserAuthInfo(userId);
+    if (!authInfo || !authInfo.passwordHash) {
+      throw new AppError(
+        'PASSWORD_NOT_SET',
+        'Set a login password before enabling Server Assisted Recovery',
+        400,
+      );
+    }
+
+    await this.verifyOtpOrPassword({
+      userId,
+      purpose: 'toggle_recovery',
+      vaultOtpToken: input.vaultOtpToken,
+      password: input.password,
+      allowFreshInit: true,
+      isFreshInit: input.isFreshInit,
+    });
+
+    const pepperBytes = crypto.getRandomValues(new Uint8Array(32));
+    const { perUserPepperEnc, serverKekVersion } = await this.pepperCipher.encryptPepper(
+      userId,
+      pepperBytes,
+    );
+    const pepperTicket = generateRandomToken(32);
+    const ticketHash = await sha256Hex(pepperTicket);
+    const nowSec = this.clock.nowSeconds();
+    await this.repo.storePepperTicket({
+      ticketHash,
+      userId,
+      perUserPepperEnc,
+      serverKekVersion,
+      expiresAt: nowSec + PEPPER_TICKET_TTL_SECONDS,
+      createdAt: nowSec,
+    });
+
+    return {
+      perUserPepper: base64urlEncode(pepperBytes),
+      serverKekVersion,
+      pepperTicket,
+    };
+  }
+
+  async commitRecovery(userId: string, input: CommitRecoveryInput): Promise<VaultDto> {
+    const existing = await this.repo.getVault(userId);
+    if (!existing) {
+      throw new AppError('VAULT_NOT_FOUND', 'Key vault not found', 404);
+    }
+
+    const authInfo = await this.repo.getUserAuthInfo(userId);
+    if (!authInfo || !authInfo.passwordHash) {
+      throw new AppError(
+        'PASSWORD_NOT_SET',
+        'Set a login password before enabling Server Assisted Recovery',
+        400,
+      );
+    }
+
+    await this.verifyOtpOrPassword({
+      userId,
+      purpose: 'toggle_recovery',
+      vaultOtpToken: input.vaultOtpToken,
+      password: input.password,
+      allowFreshInit: true,
+      isFreshInit: input.isFreshInit,
+    });
+
+    const nowSec = this.clock.nowSeconds();
+    const ticketHash = await sha256Hex(input.pepperTicket);
+    const ticket = await this.repo.consumePepperTicket({ ticketHash, userId, nowSec });
+    if (!ticket) {
+      throw new AppError('INVALID_PEPPER_TICKET', 'Recovery preparation ticket expired or invalid', 400);
+    }
+
+    const recoveryKdfParamsJson = normalizeKdfParamsJson(
+      input.recoveryKdfParams,
+      input.recoveryKdfParamsJson,
+    );
+    const updated = await this.repo.commitRecoveryWrapper({
+      userId,
+      recoveryBlob: input.recoveryBlob,
+      recoverySalt: input.recoverySalt,
+      recoveryKdfAlgo: input.recoveryKdfAlgo,
+      recoveryKdfParamsJson,
+      recoveryCipherAlgo: input.recoveryCipherAlgo,
+      perUserPepperEnc: ticket.perUserPepperEnc,
+      serverKekVersion: ticket.serverKekVersion,
+      updatedAt: nowSec,
+    });
+    if (!updated) {
+      throw new AppError('VAULT_NOT_FOUND', 'Key vault not found', 404);
+    }
+
+    await this.realtime
+      .notifyInboxes([userId], () => [
+        { type: 'vault_recovery_updated', serverRecoveryEnabled: true },
+      ])
+      .catch(() => {});
+
+    return toVaultDto(updated);
+  }
+
+  async unlockRecovery(userId: string, ipHash: string, input: UnlockRecoveryInput) {
+    const nowSec = this.clock.nowSeconds();
+    const ipRate = await this.repo.checkAndIncrementRateLimit({
+      rateKey: `recover:ip:${ipHash}`,
+      limit: 20,
+      windowSeconds: 15 * 60,
+      lockSeconds: 15 * 60,
+      nowSec,
+    });
+    if (!ipRate.allowed) {
+      throw new AppError('RATE_LIMITED', 'Too many recovery attempts. Try again later.', 429);
+    }
+
+    const vault = await this.repo.getVault(userId);
+    if (!vault || !vault.serverRecoveryEnabled || !vault.recoveryBlob || !vault.perUserPepperEnc) {
+      throw new AppError(
+        'RECOVERY_NOT_ENABLED',
+        'Server Assisted Recovery is not enabled for this account',
+        404,
+      );
+    }
+    if (vault.recoveryLockedUntil && vault.recoveryLockedUntil > nowSec) {
+      throw new AppError('RECOVERY_LOCKED', 'Too many failed recovery attempts. Try again later.', 429, {
+        legacyBody: {
+          code: 'RECOVERY_LOCKED',
+          error: 'Too many failed recovery attempts. Try again later.',
+          lockedUntil: vault.recoveryLockedUntil,
+        },
+      });
+    }
+
+    const tokenHash = await sha256Hex(input.vaultOtpToken);
+    const otpValid = await this.repo.consumeOtpToken({
+      tokenHash,
+      userId,
+      purpose: 'recover',
+      nowSec,
+    });
+    if (!otpValid) {
+      throw new AppError('INVALID_OTP_TOKEN', 'Verification code expired or already used', 403);
+    }
+
+    const authInfo = await this.repo.getUserAuthInfo(userId);
+    if (!authInfo || !authInfo.passwordHash) {
+      throw new AppError(
+        'RECOVERY_NOT_ENABLED',
+        'Server Assisted Recovery requires a login password',
+        404,
+      );
+    }
+    const passwordOk = await verifyPassword(input.password, authInfo.passwordHash);
+    if (!passwordOk) {
+      const failure = await this.repo.recordRecoveryFailure({
+        userId,
+        maxAttempts: RECOVERY_MAX_FAILED_ATTEMPTS,
+        lockSeconds: RECOVERY_LOCK_SECONDS,
+        nowSec,
+      });
+      throw new AppError('INVALID_CREDENTIALS', 'Incorrect password', 401, {
+        legacyBody: {
+          code: 'INVALID_CREDENTIALS',
+          error: 'Incorrect password',
+          attemptsRemaining: Math.max(0, RECOVERY_MAX_FAILED_ATTEMPTS - failure.attempts),
+          lockedUntil: failure.lockedUntil,
+        },
+      });
+    }
+
+    const kekVersion = vault.serverKekVersion ?? this.pepperCipher.getCurrentVersion();
+    const pepperBytes = await this.pepperCipher.decryptPepper(
+      userId,
+      vault.perUserPepperEnc,
+      kekVersion,
+    );
+    await this.repo.resetRecoveryFailures(userId);
+
+    return {
+      recoveryBlob: vault.recoveryBlob,
+      recoverySalt: vault.recoverySalt,
+      recoveryKdfAlgo: vault.recoveryKdfAlgo,
+      recoveryKdfParams: vault.recoveryKdfParamsJson
+        ? parseKdfParams(vault.recoveryKdfParamsJson)
+        : {},
+      recoveryCipherAlgo: vault.recoveryCipherAlgo,
+      perUserPepper: base64urlEncode(pepperBytes),
+      vaultVersion: vault.version,
+    };
+  }
+
+  async disableRecovery(userId: string, input: DisableRecoveryInput): Promise<VaultDto> {
+    const nowSec = this.clock.nowSeconds();
+    const tokenHash = await sha256Hex(input.vaultOtpToken);
+    const otpValid = await this.repo.consumeOtpToken({
+      tokenHash,
+      userId,
+      purpose: 'toggle_recovery',
+      nowSec,
+    });
+    if (!otpValid) {
+      throw new AppError('INVALID_OTP_TOKEN', 'Verification code expired or already used', 403);
+    }
+
+    const updated = await this.repo.disableServerRecovery(userId, nowSec);
+    if (!updated) {
+      throw new AppError('VAULT_NOT_FOUND', 'Key vault not found', 404);
+    }
+
+    await this.realtime
+      .notifyInboxes([userId], () => [
+        { type: 'vault_recovery_updated', serverRecoveryEnabled: false },
+      ])
+      .catch(() => {});
+
+    return toVaultDto(updated);
+  }
+
   async changePassphrase(userId: string, input: ChangePassphraseInput): Promise<VaultDto> {
     const existing = await this.repo.getVault(userId);
     if (!existing) {
@@ -165,6 +581,18 @@ export class KeyVaultService {
         legacyBody: { code: 'VAULT_NOT_FOUND', error: 'Key vault not found' },
       });
     }
+    const nowSec = this.clock.nowSeconds();
+    const tokenHash = await sha256Hex(input.vaultOtpToken);
+    const otpValid = await this.repo.consumeOtpToken({
+      tokenHash,
+      userId,
+      purpose: 'change',
+      nowSec,
+    });
+    if (!otpValid) {
+      throw new AppError('INVALID_OTP_TOKEN', 'Verification code expired or already used', 403);
+    }
+
     const kdfParamsJson = normalizeKdfParamsJson(input.kdfParams, input.kdfParamsJson);
     const updated = await this.repo.updatePassphraseOptimistic({
       userId,
@@ -174,7 +602,7 @@ export class KeyVaultService {
       kdfAlgo: input.kdfAlgo,
       kdfParamsJson,
       cipherAlgo: input.cipherAlgo,
-      updatedAt: this.clock.nowSeconds(),
+      updatedAt: nowSec,
     });
     if (!updated) {
       throw new AppError('VAULT_VERSION_CONFLICT', 'Vault version conflict', 409, {
@@ -185,6 +613,62 @@ export class KeyVaultService {
         },
       });
     }
+
+    await this.realtime
+      .notifyInboxes([userId], () => [
+        {
+          type: 'vault_version_updated',
+          vaultVersion: updated.version,
+          reason: 'passphrase_changed',
+        },
+      ])
+      .catch(() => {});
+
     return toVaultDto(updated);
+  }
+
+  async resetVault(userId: string, currentJti: string, input: ResetVaultInput): Promise<VaultDto> {
+    const nowSec = this.clock.nowSeconds();
+    const tokenHash = await sha256Hex(input.vaultOtpToken);
+    const otpValid = await this.repo.consumeOtpToken({
+      tokenHash,
+      userId,
+      purpose: 'reset',
+      nowSec,
+    });
+    if (!otpValid) {
+      throw new AppError('INVALID_OTP_TOKEN', 'Verification code expired or already used', 403);
+    }
+
+    const kdfParamsJson = normalizeKdfParamsJson(input.kdfParams, input.kdfParamsJson);
+    const result = await this.repo.resetVaultAtomic({
+      userId,
+      currentJti,
+      encryptedMk: input.encryptedMk,
+      salt: input.salt,
+      kdfAlgo: input.kdfAlgo,
+      kdfParamsJson,
+      cipherAlgo: input.cipherAlgo,
+      nowSec,
+    });
+    if (!result) {
+      throw new AppError('VAULT_NOT_FOUND', 'Key vault not found', 404);
+    }
+
+    await this.realtime
+      .notifyInboxes([userId], () => [
+        {
+          type: 'vault_version_updated',
+          vaultVersion: result.vault.version,
+          reason: 'vault_reset',
+        },
+      ])
+      .catch(() => {});
+
+    return toVaultDto(result.vault);
+  }
+
+  async markRecoveryNeedsRewrap(userId: string): Promise<void> {
+    await this.repo.markRecoveryNeedsRewrap(userId, this.clock.nowSeconds());
   }
 }

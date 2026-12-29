@@ -4,6 +4,7 @@ import type {
   AuthRepository,
   AuthUserByUsername,
   AuthUserSummary,
+  AuthVaultSummary,
   EmailVerificationRecord,
 } from './auth.repository.interface.js';
 
@@ -136,6 +137,53 @@ export class AuthTursoRepository implements AuthRepository {
       email: row.email,
       createdAt: row.created_at,
     };
+  }
+
+  async findPasswordHash(userId: string): Promise<string | null> {
+    const row = await this.db
+      .prepare('SELECT password_hash FROM users WHERE id = ? LIMIT 1')
+      .bind(userId)
+      .first<{ password_hash: string }>();
+    return row?.password_hash ?? null;
+  }
+
+  async findVaultSummary(userId: string): Promise<AuthVaultSummary> {
+    try {
+      const row = await this.db
+        .prepare(
+          `SELECT version, server_recovery_enabled, recovery_needs_rewrap
+           FROM user_key_vault
+           WHERE user_id = ?
+           LIMIT 1`,
+        )
+        .bind(userId)
+        .first<{
+          version: number;
+          server_recovery_enabled?: number;
+          recovery_needs_rewrap?: number;
+        }>();
+      if (!row) {
+        return {
+          hasKeyVault: false,
+          vaultVersion: null,
+          serverRecoveryEnabled: false,
+          recoveryNeedsRewrap: false,
+        };
+      }
+      return {
+        hasKeyVault: true,
+        vaultVersion: row.version,
+        serverRecoveryEnabled: row.server_recovery_enabled === 1,
+        recoveryNeedsRewrap: row.recovery_needs_rewrap === 1,
+      };
+    } catch {
+      return {
+        hasKeyVault: false,
+        vaultVersion: null,
+        serverRecoveryEnabled: false,
+        recoveryNeedsRewrap: false,
+      };
+    }
   }
 
   async findByGoogleId(googleId: string): Promise<AuthExistingUser | null> {

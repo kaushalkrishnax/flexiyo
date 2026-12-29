@@ -68,28 +68,6 @@ export class MaintenanceTursoRepository implements MaintenanceRepository {
         .bind(params.nowSec - 86_400, params.limit),
       this.db
         .prepare(
-          `DELETE FROM chats
-           WHERE profile_a_id IN (
-             SELECT up.id FROM user_profiles up
-             INNER JOIN users u ON u.id = up.user_id
-             WHERE u.data_reset_scheduled_at IS NOT NULL AND u.data_reset_scheduled_at <= ?
-           )
-           OR profile_b_id IN (
-             SELECT up.id FROM user_profiles up
-             INNER JOIN users u ON u.id = up.user_id
-             WHERE u.data_reset_scheduled_at IS NOT NULL AND u.data_reset_scheduled_at <= ?
-           )`,
-        )
-        .bind(params.nowSec, params.nowSec),
-      this.db
-        .prepare(
-          `UPDATE users
-           SET data_reset_scheduled_at = NULL
-           WHERE data_reset_scheduled_at IS NOT NULL AND data_reset_scheduled_at <= ?`,
-        )
-        .bind(params.nowSec),
-      this.db
-        .prepare(
           `DELETE FROM companion_pairing_requests WHERE id IN (
              SELECT id FROM companion_pairing_requests WHERE expires_at <= ? LIMIT ?
            )`,

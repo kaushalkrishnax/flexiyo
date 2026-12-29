@@ -81,6 +81,10 @@ export class AuthService {
       token,
       profile_id: profileId,
       user: { id: userId, username: input.username, emailVerified: false, createdAt: now },
+      hasKeyVault: false,
+      vaultVersion: null,
+      serverRecoveryEnabled: false,
+      recoveryNeedsRewrap: false,
     };
   }
 
@@ -112,6 +116,7 @@ export class AuthService {
       newJti: jti,
       sessionDeviceHash: input.sessionDeviceHash,
     });
+    const vaultSummary = await this.authRepo.findVaultSummary(user.id);
 
     return {
       token,
@@ -123,6 +128,7 @@ export class AuthService {
         emailVerified: Boolean(user.email && user.email.trim().length > 0),
         createdAt: user.createdAt,
       },
+      ...vaultSummary,
     };
   }
 
@@ -139,6 +145,7 @@ export class AuthService {
     if (!user) {
       throw new AppError('USER_NOT_FOUND', 'User not found', 404);
     }
+    const vaultSummary = await this.authRepo.findVaultSummary(userId);
     return {
       id: user.id,
       profile_id: user.profileId,
@@ -146,7 +153,23 @@ export class AuthService {
       email: user.email ?? null,
       emailVerified: Boolean(user.email && user.email.trim().length > 0),
       createdAt: user.createdAt,
+      ...vaultSummary,
     };
+  }
+
+  async verifyCurrentPassword(userId: string, password: string): Promise<{ verified: boolean }> {
+    if (!password || password.length === 0) {
+      throw new AppError('INVALID_PASSWORD', 'Password is required', 400);
+    }
+    const hash = await this.authRepo.findPasswordHash(userId);
+    if (!hash) {
+      throw new AppError('INVALID_CREDENTIALS', 'Invalid credentials', 401);
+    }
+    const ok = await verifyPassword(password, hash);
+    if (!ok) {
+      throw new AppError('INVALID_CREDENTIALS', 'Incorrect password', 401);
+    }
+    return { verified: true };
   }
 
   async checkUsername(rawUsername: string) {
@@ -293,6 +316,7 @@ export class AuthService {
       newJti: jti,
       sessionDeviceHash: input.sessionDeviceHash,
     });
+    const vaultSummary = await this.authRepo.findVaultSummary(userId);
 
     return {
       token,
@@ -305,6 +329,7 @@ export class AuthService {
         createdAt: now,
       },
       isNewUser: !existingUser,
+      ...vaultSummary,
     };
   }
 

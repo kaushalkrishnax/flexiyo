@@ -32,6 +32,7 @@ export class AccountsService {
     private readonly verification: AccountVerificationCoordinator,
     private readonly mail: MailPort,
     private readonly clock: Clock,
+    private readonly onPasswordChanged?: (userId: string) => Promise<void>,
   ) {}
 
   async getAccountOverview(params: {
@@ -324,8 +325,11 @@ export class AccountsService {
       currentJti: params.currentJti ?? '',
       nowSec: now,
     });
+    if (this.onPasswordChanged) {
+      await this.onPasswordChanged(params.userId).catch(() => {});
+    }
 
-    return { changed: true, revoked_sessions_count: revokedCount };
+    return { changed: true, revoked_sessions_count: revokedCount, recovery_needs_rewrap: true };
   }
 
   async exportAccount(userId: string) {

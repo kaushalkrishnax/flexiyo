@@ -7,7 +7,7 @@ import {
   runAdvanceResetsJob,
   runBudgetedResetDeletionJob,
 } from './modules/account-reset/index.js';
-import { createAuthRouter } from './modules/auth/index.js';
+import { createAuthRouter, createAuthV1Router } from './modules/auth/index.js';
 import { createCallsRouter } from './modules/calls/index.js';
 import { createChatsRouter } from './modules/chats/index.js';
 import {
@@ -29,6 +29,7 @@ import { createP2pRouter } from './modules/p2p/index.js';
 import { createPairingRouter } from './modules/pairing/index.js';
 import { createProfilesRouter } from './modules/profiles/index.js';
 import { createPushRouter } from './modules/push/index.js';
+import { createReportsRouter } from './modules/reports/index.js';
 import { createRequestsRouter } from './modules/requests/index.js';
 import { createStickersRouter } from './modules/stickers/index.js';
 import { createUpdateRouter } from './modules/update/index.js';
@@ -41,9 +42,11 @@ const router = createHealthRouter();
 
 const routers = [
   createAuthRouter((req, env) => getRequestContainer(req, env).authService),
+  createAuthV1Router((req, env) => getRequestContainer(req, env).authService),
   createUsersRouter((req, env) => getRequestContainer(req, env).usersService),
   createAccountsRouter((req, env) => getRequestContainer(req, env).accountsService),
   createProfilesRouter((req, env) => getRequestContainer(req, env).profilesService),
+  createReportsRouter((req, env) => getRequestContainer(req, env).reportsService),
   createRequestsRouter((req, env) => getRequestContainer(req, env).requestsService),
   createChatsRouter((req, env) => getRequestContainer(req, env).chatsService),
   createMessagesRouter((req, env) => getRequestContainer(req, env).messagesService),

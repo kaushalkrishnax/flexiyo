@@ -395,7 +395,10 @@ export class DataExportTursoRepository implements DataExportRepository {
 
   async getVaultSnapshot(userId: string): Promise<VaultRecord | null> {
     const row = await this.db
-      .prepare('SELECT * FROM user_key_vault WHERE user_id = ? LIMIT 1')
+      .prepare(
+        `SELECT user_id, version, encrypted_mk, salt, kdf_algo, kdf_params_json, cipher_algo, created_at, updated_at
+         FROM user_key_vault WHERE user_id = ? LIMIT 1`,
+      )
       .bind(userId)
       .first<{
         user_id: string;
@@ -417,6 +420,18 @@ export class DataExportTursoRepository implements DataExportRepository {
       kdfAlgo: row.kdf_algo,
       kdfParamsJson: row.kdf_params_json,
       cipherAlgo: row.cipher_algo,
+      serverRecoveryEnabled: false,
+      recoveryBlob: null,
+      recoverySalt: null,
+      recoveryKdfAlgo: null,
+      recoveryKdfParamsJson: null,
+      recoveryCipherAlgo: null,
+      perUserPepperEnc: null,
+      serverKekVersion: null,
+      recoveryUpdatedAt: null,
+      recoveryFailedAttempts: 0,
+      recoveryLockedUntil: null,
+      recoveryNeedsRewrap: false,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     };

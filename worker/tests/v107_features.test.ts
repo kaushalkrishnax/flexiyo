@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { AesGcmPepperCipherAdapter } from '../src/adapters/aes-gcm-pepper-cipher.adapter.js';
 import { R2PresignAdapter } from '../src/adapters/r2-presign.adapter.js';
 import type { Clock } from '../src/core/clock.js';
 import { buildConfig } from '../src/core/config.js';
@@ -17,7 +18,7 @@ import {
   validateZipPath,
   ZIP_PART_SIZE_BYTES,
 } from '../src/modules/data-export/zip-stream.js';
-import { hashPassword } from '../src/ports/crypto.port.js';
+import { base64urlEncode, hashPassword, sha256Hex } from '../src/ports/crypto.port.js';
 import type { MailMessage, MailPort } from '../src/ports/mail.port.js';
 import { encodeR2ObjectKey } from '../src/ports/presign.port.js';
 import type {
@@ -349,12 +350,30 @@ describe('v1.0.7 feature acceptance tests', () => {
       }),
     ).rejects.toThrow();
 
+    const otpToken1 = 'vault-otp-token-conflict-0001';
+    const otpToken2 = 'vault-otp-token-rotate-00002';
+    const nowSec = Math.floor(Date.now() / 1000);
+    await db
+      .prepare(
+        `INSERT INTO vault_otp_tokens (token_hash, user_id, purpose, expires_at, consumed_at, created_at)
+         VALUES (?, 'u1', 'change', ?, NULL, ?)`,
+      )
+      .bind(await sha256Hex(otpToken1), nowSec + 600, nowSec)
+      .run();
+    await db
+      .prepare(
+        `INSERT INTO vault_otp_tokens (token_hash, user_id, purpose, expires_at, consumed_at, created_at)
+         VALUES (?, 'u1', 'change', ?, NULL, ?)`,
+      )
+      .bind(await sha256Hex(otpToken2), nowSec + 600, nowSec)
+      .run();
+
     const rotatedPayload = await offlineWrapMk('u1', mk, phrase2, crypto.getRandomValues(new Uint8Array(16)));
     const conflictRes = await worker.fetch(
       new Request('http://localhost/api/v1/vault/passphrase', {
         method: 'PUT',
         headers: { Authorization: `Bearer ${tok}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ expectedVersion: 9, ...rotatedPayload }),
+        body: JSON.stringify({ expectedVersion: 9, vaultOtpToken: otpToken1, ...rotatedPayload }),
       }),
       testEnv,
       { waitUntil: () => {}, passThroughOnException: () => {} } as ExecutionContext,
@@ -365,7 +384,7 @@ describe('v1.0.7 feature acceptance tests', () => {
       new Request('http://localhost/api/v1/vault/passphrase', {
         method: 'PUT',
         headers: { Authorization: `Bearer ${tok}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ expectedVersion: 1, ...rotatedPayload }),
+        body: JSON.stringify({ expectedVersion: 1, vaultOtpToken: otpToken2, ...rotatedPayload }),
       }),
       testEnv,
       { waitUntil: () => {}, passThroughOnException: () => {} } as ExecutionContext,
@@ -379,6 +398,29 @@ describe('v1.0.7 feature acceptance tests', () => {
       kdf_params: rotated.kdfParams,
     });
     expect(Array.from(decryptedAfter)).toEqual(Array.from(mk));
+
+    const kekV1 = base64urlEncode(crypto.getRandomValues(new Uint8Array(32)));
+    const kekV2 = base64urlEncode(crypto.getRandomValues(new Uint8Array(32)));
+    const pepper = crypto.getRandomValues(new Uint8Array(32));
+    const adapterV1 = new AesGcmPepperCipherAdapter({
+      currentKeyBase64Url: kekV1,
+      currentVersion: 1,
+    });
+    const encryptedPepper = await adapterV1.encryptPepper('u1', pepper);
+    expect(encryptedPepper.serverKekVersion).toBe(1);
+
+    const adapterV2 = new AesGcmPepperCipherAdapter({
+      currentKeyBase64Url: kekV2,
+      currentVersion: 2,
+      previousKeyBase64Url: kekV1,
+      previousVersion: 1,
+    });
+    const decryptedPepper = await adapterV2.decryptPepper(
+      'u1',
+      encryptedPepper.perUserPepperEnc,
+      encryptedPepper.serverKekVersion,
+    );
+    expect(Array.from(decryptedPepper)).toEqual(Array.from(pepper));
 
     const upsertRes = await worker.fetch(
       new Request('http://localhost/api/v1/vault/wrapped-keys', {

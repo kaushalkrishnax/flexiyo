@@ -1072,12 +1072,83 @@ class ApiService {
     required String targetId,
     required String reason,
     String? details,
+    Map<String, dynamic>? context,
   }) async {
     final data = await _post('/api/v1/reports', {
       'targetType': targetType,
       'targetId': targetId,
       'reason': reason,
       if (details != null && details.isNotEmpty) 'details': details,
+      if (context != null && context.isNotEmpty) 'context': context,
+    });
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> requestPasswordOtp({String? target}) async {
+    final data = await _post('/api/account/password/request-otp', {
+      if (target != null && target.isNotEmpty) 'target': target,
+    });
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> verifyPasswordOtp(String code) async {
+    final data = await _post('/api/account/password/verify-otp', {
+      'code': code,
+    });
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> changePasswordWithCurrent({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    final data = await _post('/api/account/password/change', {
+      'currentPassword': currentPassword,
+      'newPassword': newPassword,
+    });
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> changePasswordWithProof({
+    required String emailVerificationProof,
+    required String newPassword,
+  }) async {
+    final data = await _post('/api/account/password/change', {
+      'emailVerificationProof': emailVerificationProof,
+      'newPassword': newPassword,
+    });
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> requestForgotPasswordOtp({
+    required String identifier,
+    String? target,
+  }) async {
+    final data = await _post('/api/account/password/forgot/request-otp', {
+      'identifier': identifier,
+      if (target != null && target.isNotEmpty) 'target': target,
+    });
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> verifyForgotPasswordOtp({
+    required String identifier,
+    required String code,
+  }) async {
+    final data = await _post('/api/account/password/forgot/verify-otp', {
+      'identifier': identifier,
+      'code': code,
+    });
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> changeForgotPasswordWithProof({
+    required String emailVerificationProof,
+    required String newPassword,
+  }) async {
+    final data = await _post('/api/account/password/forgot/change', {
+      'emailVerificationProof': emailVerificationProof,
+      'newPassword': newPassword,
     });
     return Map<String, dynamic>.from(data as Map);
   }

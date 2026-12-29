@@ -51,11 +51,6 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
-        buildConfigField(
-            "String",
-            "GLOBALLY_DYNAMIC_SERVER_URL",
-            "\"${findProperty("globallyDynamicServerUrl") ?: "https://flexiyo-gdd.kaushalkrishnax.workers.dev"}\"",
-        )
     }
 
     flavorDimensions += listOf("environment", "distribution")
@@ -76,6 +71,11 @@ android {
         create("sideload") {
             dimension = "distribution"
             buildConfigField("boolean", "IS_PLAY_DISTRIBUTION", "false")
+            buildConfigField(
+                "String",
+                "GLOBALLY_DYNAMIC_SERVER_URL",
+                "\"${findProperty("globallyDynamicServerUrl") ?: "https://flexiyo-gdd.kaushalkrishnax.workers.dev"}\"",
+            )
         }
     }
 

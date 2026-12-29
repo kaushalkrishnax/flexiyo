@@ -610,6 +610,16 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
           targetType: ReportTargetType.flick,
           targetId: flick.id,
           targetLabel: '@${flick.username}',
+          reportContext: {
+            'flick': {
+              'id': flick.id,
+              'profileId': flick.profileId,
+              'username': flick.username,
+              'caption': flick.caption ?? '',
+              'flickUrl': flick.flickUrl,
+              'createdAt': flick.createdAt,
+            },
+          },
         );
     }
   }

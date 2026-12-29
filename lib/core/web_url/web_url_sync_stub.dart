@@ -1,0 +1,1 @@
+void syncBrowserProfilePath(String username) {}

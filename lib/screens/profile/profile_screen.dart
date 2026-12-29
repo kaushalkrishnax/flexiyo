@@ -11,6 +11,7 @@ import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/services/profile_media_cache.dart';
 import 'package:flexiyo/services/suggested_profiles_cache.dart';
 import 'package:flexiyo/storage/local_db.dart';
+import 'package:flexiyo/core/web_url/web_url_sync.dart';
 import 'package:flexiyo/widgets/app_popup.dart';
 import 'package:flexiyo/widgets/safety/report_sheet.dart';
 import 'package:flexiyo/widgets/context_menu.dart';
@@ -624,6 +625,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
   Widget build(BuildContext context) {
     final auth = ref.watch(authProvider);
     final profile = _profile;
+    if (profile != null) {
+      syncBrowserProfilePath(profile.username);
+    }
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final bgColor = Theme.of(context).scaffoldBackgroundColor;
 

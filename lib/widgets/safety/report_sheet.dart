@@ -58,6 +58,7 @@ Future<void> showReportSheet(
   required ReportTargetType targetType,
   required String targetId,
   required String targetLabel,
+  Map<String, dynamic>? reportContext,
 }) async {
   await showModalBottomSheet<void>(
     context: context,
@@ -69,6 +70,7 @@ Future<void> showReportSheet(
       targetType: targetType,
       targetId: targetId,
       targetLabel: targetLabel,
+      reportContext: reportContext,
     ),
   );
 }
@@ -79,12 +81,14 @@ class _ReportSheetContent extends StatefulWidget {
     required this.targetType,
     required this.targetId,
     required this.targetLabel,
+    this.reportContext,
   });
 
   final WidgetRef ref;
   final ReportTargetType targetType;
   final String targetId;
   final String targetLabel;
+  final Map<String, dynamic>? reportContext;
 
   @override
   State<_ReportSheetContent> createState() => _ReportSheetContentState();
@@ -115,6 +119,7 @@ class _ReportSheetContentState extends State<_ReportSheetContent> {
             targetId: widget.targetId,
             reason: reason.value,
             details: _detailsController.text.trim(),
+            context: widget.reportContext,
           );
       if (!mounted) return;
       Navigator.of(context).pop();

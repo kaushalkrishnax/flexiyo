@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons/hugeicons.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -376,7 +377,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           // Forgot Password Link
                           Center(
                             child: TextButton(
-                              onPressed: _showForgotPasswordDialog,
+                              onPressed: () => context.push('/forgot-password'),
                               child: Text(
                                 'Forgotten password?',
                                 style: TextStyle(
@@ -464,6 +465,35 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     onPressed: () => ref
                         .read(updateControllerProvider.notifier)
                         .openUnifiedDialog(),
+                  ),
+                  PopupMenuButton<String>(
+                    tooltip: 'Legal & Safety',
+                    icon: Icon(
+                      Icons.more_vert_rounded,
+                      color: isDark ? Colors.white70 : Colors.black54,
+                    ),
+                    onSelected: (url) => launchUrl(
+                      Uri.parse(url),
+                      mode: LaunchMode.externalApplication,
+                    ),
+                    itemBuilder: (_) => const [
+                      PopupMenuItem(
+                        value: 'https://flexiyo.kkrx.dev/child-safety',
+                        child: Text('Child Safety Standards'),
+                      ),
+                      PopupMenuItem(
+                        value: 'https://flexiyo.kkrx.dev/terms',
+                        child: Text('Terms of Use'),
+                      ),
+                      PopupMenuItem(
+                        value: 'https://flexiyo.kkrx.dev/privacy',
+                        child: Text('Privacy Policy'),
+                      ),
+                      PopupMenuItem(
+                        value: 'https://flexiyo.kkrx.dev/delete-account',
+                        child: Text('Delete Account'),
+                      ),
+                    ],
                   ),
                 ],
               ),

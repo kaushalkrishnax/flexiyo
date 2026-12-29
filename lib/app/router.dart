@@ -11,11 +11,13 @@ import 'package:flexiyo/screens/profile/follow_requests_screen.dart';
 import 'package:flexiyo/screens/profile/profile_screen.dart';
 import 'package:flexiyo/screens/settings/account_data_screen.dart';
 import 'package:flexiyo/screens/settings/app_theme_screen.dart';
+import 'package:flexiyo/screens/settings/change_password_screen.dart';
 import 'package:flexiyo/screens/settings/flexiyo_accounts_screen.dart';
 import 'package:flexiyo/screens/settings/linked_devices_screen.dart';
 import 'package:flexiyo/screens/settings/settings_screen.dart';
 import 'package:flexiyo/screens/settings/verify_email_screen.dart';
 import 'package:flexiyo/screens/shell/main_shell.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -52,7 +54,10 @@ class AppRouterNotifier extends ChangeNotifier {
     final hasSession = _ref.read(initialSessionProvider);
     final location = state.matchedLocation;
     final uri = state.uri.toString();
-    final isAuthRoute = location == '/login' || location == '/register';
+    final isAuthRoute = location == '/login' ||
+        location == '/register' ||
+        location == '/signup' ||
+        location == '/forgot-password';
     final isPublicSettingsRoute = location == '/settings' ||
         location == '/settings/time-machine';
     final segments = Uri.parse(location).pathSegments;
@@ -64,6 +69,13 @@ class AppRouterNotifier extends ChangeNotifier {
       'follow-requests',
       'login',
       'register',
+      'signup',
+      'forgot-password',
+      'change-password',
+      'privacy',
+      'terms',
+      'child-safety',
+      'delete-account',
     };
     final isPublicProfileRoute =
         segments.length == 1 && !reservedRoots.contains(segments.first);
@@ -88,7 +100,10 @@ class AppRouterNotifier extends ChangeNotifier {
     }
 
     if (!auth.isInitialized) {
-      if (location != '/login' && location != '/register' && location != '/') {
+      if (location != '/login' &&
+          location != '/register' &&
+          location != '/signup' &&
+          location != '/') {
         _pendingDeepLink = uri;
       }
       return hasSession ||
@@ -118,7 +133,8 @@ class AppRouterNotifier extends ChangeNotifier {
       return '/login';
     }
     if (auth.isAuthenticated && isAuthRoute) {
-      if (auth.isOnboarding && location == '/register') {
+      if (auth.isOnboarding &&
+          (location == '/register' || location == '/signup')) {
         return null;
       }
       final target = _pendingDeepLink;
@@ -126,7 +142,8 @@ class AppRouterNotifier extends ChangeNotifier {
       if (target != null &&
           target != '/' &&
           !target.startsWith('/login') &&
-          !target.startsWith('/register')) {
+          !target.startsWith('/register') &&
+          !target.startsWith('/signup')) {
         return target;
       }
       return '/chats';
@@ -144,9 +161,10 @@ final routerNotifierProvider = Provider<AppRouterNotifier>((ref) {
 final routerProvider = Provider<GoRouter>((ref) {
   final notifier = ref.watch(routerNotifierProvider);
   final hasSession = ref.watch(initialSessionProvider);
+  GoRouter.optionURLReflectsImperativeAPIs = true;
 
   return GoRouter(
-    initialLocation: hasSession ? '/chats' : '/login',
+    initialLocation: kIsWeb ? null : (hasSession ? '/chats' : '/login'),
     refreshListenable: notifier,
     redirect: notifier.redirect,
     routes: [
@@ -171,6 +189,16 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/register',
         name: 'register',
         builder: (context, state) => const RegisterScreen(),
+      ),
+      GoRoute(
+        path: '/signup',
+        name: 'signup',
+        builder: (context, state) => const RegisterScreen(),
+      ),
+      GoRoute(
+        path: '/change-password',
+        name: 'change-password-root',
+        builder: (context, state) => const ChangePasswordScreen(),
       ),
       GoRoute(
         path: '/chats',
@@ -280,6 +308,11 @@ final routerProvider = Provider<GoRouter>((ref) {
             builder: (context, state) => const FlexiyoAccountsScreen(),
           ),
           GoRoute(
+            path: 'change-password',
+            name: 'change-password',
+            builder: (context, state) => const ChangePasswordScreen(),
+          ),
+          GoRoute(
             path: 'verify-email',
             name: 'verify-email',
             builder: (context, state) => const VerifyEmailScreen(),
@@ -290,6 +323,12 @@ final routerProvider = Provider<GoRouter>((ref) {
             builder: (context, state) => const LinkedDevicesScreen(),
           ),
         ],
+      ),
+      GoRoute(
+        path: '/forgot-password',
+        name: 'forgot-password',
+        builder: (context, state) =>
+            const ChangePasswordScreen(isForgotFlow: true),
       ),
       GoRoute(
         path: '/follow-requests',

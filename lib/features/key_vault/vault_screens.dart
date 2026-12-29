@@ -163,7 +163,7 @@ Future<void> showHowToFindPassphraseModal(BuildContext context) {
           const SizedBox(height: 12),
           const Text(
             'On a device where you are already logged in, open:\n'
-            'Settings -> Key Vault Passphrase -> Show Passphrase',
+            'Settings -> Flexiyo Accounts -> Key Vault -> Show Passphrase',
           ),
           const SizedBox(height: 14),
           Container(
@@ -174,7 +174,7 @@ Future<void> showHowToFindPassphraseModal(BuildContext context) {
               border: Border.all(color: Theme.of(ctx).colorScheme.outlineVariant),
             ),
             child: const Text(
-              'Screenshot slot 1: Open Settings -> Key Vault Passphrase',
+              'Screenshot slot 1: Open Settings -> Flexiyo Accounts -> Key Vault',
               textAlign: TextAlign.center,
             ),
           ),
@@ -656,7 +656,8 @@ class _KeyVaultPassphraseScreenState
   ) async {
     final mk = KeyVaultCrypto.generateMasterKey();
     try {
-      final mnemonic = await Bip39Service.instance.generateMnemonic();
+      final bip39 = await Bip39Service.loadFromAsset();
+      final mnemonic = bip39.generateMnemonic();
       final blob = await KeyVaultCrypto.wrapMasterKey(
         userId: userId,
         masterKey: mk,
@@ -890,24 +891,27 @@ class _KeyVaultPassphraseScreenState
                           });
                           return;
                         }
-                        final newPhrase =
-                            await Bip39Service.instance.generateMnemonic();
-                        final salt = KeyVaultCrypto.generateSalt();
-                        final wrapped =
-                            await KeyVaultCrypto.wrapMasterKeyWithPassphrase(
-                          passphrase: newPhrase,
+                        final bip39 = await Bip39Service.loadFromAsset();
+                        final newPhrase = bip39.generateMnemonic();
+                        final blob = await KeyVaultCrypto.wrapMasterKey(
+                          userId: user.id,
                           masterKey: mk,
-                          salt: salt,
+                          mnemonic: newPhrase,
                         );
                         KeyVaultCrypto.zeroBytes(mk);
-                        await vaultService.rotatePassphrase(
+                        final existingVault = await vaultService.getVault();
+                        final expectedVersion =
+                            (existingVault?['version'] as num?)?.toInt() ?? 1;
+                        final updated = await vaultService.changePassphrase(
+                          expectedVersion: expectedVersion,
                           vaultOtpToken: token,
-                          encryptedMk: wrapped,
-                          salt: salt,
+                          blob: blob,
                         );
-                        await vaultService.cachePassphrase(
+                        await vaultService.storePassphraseCache(
                           userId: user.id,
-                          phrase: newPhrase,
+                          mnemonic: newPhrase,
+                          vaultVersion: (updated['version'] as num?)?.toInt() ??
+                              (expectedVersion + 1),
                         );
                         if (ctx.mounted) Navigator.of(ctx).pop(true);
                       } catch (e) {
@@ -953,7 +957,7 @@ class _KeyVaultPassphraseScreenState
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  'Turning off Server-Assisted Recovery removes the server recovery wrapper. Only your 12-word Key Vault Passphrase or an already logged-in device can unlock chats.',
+                  'Turning off Server Recovery removes the server recovery wrapper. Only your passphrase or a logged-in device can unlock chats.',
                 ),
                 const SizedBox(height: 10),
                 CheckboxListTile(
@@ -1064,14 +1068,14 @@ class _KeyVaultPassphraseScreenState
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (context, setModalState) => AlertDialog(
-          title: const Text('Turn On Server-Assisted Recovery'),
+          title: const Text('Turn On Server Recovery'),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  'Enter your login password and Email OTP to enable Server-Assisted Recovery for your existing Master Key.',
+                  'Enter your login password and Email OTP to turn on Server Recovery.',
                 ),
                 const SizedBox(height: 10),
                 TextField(
@@ -1684,7 +1688,7 @@ class _RecoverOrResetVaultScreenState
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(
-              'Key Vault recovered. Set a new Key Vault Passphrase in Settings.',
+              'Key Vault recovered. Update your passphrase in Flexiyo Accounts -> Key Vault.',
             ),
           ),
         );
@@ -1782,7 +1786,7 @@ class _RecoverOrResetVaultScreenState
                               ),
                               const SizedBox(height: 6),
                               const Text(
-                                'Copy your passphrase there under Settings -> Key Vault Passphrase -> Show Passphrase.',
+                                'Copy your passphrase under Settings -> Flexiyo Accounts -> Key Vault -> Show Passphrase.',
                               ),
                               const SizedBox(height: 8),
                               for (final d in _devices)

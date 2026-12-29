@@ -55,7 +55,7 @@
       <h3>Server-Assisted Recovery (ON by default)</h3>
       <p>Messages and media are encrypted in transit and at rest with a per-user Master Key (<code>MK</code>). By default, a secondary recovery wrapper uses your login password, a <code>ServerKEK</code>-encrypted per-user pepper, and an Email OTP so you can unlock chats on a new device if you forget your 12-word Key Vault Passphrase. While enabled, this protects against database-only leaks, but it is <strong>not</strong> strict zero-knowledge end-to-end encryption because our server handles login credentials over TLS and holds <code>ServerKEK</code>.</p>
       <h3>Strict E2EE Mode (Opt-in)</h3>
-      <p>You can turn on <strong>Strict E2EE Mode</strong> anytime in <code>Settings &rarr; Key Vault Passphrase</code>. Turning Server-Assisted Recovery off permanently deletes the server-side recovery wrapper and pepper metadata, leaving only your 12-word BIP-39 Key Vault Passphrase or an already logged-in device able to unlock chats. If you lose both your passphrase and all logged-in devices, older encrypted chats cannot be recovered by Flexiyo.</p>
+      <p>You can turn on <strong>Strict E2EE Mode</strong> anytime in <code>Settings &rarr; Flexiyo Accounts &rarr; Key Vault</code>. Turning Server Recovery off permanently deletes the server-side recovery wrapper and pepper metadata, leaving only your 12-word BIP-39 Key Vault Passphrase or an already logged-in device able to unlock chats. If you lose both your passphrase and all logged-in devices, older encrypted chats cannot be recovered by Flexiyo.</p>
       <h3>Time Machine &amp; Offline Exports</h3>
       <p>User-requested export archives (<code>.zip</code>) contain encrypted data and <strong>only</strong> the offline passphrase wrapper (<code>/key_blob.json</code>). Server recovery secrets and peppers are never included.</p>
     </section>
@@ -88,7 +88,7 @@
       <h2>6. Your Rights &amp; Choices</h2>
       <ul>
         <li>Export your data anytime via <strong>Download All Data</strong> in account settings.</li>
-        <li>Toggle <strong>Strict E2EE Mode</strong> in <code>Settings &rarr; Key Vault Passphrase</code>.</li>
+        <li>Toggle <strong>Strict E2EE Mode</strong> in <code>Settings &rarr; Flexiyo Accounts &rarr; Key Vault</code>.</li>
         <li>Revoke active device sessions in <code>Settings &rarr; Linked devices</code>.</li>
         <li>Block, restrict, or report users and content directly inside the app.</li>
         <li>Request permanent account deletion in-app or at <a href="/delete-account">flexiyo.kkrx.dev/delete-account</a>.</li>

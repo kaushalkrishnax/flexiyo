@@ -123,12 +123,26 @@ class _ChatInfoScreenState extends ConsumerState<ChatInfoScreen> {
       case 'block':
         await ref.read(chatsProvider.notifier).toggleBlock(conv.id);
       case 'report':
+        final recentMessages = _messages
+            .where((m) => !m.isUnsent && !m.isLocallyDeleted)
+            .take(20)
+            .map(
+              (m) => {
+                'id': m.id,
+                'senderId': m.senderId,
+                'text': m.decryptedText ?? '',
+                'createdAt': m.createdAt.millisecondsSinceEpoch,
+              },
+            )
+            .toList();
         await showReportSheet(
           context,
           ref: ref,
           targetType: ReportTargetType.chat,
           targetId: conv.id,
           targetLabel: '@${conv.otherUsername}',
+          reportContext:
+              recentMessages.isNotEmpty ? {'messages': recentMessages} : null,
         );
     }
   }

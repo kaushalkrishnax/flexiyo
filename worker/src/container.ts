@@ -26,6 +26,7 @@ import { MaintenanceService, MaintenanceTursoRepository } from './modules/mainte
 import { MediaService, MediaTursoRepository } from './modules/media/index.js';
 import { MessagesService, MessagesTursoRepository } from './modules/messages/index.js';
 import { NotesService, NotesTursoRepository } from './modules/notes/index.js';
+import { NotificationsService, NotificationsTursoRepository } from './modules/notifications/index.js';
 import { P2pService, P2pTursoRepository } from './modules/p2p/index.js';
 import { PairingService, PairingTursoRepository } from './modules/pairing/index.js';
 import { ProfilesService, ProfilesTursoRepository } from './modules/profiles/index.js';
@@ -62,6 +63,7 @@ export interface AppContainer {
   readonly mediaService: MediaService;
   readonly stickersService: StickersService;
   readonly notesService: NotesService;
+  readonly notificationsService: NotificationsService;
   readonly inboxService: InboxService;
   readonly flicksService: FlicksService;
   readonly p2pService: P2pService;
@@ -144,7 +146,9 @@ export function createAppContainer(env: Env, _ctx?: ExecutionContext): AppContai
         const hash = trimmedHash || `legacy:${params.newJti}`;
         const nowSec = clock.nowSeconds();
         const vault = await keyVaultRepo.getVault(params.userId);
-        const serverRecoveryOn = !vault || Boolean(vault.recoveryBlob && vault.perUserPepperEnc);
+        const serverRecoveryOn =
+          !vault ||
+          Boolean(vault.serverRecoveryEnabled && vault.recoveryBlob && vault.perUserPepperEnc);
 
         if (trimmedHash) {
           const staleIds = await devicesRepo.listActiveDeviceIds(params.userId, trimmedHash);
@@ -232,7 +236,11 @@ export function createAppContainer(env: Env, _ctx?: ExecutionContext): AppContai
     clock,
   );
   const chatsService = new ChatsService(new ChatsTursoRepository(db), realtime, pushService, clock);
-  const notesService = new NotesService(new NotesTursoRepository(db), clock);
+  const notificationsService = new NotificationsService(
+    new NotificationsTursoRepository(db),
+    clock,
+  );
+  const notesService = new NotesService(new NotesTursoRepository(db), clock, notificationsService);
   const inboxService = new InboxService(
     new InboxTursoRepository(db),
     chatsService,
@@ -290,7 +298,12 @@ export function createAppContainer(env: Env, _ctx?: ExecutionContext): AppContai
     config,
     clock,
   );
-  const flicksService = new FlicksService(new FlicksTursoRepository(db), storage, clock);
+  const flicksService = new FlicksService(
+    new FlicksTursoRepository(db),
+    storage,
+    clock,
+    notificationsService,
+  );
   const p2pService = new P2pService(new P2pTursoRepository(db), realtime, pushService, clock);
   const callsService = new CallsService(
     new CallsTursoRepository(db),
@@ -329,6 +342,7 @@ export function createAppContainer(env: Env, _ctx?: ExecutionContext): AppContai
     mediaService,
     stickersService,
     notesService,
+    notificationsService,
     inboxService,
     flicksService,
     p2pService,

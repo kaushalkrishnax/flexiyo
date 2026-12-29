@@ -54,4 +54,9 @@ export interface KeysRepository {
     deviceId: number,
     epoch: number | null,
   ): Promise<DeviceKeyEnvelopeDto[]>;
+  findChatsForMember(chatIds: string[], profileId: string): Promise<KeyChatMember[]>;
+  listEnvelopesBatchForDevice(
+    chatIds: string[],
+    deviceId: number,
+  ): Promise<DeviceKeyEnvelopeDto[]>;
 }

@@ -30,6 +30,25 @@ export class AccountsTursoRepository implements AccountsRepository {
       .first<AccountRecord>();
   }
 
+  async findCurrentSessionId(
+    userId: string,
+    installationId: string,
+    jti?: string,
+  ): Promise<number | null> {
+    if (!installationId && !jti) return null;
+    const row = await this.db
+      .prepare(
+        `SELECT id
+         FROM user_sessions
+         WHERE user_id = ? AND status = 'active' AND revoked_at IS NULL
+           AND ((? != '' AND installation_id = ?) OR (? != '' AND jti = ?))
+         LIMIT 1`,
+      )
+      .bind(userId, installationId, installationId, jti ?? '', jti ?? '')
+      .first<{ id: number }>();
+    return row?.id ?? null;
+  }
+
   async listActiveSessions(userId: string): Promise<AccountSessionRow[]> {
     const rs = await this.db
       .prepare(

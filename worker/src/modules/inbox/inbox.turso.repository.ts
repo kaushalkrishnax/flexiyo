@@ -94,4 +94,45 @@ export class InboxTursoRepository implements InboxRepository {
       .first<{ latest_reaction_at: number }>();
     return Number(row?.latest_reaction_at ?? 0);
   }
+
+  async hasPendingNotifications(profileId: string): Promise<boolean> {
+    try {
+      const row = await this.db
+        .prepare(
+          `SELECT (
+             EXISTS (
+               SELECT 1 FROM pending_requests
+               WHERE receiver_id = ?
+                 AND type = 'follow'
+                 AND is_declined = 0
+                 AND is_approved = 0
+               LIMIT 1
+             )
+             OR EXISTS (
+               SELECT 1 FROM notifications
+               WHERE recipient_profile_id = ?
+                 AND is_read = 0
+               LIMIT 1
+             )
+           ) AS has_activity`,
+        )
+        .bind(profileId, profileId)
+        .first<{ has_activity: number }>();
+      return row?.has_activity === 1;
+    } catch {
+      const fallback = await this.db
+        .prepare(
+          `SELECT 1 AS has_activity
+           FROM pending_requests
+           WHERE receiver_id = ?
+             AND type = 'follow'
+             AND is_declined = 0
+             AND is_approved = 0
+           LIMIT 1`,
+        )
+        .bind(profileId)
+        .first<{ has_activity: number }>();
+      return Boolean(fallback);
+    }
+  }
 }

@@ -104,6 +104,7 @@ export interface MessagesRepository {
     nowSec: number,
   ): Promise<void>;
   buildReactionJson(messageId: string): Promise<string | null>;
+  setMessageReaction(messageId: string, reactionJson: string | null): Promise<void>;
   findTargetMessageWithReaction(
     profileId: string,
     chatId: string,

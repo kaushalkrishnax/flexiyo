@@ -534,6 +534,7 @@ export class MessagesService {
     if (existing && existing.emoji === emoji) {
       await this.messagesRepo.deleteReaction(existing.id);
       const reaction = await this.messagesRepo.buildReactionJson(messageId);
+      await this.messagesRepo.setMessageReaction(messageId, reaction);
       await this.realtime.broadcastToRoom(chatId, [
         {
           type: 'message_reaction',
@@ -556,6 +557,7 @@ export class MessagesService {
       this.clock.nowSeconds(),
     );
     const reaction = await this.messagesRepo.buildReactionJson(messageId);
+    await this.messagesRepo.setMessageReaction(messageId, reaction);
     await this.realtime.broadcastToRoom(chatId, [
       {
         type: 'message_reaction',

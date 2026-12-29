@@ -250,6 +250,7 @@ export const messages = sqliteTable(
     readAt: integer('read_at'),
     isForwarded: integer('is_forwarded').notNull().default(0),
     isPinned: integer('is_pinned').notNull().default(0),
+    reaction: text('reaction'),
   },
   (table) => [
     index('idx_messages_chat_active_latest').on(table.chatId, table.createdAt, table.id),

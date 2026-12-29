@@ -106,11 +106,6 @@ export class ProfilesService {
   }
 
   async createProfile(userId: string, data: CreateProfileInput) {
-    throw new AppError(
-      'PROFILE_CREATION_DISABLED',
-      'Creating new profiles is temporarily disabled.',
-      403,
-    );
     const quota = await this.profilesRepo.getAccountQuota(userId);
     if (!quota) throw new AppError('ACCOUNT_NOT_FOUND', 'Account not found', 404);
 
@@ -213,6 +208,7 @@ export class ProfilesService {
       };
     }
 
+    const canViewBanner = !Boolean(row.is_private) || isOwn || (isFollowing && isFollowedBy);
     return {
       ...mapPublicProfile(row, {
         is_following: isFollowing,
@@ -220,6 +216,7 @@ export class ProfilesService {
         is_requested: isRequested,
         mates_count: matesCount,
       }),
+      banner_url: canViewBanner ? (row.banner_url ?? null) : null,
       is_available: isAvailable,
       ...(isBlockedByMe ? { is_blocked_by_me: true } : {}),
       can_view_follow_lists: canViewFollowLists,

@@ -21,7 +21,7 @@ export class InboxService {
   ): Promise<InboxSnapshot> {
     const flickCutoff = this.clock.nowSeconds() - FLICK_TTL_SECONDS;
 
-    const [chatsResult, blockedRows, notesPage, rawFlickList, latestReactionAt] =
+    const [chatsResult, blockedRows, notesPage, rawFlickList, latestReactionAt, hasActivity] =
       await Promise.all([
         query.includeChats || query.includeRequests || query.includeMessages
           ? this.chatsService.listAllChats(profileId, userId, {
@@ -45,6 +45,7 @@ export class InboxService {
         query.includeFlicks
           ? this.inboxRepo.findLatestFlickReactionAt(profileId)
           : Promise.resolve(0),
+        this.inboxRepo.hasPendingNotifications(profileId),
       ]);
 
     const mappedChats = chatsResult
@@ -111,7 +112,7 @@ export class InboxService {
     });
     const snapshot: InboxSnapshot = {
       profiles,
-      notifications: hasUnreadRequests || hasUnreadChats,
+      notifications: hasUnreadRequests || hasUnreadChats || hasActivity,
     };
 
     if (query.includeChats && chatsResult) {

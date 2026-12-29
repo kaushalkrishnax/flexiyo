@@ -295,6 +295,7 @@ export class ChatsTursoRepository implements ChatsRepository {
              m.read_at,
              m.is_forwarded,
              m.is_pinned,
+             m.reaction,
              ROW_NUMBER() OVER (
                PARTITION BY m.chat_id
                ORDER BY m.created_at DESC, m.id DESC
@@ -309,7 +310,7 @@ export class ChatsTursoRepository implements ChatsRepository {
            id, chat_id, sender_profile_id, type, reply_to_id, created_at,
            expires_at, effect_id, sender_device_id, ciphertext,
            nonce, auth_tag, key_epoch, delivered_at, read_at,
-           is_forwarded, is_pinned
+           is_forwarded, is_pinned, reaction
          FROM ranked
          WHERE rn <= 5
          ORDER BY chat_id ASC, created_at ASC, id ASC`,
@@ -337,6 +338,7 @@ export class ChatsTursoRepository implements ChatsRepository {
         readAt: row['read_at'] ?? null,
         isForwarded: row['is_forwarded'] === 1,
         isPinned: row['is_pinned'] === 1,
+        reaction: (row['reaction'] as string | null) ?? null,
       });
     }
     return initialMessages;
@@ -381,6 +383,49 @@ export class ChatsTursoRepository implements ChatsRepository {
       )
       .bind(myProfileId, myUserId, myUserId, myProfileId, myProfileId, chatId, myProfileId, myProfileId)
       .first<ChatDetailRow>();
+  }
+
+  async findPinnedMessage(chatId: string, nowSec: number): Promise<Record<string, unknown> | null> {
+    const row = await this.db
+      .prepare(
+        `SELECT
+           m.id, m.chat_id, m.sender_profile_id, m.type, m.reply_to_id,
+           m.created_at, m.expires_at, m.effect_id, m.sender_device_id,
+           m.ciphertext, m.nonce, m.auth_tag, m.key_epoch, m.delivered_at,
+           m.read_at, m.is_forwarded, m.is_pinned, m.reaction
+         FROM messages m
+         INNER JOIN user_profiles msender ON msender.id = m.sender_profile_id
+         WHERE m.chat_id = ?
+           AND m.is_pinned = 1
+           AND m.type != 'system'
+           AND (m.expires_at IS NULL OR m.expires_at > ?)
+           AND (msender.data_hidden_before_at IS NULL OR m.created_at > msender.data_hidden_before_at)
+         ORDER BY m.created_at DESC, m.id DESC
+         LIMIT 1`,
+      )
+      .bind(chatId, nowSec)
+      .first<Record<string, unknown>>();
+    if (!row) return null;
+    return {
+      id: row['id'],
+      chatId: row['chat_id'],
+      senderId: row['sender_profile_id'],
+      messageType: row['type'] ?? 'signal',
+      replyToId: row['reply_to_id'] ?? null,
+      createdAt: row['created_at'],
+      expiresAt: row['expires_at'] ?? null,
+      effectId: row['effect_id'] ?? null,
+      senderDeviceId: row['sender_device_id'] ?? null,
+      ciphertext: row['ciphertext'] ?? null,
+      nonce: row['nonce'] ?? null,
+      authTag: row['auth_tag'] ?? null,
+      keyEpoch: row['key_epoch'] ?? null,
+      deliveredAt: row['delivered_at'] ?? null,
+      readAt: row['read_at'] ?? null,
+      isForwarded: row['is_forwarded'] === 1,
+      isPinned: row['is_pinned'] === 1,
+      reaction: (row['reaction'] as string | null) ?? null,
+    };
   }
 
   async updateDisappearingTimer(chatId: string, timer: number): Promise<void> {

@@ -259,4 +259,57 @@ export class KeysTursoRepository implements KeysRepository {
       mac: row.mac as string,
     }));
   }
+
+  async findChatsForMember(chatIds: string[], profileId: string): Promise<KeyChatMember[]> {
+    const unique = [...new Set(chatIds.filter((id) => id.length > 0))];
+    if (unique.length === 0) return [];
+    const placeholders = unique.map(() => '?').join(', ');
+    const rows = await this.db
+      .prepare(
+        `SELECT id, profile_a_id, profile_b_id, key_epoch, key_rotation_required
+         FROM chats
+         WHERE id IN (${placeholders}) AND (profile_a_id = ? OR profile_b_id = ?)`,
+      )
+      .bind(...unique, profileId, profileId)
+      .all<{
+        id: string;
+        profile_a_id: string;
+        profile_b_id: string;
+        key_epoch: number;
+        key_rotation_required: number;
+      }>();
+    return (rows.results ?? []).map((row) => ({
+      id: row.id,
+      profileAId: row.profile_a_id,
+      profileBId: row.profile_b_id,
+      keyEpoch: row.key_epoch,
+      keyRotationRequired: row.key_rotation_required,
+    }));
+  }
+
+  async listEnvelopesBatchForDevice(
+    chatIds: string[],
+    deviceId: number,
+  ): Promise<DeviceKeyEnvelopeDto[]> {
+    const unique = [...new Set(chatIds.filter((id) => id.length > 0))];
+    if (unique.length === 0) return [];
+    const placeholders = unique.map(() => '?').join(', ');
+    const rows = await this.db
+      .prepare(
+        `SELECT chat_id, epoch, ephemeral_public_key, nonce, ciphertext, mac
+         FROM device_key_envelopes
+         WHERE recipient_device_id = ? AND chat_id IN (${placeholders})
+         ORDER BY chat_id ASC, epoch ASC`,
+      )
+      .bind(deviceId, ...unique)
+      .all<Record<string, unknown>>();
+    return (rows.results ?? []).map((row) => ({
+      chatId: row.chat_id as string,
+      epoch: row.epoch as number,
+      ephemeralPublicKey: row.ephemeral_public_key as string,
+      nonce: row.nonce as string,
+      ciphertext: row.ciphertext as string,
+      mac: row.mac as string,
+    }));
+  }
 }

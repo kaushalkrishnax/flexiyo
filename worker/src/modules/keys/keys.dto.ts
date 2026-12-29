@@ -19,6 +19,18 @@ export const addEnvelopesSchema = z.object({
   envelopes: z.array(keyEnvelopeSchema).min(1).max(50),
 });
 
+export const batchEnvelopesSchema = z.object({
+  items: z
+    .array(
+      z.object({
+        chatId: z.string().min(1).max(128),
+        epoch: z.number().int().positive().nullable().optional(),
+      }),
+    )
+    .min(1)
+    .max(50),
+});
+
 export type KeyEnvelopeInput = z.infer<typeof keyEnvelopeSchema>;
 
 export function parseEnvelopeList(

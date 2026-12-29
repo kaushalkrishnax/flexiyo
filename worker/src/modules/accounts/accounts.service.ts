@@ -49,25 +49,21 @@ export class AccountsService {
       throw new AppError('ACCOUNT_NOT_FOUND', 'Account not found', 404);
     }
 
-    const sessions = await this.accountsRepo.listActiveSessions(params.userId);
-    const currentSession =
-      sessions.find(
-        (s) =>
-          (params.installationId && s.installation_id === params.installationId) ||
-          (params.jti && s.jti === params.jti),
-      ) ?? null;
+    const currentSessionId = await this.accountsRepo.findCurrentSessionId(
+      params.userId,
+      params.installationId,
+      params.jti,
+    );
 
-    if (currentSession) {
-      await this.accountsRepo.touchSessionLastSeen(currentSession.id);
+    if (currentSessionId != null) {
+      await this.accountsRepo.touchSessionLastSeen(currentSessionId);
     }
 
-    const currentSessionId = currentSession?.id ?? -1;
     const profiles = await this.accountsRepo.listProfilesWithMountState(
       params.userId,
-      currentSessionId,
+      currentSessionId ?? -1,
     );
     const hasPrimaryEmail = Boolean(account.email && account.email.trim().length > 0);
-    const nowSec = this.clock.nowSeconds();
 
     return {
       account: {
@@ -95,14 +91,6 @@ export class AccountsService {
         deletion_scheduled_at: p.deletion_scheduled_at ?? null,
         is_mounted: p.is_mounted === 1,
         created_at: p.created_at,
-      })),
-      sessions: sessions.map((s) => ({
-        id: s.id,
-        installation_id: s.installation_id,
-        status: s.status,
-        created_at: s.created_at,
-        last_seen_at: currentSession?.id === s.id ? nowSec : s.last_seen_at,
-        is_current: currentSession?.id === s.id,
       })),
     };
   }

@@ -25,6 +25,7 @@ import { runPruneOperationalDataJob } from './modules/maintenance/index.js';
 import { createMediaRouter, runPurgeExpiredMediaJob } from './modules/media/index.js';
 import { createMessagesRouter, runCleanExpiredMessagesJob } from './modules/messages/index.js';
 import { createNotesRouter, runCleanExpiredNotesJob } from './modules/notes/index.js';
+import { createNotificationsRouter } from './modules/notifications/index.js';
 import { createP2pRouter } from './modules/p2p/index.js';
 import { createPairingRouter } from './modules/pairing/index.js';
 import { createProfilesRouter } from './modules/profiles/index.js';
@@ -63,6 +64,7 @@ const routers = [
   createFlicksRouter((req, env) => getRequestContainer(req, env).flicksService),
   createInboxRouter((req, env) => getRequestContainer(req, env).inboxService),
   createNotesRouter((req, env) => getRequestContainer(req, env).notesService),
+  createNotificationsRouter((req, env) => getRequestContainer(req, env).notificationsService),
   createP2pRouter((req, env) => getRequestContainer(req, env).p2pService),
   createCallsRouter((req, env) => getRequestContainer(req, env).callsService),
 ];

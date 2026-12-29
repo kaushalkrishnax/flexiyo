@@ -268,7 +268,10 @@ export class ChatsService {
   }
 
   async getChatDetail(chatId: string, myProfileId: string, myUserId: string) {
-    const row = await this.chatsRepo.findChatDetail(chatId, myProfileId, myUserId);
+    const [row, pinnedMessage] = await Promise.all([
+      this.chatsRepo.findChatDetail(chatId, myProfileId, myUserId),
+      this.chatsRepo.findPinnedMessage(chatId, this.clock.nowSeconds()),
+    ]);
     if (!row) {
       throw new AppError('CHAT_NOT_FOUND', 'Chat not found', 404);
     }
@@ -300,6 +303,7 @@ export class ChatsService {
       isRestricted: row.is_restricted === 1,
       isBlockedByMe: row.is_blocked_by_me === 1,
       isAvailable,
+      pinnedMessage,
       createdAt: row.created_at,
     };
   }

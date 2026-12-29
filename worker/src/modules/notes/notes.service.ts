@@ -8,6 +8,7 @@ import {
   parseNoteText,
   parseStoredNoteMusic,
 } from './notes.dto.js';
+import type { SocialNotifier } from '../notifications/notifications.service.js';
 import type { NotesRepository } from './notes.repository.interface.js';
 import { MAX_NOTE_TEXT_LENGTH, NOTE_TTL_MS, type NotesPageResult } from './notes.types.js';
 
@@ -15,6 +16,7 @@ export class NotesService {
   constructor(
     private readonly notesRepo: NotesRepository,
     private readonly clock: Clock,
+    private readonly notifier?: SocialNotifier,
   ) {}
 
   async createNote(callerId: string, body: Record<string, unknown>) {
@@ -60,6 +62,14 @@ export class NotesService {
       createdAt,
       expiresAt,
     });
+
+    if (this.notifier) {
+      await this.notifier.notifyNoteShared({
+        actorProfileId: callerId,
+        scope: audience,
+        noteId: id,
+      });
+    }
 
     return {
       id,
@@ -182,6 +192,16 @@ export class NotesService {
   async likeNote(callerId: string, noteId: string) {
     const now = await this.authorizeLike(noteId, callerId, 'Cannot like your own note');
     await this.notesRepo.addLike(noteId, callerId, now);
+    if (this.notifier) {
+      const note = await this.notesRepo.findOwnerById(noteId);
+      if (note && note.userId !== callerId) {
+        await this.notifier.notifyNoteLiked({
+          actorProfileId: callerId,
+          ownerProfileId: note.userId,
+          noteId,
+        });
+      }
+    }
     return { likedByMe: true };
   }
 

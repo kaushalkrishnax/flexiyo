@@ -30,6 +30,7 @@ export const TURSO_INDEX_STATEMENTS: readonly string[] = [
   'CREATE INDEX IF NOT EXISTS idx_user_wrapped_keys_user_scope_created ON user_wrapped_keys(user_id, scope_type, created_at)',
   'CREATE INDEX IF NOT EXISTS idx_user_wrapped_keys_user_created_id ON user_wrapped_keys(user_id, created_at ASC, id ASC)',
   'CREATE INDEX IF NOT EXISTS idx_flicks_created_at ON flicks(created_at ASC)',
+  'CREATE INDEX IF NOT EXISTS idx_flicks_profile_created ON flicks(profile_id, created_at DESC)',
   'CREATE INDEX IF NOT EXISTS idx_flick_views_reactions ON flick_views(flick_id, viewed_at DESC) WHERE viewer_reaction IS NOT NULL',
   'CREATE INDEX IF NOT EXISTS idx_account_reset_jobs_status_reset_lock ON account_reset_jobs(status, reset_at, locked_until)',
   'CREATE INDEX IF NOT EXISTS idx_account_reset_jobs_user_status ON account_reset_jobs(user_id, status)',

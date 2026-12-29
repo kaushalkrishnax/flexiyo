@@ -6,6 +6,11 @@ import type {
 
 export interface AccountsRepository {
   findAccount(userId: string): Promise<AccountRecord | null>;
+  findCurrentSessionId(
+    userId: string,
+    installationId: string,
+    jti?: string,
+  ): Promise<number | null>;
   listActiveSessions(userId: string): Promise<AccountSessionRow[]>;
   touchSessionLastSeen(sessionId: number): Promise<void>;
   listProfilesWithMountState(userId: string, sessionId: number): Promise<AccountProfileRow[]>;

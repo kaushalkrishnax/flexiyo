@@ -3,6 +3,7 @@ import type { Clock } from '../../core/clock.js';
 import { generateId } from '../../ports/crypto.port.js';
 import type { StorageGetResult, StoragePort } from '../../ports/storage.port.js';
 import { validateKeyEnvelope } from '../keys/keys.validation.js';
+import type { SocialNotifier } from '../notifications/notifications.service.js';
 import type { FlicksRepository } from './flicks.repository.interface.js';
 import {
   FLICK_TTL_SECONDS,
@@ -21,6 +22,7 @@ export class FlicksService {
     private readonly flicksRepo: FlicksRepository,
     private readonly storage: StoragePort,
     private readonly clock: Clock,
+    private readonly notifier?: SocialNotifier,
   ) {}
 
   private cutoffSec(): number {
@@ -294,6 +296,14 @@ export class FlicksService {
       captionAuthTag: params.captionAuthTag,
     });
 
+    if (this.notifier) {
+      await this.notifier.notifyFlickShared({
+        actorProfileId: params.profileId,
+        scope: params.scope,
+        flickId: params.id,
+      });
+    }
+
     return {
       id: params.id,
       profileId: params.profileId,
@@ -356,6 +366,14 @@ export class FlicksService {
       parsedReaction.value,
       this.clock.nowSeconds(),
     );
+    if (this.notifier && parsedReaction.value && flick.profile_id !== viewerProfileId) {
+      await this.notifier.notifyFlickReacted({
+        actorProfileId: viewerProfileId,
+        ownerProfileId: flick.profile_id,
+        flickId,
+        emoji: parsedReaction.value,
+      });
+    }
     return { ok: true, reaction: parsedReaction.value, exhausted: true };
   }
 
@@ -386,6 +404,14 @@ export class FlicksService {
         parsedReaction.value,
         now,
       );
+    }
+    if (this.notifier && flick.profile_id !== viewerProfileId) {
+      await this.notifier.notifyFlickReacted({
+        actorProfileId: viewerProfileId,
+        ownerProfileId: flick.profile_id,
+        flickId,
+        emoji: parsedReaction.value,
+      });
     }
     return { ok: true, reaction: parsedReaction.value };
   }

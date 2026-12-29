@@ -5,11 +5,44 @@ import { readJsonBody } from '../../core/validation.js';
 import { authMiddleware } from '../../middleware/auth.js';
 import { isActiveV2Device, resolveRequestDevice } from '../../middleware/device.js';
 import type { AuthenticatedRequest, Env } from '../../types.js';
-import { addEnvelopesSchema, publishEpochSchema } from './keys.dto.js';
+import { addEnvelopesSchema, batchEnvelopesSchema, publishEpochSchema } from './keys.dto.js';
 import type { KeysService } from './keys.service.js';
 
 export function createKeysRouter(getService: (request: Request, env: Env) => KeysService) {
   const router = Router({ base: '/api/chats' });
+
+  router.post(
+    '/key-envelopes/batch',
+    (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
+    async (request: IRequest, env: Env): Promise<Response> => {
+      const authReq = request as unknown as AuthenticatedRequest;
+      const userId = authReq.user.sub;
+
+      const device = await resolveRequestDevice(request, env, userId);
+      if (!isActiveV2Device(device)) {
+        return errorResponse('Device registration required', 403);
+      }
+
+      const bodyResult = await readJsonBody(request);
+      if (!bodyResult.ok) return bodyResult.response;
+      const parsed = batchEnvelopesSchema.safeParse(bodyResult.body);
+      if (!parsed.success) {
+        return jsonResponse({ error: 'Validation failed', details: parsed.error.flatten() }, 400);
+      }
+
+      try {
+        const result = await getService(request, env).listEnvelopesBatch({
+          items: parsed.data.items,
+          profileId: authReq.profileId,
+          deviceId: device.id,
+        });
+        return jsonResponse(result, 200);
+      } catch (error) {
+        if (isAppError(error)) return appErrorToResponse(error);
+        throw error;
+      }
+    },
+  );
 
   router.get(
     '/:id/key-epochs',

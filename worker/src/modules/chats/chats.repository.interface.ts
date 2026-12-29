@@ -42,6 +42,7 @@ export interface ChatsRepository {
     nowSec: number,
   ): Promise<Record<string, Record<string, unknown>[]>>;
   findChatDetail(chatId: string, myProfileId: string, myUserId: string): Promise<ChatDetailRow | null>;
+  findPinnedMessage(chatId: string, nowSec: number): Promise<Record<string, unknown> | null>;
   updateDisappearingTimer(chatId: string, timer: number): Promise<void>;
   findProfileUserIds(profileIds: string[]): Promise<Map<string, string>>;
   addBlock(blockId: string, blockerId: string, blockedId: string, nowSec: number): Promise<void>;

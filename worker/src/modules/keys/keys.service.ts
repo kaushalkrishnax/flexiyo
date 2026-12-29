@@ -181,4 +181,50 @@ export class KeysService {
       envelopes,
     };
   }
+
+  async listEnvelopesBatch(params: {
+    items: Array<{ chatId: string; epoch?: number | null }>;
+    profileId: string;
+    deviceId: number;
+  }) {
+    const requestedChatIds = [...new Set(params.items.map((item) => item.chatId))];
+    const chats = await this.keysRepo.findChatsForMember(requestedChatIds, params.profileId);
+    const allowedChatIds = chats.map((c) => c.id);
+    if (allowedChatIds.length === 0) {
+      return { envelopes: [], currentEpochs: {} as Record<string, number> };
+    }
+
+    const wantedEpochsByChat = new Map<string, Set<number> | null>();
+    for (const item of params.items) {
+      if (!allowedChatIds.includes(item.chatId)) continue;
+      if (item.epoch == null) {
+        wantedEpochsByChat.set(item.chatId, null);
+      } else {
+        const existing = wantedEpochsByChat.get(item.chatId);
+        if (existing === null) continue;
+        if (existing) {
+          existing.add(item.epoch);
+        } else {
+          wantedEpochsByChat.set(item.chatId, new Set([item.epoch]));
+        }
+      }
+    }
+
+    const allEnvelopes = await this.keysRepo.listEnvelopesBatchForDevice(
+      allowedChatIds,
+      params.deviceId,
+    );
+    const filtered = allEnvelopes.filter((env) => {
+      const wanted = wantedEpochsByChat.get(env.chatId);
+      if (wanted === undefined) return false;
+      return wanted === null || wanted.has(env.epoch);
+    });
+
+    const currentEpochs: Record<string, number> = {};
+    for (const chat of chats) {
+      currentEpochs[chat.id] = chat.keyEpoch;
+    }
+
+    return { envelopes: filtered, currentEpochs };
+  }
 }

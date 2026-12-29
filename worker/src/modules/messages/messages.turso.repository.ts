@@ -4,11 +4,7 @@ import type { ChatAccessRow } from '../chats/chats.types.js';
 import type { MessagesRepository } from './messages.repository.interface.js';
 
 const REACTION_SELECT = `
-  CASE
-    WHEN EXISTS (SELECT 1 FROM message_reactions mr WHERE mr.message_id = m.id)
-    THEN (SELECT json_group_object(mr.profile_id, mr.emoji) FROM message_reactions mr WHERE mr.message_id = m.id)
-    ELSE NULL
-  END AS reaction,
+  m.reaction AS reaction,
   (m.sender_profile_id = ?) AS is_sent_by_me`;
 
 export class MessagesTursoRepository implements MessagesRepository {
@@ -568,6 +564,13 @@ export class MessagesTursoRepository implements MessagesRepository {
       map[r.profile_id] = r.emoji;
     }
     return JSON.stringify(map);
+  }
+
+  async setMessageReaction(messageId: string, reactionJson: string | null): Promise<void> {
+    await this.db
+      .prepare('UPDATE messages SET reaction = ? WHERE id = ?')
+      .bind(reactionJson, messageId)
+      .run();
   }
 
   async findTargetMessageWithReaction(

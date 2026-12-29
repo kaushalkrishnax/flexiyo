@@ -56,14 +56,14 @@ export class UsersTursoRepository implements UsersRepository {
   // Preserves prefix LIKE pattern so SQLite seeks idx_user_profiles_username_nocase.
   async searchByUsernamePrefix(
     pattern: string,
-    excludeUserId: string,
+    _excludeUserId: string,
     limit: number,
   ): Promise<UserSearchResult[]> {
     const { results } = await this.db
       .prepare(
-        'SELECT user_id AS id, id AS profile_id, username, name, avatar_url FROM user_profiles WHERE username LIKE ? AND user_id != ? LIMIT ?',
+        'SELECT user_id AS id, id AS profile_id, username, name, avatar_url FROM user_profiles WHERE username LIKE ? LIMIT ?',
       )
-      .bind(pattern, excludeUserId, limit)
+      .bind(pattern, limit)
       .all<UserSearchResult>();
     return results ?? [];
   }

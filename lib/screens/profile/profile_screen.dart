@@ -12,6 +12,7 @@ import 'package:flexiyo/services/profile_media_cache.dart';
 import 'package:flexiyo/services/suggested_profiles_cache.dart';
 import 'package:flexiyo/storage/local_db.dart';
 import 'package:flexiyo/widgets/app_popup.dart';
+import 'package:flexiyo/widgets/safety/report_sheet.dart';
 import 'package:flexiyo/widgets/context_menu.dart';
 import 'package:flexiyo/widgets/chat/skeleton.dart';
 import 'package:flexiyo/widgets/external_link_dialog.dart';
@@ -500,16 +501,64 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
       case 'share':
         _shareProfile(profile);
       case 'restrict':
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Restricted @${profile.username}')),
-        );
+        try {
+          final existing = ref
+              .read(chatsProvider)
+              .chats
+              .where((c) => c.otherProfileId == profile.id)
+              .firstOrNull;
+          final chatId = existing?.id ??
+              (await ref
+                  .read(apiServiceProvider)
+                  .createChatWithProfile(profile.id))
+                  .id;
+          await ref.read(chatsProvider.notifier).toggleRestrict(chatId);
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Updated restriction for @${profile.username}')),
+          );
+        } catch (e) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Failed to restrict @${profile.username}: $e')),
+          );
+        }
       case 'block':
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Blocked @${profile.username}')),
-        );
+        try {
+          final existing = ref
+              .read(chatsProvider)
+              .chats
+              .where((c) => c.otherProfileId == profile.id)
+              .firstOrNull;
+          final blockedExisting = ref
+              .read(chatsProvider)
+              .blockedChats
+              .where((c) => c.otherProfileId == profile.id)
+              .firstOrNull;
+          final chatId = existing?.id ??
+              blockedExisting?.id ??
+              (await ref
+                  .read(apiServiceProvider)
+                  .createChatWithProfile(profile.id))
+                  .id;
+          await ref.read(chatsProvider.notifier).toggleBlock(chatId);
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Updated block status for @${profile.username}')),
+          );
+        } catch (e) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Failed to block @${profile.username}: $e')),
+          );
+        }
       case 'report':
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Reported @${profile.username}')),
+        await showReportSheet(
+          context,
+          ref: ref,
+          targetType: ReportTargetType.profile,
+          targetId: profile.id,
+          targetLabel: '@${profile.username}',
         );
     }
   }

@@ -2,7 +2,11 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flexiyo/features/key_vault/key_vault_crypto.dart';
+import 'package:flexiyo/features/key_vault/key_vault_service.dart';
 import 'package:flexiyo/providers/accounts_provider.dart';
+import 'package:flexiyo/providers/auth_provider.dart';
+import 'package:flexiyo/storage/secure_keys.dart';
 import 'package:flexiyo/screens/settings/manage_emails_screen.dart';
 import 'package:flexiyo/screens/settings/manage_profiles_screen.dart';
 import 'package:flexiyo/services/api_service.dart';
@@ -134,11 +138,48 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
   }
 
   Future<void> _changePassword() async {
+    final newPassword = _newPasswordCtrl.text;
     try {
       await ref.read(accountsProvider.notifier).changePassword(
             otp: _passwordOtpCtrl.text.trim(),
-            newPassword: _newPasswordCtrl.text,
+            newPassword: newPassword,
           );
+      final userId = ref.read(authProvider).user?.id;
+      if (userId != null && userId.isNotEmpty) {
+        final vaultService = KeyVaultService(ref.read(secureKeysProvider));
+        final mk = await vaultService.readMasterKey(userId: userId);
+        if (mk != null) {
+          try {
+            final vault = await vaultService.getVault();
+            if (vault?['serverRecoveryEnabled'] == true) {
+              final prepared =
+                  await vaultService.prepareRecovery(password: newPassword);
+              final pepper = KeyVaultCrypto.decodeBase64Url(
+                prepared['perUserPepper'] as String,
+              );
+              try {
+                final recoveryBlob =
+                    await KeyVaultCrypto.wrapMasterKeyForRecovery(
+                  userId: userId,
+                  masterKey: mk,
+                  password: newPassword,
+                  perUserPepper: pepper,
+                );
+                await vaultService.commitRecovery(
+                  pepperTicket: prepared['pepperTicket'] as String,
+                  recoveryBlob: recoveryBlob,
+                  password: newPassword,
+                );
+              } finally {
+                KeyVaultCrypto.zeroBytes(pepper);
+              }
+            }
+          } catch (_) {
+          } finally {
+            KeyVaultCrypto.zeroBytes(mk);
+          }
+        }
+      }
       _passwordOtpTimer?.cancel();
       _passwordOtpCtrl.clear();
       _newPasswordCtrl.clear();

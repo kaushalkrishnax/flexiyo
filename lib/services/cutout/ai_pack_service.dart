@@ -49,7 +49,16 @@ class AiPackService {
     if (_initialized) return;
     _initialized = true;
     if (!isSupported) return;
-    _eventSub ??= _events.receiveBroadcastStream().listen(_onEvent, onError: (_) {});
+    _eventSub ??= _events.receiveBroadcastStream().listen(
+      _onEvent,
+      onError: (Object error) {
+        if (state.value is AiPackInstalling) {
+          state.value = const AiPackError(
+            'AI Pack download failed unexpectedly. Please try again later.',
+          );
+        }
+      },
+    );
     await refreshStatus();
   }
 
@@ -76,7 +85,7 @@ class AiPackService {
         break;
       case 'permission_required':
         state.value = const AiPackError(
-          'Allow installing unknown apps to install AI Pack',
+          'Confirmation required to finish installing AI Pack',
         );
         break;
     }

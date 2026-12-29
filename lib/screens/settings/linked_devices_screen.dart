@@ -82,16 +82,6 @@ class _LinkedDevicesScreenState extends ConsumerState<LinkedDevicesScreen> {
     }
   }
 
-  Future<void> _pairNewDevice() async {
-    final paired = await context.push<bool>('/settings/devices/pair');
-    if (paired == true) await _load();
-  }
-
-  Future<void> _linkThisDevice() async {
-    final linked = await context.push<bool>('/settings/devices/scan');
-    if (linked == true) await _load();
-  }
-
   Future<void> _transferPrimary(PairedDevice device) async {
     final confirmed = await ConfirmPopup.show(
       context,
@@ -222,26 +212,22 @@ class _LinkedDevicesScreenState extends ConsumerState<LinkedDevicesScreen> {
                   ),
                 ),
               ),
-              ListTile(
-                leading: const Icon(Icons.qr_code_scanner),
-                title: const Text('Link a device'),
-                subtitle: const Text(
-                    'Scan the QR code or enter a pairing link from your new device'),
-                trailing: const HugeIcon(
-                  icon: HugeIcons.strokeRoundedArrowRight01,
-                  size: 20,
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+                child: Card(
+                  child: ListTile(
+                    leading: const HugeIcon(icon: HugeIcons.strokeRoundedKey01),
+                    title: const Text('Key Vault Passphrase'),
+                    subtitle: const Text(
+                      'Copy your passphrase to unlock another device',
+                    ),
+                    trailing: const HugeIcon(
+                      icon: HugeIcons.strokeRoundedArrowRight01,
+                      size: 20,
+                    ),
+                    onTap: () => context.push('/settings/vault/passphrase'),
+                  ),
                 ),
-                onTap: _linkThisDevice,
-              ),
-              ListTile(
-                leading: const Icon(Icons.add_link),
-                title: const Text('Show pairing QR'),
-                subtitle: const Text('Display a QR code and pairing link'),
-                trailing: const HugeIcon(
-                  icon: HugeIcons.strokeRoundedArrowRight01,
-                  size: 20,
-                ),
-                onTap: _pairNewDevice,
               ),
               const Divider(height: 24),
               Padding(

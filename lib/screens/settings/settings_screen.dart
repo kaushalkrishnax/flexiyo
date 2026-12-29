@@ -1,4 +1,5 @@
 import 'package:flexiyo/core/theme.dart';
+import 'package:flexiyo/features/key_vault/vault_screens.dart';
 import 'package:flexiyo/features/p2p_transfer/widgets/p2p_auto_accept_settings_section.dart';
 import 'package:flexiyo/providers/app_lock_provider.dart';
 import 'package:flexiyo/providers/app_theme_provider.dart';
@@ -7,6 +8,7 @@ import 'package:flexiyo/providers/notification_settings_provider.dart';
 import 'package:flexiyo/providers/theme_provider.dart';
 import 'package:flexiyo/providers/update_provider.dart';
 import 'package:flexiyo/services/api_service.dart';
+import 'package:flexiyo/services/update_service.dart';
 import 'package:flexiyo/services/cutout/ai_pack_service.dart';
 import 'package:flexiyo/services/cutout/cutout_model_manager.dart';
 import 'package:flexiyo/services/cutout/edge_sam_service.dart';
@@ -18,6 +20,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons/hugeicons.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -78,8 +81,9 @@ class SettingsScreen extends ConsumerWidget {
                 const ListTile(
                   leading: HugeIcon(icon: HugeIcons.strokeRoundedLock),
                   title: Text('Privacy'),
-                  subtitle:
-                      Text('End-to-end encryption is enabled by the client.'),
+                  subtitle: Text(
+                    'Chats are encrypted in transit and at rest. Enable Strict E2EE Mode in Key Vault Passphrase to remove server recovery.',
+                  ),
                 ),
                 ListTile(
                   leading: const HugeIcon(icon: HugeIcons.strokeRoundedMoon02),
@@ -112,18 +116,10 @@ class SettingsScreen extends ConsumerWidget {
                 ),
                 ListTile(
                   leading: const HugeIcon(icon: HugeIcons.strokeRoundedKey01),
-                  title: const Text('Key Vault'),
-                  subtitle: const Text('Unlock Master Key on this device'),
-                  trailing: Icon(
-                    Icons.chevron_right_rounded,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  title: const Text('Key Vault Passphrase'),
+                  subtitle: const Text(
+                    'Show, change, or manage Server-Assisted Recovery',
                   ),
-                  onTap: () => context.push('/settings/vault/unlock'),
-                ),
-                ListTile(
-                  leading: const HugeIcon(icon: HugeIcons.strokeRoundedKey01),
-                  title: const Text('Change Recovery Passphrase'),
-                  subtitle: const Text('Re wrap Master Key with a new 12 word phrase'),
                   trailing: Icon(
                     Icons.chevron_right_rounded,
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -131,17 +127,6 @@ class SettingsScreen extends ConsumerWidget {
                   onTap: () => context.push('/settings/vault/passphrase'),
                 ),
               ] else ...[
-                ListTile(
-                  leading: const HugeIcon(icon: HugeIcons.strokeRoundedQrCode),
-                  title: const Text('Pair device'),
-                  subtitle: const Text(
-                      'Show a QR code or pairing link to link this device'),
-                  trailing: Icon(
-                    Icons.chevron_right_rounded,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                  onTap: () => context.push('/settings/devices/pair'),
-                ),
                 ListTile(
                   leading: const HugeIcon(icon: HugeIcons.strokeRoundedMoon02),
                   title: const Text('Appearance'),
@@ -454,16 +439,70 @@ class SettingsScreen extends ConsumerWidget {
                   },
                 ),
               const Divider(),
-              ListTile(
-                leading:
-                    const HugeIcon(icon: HugeIcons.strokeRoundedSystemUpdate01),
-                title: const Text('Check for updates'),
-                subtitle: const Text('Download and install the latest release'),
-                onTap: () {
-                  ref
-                      .read(updateControllerProvider.notifier)
-                      .openUnifiedDialog();
+              FutureBuilder<bool>(
+                future: UpdateService(ref.read(apiServiceProvider))
+                    .isPlayDistribution(),
+                builder: (context, snapshot) {
+                  if (snapshot.data == true) return const SizedBox.shrink();
+                  return ListTile(
+                    leading: const HugeIcon(
+                      icon: HugeIcons.strokeRoundedSystemUpdate01,
+                    ),
+                    title: const Text('Check for updates'),
+                    subtitle: const Text('Download and install the latest release'),
+                    onTap: () {
+                      ref
+                          .read(updateControllerProvider.notifier)
+                          .openUnifiedDialog();
+                    },
+                  );
                 },
+              ),
+              const Divider(),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                child: Text(
+                  'About & Legal',
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        color: Theme.of(context).colorScheme.primary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                ),
+              ),
+              ListTile(
+                leading: const HugeIcon(icon: HugeIcons.strokeRoundedShield01),
+                title: const Text('Privacy Policy'),
+                onTap: () => launchUrl(
+                  Uri.parse('https://flexiyo.kkrx.dev/privacy'),
+                  mode: LaunchMode.externalApplication,
+                ),
+              ),
+              ListTile(
+                leading: const HugeIcon(icon: HugeIcons.strokeRoundedFile01),
+                title: const Text('Terms of Use'),
+                onTap: () => launchUrl(
+                  Uri.parse('https://flexiyo.kkrx.dev/terms'),
+                  mode: LaunchMode.externalApplication,
+                ),
+              ),
+              ListTile(
+                leading: const HugeIcon(
+                  icon: HugeIcons.strokeRoundedUserShield01,
+                ),
+                title: const Text('Child Safety Standards'),
+                onTap: () => launchUrl(
+                  Uri.parse('https://flexiyo.kkrx.dev/child-safety'),
+                  mode: LaunchMode.externalApplication,
+                ),
+              ),
+              ListTile(
+                leading: const HugeIcon(icon: HugeIcons.strokeRoundedDelete02),
+                title: const Text('Delete Account'),
+                subtitle: const Text('Open web account deletion page'),
+                onTap: () => launchUrl(
+                  Uri.parse('https://flexiyo.kkrx.dev/delete-account'),
+                  mode: LaunchMode.externalApplication,
+                ),
               ),
               if (isAuthenticated) ...[
                 const Divider(),
@@ -472,6 +511,8 @@ class SettingsScreen extends ConsumerWidget {
                       icon: HugeIcons.strokeRoundedLogOut, color: Colors.red),
                   title: const Text('Log out'),
                   onTap: () async {
+                    final gatePassed = await showLogoutCopyGate(context, ref);
+                    if (!gatePassed || !context.mounted) return;
                     final confirmed = await _showLogoutDialog(context);
                     if (!confirmed || !context.mounted) return;
                     await ref.read(authProvider.notifier).logout();

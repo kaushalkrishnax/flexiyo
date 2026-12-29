@@ -176,7 +176,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: FlexiyoSpacing.s20),
             child: Text(
-              'Flexiyo uses zero-knowledge encryption. If you previously linked an email address during signup, you can recover your account via your email.\n\nOtherwise, for security reasons, end-to-end encrypted accounts cannot be recovered without your password or device keys.',
+              'Chats are encrypted in transit and at rest. If you linked an email address, you can recover your account and use Server-Assisted Recovery if enabled.\n\nIf you turned on Strict E2EE Mode, only your Key Vault Passphrase or another logged-in device can unlock your chats.',
               style: TextStyle(
                 color: cs.onSurfaceVariant,
                 fontSize: 14,
@@ -240,7 +240,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           const SizedBox(height: 6),
                           Center(
                             child: Text(
-                              'End-to-End Encrypted Messaging',
+                              'Encrypted Messaging · Optional Strict E2EE',
                               style: TextStyle(
                                 fontSize: 13,
                                 color: isDark ? Colors.white60 : Colors.black54,
@@ -464,14 +464,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     onPressed: () => ref
                         .read(updateControllerProvider.notifier)
                         .openUnifiedDialog(),
-                  ),
-                  IconButton(
-                    icon: HugeIcon(
-                      icon: HugeIcons.strokeRoundedQrCode,
-                      color: isDark ? Colors.white70 : Colors.black54,
-                    ),
-                    tooltip: 'Pair device',
-                    onPressed: () => context.push('/settings/devices/pair'),
                   ),
                 ],
               ),

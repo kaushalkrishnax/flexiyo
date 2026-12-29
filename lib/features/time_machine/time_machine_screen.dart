@@ -62,7 +62,7 @@ class _TimeMachineScreenState extends State<TimeMachineScreen> {
       await _controller.unlockWithPassphrase(_phraseCtrl.text);
       _phraseCtrl.clear();
     } catch (_) {
-      setState(() => _error = 'Invalid recovery passphrase for this archive.');
+      setState(() => _error = 'Invalid Key Vault Passphrase for this archive.');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -146,14 +146,14 @@ class _TimeMachineScreenState extends State<TimeMachineScreen> {
           Text('Snapshot: $snapshotText'),
           const SizedBox(height: 12),
           const Text(
-            'Enter the 12 word recovery passphrase that was active at snapshot time.',
+            'Enter the 12-word Key Vault Passphrase that was active at snapshot time.',
           ),
           const SizedBox(height: 12),
           TextField(
             controller: _phraseCtrl,
             maxLines: 3,
             decoration: const InputDecoration(
-              labelText: '12 word recovery passphrase',
+              labelText: '12-word Key Vault Passphrase',
               border: OutlineInputBorder(),
             ),
           ),

@@ -1067,6 +1067,21 @@ class ApiService {
     });
   }
 
+  Future<Map<String, dynamic>> submitReport({
+    required String targetType,
+    required String targetId,
+    required String reason,
+    String? details,
+  }) async {
+    final data = await _post('/api/v1/reports', {
+      'targetType': targetType,
+      'targetId': targetId,
+      'reason': reason,
+      if (details != null && details.isNotEmpty) 'details': details,
+    });
+    return Map<String, dynamic>.from(data as Map);
+  }
+
   // Builds the WebSocket URL for a given chat, appending the JWT token.
   Future<String> buildWsUrl(String chatId, {String? profileId}) async {
     final token = await _secureKeys.getJwt();

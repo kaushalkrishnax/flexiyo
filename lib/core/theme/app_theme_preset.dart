@@ -263,12 +263,12 @@ class AppThemePreset {
       lightOnAccent: Colors.white,
     ),
     AppThemePreset(
-      id: 'bloom',
-      title: 'Bloom',
-      launcherLabel: 'Bloom',
-      description: 'Clean gallery style disguise.',
-      androidAlias: '.MainActivityBloom',
-      iconAsset: 'assets/themes/icons/bloom/icon.svg',
+      id: 'petal',
+      title: 'Petal',
+      launcherLabel: 'Flexiyo Petal',
+      description: 'Soft floral palette theme.',
+      androidAlias: '.MainActivityPetal',
+      iconAsset: 'assets/themes/icons/petal/icon.svg',
       fontFamily: 'Quicksand',
       accent: Color(0xFF8B6FE3),
       secondary: Color(0xFFF3A6D7),
@@ -299,12 +299,12 @@ class AppThemePreset {
       lightOnAccent: Colors.white,
     ),
     AppThemePreset(
-      id: 'calc',
-      title: 'Calc',
-      launcherLabel: 'Calc',
-      description: 'Subtle calculator app look.',
-      androidAlias: '.MainActivityCalc',
-      iconAsset: 'assets/themes/icons/calc/icon.svg',
+      id: 'slate',
+      title: 'Slate',
+      launcherLabel: 'Flexiyo Slate',
+      description: 'Cool geometric slate theme.',
+      androidAlias: '.MainActivitySlate',
+      iconAsset: 'assets/themes/icons/slate/icon.svg',
       fontFamily: 'DM Sans',
       accent: Color(0xFF5B9B85),
       secondary: Color(0xFFA0CBB8),
@@ -335,12 +335,12 @@ class AppThemePreset {
       lightOnAccent: Colors.white,
     ),
     AppThemePreset(
-      id: 'weather',
-      title: 'Weather',
-      launcherLabel: 'Weather',
-      description: 'Calm everyday weather icon.',
-      androidAlias: '.MainActivityWeather',
-      iconAsset: 'assets/themes/icons/weather/icon.svg',
+      id: 'sky',
+      title: 'Sky',
+      launcherLabel: 'Flexiyo Sky',
+      description: 'Light airy sky palette.',
+      androidAlias: '.MainActivitySky',
+      iconAsset: 'assets/themes/icons/sky/icon.svg',
       fontFamily: 'Nunito',
       accent: Color(0xFF4A8EC2),
       secondary: Color(0xFFA7D7E8),
@@ -371,12 +371,12 @@ class AppThemePreset {
       lightOnAccent: Colors.white,
     ),
     AppThemePreset(
-      id: 'journal',
-      title: 'Journal',
-      launcherLabel: 'Journal',
-      description: 'Warm spiral notebook disguise.',
-      androidAlias: '.MainActivityJournal',
-      iconAsset: 'assets/themes/icons/journal/icon.svg',
+      id: 'paper',
+      title: 'Paper',
+      launcherLabel: 'Flexiyo Paper',
+      description: 'Warm minimal paper theme.',
+      androidAlias: '.MainActivityPaper',
+      iconAsset: 'assets/themes/icons/paper/icon.svg',
       fontFamily: 'Lora',
       accent: Color(0xFFA87842),
       secondary: Color(0xFFE6C79A),
@@ -407,12 +407,12 @@ class AppThemePreset {
       lightOnAccent: Colors.white,
     ),
     AppThemePreset(
-      id: 'terminal',
-      title: 'Terminal',
-      launcherLabel: 'Terminal',
-      description: 'Dark green console prompt.',
-      androidAlias: '.MainActivityTerminal',
-      iconAsset: 'assets/themes/icons/terminal/icon.svg',
+      id: 'cipher',
+      title: 'Cipher',
+      launcherLabel: 'Flexiyo Cipher',
+      description: 'Dark crisp monospace-inspired theme.',
+      androidAlias: '.MainActivityCipher',
+      iconAsset: 'assets/themes/icons/cipher/icon.svg',
       fontFamily: 'JetBrains Mono',
       accent: Color(0xFF4D9468),
       secondary: Color(0xFFB0D8A4),
@@ -446,9 +446,23 @@ class AppThemePreset {
 
   static AppThemePreset get defaultPreset => all.first;
 
+  static const Map<String, String> legacyIdMap = {
+    'bloom': 'petal',
+    'calc': 'slate',
+    'weather': 'sky',
+    'journal': 'paper',
+    'terminal': 'cipher',
+  };
+
+  static String normalizeId(String? id) {
+    if (id == null || id.isEmpty) return defaultId;
+    return legacyIdMap[id] ?? id;
+  }
+
   static AppThemePreset byId(String? id) {
+    final normalized = normalizeId(id);
     for (final preset in all) {
-      if (preset.id == id) return preset;
+      if (preset.id == normalized) return preset;
     }
     return defaultPreset;
   }

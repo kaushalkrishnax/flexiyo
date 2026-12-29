@@ -20,6 +20,10 @@ class AppThemePresetNotifier extends StateNotifier<AppThemePreset> {
         state = preset;
         LocalNotificationsService.instance
             .setActiveNotificationIcon(preset.notificationIcon);
+        if (savedId != preset.id) {
+          await prefs.setString(_kAppThemePresetKey, preset.id);
+          await AppIconService.setLauncherAlias(preset.androidAlias);
+        }
       }
     } catch (_) {}
   }

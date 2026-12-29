@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flexiyo/core/exceptions.dart';
+import 'package:flexiyo/features/key_vault/bip39_service.dart';
+import 'package:flexiyo/features/key_vault/key_vault_crypto.dart';
 import 'package:flexiyo/features/key_vault/key_vault_service.dart';
 import 'package:flexiyo/models/user.dart';
 import 'package:flexiyo/models/user_profile.dart';
@@ -185,9 +187,59 @@ class AuthController extends StateNotifier<AuthState> {
       );
       unawaited(_syncOwnProfiles(preferredProfileId: profileId));
       unawaited(_registerForPush());
+      unawaited(_initializeVaultAfterSignup(userId: user.id, password: password));
     } catch (error) {
       state = state.copyWith(isLoading: false);
       rethrow;
+    }
+  }
+
+  Future<void> _initializeVaultAfterSignup({
+    required String userId,
+    required String password,
+  }) async {
+    final mk = KeyVaultCrypto.generateMasterKey();
+    try {
+      final vaultService = KeyVaultService(_secureKeys);
+      final bip39 = await Bip39Service.loadFromAsset();
+      final mnemonic = bip39.generateMnemonic();
+      final blob = await KeyVaultCrypto.wrapMasterKey(
+        userId: userId,
+        masterKey: mk,
+        mnemonic: mnemonic,
+      );
+      final vault = await vaultService.initializeVault(blob: blob);
+      final version = (vault['version'] as num?)?.toInt() ?? 1;
+      await vaultService.storeMasterKey(mk, userId: userId);
+      await vaultService.storePassphraseCache(
+        userId: userId,
+        mnemonic: mnemonic,
+        vaultVersion: version,
+      );
+      if (password.isNotEmpty) {
+        final prepared = await vaultService.prepareRecovery(isFreshInit: true);
+        final pepper = KeyVaultCrypto.decodeBase64Url(
+          prepared['perUserPepper'] as String,
+        );
+        try {
+          final recoveryBlob = await KeyVaultCrypto.wrapMasterKeyForRecovery(
+            userId: userId,
+            masterKey: mk,
+            password: password,
+            perUserPepper: pepper,
+          );
+          await vaultService.commitRecovery(
+            pepperTicket: prepared['pepperTicket'] as String,
+            recoveryBlob: recoveryBlob,
+            isFreshInit: true,
+          );
+        } finally {
+          KeyVaultCrypto.zeroBytes(pepper);
+        }
+      }
+    } catch (_) {
+    } finally {
+      KeyVaultCrypto.zeroBytes(mk);
     }
   }
 

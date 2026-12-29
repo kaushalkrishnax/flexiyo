@@ -14,6 +14,7 @@ import 'package:flexiyo/widgets/chat/app_popup_menu.dart';
 import 'package:flexiyo/widgets/chat/avatar.dart';
 import 'package:flexiyo/widgets/external_link_dialog.dart';
 import 'package:flexiyo/widgets/media/cached_network_image.dart';
+import 'package:flexiyo/widgets/safety/report_sheet.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -122,8 +123,12 @@ class _ChatInfoScreenState extends ConsumerState<ChatInfoScreen> {
       case 'block':
         await ref.read(chatsProvider.notifier).toggleBlock(conv.id);
       case 'report':
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Reported ${conv.otherUsername}')),
+        await showReportSheet(
+          context,
+          ref: ref,
+          targetType: ReportTargetType.chat,
+          targetId: conv.id,
+          targetLabel: '@${conv.otherUsername}',
         );
     }
   }

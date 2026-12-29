@@ -10,14 +10,7 @@ class AppThemeScreen extends ConsumerWidget {
   const AppThemeScreen({super.key});
 
   static List<AppThemePreset> _orderedGridPresets() {
-    const presets = AppThemePreset.all;
-    const rows = 5;
-    final ordered = <AppThemePreset>[];
-    for (var row = 0; row < rows; row++) {
-      ordered.add(presets[row]);
-      ordered.add(presets[row + rows]);
-    }
-    return ordered;
+    return AppThemePreset.all;
   }
 
   @override

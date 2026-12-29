@@ -19,6 +19,7 @@ import 'package:flexiyo/widgets/emoji_reactions_drawer.dart';
 import 'package:flexiyo/widgets/flicks/flick_aperture_clipper.dart';
 import 'package:flexiyo/widgets/flicks/flick_caption_editor_dialog.dart';
 import 'package:flexiyo/widgets/flicks/flicks_ambient_backdrop.dart';
+import 'package:flexiyo/widgets/safety/report_sheet.dart';
 import 'package:flutter/foundation.dart' show compute;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -603,8 +604,12 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
           );
         }
       case 'report':
-        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          SnackBar(content: Text('Reported @${flick.username}')),
+        await showReportSheet(
+          context,
+          ref: ref,
+          targetType: ReportTargetType.flick,
+          targetId: flick.id,
+          targetLabel: '@${flick.username}',
         );
     }
   }

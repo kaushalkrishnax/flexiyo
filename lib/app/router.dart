@@ -13,8 +13,6 @@ import 'package:flexiyo/screens/settings/account_data_screen.dart';
 import 'package:flexiyo/screens/settings/app_theme_screen.dart';
 import 'package:flexiyo/screens/settings/flexiyo_accounts_screen.dart';
 import 'package:flexiyo/screens/settings/linked_devices_screen.dart';
-import 'package:flexiyo/screens/settings/pair_device_screen.dart';
-import 'package:flexiyo/screens/settings/scan_pairing_screen.dart';
 import 'package:flexiyo/screens/settings/settings_screen.dart';
 import 'package:flexiyo/screens/settings/verify_email_screen.dart';
 import 'package:flexiyo/screens/shell/main_shell.dart';
@@ -56,8 +54,6 @@ class AppRouterNotifier extends ChangeNotifier {
     final uri = state.uri.toString();
     final isAuthRoute = location == '/login' || location == '/register';
     final isPublicSettingsRoute = location == '/settings' ||
-        location == '/settings/devices/scan' ||
-        location == '/settings/devices/pair' ||
         location == '/settings/time-machine';
     final segments = Uri.parse(location).pathSegments;
     const reservedRoots = {
@@ -256,7 +252,17 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: 'vault/passphrase',
             name: 'vault-passphrase',
+            builder: (context, state) => const KeyVaultPassphraseScreen(),
+          ),
+          GoRoute(
+            path: 'vault/change',
+            name: 'vault-change',
             builder: (context, state) => const ChangePassphraseScreen(),
+          ),
+          GoRoute(
+            path: 'vault/recover',
+            name: 'vault-recover',
+            builder: (context, state) => const RecoverOrResetVaultScreen(),
           ),
           GoRoute(
             path: 'account-data',
@@ -282,18 +288,6 @@ final routerProvider = Provider<GoRouter>((ref) {
             path: 'devices',
             name: 'linked-devices',
             builder: (context, state) => const LinkedDevicesScreen(),
-            routes: [
-              GoRoute(
-                path: 'pair',
-                name: 'pair-device',
-                builder: (context, state) => const PairDeviceScreen(),
-              ),
-              GoRoute(
-                path: 'scan',
-                name: 'scan-pairing',
-                builder: (context, state) => const ScanPairingScreen(),
-              ),
-            ],
           ),
         ],
       ),

@@ -8,10 +8,12 @@ import 'package:flexiyo/widgets/auth/auth_background.dart';
 import 'package:flexiyo/widgets/auth/auth_text_field.dart';
 import 'package:flexiyo/widgets/auth/email_verification_form.dart';
 import 'package:flexiyo/widgets/google_sign_in/google_sign_in_button.dart';
+import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons/hugeicons.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 class RegisterScreen extends ConsumerStatefulWidget {
   const RegisterScreen({super.key});
@@ -37,6 +39,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   bool _obscurePassword = true;
   bool _obscureConfirmPassword = true;
   bool _rememberLoginInfo = true;
+  bool _acceptedTerms = false;
   bool _isCreatingAccount = false;
   String? _passwordError;
 
@@ -208,6 +211,12 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
 
     if (password != confirmPassword) {
       setState(() => _passwordError = 'Passwords do not match.');
+      return;
+    }
+
+    if (!_acceptedTerms) {
+      setState(() => _passwordError =
+          'Please accept the Terms of Use, Privacy Policy, and Child Safety Standards to continue.');
       return;
     }
 
@@ -709,13 +718,93 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
           ],
         ),
 
+        const SizedBox(height: 12),
+
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: 24,
+              height: 24,
+              child: Checkbox(
+                value: _acceptedTerms,
+                activeColor: AppTheme.primary,
+                checkColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                onChanged: (val) =>
+                    setState(() => _acceptedTerms = val ?? false),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: RichText(
+                text: TextSpan(
+                  style: TextStyle(
+                    fontSize: 13,
+                    height: 1.4,
+                    color: isDark ? Colors.white70 : Colors.black87,
+                  ),
+                  children: [
+                    const TextSpan(text: 'I agree to the '),
+                    TextSpan(
+                      text: 'Terms of Use & Community Guidelines',
+                      style: const TextStyle(
+                        color: AppTheme.primary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                      recognizer: TapGestureRecognizer()
+                        ..onTap = () => launchUrl(
+                              Uri.parse('https://flexiyo.kkrx.dev/terms'),
+                              mode: LaunchMode.externalApplication,
+                            ),
+                    ),
+                    const TextSpan(text: ', '),
+                    TextSpan(
+                      text: 'Privacy Policy',
+                      style: const TextStyle(
+                        color: AppTheme.primary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                      recognizer: TapGestureRecognizer()
+                        ..onTap = () => launchUrl(
+                              Uri.parse('https://flexiyo.kkrx.dev/privacy'),
+                              mode: LaunchMode.externalApplication,
+                            ),
+                    ),
+                    const TextSpan(text: ', and '),
+                    TextSpan(
+                      text: 'Child Safety Standards',
+                      style: const TextStyle(
+                        color: AppTheme.primary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                      recognizer: TapGestureRecognizer()
+                        ..onTap = () => launchUrl(
+                              Uri.parse(
+                                'https://flexiyo.kkrx.dev/child-safety',
+                              ),
+                              mode: LaunchMode.externalApplication,
+                            ),
+                    ),
+                    const TextSpan(text: '.'),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+
         const SizedBox(height: 28),
 
         // "Create Account" Button (Curved pill button matching "Create new account")
         SizedBox(
           height: 48,
           child: ElevatedButton(
-            onPressed: _isCreatingAccount ? null : _handleCreateAccount,
+            onPressed: (_isCreatingAccount || !_acceptedTerms)
+                ? null
+                : _handleCreateAccount,
             style: ElevatedButton.styleFrom(
               backgroundColor: AppTheme.primary,
               disabledBackgroundColor: AppTheme.primary.withValues(alpha: 0.5),

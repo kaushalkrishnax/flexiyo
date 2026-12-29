@@ -81,9 +81,7 @@ class SettingsScreen extends ConsumerWidget {
                 const ListTile(
                   leading: HugeIcon(icon: HugeIcons.strokeRoundedLock),
                   title: Text('Privacy'),
-                  subtitle: Text(
-                    'Chats are encrypted in transit and at rest. Enable Strict E2EE Mode in Key Vault Passphrase to remove server recovery.',
-                  ),
+                  subtitle: Text('Encrypted in transit and at rest'),
                 ),
                 ListTile(
                   leading: const HugeIcon(icon: HugeIcons.strokeRoundedMoon02),
@@ -113,18 +111,6 @@ class SettingsScreen extends ConsumerWidget {
                   title: const Text('App Lock'),
                   subtitle: Text(appLockSubtitle(appLock.mode)),
                   onTap: () => showAppLockSheet(context),
-                ),
-                ListTile(
-                  leading: const HugeIcon(icon: HugeIcons.strokeRoundedKey01),
-                  title: const Text('Key Vault Passphrase'),
-                  subtitle: const Text(
-                    'Show, change, or manage Server-Assisted Recovery',
-                  ),
-                  trailing: Icon(
-                    Icons.chevron_right_rounded,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                  onTap: () => context.push('/settings/vault/passphrase'),
                 ),
               ] else ...[
                 ListTile(

@@ -135,8 +135,23 @@ class _AccountDataScreenState extends ConsumerState<AccountDataScreen> {
             'Creates an encrypted snapshot ZIP in private storage. When ready, you receive a password gated link valid for 24 hours.',
           ),
           if (_exportJob != null) ...[
-            const SizedBox(height: 8),
-            Text('Latest export status: ${_exportJob!['status']}'),
+            const SizedBox(height: 10),
+            Card(
+              color: Theme.of(context).colorScheme.surfaceContainerHighest,
+              child: ListTile(
+                title: const Text('Latest Export'),
+                subtitle: Text('Status: ${_exportJob!['status'] ?? 'unknown'}'),
+                trailing: Chip(
+                  label: Text(
+                    (_exportJob!['status'] ?? 'pending').toString().toUpperCase(),
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+            ),
           ],
           const SizedBox(height: 10),
           FilledButton(

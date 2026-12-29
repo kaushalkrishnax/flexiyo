@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flexiyo/core/screen_security.dart';
 import 'package:flexiyo/features/key_vault/bip39_service.dart';
 import 'package:flexiyo/features/key_vault/key_vault_crypto.dart';
 import 'package:flexiyo/features/key_vault/key_vault_service.dart';
@@ -12,6 +13,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 
 typedef UnlockVaultScreen = SetupKeyVaultScreen;
@@ -114,98 +116,27 @@ Future<bool> showLogoutCopyGate(BuildContext context, WidgetRef ref) async {
   }
   if (vault == null) return true;
 
-  final recoveryOn = vault['serverRecoveryEnabled'] == true;
-  final stale = await vaultService.isPassphraseCacheStale(userId);
-  final cachedPhrase = stale ? null : await vaultService.readCachedPassphrase(userId);
+  final recoveryOn = vault['serverRecoveryEnabled'] != false;
+  if (recoveryOn) return true;
   if (!context.mounted) return false;
 
-  var confirmed = false;
   final proceed = await showDialog<bool>(
     context: context,
-    barrierDismissible: false,
-    builder: (dialogContext) => StatefulBuilder(
-      builder: (context, setState) => AlertDialog(
-        title: const Text('Save Your Key Vault Passphrase'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                recoveryOn
-                    ? 'Server-Assisted Recovery is ON. Your login password + Email OTP can also unlock your chats.'
-                    : 'Strict E2EE Mode is ON. Only your 12-word Key Vault Passphrase or another logged-in device can unlock your chats.',
-              ),
-              const SizedBox(height: 12),
-              if (cachedPhrase != null && cachedPhrase.isNotEmpty) ...[
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SelectableText(
-                        cachedPhrase,
-                        style: const TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: TextButton.icon(
-                          onPressed: () {
-                            Clipboard.setData(ClipboardData(text: cachedPhrase));
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text('Key Vault Passphrase copied.'),
-                              ),
-                            );
-                          },
-                          icon: const Icon(Icons.copy_rounded, size: 18),
-                          label: const Text('Copy'),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 8),
-                const Text('Tip: Save this in your password manager.'),
-              ] else ...[
-                const Text(
-                  'Your local copy of the Key Vault Passphrase is missing or outdated on this device.',
-                ),
-              ],
-              const SizedBox(height: 12),
-              CheckboxListTile(
-                contentPadding: EdgeInsets.zero,
-                value: confirmed,
-                onChanged: (v) => setState(() => confirmed = v ?? false),
-                title: Text(
-                  cachedPhrase != null
-                      ? 'I have copied and saved my passphrase'
-                      : 'I understand and want to log out',
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed:
-                confirmed ? () => Navigator.of(dialogContext).pop(true) : null,
-            child: const Text('Log Out'),
-          ),
-        ],
+    builder: (dialogContext) => AlertDialog(
+      title: const Text('Log out?'),
+      content: const Text(
+        'Server Recovery is off. Back up your passphrase before logging out.',
       ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(dialogContext).pop(false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(dialogContext).pop(true),
+          child: const Text('Log out'),
+        ),
+      ],
     ),
   );
   return proceed == true;
@@ -621,25 +552,49 @@ class _KeyVaultPassphraseScreenState
     extends ConsumerState<KeyVaultPassphraseScreen>
     with WidgetsBindingObserver {
   bool _loading = true;
+  bool _initializing = false;
   bool _hasVault = false;
-  bool _serverRecoveryEnabled = false;
+  bool _serverRecoveryEnabled = true;
   bool _passphraseCacheStale = false;
   bool _revealed = false;
+  bool _copied = false;
   String? _cachedPhrase;
   String? _error;
+  Timer? _autoHideTimer;
+  Timer? _copyResetTimer;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    unawaited(ScreenSecurity.setSecure(true));
     _loadStatus();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _autoHideTimer?.cancel();
+    _copyResetTimer?.cancel();
+    unawaited(ScreenSecurity.setSecure(false));
     _cachedPhrase = null;
     super.dispose();
+  }
+
+  void _hidePassphrase() {
+    _autoHideTimer?.cancel();
+    _autoHideTimer = null;
+    if (!mounted) return;
+    setState(() {
+      _revealed = false;
+      _cachedPhrase = null;
+      _copied = false;
+    });
+  }
+
+  void _startAutoHideTimer() {
+    _autoHideTimer?.cancel();
+    _autoHideTimer = Timer(const Duration(minutes: 1), _hidePassphrase);
   }
 
   @override
@@ -648,10 +603,7 @@ class _KeyVaultPassphraseScreenState
         state == AppLifecycleState.inactive ||
         state == AppLifecycleState.hidden) {
       if (_revealed && mounted) {
-        setState(() {
-          _revealed = false;
-          _cachedPhrase = null;
-        });
+        _hidePassphrase();
       }
     }
   }
@@ -668,32 +620,72 @@ class _KeyVaultPassphraseScreenState
     });
     try {
       final vaultService = KeyVaultService(ref.read(secureKeysProvider));
-      final vault = await vaultService.getVault();
+      var vault = await vaultService.getVault();
+      if (vault == null) {
+        if (_initializing) return;
+        _initializing = true;
+        try {
+          vault = await _autoInitializeVault(vaultService, userId);
+        } finally {
+          _initializing = false;
+        }
+      }
       final stale = await vaultService.isPassphraseCacheStale(userId);
       if (!mounted) return;
       setState(() {
         _hasVault = vault != null;
-        _serverRecoveryEnabled = vault?['serverRecoveryEnabled'] == true;
+        _serverRecoveryEnabled =
+            vault == null ? true : vault['serverRecoveryEnabled'] != false;
         _passphraseCacheStale = stale;
         _revealed = false;
         _cachedPhrase = null;
         _loading = false;
       });
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
       setState(() {
-        _error = 'Failed to load Key Vault status: $e';
+        _error = 'Could not load Key Vault.';
         _loading = false;
       });
+    }
+  }
+
+  Future<Map<String, dynamic>?> _autoInitializeVault(
+    KeyVaultService vaultService,
+    String userId,
+  ) async {
+    final mk = KeyVaultCrypto.generateMasterKey();
+    try {
+      final mnemonic = await Bip39Service.instance.generateMnemonic();
+      final blob = await KeyVaultCrypto.wrapMasterKey(
+        userId: userId,
+        masterKey: mk,
+        mnemonic: mnemonic,
+      );
+      Map<String, dynamic> created;
+      try {
+        created = await vaultService.initializeVault(blob: blob);
+      } catch (_) {
+        // Re fetch if another device or retry created the vault concurrently.
+        final existing = await vaultService.getVault();
+        if (existing != null) return existing;
+        rethrow;
+      }
+      await vaultService.storeMasterKey(mk, userId: userId);
+      await vaultService.storePassphraseCache(
+        userId: userId,
+        mnemonic: mnemonic,
+        vaultVersion: (created['version'] as num?)?.toInt() ?? 1,
+      );
+      return created;
+    } finally {
+      KeyVaultCrypto.zeroBytes(mk);
     }
   }
 
   Future<bool> _verifyLocalOwner() async {
     final lock = ref.read(appLockProvider);
     final notifier = ref.read(appLockProvider.notifier);
-    if (lock.mode == AppLockMode.system) {
-      return notifier.authenticateSystem(reason: 'Show Key Vault Passphrase');
-    }
     if (lock.mode == AppLockMode.pin) {
       final pinCtrl = TextEditingController();
       final ok = await showDialog<bool>(
@@ -728,57 +720,7 @@ class _KeyVaultPassphraseScreenState
       return ok == true;
     }
 
-    final passCtrl = TextEditingController();
-    String? modalError;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (context, setModalState) => AlertDialog(
-          title: const Text('Verify Password'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text(
-                'Enter your login password to reveal your Key Vault Passphrase.',
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: passCtrl,
-                obscureText: true,
-                decoration: InputDecoration(
-                  labelText: 'Login password',
-                  border: const OutlineInputBorder(),
-                  errorText: modalError,
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                final vaultService =
-                    KeyVaultService(ref.read(secureKeysProvider));
-                final verified =
-                    await vaultService.verifyAccountPassword(passCtrl.text);
-                if (!ctx.mounted) return;
-                if (verified) {
-                  Navigator.of(ctx).pop(true);
-                } else {
-                  setModalState(() => modalError = 'Incorrect password');
-                }
-              },
-              child: const Text('Verify'),
-            ),
-          ],
-        ),
-      ),
-    );
-    passCtrl.dispose();
-    return ok == true;
+    return notifier.authenticateSystem(reason: 'Verify identity for Key Vault');
   }
 
   Future<void> _showPassphrase() async {
@@ -793,20 +735,203 @@ class _KeyVaultPassphraseScreenState
     if (!mounted) return;
     setState(() {
       _revealed = true;
+      _copied = false;
       _passphraseCacheStale = stale || phrase == null || phrase.isEmpty;
       _cachedPhrase = phrase;
     });
+    _startAutoHideTimer();
   }
 
   Future<void> _toggleServerRecovery(bool enable) async {
     final userId = ref.read(authProvider).user?.id;
     if (userId == null || userId.isEmpty) return;
+    final verified = await _verifyLocalOwner();
+    if (!verified || !mounted) return;
     final vaultService = KeyVaultService(ref.read(secureKeysProvider));
 
     if (!enable) {
       await _showDisableRecoveryDialog(vaultService);
     } else {
       await _showEnableRecoveryDialog(vaultService, userId);
+    }
+  }
+
+  Future<void> _showChangePassphraseModal() async {
+    final user = ref.read(authProvider).user;
+    if (user == null || user.id.isEmpty) return;
+    final vaultService = KeyVaultService(ref.read(secureKeysProvider));
+    final emailOptions = <String>[
+      if (user.email != null && user.email!.trim().isNotEmpty)
+        user.email!.trim(),
+    ];
+    var selectedEmail = emailOptions.isNotEmpty ? emailOptions.first : '';
+    final otpCtrl = TextEditingController();
+    final otpFocus = FocusNode();
+    var otpSent = false;
+    var busy = false;
+    String? modalError;
+
+    final changed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setModalState) => AlertDialog(
+          title: const Text('Verify your email'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (emailOptions.isNotEmpty)
+                Row(
+                  children: [
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        initialValue: selectedEmail,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: 'Email',
+                          border: OutlineInputBorder(),
+                        ),
+                        items: emailOptions
+                            .map(
+                              (e) => DropdownMenuItem<String>(
+                                value: e,
+                                child: Text(e, overflow: TextOverflow.ellipsis),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: busy
+                            ? null
+                            : (value) {
+                                if (value != null) {
+                                  setModalState(() => selectedEmail = value);
+                                }
+                              },
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    TextButton(
+                      onPressed: busy
+                          ? null
+                          : () async {
+                              setModalState(() {
+                                busy = true;
+                                modalError = null;
+                              });
+                              try {
+                                await vaultService
+                                    .sendVaultOtp('rotate_passphrase');
+                                setModalState(() => otpSent = true);
+                                WidgetsBinding.instance
+                                    .addPostFrameCallback((_) {
+                                  otpFocus.requestFocus();
+                                });
+                              } catch (e) {
+                                setModalState(
+                                  () => modalError = 'Could not send OTP',
+                                );
+                              } finally {
+                                setModalState(() => busy = false);
+                              }
+                            },
+                      child: Text(otpSent ? 'Resend OTP' : 'Send OTP'),
+                    ),
+                  ],
+                )
+              else
+                const Text('Add an email address in Flexiyo Accounts first.'),
+              if (otpSent) ...[
+                const SizedBox(height: 12),
+                TextField(
+                  controller: otpCtrl,
+                  focusNode: otpFocus,
+                  keyboardType: TextInputType.number,
+                  maxLength: 6,
+                  decoration: const InputDecoration(
+                    labelText: '6 digit OTP',
+                    counterText: '',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ],
+              if (modalError != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  modalError!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: busy || !otpSent
+                  ? null
+                  : () async {
+                      setModalState(() {
+                        busy = true;
+                        modalError = null;
+                      });
+                      try {
+                        final token = await vaultService.verifyVaultOtp(
+                          purpose: 'rotate_passphrase',
+                          code: otpCtrl.text.trim(),
+                        );
+                        final mk =
+                            await vaultService.readMasterKey(userId: user.id);
+                        if (mk == null) {
+                          setModalState(() {
+                            busy = false;
+                            modalError =
+                                'Unlock your Key Vault on this device first.';
+                          });
+                          return;
+                        }
+                        final newPhrase =
+                            await Bip39Service.instance.generateMnemonic();
+                        final salt = KeyVaultCrypto.generateSalt();
+                        final wrapped =
+                            await KeyVaultCrypto.wrapMasterKeyWithPassphrase(
+                          passphrase: newPhrase,
+                          masterKey: mk,
+                          salt: salt,
+                        );
+                        KeyVaultCrypto.zeroBytes(mk);
+                        await vaultService.rotatePassphrase(
+                          vaultOtpToken: token,
+                          encryptedMk: wrapped,
+                          salt: salt,
+                        );
+                        await vaultService.cachePassphrase(
+                          userId: user.id,
+                          phrase: newPhrase,
+                        );
+                        if (ctx.mounted) Navigator.of(ctx).pop(true);
+                      } catch (e) {
+                        setModalState(
+                          () => modalError = 'Could not change passphrase: $e',
+                        );
+                      } finally {
+                        setModalState(() => busy = false);
+                      }
+                    },
+              child: const Text('Verify'),
+            ),
+          ],
+        ),
+      ),
+    );
+    otpCtrl.dispose();
+    otpFocus.dispose();
+    if (changed == true && mounted) {
+      _hidePassphrase();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Your passphrase has been changed')),
+      );
+      _loadStatus();
     }
   }
 
@@ -1074,8 +1199,8 @@ class _KeyVaultPassphraseScreenState
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: const FlexiyoAppBar(
-        title: 'Key Vault Passphrase',
-        fallbackRoute: '/settings',
+        title: 'Key Vault',
+        fallbackRoute: '/settings/accounts',
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
@@ -1094,7 +1219,7 @@ class _KeyVaultPassphraseScreenState
                     ),
                   ),
                 const Text(
-                  'Save this in a password manager. Do not share it with anyone. If you think it is compromised, change it right now.',
+                  'Save this safely and never share it.',
                 ),
                 const SizedBox(height: 16),
                 if (!_hasVault)
@@ -1161,18 +1286,27 @@ class _KeyVaultPassphraseScreenState
                                       ),
                                       IconButton(
                                         tooltip: 'Copy',
-                                        icon: const Icon(Icons.copy_rounded),
+                                        icon: HugeIcon(
+                                          icon: _copied
+                                              ? HugeIcons
+                                                  .strokeRoundedCheckmarkCircle02
+                                              : HugeIcons.strokeRoundedCopy01,
+                                          color: _copied ? Colors.green : null,
+                                          size: 20,
+                                        ),
                                         onPressed: () {
                                           Clipboard.setData(
                                             ClipboardData(text: _cachedPhrase!),
                                           );
-                                          ScaffoldMessenger.of(context)
-                                              .showSnackBar(
-                                            const SnackBar(
-                                              content: Text(
-                                                'Key Vault Passphrase copied.',
-                                              ),
-                                            ),
+                                          setState(() => _copied = true);
+                                          _copyResetTimer?.cancel();
+                                          _copyResetTimer = Timer(
+                                            const Duration(seconds: 2),
+                                            () {
+                                              if (mounted) {
+                                                setState(() => _copied = false);
+                                              }
+                                            },
                                           );
                                         },
                                       ),
@@ -1192,12 +1326,7 @@ class _KeyVaultPassphraseScreenState
                   Align(
                     alignment: Alignment.centerRight,
                     child: FilledButton(
-                      onPressed: !_revealed
-                          ? null
-                          : () async {
-                              await context.push('/settings/vault/change');
-                              if (mounted) _loadStatus();
-                            },
+                      onPressed: _showChangePassphraseModal,
                       child: const Text('Change Passphrase'),
                     ),
                   ),
@@ -1206,19 +1335,30 @@ class _KeyVaultPassphraseScreenState
                     child: SwitchListTile(
                       value: _serverRecoveryEnabled,
                       onChanged: _toggleServerRecovery,
-                      title: const Text('Server-Assisted Recovery'),
+                      title: const Text('Server Recovery'),
                       subtitle: const Text(
-                        'When ON, chats are encrypted in transit and at rest, and your login password + Email OTP can recover them if you forget your passphrase. Turn OFF for Strict E2EE Mode — only your 12-word passphrase or an already logged-in device can unlock chats.',
+                        'Recover chats with your password and email OTP.',
                       ),
                     ),
                   ),
                 ],
                 if (_error != null) ...[
                   const SizedBox(height: 12),
-                  Text(
-                    _error!,
-                    style:
-                        TextStyle(color: Theme.of(context).colorScheme.error),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          _error!,
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.error,
+                          ),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: _loading ? null : _loadStatus,
+                        child: const Text('Retry'),
+                      ),
+                    ],
                   ),
                 ],
               ],

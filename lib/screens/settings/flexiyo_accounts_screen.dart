@@ -476,92 +476,37 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
                         leading: const HugeIcon(
                             icon: HugeIcons.strokeRoundedLockPassword),
                         title: const Text('Change Password'),
-                        subtitle: const Text('Requires 5 minute numeric OTP'),
-                        trailing: TextButton(
-                          onPressed: state.isBusy ? null : _requestPasswordOtp,
-                          child: const Text('Send OTP'),
+                        subtitle: const Text('Update your account password'),
+                        trailing: Icon(
+                          Icons.chevron_right_rounded,
+                          color: cs.onSurfaceVariant,
                         ),
+                        onTap: () => context.push('/settings/change-password'),
                       ),
-                      if (_showPasswordResetBox)
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                _passwordOtpSecondsLeft > 0
-                                    ? 'OTP expires in ${_passwordOtpSecondsLeft ~/ 60}:${(_passwordOtpSecondsLeft % 60).toString().padLeft(2, '0')}'
-                                    : 'OTP expired',
-                                style: TextStyle(
-                                  color: _passwordOtpSecondsLeft > 0
-                                      ? cs.primary
-                                      : cs.error,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              TextField(
-                                controller: _passwordOtpCtrl,
-                                keyboardType: TextInputType.number,
-                                maxLength: 6,
-                                decoration: const InputDecoration(
-                                  labelText: '6 digit OTP',
-                                  counterText: '',
-                                  border: OutlineInputBorder(),
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              TextField(
-                                controller: _newPasswordCtrl,
-                                obscureText: _obscureNewPassword,
-                                decoration: InputDecoration(
-                                  labelText: 'New Password (min 8 chars)',
-                                  border: const OutlineInputBorder(),
-                                  suffixIcon: IconButton(
-                                    onPressed: () => setState(
-                                      () => _obscureNewPassword =
-                                          !_obscureNewPassword,
-                                    ),
-                                    icon: HugeIcon(
-                                      icon: _obscureNewPassword
-                                          ? HugeIcons.strokeRoundedView
-                                          : HugeIcons.strokeRoundedViewOffSlash,
-                                      size: 20,
-                                    ),
-                                    tooltip: _obscureNewPassword
-                                        ? 'Show password'
-                                        : 'Hide password',
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(height: 10),
-                              Align(
-                                alignment: Alignment.centerRight,
-                                child: FilledButton(
-                                  onPressed: state.isBusy ||
-                                          _passwordOtpSecondsLeft == 0
-                                      ? null
-                                      : _changePassword,
-                                  child: const Text('Update Password'),
-                                ),
-                              ),
-                            ],
-                          ),
+                      ListTile(
+                        leading: const HugeIcon(
+                          icon: HugeIcons.strokeRoundedKey01,
                         ),
+                        title: const Text('Key Vault'),
+                        subtitle: const Text('Manage passphrase and recovery'),
+                        trailing: Icon(
+                          Icons.chevron_right_rounded,
+                          color: cs.onSurfaceVariant,
+                        ),
+                        onTap: () => context.push('/settings/vault/passphrase'),
+                      ),
                       ListTile(
                         leading: const HugeIcon(
                             icon: HugeIcons.strokeRoundedDownload01),
                         title: const Text('Download My Data'),
-                        subtitle: const Text(
-                            'Export account, profiles, graph & local messages'),
+                        subtitle: const Text('Download a copy of your data'),
                         onTap: state.isBusy ? null : _downloadMyData,
                       ),
                       ListTile(
                         leading: const HugeIcon(
                             icon: HugeIcons.strokeRoundedArchive),
                         title: const Text('Download & Reset Account'),
-                        subtitle: const Text(
-                            'Export snapshot ZIP or schedule 48h reset'),
+                        subtitle: const Text('Save an export or reset data'),
                         trailing: Icon(
                           Icons.chevron_right_rounded,
                           color: cs.onSurfaceVariant,
@@ -573,54 +518,13 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
                           leading: const HugeIcon(
                               icon: HugeIcons.strokeRoundedClock01),
                           title: const Text('Time Machine'),
-                          subtitle: const Text(
-                              'Open an offline read only export archive'),
+                          subtitle:
+                              const Text('Browse an exported backup offline'),
                           trailing: Icon(
                             Icons.chevron_right_rounded,
                             color: cs.onSurfaceVariant,
                           ),
                           onTap: () => context.push('/settings/time-machine'),
-                        ),
-                      if (resetScheduledAt != null)
-                        Container(
-                          margin: const EdgeInsets.symmetric(
-                              horizontal: 16, vertical: 6),
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: cs.errorContainer.withValues(alpha: 0.4),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  'Data reset scheduled (${_formatRemainingDays(resetScheduledAt)})',
-                                ),
-                              ),
-                              TextButton(
-                                onPressed: state.isBusy
-                                    ? null
-                                    : () => _toggleAccountReset(true),
-                                child: const Text('Cancel Reset'),
-                              ),
-                            ],
-                          ),
-                        )
-                      else
-                        ListTile(
-                          leading: HugeIcon(
-                            icon: HugeIcons.strokeRoundedRefresh,
-                            color: cs.error,
-                          ),
-                          title: Text(
-                            'Reset Account Data',
-                            style: TextStyle(color: cs.error),
-                          ),
-                          subtitle:
-                              const Text('15 day grace period before purge'),
-                          onTap: state.isBusy
-                              ? null
-                              : () => _toggleAccountReset(false),
                         ),
                       if (deletionScheduledAt != null)
                         Container(
@@ -658,7 +562,7 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
                             style: TextStyle(color: cs.error),
                           ),
                           subtitle: const Text(
-                              '30 day grace period before permanent deletion'),
+                              'Permanently delete after 30 days'),
                           onTap: state.isBusy
                               ? null
                               : () => _toggleAccountDeletion(false),

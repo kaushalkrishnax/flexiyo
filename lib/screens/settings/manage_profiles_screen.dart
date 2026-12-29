@@ -274,7 +274,7 @@ class _ManageProfilesScreenState extends ConsumerState<ManageProfilesScreen> {
                 ),
                 if (state.profiles.length < quota)
                   FilledButton.tonalIcon(
-                    onPressed: state.isBusy ? null : _createNewProfileDialog,
+                    onPressed: null,
                     icon: const HugeIcon(
                       icon: HugeIcons.strokeRoundedPlusSign,
                       size: 18,

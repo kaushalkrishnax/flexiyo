@@ -3,9 +3,15 @@ import { z } from 'zod';
 export const registerSchema = z.object({
   username: z
     .string()
+    .trim()
+    .toLowerCase()
     .min(3, 'Username must be at least 3 characters')
     .max(30, 'Username must be at most 30 characters')
-    .regex(/^[a-zA-Z0-9_.]+$/, 'Username may only contain letters, numbers, underscores, and dots'),
+    .regex(/^[a-z0-9_.]+$/, 'Username may only contain lowercase letters, numbers, underscores, and dots')
+    .refine(
+      (v) => !v.startsWith('.') && !v.endsWith('.'),
+      'Username cannot start or end with a dot',
+    ),
   password: z
     .string()
     .min(8, 'Password must be at least 8 characters')

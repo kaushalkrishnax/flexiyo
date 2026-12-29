@@ -17,5 +17,6 @@ export interface CreateReportRecord {
   targetOwnerUserId: string | null;
   reason: ReportReason;
   details: string | null;
+  contextJson?: string | null;
   createdAt: number;
 }

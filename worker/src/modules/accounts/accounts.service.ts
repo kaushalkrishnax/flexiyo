@@ -4,7 +4,10 @@ import {
   generateNumericCode,
   hashPassword,
   sha256Hex,
+  signJWT,
   timingSafeEqualString,
+  verifyJWT,
+  verifyPassword,
 } from '../../ports/crypto.port.js';
 import type { MailPort } from '../../ports/mail.port.js';
 import type { AccountsRepository } from './accounts.repository.interface.js';
@@ -33,6 +36,7 @@ export class AccountsService {
     private readonly mail: MailPort,
     private readonly clock: Clock,
     private readonly onPasswordChanged?: (userId: string) => Promise<void>,
+    private readonly jwtSecret?: string,
   ) {}
 
   async getAccountOverview(params: {
@@ -289,44 +293,143 @@ export class AccountsService {
     };
   }
 
-  async changePassword(params: {
-    userId: string;
-    currentJti?: string;
-    otp: string;
-    newPassword: string;
-  }) {
-    const otp = params.otp.trim();
+  async requestForgotPasswordOtp(identifier: string, targetInput?: string) {
+    const user = await this.accountsRepo.findUserByIdentifier(identifier);
+    if (!user) {
+      throw new AppError('ACCOUNT_NOT_FOUND', 'No account found for that username or email', 404);
+    }
+    return this.requestPasswordOtp(user.id, targetInput);
+  }
+
+  async verifyPasswordOtp(params: {
+    userId?: string;
+    identifier?: string;
+    code: string;
+  }): Promise<{ emailVerificationProof: string; expiresInSeconds: number }> {
+    const otp = params.code.trim();
     if (!/^\d{6}$/.test(otp)) {
       throw new AppError('INVALID_OTP_FORMAT', 'Enter the 6 digit OTP code', 400);
     }
+    let userId = params.userId?.trim() ?? '';
+    let boundEmail = '';
+    if (!userId && params.identifier) {
+      const found = await this.accountsRepo.findUserByIdentifier(params.identifier);
+      if (!found) {
+        throw new AppError('ACCOUNT_NOT_FOUND', 'Account not found', 404);
+      }
+      userId = found.id;
+      boundEmail = found.email ?? found.recoveryEmail ?? '';
+    } else if (userId) {
+      const emails = await this.accountsRepo.findEmails(userId);
+      boundEmail = emails?.email ?? emails?.recoveryEmail ?? '';
+    }
+    if (!userId) {
+      throw new AppError('INVALID_REQUEST', 'Account identifier is required', 400);
+    }
+    const stored = await this.accountsRepo.findPasswordOtp(userId);
+    const now = this.clock.nowSeconds();
+    if (!stored || !stored.tokenHash || !stored.expiresAt || stored.expiresAt < now) {
+      throw new AppError('INVALID_OTP', 'Password OTP is invalid or expired', 400);
+    }
+    const candidateHash = await sha256Hex(`${userId}:${otp}`);
+    if (!timingSafeEqualString(candidateHash, stored.tokenHash)) {
+      throw new AppError('INVALID_OTP', 'Password OTP is invalid or expired', 400);
+    }
+    if (!this.jwtSecret) {
+      throw new AppError('SERVER_ERROR', 'Proof signing key unavailable', 500);
+    }
+    const emailVerificationProof = await signJWT(
+      {
+        sub: userId,
+        email: boundEmail,
+        purpose: 'password_reset_proof',
+      },
+      this.jwtSecret,
+      PASSWORD_OTP_TTL_SECONDS,
+    );
+    return { emailVerificationProof, expiresInSeconds: PASSWORD_OTP_TTL_SECONDS };
+  }
+
+  async changePassword(params: {
+    userId?: string;
+    currentJti?: string;
+    otp?: string;
+    currentPassword?: string;
+    emailVerificationProof?: string;
+    newPassword: string;
+  }) {
     if (params.newPassword.length < 8) {
       throw new AppError('PASSWORD_TOO_SHORT', 'New password must be at least 8 characters', 400);
     }
 
-    const stored = await this.accountsRepo.findPasswordOtp(params.userId);
-    if (!stored) {
-      throw new AppError('ACCOUNT_NOT_FOUND', 'Account not found', 404);
-    }
-
     const now = this.clock.nowSeconds();
-    if (!stored.tokenHash || !stored.expiresAt || stored.expiresAt < now) {
-      throw new AppError('INVALID_OTP', 'Password OTP is invalid or expired', 400);
-    }
+    let targetUserId = params.userId?.trim() ?? '';
 
-    const candidateHash = await sha256Hex(`${params.userId}:${otp}`);
-    if (!timingSafeEqualString(candidateHash, stored.tokenHash)) {
-      throw new AppError('INVALID_OTP', 'Password OTP is invalid or expired', 400);
+    if (params.emailVerificationProof && params.emailVerificationProof.trim().length > 0) {
+      if (!this.jwtSecret) {
+        throw new AppError('SERVER_ERROR', 'Proof verification key unavailable', 500);
+      }
+      const claims = await verifyJWT(params.emailVerificationProof.trim(), this.jwtSecret);
+      if (
+        !claims ||
+        claims['purpose'] !== 'password_reset_proof' ||
+        typeof claims['sub'] !== 'string' ||
+        claims['sub'].length === 0
+      ) {
+        throw new AppError('INVALID_PROOF', 'Verification proof is invalid or expired', 401);
+      }
+      if (targetUserId && claims['sub'] !== targetUserId) {
+        throw new AppError('INVALID_PROOF', 'Verification proof does not match account', 403);
+      }
+      targetUserId = claims['sub'];
+    } else if (params.currentPassword && params.currentPassword.length > 0) {
+      if (!targetUserId) {
+        throw new AppError('UNAUTHORIZED', 'Authentication required', 401);
+      }
+      const storedHash = await this.accountsRepo.findPasswordHash(targetUserId);
+      if (!storedHash) {
+        throw new AppError('ACCOUNT_NOT_FOUND', 'Account not found', 404);
+      }
+      const ok = await verifyPassword(params.currentPassword, storedHash);
+      if (!ok) {
+        throw new AppError('INVALID_CURRENT_PASSWORD', 'Current password is incorrect', 400);
+      }
+    } else if (params.otp && params.otp.trim().length > 0) {
+      if (!targetUserId) {
+        throw new AppError('UNAUTHORIZED', 'Authentication required', 401);
+      }
+      const otp = params.otp.trim();
+      if (!/^\d{6}$/.test(otp)) {
+        throw new AppError('INVALID_OTP_FORMAT', 'Enter the 6 digit OTP code', 400);
+      }
+      const stored = await this.accountsRepo.findPasswordOtp(targetUserId);
+      if (!stored) {
+        throw new AppError('ACCOUNT_NOT_FOUND', 'Account not found', 404);
+      }
+      if (!stored.tokenHash || !stored.expiresAt || stored.expiresAt < now) {
+        throw new AppError('INVALID_OTP', 'Password OTP is invalid or expired', 400);
+      }
+      const candidateHash = await sha256Hex(`${targetUserId}:${otp}`);
+      if (!timingSafeEqualString(candidateHash, stored.tokenHash)) {
+        throw new AppError('INVALID_OTP', 'Password OTP is invalid or expired', 400);
+      }
+    } else {
+      throw new AppError(
+        'VERIFICATION_REQUIRED',
+        'Provide current password or email verification proof',
+        400,
+      );
     }
 
     const newPasswordHash = await hashPassword(params.newPassword);
     const revokedCount = await this.accountsRepo.changePasswordAndRevokeOthers({
-      userId: params.userId,
+      userId: targetUserId,
       newPasswordHash,
       currentJti: params.currentJti ?? '',
       nowSec: now,
     });
     if (this.onPasswordChanged) {
-      await this.onPasswordChanged(params.userId).catch(() => {});
+      await this.onPasswordChanged(targetUserId).catch(() => {});
     }
 
     return { changed: true, revoked_sessions_count: revokedCount, recovery_needs_rewrap: true };

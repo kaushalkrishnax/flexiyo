@@ -22,6 +22,13 @@ export interface AccountsRepository {
     recoveryEmail: string | null;
     recoveryEmailVerified: number;
   } | null>;
+  findUserByIdentifier(identifier: string): Promise<{
+    id: string;
+    email: string | null;
+    recoveryEmail: string | null;
+    recoveryEmailVerified: number;
+  } | null>;
+  findPasswordHash(userId: string): Promise<string | null>;
   emailUsedByOther(emailLower: string, excludeUserId: string): Promise<boolean>;
   setVerifiedRecoveryEmail(userId: string, email: string): Promise<void>;
   setVerifiedPrimaryEmail(userId: string, emailLower: string): Promise<void>;

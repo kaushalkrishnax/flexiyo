@@ -45,6 +45,9 @@ export class ReportsService {
 
     const id = crypto.randomUUID();
     const details = input.details && input.details.length > 0 ? input.details : null;
+    const rawContext = input.context ? JSON.stringify(input.context) : null;
+    const contextJson =
+      rawContext && rawContext.length <= 200_000 ? rawContext : null;
 
     await this.repo.createReport({
       id,
@@ -54,6 +57,7 @@ export class ReportsService {
       targetOwnerUserId: target.ownerUserId,
       reason: input.reason,
       details,
+      contextJson,
       createdAt: nowSec,
     });
 

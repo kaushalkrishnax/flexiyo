@@ -144,6 +144,92 @@ export function createAccountsRouter(
   );
 
   router.post(
+    '/password/verify-otp',
+    rateLimitMiddleware({ limit: 10, windowMs: 10 * 60_000 }) as never,
+    (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
+    async (request: IRequest, env: Env): Promise<Response> => {
+      const authReq = request as unknown as AuthenticatedRequest;
+      const bodyResult = await readJsonBody(request);
+      if (!bodyResult.ok) return bodyResult.response;
+      const body = bodyResult.body as { code?: string; otp?: string };
+      try {
+        const result = await getService(request, env).verifyPasswordOtp({
+          userId: authReq.user.sub,
+          code: body.code ?? body.otp ?? '',
+        });
+        return jsonResponse(result, 200);
+      } catch (error) {
+        if (isAppError(error)) return appErrorToResponse(error);
+        throw error;
+      }
+    },
+  );
+
+  router.post(
+    '/password/forgot/request-otp',
+    rateLimitMiddleware({ limit: 5, windowMs: 10 * 60_000 }) as never,
+    async (request: IRequest, env: Env): Promise<Response> => {
+      const bodyResult = await readJsonBody(request);
+      if (!bodyResult.ok) return bodyResult.response;
+      const body = bodyResult.body as { identifier?: string; target?: string };
+      try {
+        const result = await getService(request, env).requestForgotPasswordOtp(
+          body.identifier ?? '',
+          body.target,
+        );
+        return jsonResponse(result, 200);
+      } catch (error) {
+        if (isAppError(error)) return appErrorToResponse(error);
+        throw error;
+      }
+    },
+  );
+
+  router.post(
+    '/password/forgot/verify-otp',
+    rateLimitMiddleware({ limit: 10, windowMs: 10 * 60_000 }) as never,
+    async (request: IRequest, env: Env): Promise<Response> => {
+      const bodyResult = await readJsonBody(request);
+      if (!bodyResult.ok) return bodyResult.response;
+      const body = bodyResult.body as { identifier?: string; code?: string; otp?: string };
+      try {
+        const result = await getService(request, env).verifyPasswordOtp({
+          identifier: body.identifier ?? '',
+          code: body.code ?? body.otp ?? '',
+        });
+        return jsonResponse(result, 200);
+      } catch (error) {
+        if (isAppError(error)) return appErrorToResponse(error);
+        throw error;
+      }
+    },
+  );
+
+  router.post(
+    '/password/forgot/change',
+    rateLimitMiddleware({ limit: 10, windowMs: 10 * 60_000 }) as never,
+    async (request: IRequest, env: Env): Promise<Response> => {
+      const bodyResult = await readJsonBody(request);
+      if (!bodyResult.ok) return bodyResult.response;
+      const body = bodyResult.body as {
+        emailVerificationProof?: string;
+        newPassword?: string;
+        new_password?: string;
+      };
+      try {
+        const result = await getService(request, env).changePassword({
+          emailVerificationProof: body.emailVerificationProof ?? '',
+          newPassword: body.newPassword ?? body.new_password ?? '',
+        });
+        return jsonResponse(result, 200);
+      } catch (error) {
+        if (isAppError(error)) return appErrorToResponse(error);
+        throw error;
+      }
+    },
+  );
+
+  router.post(
     '/password/change',
     rateLimitMiddleware({ limit: 10, windowMs: 10 * 60_000 }) as never,
     (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
@@ -151,13 +237,21 @@ export function createAccountsRouter(
       const authReq = request as unknown as AuthenticatedRequest;
       const bodyResult = await readJsonBody(request);
       if (!bodyResult.ok) return bodyResult.response;
-      const body = bodyResult.body as { otp?: string; new_password?: string };
+      const body = bodyResult.body as {
+        otp?: string;
+        currentPassword?: string;
+        emailVerificationProof?: string;
+        newPassword?: string;
+        new_password?: string;
+      };
       try {
         const result = await getService(request, env).changePassword({
           userId: authReq.user.sub,
           currentJti: authReq.user.jti,
-          otp: body.otp ?? '',
-          newPassword: body.new_password ?? '',
+          otp: body.otp,
+          currentPassword: body.currentPassword,
+          emailVerificationProof: body.emailVerificationProof,
+          newPassword: body.newPassword ?? body.new_password ?? '',
         });
         return jsonResponse(result, 200);
       } catch (error) {

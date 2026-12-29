@@ -17,9 +17,14 @@ export const createProfileSchema = z.object({
   username: z
     .string()
     .trim()
+    .toLowerCase()
     .regex(
       PROFILE_USERNAME_REGEX,
-      'Username must be 3-24 lowercase characters (a-z, 0-9, ., _)',
+      'Username must be 3 to 24 lowercase characters (a to z, 0 to 9, ., _)',
+    )
+    .refine(
+      (v) => !v.startsWith('.') && !v.endsWith('.'),
+      'Username cannot start or end with a dot',
     ),
   name: z.string().trim().max(60).nullable().optional(),
   pronouns: z.array(z.string().trim().min(1).max(20)).max(5).nullable().optional(),

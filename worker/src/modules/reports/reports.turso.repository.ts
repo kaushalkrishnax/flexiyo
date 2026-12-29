@@ -85,9 +85,10 @@ export class ReportsTursoRepository implements ReportsRepository {
            target_owner_user_id,
            reason,
            details,
+           context_json,
            status,
            created_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?)`,
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)`,
       )
       .bind(
         record.id,
@@ -97,6 +98,7 @@ export class ReportsTursoRepository implements ReportsRepository {
         record.targetOwnerUserId,
         record.reason,
         record.details,
+        record.contextJson ?? null,
         record.createdAt,
       )
       .run();

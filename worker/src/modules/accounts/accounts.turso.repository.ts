@@ -137,6 +137,43 @@ export class AccountsTursoRepository implements AccountsRepository {
     };
   }
 
+  async findUserByIdentifier(identifier: string) {
+    const normalized = identifier.trim().toLowerCase();
+    if (!normalized) return null;
+    const row = await this.db
+      .prepare(
+        `SELECT u.id, u.email, u.recovery_email, u.recovery_email_verified
+         FROM users u
+         LEFT JOIN user_profiles up ON up.user_id = u.id
+         WHERE LOWER(u.email) = ?
+            OR (u.recovery_email_verified = 1 AND LOWER(u.recovery_email) = ?)
+            OR LOWER(up.username) = ?
+         LIMIT 1`,
+      )
+      .bind(normalized, normalized, normalized)
+      .first<{
+        id: string;
+        email: string | null;
+        recovery_email: string | null;
+        recovery_email_verified: number;
+      }>();
+    if (!row) return null;
+    return {
+      id: row.id,
+      email: row.email,
+      recoveryEmail: row.recovery_email,
+      recoveryEmailVerified: row.recovery_email_verified,
+    };
+  }
+
+  async findPasswordHash(userId: string): Promise<string | null> {
+    const row = await this.db
+      .prepare('SELECT password_hash FROM users WHERE id = ? LIMIT 1')
+      .bind(userId)
+      .first<{ password_hash: string | null }>();
+    return row?.password_hash ?? null;
+  }
+
   async emailUsedByOther(emailLower: string, excludeUserId: string): Promise<boolean> {
     const conflict = await this.db
       .prepare('SELECT id FROM users WHERE lower(email) = ? AND id <> ? LIMIT 1')

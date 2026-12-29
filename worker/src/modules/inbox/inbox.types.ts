@@ -21,6 +21,7 @@ export interface InboxQuery {
 
 export interface InboxSnapshot {
   profiles: Record<string, ProfileSummary>;
+  notifications: boolean;
   chats?: { items: Array<Record<string, unknown>>; hasMore: boolean; nextOffset: number };
   requests?: { items: Array<Record<string, unknown>>; count: number };
   blocked?: { items: Array<Record<string, unknown>> };

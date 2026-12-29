@@ -125,6 +125,8 @@ export function createAppContainer(env: Env, _ctx?: ExecutionContext): AppContai
     );
   };
 
+  const keyVaultRepo = new KeyVaultTursoRepository(db);
+
   const authService = new AuthService(
     new AuthTursoRepository(db),
     {
@@ -141,6 +143,8 @@ export function createAppContainer(env: Env, _ctx?: ExecutionContext): AppContai
         const trimmedHash = params.sessionDeviceHash?.trim();
         const hash = trimmedHash || `legacy:${params.newJti}`;
         const nowSec = clock.nowSeconds();
+        const vault = await keyVaultRepo.getVault(params.userId);
+        const serverRecoveryOn = !vault || Boolean(vault.recoveryBlob && vault.perUserPepperEnc);
 
         if (trimmedHash) {
           const staleIds = await devicesRepo.listActiveDeviceIds(params.userId, trimmedHash);
@@ -154,14 +158,16 @@ export function createAppContainer(env: Env, _ctx?: ExecutionContext): AppContai
           }
         }
 
-        const priorIds = await devicesRepo.listActiveDeviceIds(params.userId);
-        await devicesRepo.revokeMatchingSessions(
-          params.userId,
-          { excludeJti: params.newJti },
-          nowSec,
-        );
-        if (priorIds.length > 0) {
-          await disconnectDevicesInRooms(params.userId, priorIds);
+        if (!serverRecoveryOn) {
+          const priorIds = await devicesRepo.listActiveDeviceIds(params.userId);
+          await devicesRepo.revokeMatchingSessions(
+            params.userId,
+            { excludeJti: params.newJti },
+            nowSec,
+          );
+          if (priorIds.length > 0) {
+            await disconnectDevicesInRooms(params.userId, priorIds);
+          }
         }
 
         await devicesRepo.createSession({
@@ -180,7 +186,6 @@ export function createAppContainer(env: Env, _ctx?: ExecutionContext): AppContai
     clock,
   );
 
-  const keyVaultRepo = new KeyVaultTursoRepository(db);
   const pepperCipher = new AesGcmPepperCipherAdapter({
     currentKeyBase64Url: config.serverKekCurrent,
     currentVersion: config.serverKekVersion,
@@ -197,6 +202,7 @@ export function createAppContainer(env: Env, _ctx?: ExecutionContext): AppContai
     async (userId) => {
       await keyVaultService.markRecoveryNeedsRewrap(userId);
     },
+    config.jwtSecret,
   );
 
   const profilesService = new ProfilesService(

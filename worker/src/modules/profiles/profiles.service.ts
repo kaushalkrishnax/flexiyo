@@ -100,6 +100,11 @@ export class ProfilesService {
   }
 
   async createProfile(userId: string, data: CreateProfileInput) {
+    throw new AppError(
+      'PROFILE_CREATION_DISABLED',
+      'Creating new profiles is temporarily disabled.',
+      403,
+    );
     const quota = await this.profilesRepo.getAccountQuota(userId);
     if (!quota) throw new AppError('ACCOUNT_NOT_FOUND', 'Account not found', 404);
 

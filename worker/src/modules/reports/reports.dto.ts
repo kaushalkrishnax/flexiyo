@@ -13,6 +13,7 @@ export const createReportSchema = z.object({
     'other',
   ]),
   details: z.string().trim().max(1000).optional(),
+  context: z.record(z.string(), z.unknown()).optional(),
 });
 
 export type CreateReportInput = z.infer<typeof createReportSchema>;

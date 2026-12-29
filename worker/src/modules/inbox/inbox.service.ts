@@ -104,7 +104,15 @@ export class InboxService {
     }
 
     const profiles = await this.inboxRepo.fetchProfilesMap(profileIds);
-    const snapshot: InboxSnapshot = { profiles };
+    const hasUnreadRequests = mappedRequests.length > 0;
+    const hasUnreadChats = mappedChats.some((chat) => {
+      const count = chat['unreadCount'];
+      return typeof count === 'number' && count > 0;
+    });
+    const snapshot: InboxSnapshot = {
+      profiles,
+      notifications: hasUnreadRequests || hasUnreadChats,
+    };
 
     if (query.includeChats && chatsResult) {
       snapshot.chats = {

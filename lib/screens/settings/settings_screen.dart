@@ -143,6 +143,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       ),
                 ),
               ),
+              const ListTile(
+                leading: HugeIcon(icon: HugeIcons.strokeRoundedLock),
+                title: Text('Privacy'),
+                subtitle: Text('Encrypted in transit and at rest'),
+              ),
               if (authState.activeProfile != null) ...[
                 ListTile(
                   leading: const HugeIcon(icon: HugeIcons.strokeRoundedUser),
@@ -260,7 +265,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
                 child: Text(
-                  'Privacy & Security',
+                  'App Look',
                   style: Theme.of(context).textTheme.labelMedium?.copyWith(
                         color: Theme.of(context).colorScheme.primary,
                         fontWeight: FontWeight.w700,
@@ -268,11 +273,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ),
               ),
               if (isAuthenticated && user != null) ...[
-                const ListTile(
-                  leading: HugeIcon(icon: HugeIcons.strokeRoundedLock),
-                  title: Text('Privacy'),
-                  subtitle: Text('Encrypted in transit and at rest'),
-                ),
                 ListTile(
                   leading: const HugeIcon(icon: HugeIcons.strokeRoundedMoon02),
                   title: const Text('Appearance'),
@@ -295,27 +295,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     size: 18,
                   ),
                   onTap: () => context.push('/settings/app-theme'),
-                ),
-                ListTile(
-                  leading: const HugeIcon(icon: HugeIcons.strokeRoundedKey01),
-                  title: const Text('Key Vault'),
-                  subtitle: const Text('Manage passphrase and recovery'),
-                  trailing: const HugeIcon(
-                    icon: HugeIcons.strokeRoundedArrowRight01,
-                    size: 18,
-                  ),
-                  onTap: () => context.push('/settings/vault/passphrase'),
-                ),
-                ListTile(
-                  leading: const HugeIcon(
-                      icon: HugeIcons.strokeRoundedComputerPhoneSync),
-                  title: const Text('Logged In Devices'),
-                  subtitle: const Text('Pair a device or revoke access'),
-                  trailing: const HugeIcon(
-                    icon: HugeIcons.strokeRoundedArrowRight01,
-                    size: 18,
-                  ),
-                  onTap: () => context.push('/settings/devices'),
                 ),
                 ListTile(
                   leading: const HugeIcon(icon: HugeIcons.strokeRoundedLockKey),

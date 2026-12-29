@@ -80,23 +80,25 @@ if (platform === 'android') {
     'appbundle',
     '--release',
     '--flavor',
-    'production',
+    'productionSideload',
     '--obfuscate',
     '--split-debug-info=dist/symbols/android',
     ...dartDefines(version),
   ]);
 
-  runCommand('node', [path.join(ROOT, 'scripts', 'build-gdd-artifacts.js')]);
+  runCommand(process.execPath, [path.join(ROOT, 'scripts', 'build-gdd-artifacts.js')]);
 } else if (platform === 'aab') {
   const outputDir = path.join(ROOT, 'dist', 'android');
   const bundleOutputRoot = path.join(ROOT, 'build', 'app', 'outputs', 'bundle');
   const sourceCandidates = [
+    path.join(bundleOutputRoot, 'productionPlayRelease', 'app-production-play-release.aab'),
+    path.join(bundleOutputRoot, 'productionPlay', 'release', 'app-production-play-release.aab'),
     path.join(bundleOutputRoot, 'productionRelease', 'app-production-release.aab'),
     path.join(bundleOutputRoot, 'production', 'release', 'app-production-release.aab'),
     path.join(bundleOutputRoot, 'release', 'app-release.aab'),
   ];
 
-  // Same stale-output guard as APKs; flavors write to bundle/production/release/.
+  // Same stale-output guard as APKs; flavors write to bundle/productionPlayRelease/.
   fs.rmSync(bundleOutputRoot, { recursive: true, force: true });
 
   runFlutter([
@@ -104,7 +106,7 @@ if (platform === 'android') {
     'appbundle',
     '--release',
     '--flavor',
-    'production',
+    'productionPlay',
     ...dartDefines(version),
   ]);
 
@@ -123,6 +125,8 @@ if (platform === 'android') {
   const outputDir = path.join(ROOT, 'dist', 'android');
   const bundleOutputRoot = path.join(ROOT, 'build', 'app', 'outputs', 'bundle');
   const sourceCandidates = [
+    path.join(bundleOutputRoot, 'productionPlayRelease', 'app-production-play-release.aab'),
+    path.join(bundleOutputRoot, 'productionPlay', 'release', 'app-production-play-release.aab'),
     path.join(bundleOutputRoot, 'productionRelease', 'app-production-release.aab'),
     path.join(bundleOutputRoot, 'production', 'release', 'app-production-release.aab'),
     path.join(bundleOutputRoot, 'release', 'app-release.aab'),
@@ -135,7 +139,7 @@ if (platform === 'android') {
     'appbundle',
     '--release',
     '--flavor',
-    'production',
+    'productionPlay',
     '--obfuscate',
     '--split-debug-info=dist/symbols/android',
     ...dartDefines(version),

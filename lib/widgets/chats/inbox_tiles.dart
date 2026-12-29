@@ -228,6 +228,7 @@ class InboxChatTile extends StatefulWidget {
     required this.onTap,
     this.isSelected = false,
     this.onLongPress,
+    this.onCameraTap,
   });
 
   final Chat chat;
@@ -236,6 +237,7 @@ class InboxChatTile extends StatefulWidget {
   final bool isSelected;
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
+  final VoidCallback? onCameraTap;
 
   @override
   State<InboxChatTile> createState() => InboxChatTileState();
@@ -439,6 +441,26 @@ class InboxChatTileState extends State<InboxChatTile> {
                 decoration: BoxDecoration(
                   color: Theme.of(context).colorScheme.primary,
                   shape: BoxShape.circle,
+                ),
+              ),
+            ],
+            if (widget.onCameraTap != null) ...[
+              const SizedBox(width: 4),
+              IconButton(
+                onPressed: widget.onCameraTap,
+                tooltip: 'Camera',
+                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints(
+                  minWidth: 36,
+                  minHeight: 36,
+                ),
+                padding: EdgeInsets.zero,
+                icon: HugeIcon(
+                  icon: HugeIcons.strokeRoundedCamera01,
+                  size: 20,
+                  color: hasUnread
+                      ? (isDark ? Colors.white : Colors.black87)
+                      : (isDark ? Colors.white60 : Colors.black54),
                 ),
               ),
             ],

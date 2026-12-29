@@ -297,6 +297,18 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
                       ),
                       ListTile(
                         leading: const HugeIcon(
+                          icon: HugeIcons.strokeRoundedComputerPhoneSync,
+                        ),
+                        title: const Text('Logged In Devices'),
+                        subtitle: const Text('Pair a device or revoke access'),
+                        trailing: Icon(
+                          Icons.chevron_right_rounded,
+                          color: cs.onSurfaceVariant,
+                        ),
+                        onTap: () => context.push('/settings/devices'),
+                      ),
+                      ListTile(
+                        leading: const HugeIcon(
                             icon: HugeIcons.strokeRoundedArchive),
                         title: const Text('Download & Reset Account'),
                         subtitle: const Text('Save an export or reset data'),

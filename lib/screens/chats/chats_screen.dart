@@ -7,6 +7,8 @@ import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/providers/chat/chat_provider.dart';
 import 'package:flexiyo/providers/chat_crypto_provider.dart';
 import 'package:flexiyo/providers/notes_provider.dart';
+import 'package:flexiyo/core/image_picker/platform_image_picker.dart';
+import 'package:flexiyo/screens/media/camera_screen.dart';
 import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/services/profile_media_cache.dart';
 import 'package:flexiyo/services/push_service.dart';
@@ -22,6 +24,7 @@ import 'package:flexiyo/widgets/notes/owner_note_sheet.dart';
 import 'package:flexiyo/widgets/notes/view_note_sheet.dart';
 import 'package:flexiyo/widgets/web_android_download_button.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons/hugeicons.dart';
@@ -522,6 +525,7 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
       isDark: isDark,
       isSelected: widget.selectedChatId == conv.id,
       onTap: () => context.go('/chats/${conv.id}'),
+      onCameraTap: () => _openChatCamera(conv),
       onLongPress: () {
         AppPopupMenu.showInboxModal(
           context,
@@ -537,6 +541,31 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
           onDelete: () => _confirmDeleteChat(conv.id),
         );
       },
+    );
+  }
+
+  Future<void> _openChatCamera(Chat conv) async {
+    if (kIsWeb) {
+      final bytes = await pickImageBytes(fromCamera: true);
+      if (bytes == null || !mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => CameraScreen(
+            chatId: conv.id,
+            initialImage: bytes,
+            otherUsername: conv.otherUsername,
+          ),
+        ),
+      );
+      return;
+    }
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => CameraScreen(
+          chatId: conv.id,
+          otherUsername: conv.otherUsername,
+        ),
+      ),
     );
   }
 

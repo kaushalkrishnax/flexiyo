@@ -28,6 +28,7 @@ Future<void> _pumpBubble(
   required Message message,
   required bool isMine,
   Message? replyTo,
+  bool isLatestMessage = false,
 }) {
   return tester.pumpWidget(
     MaterialApp(
@@ -39,6 +40,7 @@ Future<void> _pumpBubble(
               isMine: isMine,
               isFirst: true,
               isLast: true,
+              isLatestMessage: isLatestMessage,
               showAvatar: !isMine,
               isSelected: false,
               otherUsername: 'aadha',
@@ -162,10 +164,11 @@ void main() {
 
     final quote = tester.widget<Text>(find.text('What is it?'));
     final answer = tester.widget<Text>(find.text('Just testing'));
-    expect(quote.style?.fontSize, answer.style?.fontSize);
+    expect(quote.style?.fontSize, 14.0);
+    expect(answer.style?.fontSize, 15.2);
 
     final caption = tester.widget<Text>(find.text('You replied to aadha'));
-    expect(caption.style?.fontSize, 13);
+    expect(caption.style?.fontSize, 11.0);
   });
 
   testWidgets('the read receipt uses the relative seen label', (tester) async {
@@ -176,7 +179,12 @@ void main() {
       status: MessageStatus.read,
     ).copyWith(readAt: DateTime.now().subtract(const Duration(minutes: 5)));
 
-    await _pumpBubble(tester, message: message, isMine: true);
+    await _pumpBubble(
+      tester,
+      message: message,
+      isMine: true,
+      isLatestMessage: true,
+    );
 
     expect(find.text('Seen 5m ago'), findsOneWidget);
   });

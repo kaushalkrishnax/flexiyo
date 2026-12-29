@@ -1,11 +1,11 @@
 import 'package:flexiyo/widgets/flicks/flick_aperture_clipper.dart';
 import 'package:flexiyo/widgets/flicks/flicks_ambient_backdrop.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   group('buildFlickAperturePath', () {
-    test('follows top and right blade insets around the lower squircle', () {
+    test('builds a symmetric squircle matching flickSquircleBounds', () {
       const size = Size(400, 496);
       final bounds = flickSquircleBounds(size);
       final path = buildFlickAperturePath(size);
@@ -13,97 +13,33 @@ void main() {
 
       expect(pathBounds.left, closeTo(bounds.left, 0.5));
       expect(pathBounds.right, closeTo(bounds.right, 1.0));
+      expect(pathBounds.top, closeTo(bounds.top, 0.5));
       expect(pathBounds.bottom, closeTo(bounds.bottom, 0.5));
       expect(pathBounds.width, closeTo(bounds.width, 1.0));
-
-      expect(
-        path.contains(Offset(size.width * 0.33, size.width * 0.21)),
-        isFalse,
-      );
-      expect(
-        path.contains(Offset(size.width * 0.33, size.width * 0.29)),
-        isTrue,
-      );
-      expect(
-        path.contains(Offset(size.width * 0.52, size.width * 0.20)),
-        isFalse,
-      );
-      expect(
-        path.contains(Offset(size.width * 0.52, size.width * 0.26)),
-        isTrue,
-      );
-      expect(
-        path.contains(Offset(size.width * 0.25, size.width * 0.20)),
-        isFalse,
-      );
-      expect(
-        path.contains(Offset(size.width * 0.25, size.width * 0.24)),
-        isTrue,
-      );
-      expect(
-        path.contains(Offset(size.width * 700 / 1200, size.width * 0.215)),
-        isFalse,
-      );
-      expect(
-        path.contains(Offset(size.width * 700 / 1200, size.width * 0.225)),
-        isTrue,
-      );
-      expect(
-        path.contains(Offset(size.width * 0.85, size.width * 0.29)),
-        isFalse,
-      );
-      expect(
-        path.contains(Offset(size.width * 0.85, size.width * 0.33)),
-        isTrue,
-      );
-      expect(
-        path.contains(Offset(size.width * 0.90, size.width * 0.40)),
-        isFalse,
-      );
-      expect(
-        path.contains(Offset(size.width * 0.90, size.width * 0.45)),
-        isTrue,
-      );
-      expect(
-        path.contains(Offset(size.width * 0.93, size.width * 0.56)),
-        isFalse,
-      );
-      expect(
-        path.contains(Offset(size.width * 0.93, size.width * 0.61)),
-        isTrue,
-      );
-      expect(
-        path.contains(Offset(size.width * 1120 / 1200, size.width * 0.59)),
-        isFalse,
-      );
-      expect(
-        path.contains(Offset(size.width * 1120 / 1200, size.width * 0.63)),
-        isTrue,
-      );
-
-      final metric = path.computeMetrics().single;
-      final startTangent = metric.getTangentForOffset(0)!;
-      final endTangent = metric.getTangentForOffset(metric.length - 0.01)!;
-      expect(startTangent.vector.dx.abs(), lessThan(0.1));
-      expect(endTangent.vector.dx.abs(), lessThan(0.1));
-      expect(startTangent.vector.dy.abs(), greaterThan(0.9));
-      expect(endTangent.vector.dy.abs(), greaterThan(0.9));
+      expect(pathBounds.height, closeTo(bounds.height, 1.0));
 
       final centerX = bounds.center.dx;
       final centerY = bounds.center.dy;
       final halfW = bounds.width * 0.5;
       final halfH = bounds.height * 0.5;
 
-      // The blade cuts into the upper edge; the lower half remains symmetric.
-      expect(path.contains(Offset(centerX, size.width * 0.20)), isFalse);
-      expect(path.contains(Offset(centerX, size.width * 0.32)), isTrue);
+      expect(path.contains(Offset(centerX, centerY)), isTrue);
+      expect(path.contains(Offset(centerX, bounds.top - 4)), isFalse);
+      expect(path.contains(Offset(centerX, bounds.bottom + 4)), isFalse);
+      expect(path.contains(Offset(bounds.left - 4, centerY)), isFalse);
+      expect(path.contains(Offset(bounds.right + 4, centerY)), isFalse);
+
       for (final fx in [0.15, 0.45, 0.72, 0.88]) {
         for (final fy in [0.15, 0.45, 0.72]) {
           final dx = halfW * fx;
           final dy = halfH * fy;
+          final tr = path.contains(Offset(centerX + dx, centerY - dy));
+          final tl = path.contains(Offset(centerX - dx, centerY - dy));
           final br = path.contains(Offset(centerX + dx, centerY + dy));
           final bl = path.contains(Offset(centerX - dx, centerY + dy));
+          expect(tl, tr, reason: 'Top symmetry mismatch at ($fx, $fy)');
           expect(bl, br, reason: 'Bottom symmetry mismatch at ($fx, $fy)');
+          expect(tl, bl, reason: 'Vertical symmetry mismatch at ($fx, $fy)');
         }
       }
     });

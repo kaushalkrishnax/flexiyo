@@ -972,6 +972,26 @@ class ApiService {
     await _delete('/api/chats/$chatId/messages/$messageId');
   }
 
+  Future<Map<String, dynamic>> sendMessageV2(
+    String chatId, {
+    required String id,
+    required String recipientId,
+    required Map<String, dynamic> envelope,
+    String? replyToId,
+    String messageType = 'signal',
+  }) async {
+    return _post(
+      '/api/chats/$chatId/messages',
+      {
+        'id': id,
+        'recipientId': recipientId,
+        'messageType': messageType,
+        if (replyToId != null && replyToId.isNotEmpty) 'replyToId': replyToId,
+        ...envelope,
+      },
+    );
+  }
+
   // React to a message with an emoji (or toggles it off if same emoji is tapped).
   Future<Map<String, dynamic>> sendReaction(
     String chatId,

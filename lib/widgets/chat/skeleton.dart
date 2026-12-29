@@ -99,7 +99,7 @@ class SkeletonCircle extends StatelessWidget {
   }
 }
 
-// Full chats list skeleton: avatar circle + title + subtitle + preview lines, repeated.
+// Full chats list skeleton: avatar circle + title + subtitle lines, repeated.
 class ChatsSkeletonList extends StatelessWidget {
   const ChatsSkeletonList({super.key, this.itemCount = 8});
 
@@ -123,8 +123,6 @@ class ChatsSkeletonList extends StatelessWidget {
                     SkeletonBox(width: 132, height: 14),
                     SizedBox(height: 7),
                     SkeletonBox(width: 196, height: 11),
-                    SizedBox(height: 6),
-                    SkeletonBox(width: 110, height: 10),
                   ],
                 ),
               ),

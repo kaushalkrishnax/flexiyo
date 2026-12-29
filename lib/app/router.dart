@@ -8,7 +8,6 @@ import 'package:flexiyo/screens/chats/chat_state_lists_screen.dart';
 import 'package:flexiyo/screens/chats/message_requests_screen.dart';
 import 'package:flexiyo/screens/notifications/notifications_screen.dart';
 import 'package:flexiyo/screens/profile/follow_requests_screen.dart';
-import 'package:flexiyo/screens/profile/profile_screen.dart';
 import 'package:flexiyo/screens/settings/account_data_screen.dart';
 import 'package:flexiyo/screens/settings/app_theme_screen.dart';
 import 'package:flexiyo/screens/settings/change_password_screen.dart';
@@ -356,8 +355,18 @@ final routerProvider = Provider<GoRouter>((ref) {
         name: 'user-profile',
         builder: (context, state) {
           final handle = state.pathParameters['username'];
-          return ProfileScreen(
-            profileId: (handle == null || handle == 'me') ? null : handle,
+          final active = ref.read(authProvider).activeProfile;
+          final isOwn = handle == null ||
+              handle == 'me' ||
+              (active != null &&
+                  (handle.toLowerCase() == active.username.toLowerCase() ||
+                      handle == active.id));
+          if (isOwn) {
+            return const MainShell(initialTab: 2);
+          }
+          return MainShell(
+            initialTab: 2,
+            viewingProfileId: handle,
           );
         },
       ),

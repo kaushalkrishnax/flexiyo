@@ -1,9 +1,7 @@
 import 'dart:convert';
 
-import 'package:dio/dio.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
-import 'package:flexiyo/core/constants.dart';
 import 'package:flexiyo/features/calls/services/call_background_handler.dart';
 import 'package:flexiyo/features/calls/models/call_signal_message.dart';
 import 'package:flexiyo/features/p2p_transfer/services/p2p_background_handler.dart';
@@ -14,6 +12,7 @@ import 'package:flexiyo/storage/local_chat_key_store.dart';
 import 'package:flexiyo/storage/local_db.dart';
 import 'package:flexiyo/storage/secure_keys.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show WidgetsFlutterBinding;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
@@ -168,6 +167,7 @@ Future<void> notificationActionBackgroundHandler(
   NotificationResponse response,
 ) async {
   if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+  WidgetsFlutterBinding.ensureInitialized();
   final payloadRaw = response.payload;
   if (payloadRaw == null || payloadRaw.isEmpty) return;
 
@@ -190,40 +190,23 @@ Future<void> notificationActionBackgroundHandler(
   final userId = await _readStoredUserId(token);
   if (userId == null || userId.isEmpty) return;
 
-  final activeProfileId = await SecureKeys.instance.getActiveProfileId();
-  final dio = Dio(
-    BaseOptions(
-      baseUrl: AppConstants.apiBaseUrl,
-      connectTimeout: const Duration(seconds: 10),
-      receiveTimeout: const Duration(seconds: 15),
-      headers: {
-        'Authorization': 'Bearer $token',
-        if (activeProfileId != null && activeProfileId.isNotEmpty)
-          'X-Profile-Id': activeProfileId,
-      },
-    ),
-  );
+  final api = ApiService(SecureKeys.instance);
 
   try {
     if (response.actionId == 'like' &&
         messageId != null &&
         messageId.isNotEmpty) {
-      await dio.post<dynamic>(
-        '/api/chats/$chatId/messages/$messageId/reaction',
-        data: {'emoji': '❤️'},
+      await api.sendReaction(chatId, messageId, '❤️');
+      await LocalNotificationsService.instance.ensureInitialized(
+        onBackgroundResponse: notificationActionBackgroundHandler,
       );
       await LocalNotificationsService.instance.cancelChatNotification(chatId);
     } else if (response.actionId == 'reply') {
       final replyText = response.input?.trim() ?? '';
       if (replyText.isNotEmpty && senderId != null && senderId.isNotEmpty) {
         final store = LocalChatKeyStore(SecureKeys.instance);
-        final api = ApiService(SecureKeys.instance);
         final crypto = ChatCryptoService(api: api, store: store);
         final newMessageId = const Uuid().v4();
-        final myProfileId =
-            (activeProfileId != null && activeProfileId.isNotEmpty)
-                ? activeProfileId
-                : userId;
         final encrypted = await crypto.encryptMessage(
           chatId: chatId,
           messageId: newMessageId,
@@ -231,20 +214,20 @@ Future<void> notificationActionBackgroundHandler(
           peerUserId: senderId,
           plaintext: replyText,
         );
-        await dio.post<dynamic>(
-          '/api/chats/$chatId/messages',
-          data: {
-            'id': newMessageId,
-            'messageType': 'signal',
-            'recipientId': senderId,
-            if (messageId != null && messageId.isNotEmpty)
-              'replyToId': messageId,
-            'senderProfileId': myProfileId,
-            ...encrypted,
-          },
+        await api.sendMessageV2(
+          chatId,
+          id: newMessageId,
+          recipientId: senderId,
+          replyToId: messageId,
+          envelope: encrypted,
+        );
+        await LocalNotificationsService.instance.ensureInitialized(
+          onBackgroundResponse: notificationActionBackgroundHandler,
         );
         await LocalNotificationsService.instance.cancelChatNotification(chatId);
       }
     }
-  } catch (_) {}
+  } catch (err) {
+    debugPrint('[NotifAction] ${response.actionId} failed: $err');
+  }
 }

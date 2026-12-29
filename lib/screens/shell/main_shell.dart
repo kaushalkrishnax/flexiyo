@@ -19,12 +19,14 @@ class MainShell extends ConsumerStatefulWidget {
     this.chatId,
     this.isMessageRequest = false,
     this.browseMode,
+    this.viewingProfileId,
   });
 
   final int initialTab;
   final String? chatId;
   final bool isMessageRequest;
   final String? browseMode;
+  final String? viewingProfileId;
 
   @override
   ConsumerState<MainShell> createState() => _MainShellState();
@@ -64,7 +66,7 @@ class _MainShellState extends ConsumerState<MainShell> {
   }
 
   void _selectTab(int index) {
-    if (index == _currentIndex) return;
+    if (index == _currentIndex && widget.viewingProfileId == null) return;
     setState(() {
       _tabHistory.remove(index);
       _tabHistory.remove(_currentIndex);
@@ -105,9 +107,13 @@ class _MainShellState extends ConsumerState<MainShell> {
 
     final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     final isWideScreen = MediaQuery.sizeOf(context).width >= 740;
-    final showBottomBar = !isWideScreen && !keyboardOpen && widget.chatId == null;
+    final showBottomBar = !isWideScreen &&
+        !keyboardOpen &&
+        widget.chatId == null &&
+        widget.viewingProfileId == null;
     final canPopApp = !BackDismissRegistry.instance.hasActive &&
         widget.chatId == null &&
+        widget.viewingProfileId == null &&
         _tabHistory.isEmpty &&
         _currentIndex == 0;
 
@@ -116,6 +122,14 @@ class _MainShellState extends ConsumerState<MainShell> {
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
         if (BackDismissRegistry.instance.tryDismissTop()) {
+          return;
+        }
+        if (widget.viewingProfileId != null) {
+          if (context.canPop()) {
+            context.pop();
+          } else {
+            context.go('/chats');
+          }
           return;
         }
         if (widget.chatId != null) {
@@ -164,18 +178,23 @@ class _MainShellState extends ConsumerState<MainShell> {
                 flicksHasUnseenReactions: flicksBadge.hasUnseenReactions,
               ),
             Expanded(
-              child: IndexedStack(
-                index: _currentIndex,
-                children: [
-                  ResponsiveChatsShell(
-                    chatId: widget.chatId,
-                    isMessageRequest: widget.isMessageRequest,
-                    browseMode: widget.browseMode,
-                  ),
-                  const SearchScreen(),
-                  ProfileScreen(isVisible: _currentIndex == 2),
-                ],
-              ),
+              child: widget.viewingProfileId != null
+                  ? ProfileScreen(
+                      key: ValueKey('viewing_profile_${widget.viewingProfileId}'),
+                      profileId: widget.viewingProfileId,
+                    )
+                  : IndexedStack(
+                      index: _currentIndex,
+                      children: [
+                        ResponsiveChatsShell(
+                          chatId: widget.chatId,
+                          isMessageRequest: widget.isMessageRequest,
+                          browseMode: widget.browseMode,
+                        ),
+                        const SearchScreen(),
+                        ProfileScreen(isVisible: _currentIndex == 2),
+                      ],
+                    ),
             ),
           ],
         ),

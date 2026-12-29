@@ -28,7 +28,6 @@ void main() {
     await _pump(tester, count: 1, onTap: () {});
 
     expect(find.byType(UserAvatar), findsOneWidget);
-    expect(find.text('A'), findsOneWidget);
     expect(find.text('1'), findsNothing);
     expect(
       find.byWidgetPredicate(

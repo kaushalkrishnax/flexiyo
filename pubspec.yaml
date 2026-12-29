@@ -3,7 +3,7 @@ description: Private messaging with encryption in transit and at rest, and optio
 
 publish_to: "none"
 
-version: 1.0.7-beta.1+10014
+version: 1.0.7-beta.2+10016
 
 environment:
   sdk: ">=3.3.0 <4.0.0"
@@ -18,7 +18,7 @@ dependencies:
   flutter_riverpod: ^3.4.3
   riverpod_annotation: ^4.0.7
   go_router: ^18.1.0
-  dio: ^5.4.3+1
+  dio: ^5.12.0
   web_socket_channel: ^3.0.1
   flutter_secure_storage: ^11.2.0
   sqflite: ^2.3.3

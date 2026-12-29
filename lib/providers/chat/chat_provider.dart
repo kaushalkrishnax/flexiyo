@@ -22,6 +22,7 @@ class ChatsState {
     this.restrictedChats = const [],
     this.blockedChats = const [],
     this.requestCount = 0,
+    this.hasNotifications = false,
     this.isLoading = false,
     this.isLoadingMore = false,
     this.hasMore = false,
@@ -33,6 +34,7 @@ class ChatsState {
   final List<Chat> restrictedChats;
   final List<Chat> blockedChats;
   final int requestCount;
+  final bool hasNotifications;
   final bool isLoading;
   final bool isLoadingMore;
   final bool hasMore;
@@ -44,6 +46,7 @@ class ChatsState {
     List<Chat>? restrictedChats,
     List<Chat>? blockedChats,
     int? requestCount,
+    bool? hasNotifications,
     bool? isLoading,
     bool? isLoadingMore,
     bool? hasMore,
@@ -56,6 +59,7 @@ class ChatsState {
       restrictedChats: restrictedChats ?? this.restrictedChats,
       blockedChats: blockedChats ?? this.blockedChats,
       requestCount: requestCount ?? this.requestCount,
+      hasNotifications: hasNotifications ?? this.hasNotifications,
       isLoading: isLoading ?? this.isLoading,
       isLoadingMore: isLoadingMore ?? this.isLoadingMore,
       hasMore: hasMore ?? this.hasMore,
@@ -126,6 +130,26 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
     final userId = _ref.read(authProvider).user?.id;
     final crypto = _ref.read(chatCryptoProvider);
 
+    if (userId != null) {
+      final pairs = <({String chatId, int epoch})>[];
+      for (final m in allMessages) {
+        if (alreadyDecrypted.contains(m.id)) continue;
+        if (m.decryptedText == null &&
+            !m.isUnsent &&
+            m.encryptedPayload != null &&
+            m.nonce != null &&
+            m.authTag != null &&
+            m.keyEpoch != null) {
+          pairs.add((chatId: m.chatId, epoch: m.keyEpoch!));
+        }
+      }
+      if (pairs.isNotEmpty) {
+        try {
+          await crypto.prefetchChatKeys(userId: userId, pairs: pairs);
+        } catch (_) {}
+      }
+    }
+
     for (final m in allMessages) {
       if (alreadyDecrypted.contains(m.id)) continue;
 
@@ -189,6 +213,7 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
     bool hasMore = false,
     bool append = false,
     Map<String, List<Message>> initialMessages = const {},
+    bool? hasNotifications,
   }) async {
     final cached = [
       ...state.chats,
@@ -258,6 +283,7 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
       restrictedChats: sortedRestricted,
       blockedChats: sortedBlocked,
       requestCount: pendingCount,
+      hasNotifications: hasNotifications ?? state.hasNotifications,
       isLoading: false,
       isLoadingMore: false,
       hasMore: hasMore,
@@ -266,34 +292,56 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
     );
     _lastSyncAt = DateTime.now();
 
-    if (!append && !hasMore) {
-      await LocalDb.instance
-          .deleteStaleChats({for (final conv in deduped) conv.id});
-    }
-    if (initialMessages.isNotEmpty) {
-      await _cachePreloadedMessages(initialMessages);
-    }
-    final profileRows = <Map<String, dynamic>>[];
-    for (final conv in deduped) {
-      AvatarUrlResolver.seed(conv.otherUsername, conv.otherAvatarUrl);
-      await LocalDb.instance.upsertChat(_chatToDbRow(conv));
-      await LocalDb.instance.applyChatState(
-        conv.id,
-        isPinned: conv.isPinned,
-        isMuted: conv.isMuted,
-        isRestricted: conv.isRestricted,
-      );
-      if (conv.otherProfileId.isNotEmpty) {
-        profileRows.add({
-          'id': conv.otherProfileId,
-          'username': conv.otherUsername,
-          'name': conv.otherName,
-          'avatar_url': conv.otherAvatarUrl,
-        });
+    unawaited(_persistSeed(
+      deduped: deduped,
+      append: append,
+      hasMore: hasMore,
+      initialMessages: initialMessages,
+    ));
+  }
+
+  Future<void> _persistSeed({
+    required List<Chat> deduped,
+    required bool append,
+    required bool hasMore,
+    required Map<String, List<Message>> initialMessages,
+  }) async {
+    try {
+      if (!append && !hasMore) {
+        await LocalDb.instance
+            .deleteStaleChats({for (final conv in deduped) conv.id});
       }
-    }
-    if (profileRows.isNotEmpty) {
-      await LocalDb.instance.upsertUserProfiles(profileRows);
+      if (initialMessages.isNotEmpty) {
+        await _cachePreloadedMessages(initialMessages);
+      }
+      final profileRows = <Map<String, dynamic>>[];
+      for (final conv in deduped) {
+        AvatarUrlResolver.seed(conv.otherUsername, conv.otherAvatarUrl);
+        await LocalDb.instance.upsertChat(_chatToDbRow(conv));
+        await LocalDb.instance.applyChatState(
+          conv.id,
+          isPinned: conv.isPinned,
+          isMuted: conv.isMuted,
+          isRestricted: conv.isRestricted,
+        );
+        if (conv.otherProfileId.isNotEmpty) {
+          profileRows.add({
+            'id': conv.otherProfileId,
+            'username': conv.otherUsername,
+            'name': conv.otherName,
+            'avatar_url': conv.otherAvatarUrl,
+          });
+        }
+      }
+      if (profileRows.isNotEmpty) {
+        await LocalDb.instance.upsertUserProfiles(profileRows);
+      }
+    } catch (_) {}
+  }
+
+  void clearNotificationsBadge() {
+    if (mounted && state.hasNotifications) {
+      state = state.copyWith(hasNotifications: false);
     }
   }
 
@@ -351,15 +399,17 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
     }
 
     try {
-      final inbox = await _api.getInbox(
-        chatsLimit: 10,
-        chatsOffset: 0,
-        notesLimit: 5,
-        notesOffset: 0,
-        flicksLimit: 5,
-        include:
-            includeMessages ? null : 'chats,requests,blocked,notes,flicks',
-      );
+      final inbox = await _api
+          .getInbox(
+            chatsLimit: 10,
+            chatsOffset: 0,
+            notesLimit: 5,
+            notesOffset: 0,
+            flicksLimit: 5,
+            include:
+                includeMessages ? null : 'chats,requests,blocked,notes,flicks',
+          )
+          .timeout(const Duration(seconds: 20));
       _ref.read(notesProvider.notifier).hydrateFromBatch(
             notes: inbox.notes,
             hasMore: inbox.notesHasMore,
@@ -369,6 +419,7 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
         _ref.read(flicksBadgeProvider.notifier).hydrateFromInbox(
               unviewedCount: inbox.flicksUnviewedCount,
               latestReactionAt: inbox.flicksLatestReactionAt,
+              flicks: inbox.flicks,
             ),
       );
       await _applySeed(
@@ -377,6 +428,7 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
         inbox.blocked,
         hasMore: inbox.chatsHasMore,
         initialMessages: inbox.messages,
+        hasNotifications: inbox.notifications,
       );
     } catch (e) {
       if (mounted) {
@@ -700,8 +752,9 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
     final conv = state.chats[idx];
     final newRestricted = !conv.isRestricted;
     final updated = conv.copyWith(isRestricted: newRestricted);
-    final chats = [...state.chats]..removeAt(idx);
-    final restricted = [...state.restrictedChats];
+    final chats = state.chats.where((c) => c.id != chatId).toList();
+    final restricted =
+        state.restrictedChats.where((c) => c.id != chatId).toList();
     if (newRestricted) {
       restricted.insert(0, updated);
     } else {
@@ -728,8 +781,8 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
     final idx = state.chats.indexWhere((c) => c.id == chatId);
     if (idx == -1) return;
     final conv = state.chats[idx];
-    final chats = [...state.chats]..removeAt(idx);
-    final blocked = [...state.blockedChats, conv];
+    final chats = state.chats.where((c) => c.id != chatId).toList();
+    final blocked = [...state.blockedChats.where((c) => c.id != chatId), conv];
     state = state.copyWith(
       chats: _sort(chats),
       blockedChats: _sort(blocked),
@@ -743,8 +796,8 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
     final idx = state.blockedChats.indexWhere((c) => c.id == chatId);
     if (idx == -1) return;
     final conv = state.blockedChats[idx];
-    final blocked = [...state.blockedChats]..removeAt(idx);
-    final chats = [...state.chats, conv];
+    final blocked = state.blockedChats.where((c) => c.id != chatId).toList();
+    final chats = [...state.chats.where((c) => c.id != chatId), conv];
     state = state.copyWith(
       chats: _sort(chats),
       blockedChats: _sort(blocked),
@@ -758,9 +811,10 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
     final idx = state.restrictedChats.indexWhere((c) => c.id == chatId);
     if (idx == -1) return;
     final conv = state.restrictedChats[idx];
-    final restricted = [...state.restrictedChats]..removeAt(idx);
+    final restricted =
+        state.restrictedChats.where((c) => c.id != chatId).toList();
     final updated = conv.copyWith(isRestricted: false);
-    final chats = [...state.chats, updated];
+    final chats = [...state.chats.where((c) => c.id != chatId), updated];
     state = state.copyWith(
       chats: _sort(chats),
       restrictedChats: _sort(restricted),

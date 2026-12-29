@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:collection';
+import 'dart:io';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flexiyo/features/p2p_transfer/models/p2p_signal_message.dart';
@@ -327,23 +328,10 @@ class P2pTransferController extends Notifier<P2pTransferState> {
       }
     }
 
-    final maxCount = settings.maxFilesPerWindow;
-    if (maxCount != null) {
-      final nowMs = DateTime.now().millisecondsSinceEpoch;
-      final windowMs =
-          settings.rateWindow == P2pRateWindow.hour ? 3600000 : 86400000;
-      final timestamps = await P2pLocalStore.instance.getAutoAcceptTimestamps();
-      final recent = timestamps.where((ts) => nowMs - ts <= windowMs).length;
-      if (recent >= maxCount) return;
-    }
-
     final current = state.sessions[session.transferId];
     if (current == null || current.status != P2pTransferStatus.awaitingAccept) {
       return;
     }
-    await P2pLocalStore.instance.recordAutoAcceptTimestamp(
-      DateTime.now().millisecondsSinceEpoch,
-    );
     await acceptInvite(session.transferId);
   }
 
@@ -407,7 +395,19 @@ class P2pTransferController extends Notifier<P2pTransferState> {
     final session = state.sessions[transferId];
     if (session == null) return;
 
-    final openStream = session.openReadStream;
+    var openStream = session.openReadStream;
+    if (openStream == null && !kIsWeb) {
+      final pending = await P2pLocalStore.instance.getPendingFile(transferId);
+      if (pending != null && pending.filePath.isNotEmpty) {
+        final file = File(pending.filePath);
+        if (await file.exists()) {
+          openStream = () => file.openRead().map(
+                (chunk) =>
+                    chunk is Uint8List ? chunk : Uint8List.fromList(chunk),
+              );
+        }
+      }
+    }
     if (openStream == null) {
       _upsertSession(session.copyWith(
         status: P2pTransferStatus.failed,

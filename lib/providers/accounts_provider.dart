@@ -12,7 +12,6 @@ class FlexiyoAccountsState {
     this.error,
     this.account = const {},
     this.profiles = const [],
-    this.sessions = const [],
   });
 
   final bool isLoading;
@@ -20,7 +19,6 @@ class FlexiyoAccountsState {
   final String? error;
   final Map<String, dynamic> account;
   final List<Map<String, dynamic>> profiles;
-  final List<Map<String, dynamic>> sessions;
 
   FlexiyoAccountsState copyWith({
     bool? isLoading,
@@ -29,7 +27,6 @@ class FlexiyoAccountsState {
     bool clearError = false,
     Map<String, dynamic>? account,
     List<Map<String, dynamic>>? profiles,
-    List<Map<String, dynamic>>? sessions,
   }) {
     return FlexiyoAccountsState(
       isLoading: isLoading ?? this.isLoading,
@@ -37,7 +34,6 @@ class FlexiyoAccountsState {
       error: clearError ? null : (error ?? this.error),
       account: account ?? this.account,
       profiles: profiles ?? this.profiles,
-      sessions: sessions ?? this.sessions,
     );
   }
 }
@@ -61,14 +57,10 @@ class FlexiyoAccountsNotifier extends StateNotifier<FlexiyoAccountsState> {
       final profiles = (data['profiles'] as List? ?? [])
           .map((e) => Map<String, dynamic>.from(e as Map))
           .toList();
-      final sessions = (data['sessions'] as List? ?? [])
-          .map((e) => Map<String, dynamic>.from(e as Map))
-          .toList();
       state = state.copyWith(
         isLoading: false,
         account: account,
         profiles: profiles,
-        sessions: sessions,
       );
     } catch (e) {
       if (!mounted) return;
@@ -128,11 +120,6 @@ class FlexiyoAccountsNotifier extends StateNotifier<FlexiyoAccountsState> {
   }) =>
       _runBusy(() async {
         await _api.changePasswordWithOtp(otp: otp, newPassword: newPassword);
-        await load();
-      });
-
-  Future<void> revokeSession(int id) => _runBusy(() async {
-        await _api.revokeAccountSession(id);
         await load();
       });
 

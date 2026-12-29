@@ -103,7 +103,7 @@ class AuthController extends StateNotifier<AuthState> {
     }
   }
 
-  Future<void> login(
+  Future<bool> login(
       {required String username, required String password}) async {
     state = state.copyWith(isLoading: true);
     try {
@@ -141,6 +141,10 @@ class AuthController extends StateNotifier<AuthState> {
       unawaited(_syncOwnProfiles(preferredProfileId: profileId));
       unawaited(_registerForPush());
       unawaited(_ensureVaultInBackground(userId: user.id));
+      final serverRecovery = result['serverRecoveryEnabled'] == true;
+      final existingMk =
+          await KeyVaultService(_secureKeys).readMasterKey(userId: user.id);
+      return serverRecovery && existingMk == null;
     } catch (error) {
       state = state.copyWith(isLoading: false);
       rethrow;
@@ -277,7 +281,7 @@ class AuthController extends StateNotifier<AuthState> {
     }
   }
 
-  Future<void> loginWithGoogle({
+  Future<bool> loginWithGoogle({
     required String idToken,
   }) async {
     state = state.copyWith(isLoading: true);
@@ -315,6 +319,10 @@ class AuthController extends StateNotifier<AuthState> {
       unawaited(_syncOwnProfiles(preferredProfileId: profileId));
       unawaited(_registerForPush());
       unawaited(_ensureVaultInBackground(userId: user.id));
+      final serverRecovery = result['serverRecoveryEnabled'] == true;
+      final existingMk =
+          await KeyVaultService(_secureKeys).readMasterKey(userId: user.id);
+      return serverRecovery && existingMk == null;
     } catch (error) {
       state = state.copyWith(isLoading: false);
       rethrow;

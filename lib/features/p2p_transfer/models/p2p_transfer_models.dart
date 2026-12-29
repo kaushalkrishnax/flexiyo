@@ -213,8 +213,9 @@ class P2pTransferSession {
   final bool isChatOpen;
 
   double get progress {
-    if (file.size <= 0)
+    if (file.size <= 0) {
       return status == P2pTransferStatus.completed ? 1.0 : 0.0;
+    }
     return (bytesTransferred / file.size).clamp(0.0, 1.0);
   }
 

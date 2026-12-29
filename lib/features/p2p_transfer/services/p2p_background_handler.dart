@@ -5,6 +5,7 @@ import 'package:flexiyo/features/p2p_transfer/models/p2p_transfer_models.dart';
 import 'package:flexiyo/features/p2p_transfer/providers/p2p_auto_accept_provider.dart';
 import 'package:flexiyo/features/p2p_transfer/services/p2p_foreground_service.dart';
 import 'package:flexiyo/features/p2p_transfer/services/p2p_local_store.dart';
+import 'package:flexiyo/features/p2p_transfer/services/p2p_state_api.dart';
 import 'package:flexiyo/services/local_notifications_service.dart';
 import 'package:flutter/foundation.dart';
 
@@ -19,13 +20,14 @@ Future<void> p2pFirebaseBackgroundHandler(RemoteMessage message) async {
   if (data['type'] != 'p2p_state' && data['type'] != 'p2p_invite') return;
 
   final status = data['status']?.toString();
+  final transferId = data['transferId']?.toString() ?? '';
+  final messageId = data['messageId']?.toString() ?? '';
   if (status == 'accepted') {
-    final transferId = data['transferId']?.toString() ?? '';
     final pending = await P2pLocalStore.instance.getPendingFile(transferId);
     final label = pending?.fileName ?? 'file';
     await P2pForegroundService.start(
-      title: 'Connecting direct',
-      message: 'Preparing to send $label',
+      title: 'Sending $label',
+      message: 'Connecting direct in background',
     );
     return;
   }
@@ -54,12 +56,16 @@ Future<void> p2pFirebaseBackgroundHandler(RemoteMessage message) async {
     return;
   }
 
-  await P2pLocalStore.instance.recordAutoAcceptTimestamp(
-    DateTime.now().millisecondsSinceEpoch,
-  );
+  if (messageId.isNotEmpty && transferId.isNotEmpty) {
+    await P2pStateApi().updateMilestone(
+      messageId: messageId,
+      transferId: transferId,
+      status: 'accepted',
+    );
+  }
   await P2pForegroundService.start(
     title: 'Receiving $fileName',
-    message: 'Connecting direct to $senderName',
+    message: 'Auto-accepted from $senderName',
   );
 }
 
@@ -81,17 +87,6 @@ Future<bool> _canAutoAccept({
     } catch (_) {
       return false;
     }
-  }
-
-  final maxCount = settings.maxFilesPerWindow;
-  if (maxCount != null) {
-    final nowMs = DateTime.now().millisecondsSinceEpoch;
-    final windowMs = settings.rateWindow == P2pRateWindow.hour
-        ? 3600000
-        : 86400000;
-    final timestamps = await P2pLocalStore.instance.getAutoAcceptTimestamps();
-    final recent = timestamps.where((ts) => nowMs - ts <= windowMs).length;
-    if (recent >= maxCount) return false;
   }
 
   return true;

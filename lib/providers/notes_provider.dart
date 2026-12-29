@@ -53,8 +53,15 @@ class NotesNotifier extends Notifier<NotesState> {
 
   @override
   NotesState build() {
-    ref.watch(authProvider.select((s) => s.activeProfile?.id));
-    _previewCache.clear();
+    ref.listen<String?>(
+      authProvider.select((s) => s.activeProfileId),
+      (previous, next) {
+        if ((previous != null && next != previous) || next == null) {
+          _previewCache.clear();
+          state = const NotesState();
+        }
+      },
+    );
     return const NotesState();
   }
 

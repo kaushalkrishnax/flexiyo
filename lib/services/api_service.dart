@@ -69,7 +69,14 @@ class ApiService {
         },
         onError: (error, handler) {
           final status = error.response?.statusCode;
-          if (status == 401) {
+          final path = error.requestOptions.path;
+          final isAuthAttempt = path.contains('/auth/login') ||
+              path.contains('/auth/register') ||
+              path.contains('/auth/google') ||
+              path.contains('/verify-password') ||
+              path.contains('/account/password') ||
+              path.contains('/devices/v2/register');
+          if (status == 401 && !isAuthAttempt) {
             if (onServerRejected != null) {
               unawaited(onServerRejected!());
             }
@@ -216,6 +223,43 @@ class ApiService {
         '/api/chats/$chatId/key-envelopes',
         params: epoch == null ? null : {'epoch': epoch},
       ) as Map<String, dynamic>;
+
+  Future<Map<String, dynamic>> fetchChatKeyEnvelopesBatch(
+    List<({String chatId, int? epoch})> items,
+  ) =>
+      _post('/api/chats/key-envelopes/batch', {
+        'items': items
+            .map((item) => {
+                  'chatId': item.chatId,
+                  if (item.epoch != null) 'epoch': item.epoch,
+                })
+            .toList(),
+      });
+
+  Future<
+      ({
+        List<Map<String, dynamic>> items,
+        bool hasMore,
+        int unreadCount,
+      })> getNotifications({
+    int limit = 20,
+    int offset = 0,
+  }) async {
+    final data = await _get('/api/notifications', params: {
+      'limit': limit,
+      'offset': offset,
+    }) as Map<String, dynamic>;
+    final raw = (data['items'] as List<dynamic>?) ?? const [];
+    return (
+      items: raw.whereType<Map<String, dynamic>>().toList(),
+      hasMore: data['hasMore'] == true,
+      unreadCount: (data['unreadCount'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  Future<void> markNotificationsRead() async {
+    await _post('/api/notifications/read', const {});
+  }
 
   Future<Map<String, dynamic>> initDevicePairingToken(
     String encryptedKeyBundle,
@@ -653,6 +697,8 @@ class ApiService {
         int notesNextOffset,
         int flicksUnviewedCount,
         int flicksLatestReactionAt,
+        List<FlickItem> flicks,
+        bool notifications,
       })> getInbox({
     int chatsLimit = 10,
     int chatsOffset = 0,
@@ -697,6 +743,10 @@ class ApiService {
         .map(NoteItem.fromJson)
         .toList();
     final flicksObj = map['flicks'] as Map<String, dynamic>? ?? const {};
+    final flicks = ((flicksObj['items'] as List<dynamic>?) ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(FlickItem.fromJson)
+        .toList();
     return (
       chats: chats,
       chatsHasMore: chatsObj['hasMore'] == true,
@@ -712,6 +762,8 @@ class ApiService {
           (notesObj['nextOffset'] as num?)?.toInt() ?? (notesOffset + notes.length),
       flicksUnviewedCount: (flicksObj['unviewedCount'] as num?)?.toInt() ?? 0,
       flicksLatestReactionAt: (flicksObj['latestReactionAt'] as num?)?.toInt() ?? 0,
+      flicks: flicks,
+      notifications: map['notifications'] == true,
     );
   }
 
@@ -1226,10 +1278,33 @@ class ApiService {
 
   FlexiyoException _mapDioError(DioException e) {
     final status = e.response?.statusCode;
-    final data = e.response?.data;
+    dynamic data = e.response?.data;
+    if (data is String) {
+      final trimmed = data.trim();
+      if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+        try {
+          data = jsonDecode(trimmed);
+        } catch (_) {}
+      }
+    }
     final map = data is Map ? data : null;
-    final message = map?['error']?.toString() ?? e.message ?? 'Request failed';
-    final code = map?['code']?.toString();
+    final rawError = map?['error'];
+    String? extracted;
+    if (rawError is Map) {
+      extracted = rawError['message']?.toString() ?? rawError['error']?.toString();
+    } else if (rawError != null && rawError.toString().trim().isNotEmpty) {
+      extracted = rawError.toString().trim();
+    }
+    extracted ??= map?['message']?.toString().trim();
+    final fallback = (e.type == DioExceptionType.connectionTimeout ||
+            e.type == DioExceptionType.receiveTimeout)
+        ? 'Request timed out. Please try again.'
+        : e.type == DioExceptionType.connectionError
+            ? 'Network unavailable. Check your connection.'
+            : 'Something went wrong. Please try again.';
+    final message = (extracted != null && extracted.isNotEmpty) ? extracted : fallback;
+    final code = map?['code']?.toString() ??
+        (rawError is Map ? rawError['code']?.toString() : null);
 
     if (e.type == DioExceptionType.connectionTimeout ||
         e.type == DioExceptionType.receiveTimeout ||

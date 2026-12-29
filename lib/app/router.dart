@@ -14,6 +14,8 @@ import 'package:flexiyo/screens/settings/app_theme_screen.dart';
 import 'package:flexiyo/screens/settings/change_password_screen.dart';
 import 'package:flexiyo/screens/settings/flexiyo_accounts_screen.dart';
 import 'package:flexiyo/screens/settings/linked_devices_screen.dart';
+import 'package:flexiyo/screens/settings/manage_emails_screen.dart';
+import 'package:flexiyo/screens/settings/manage_profiles_screen.dart';
 import 'package:flexiyo/screens/settings/settings_screen.dart';
 import 'package:flexiyo/screens/settings/verify_email_screen.dart';
 import 'package:flexiyo/screens/shell/main_shell.dart';
@@ -260,7 +262,9 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/settings',
         name: 'settings',
-        builder: (context, state) => const SettingsScreen(),
+        builder: (context, state) => SettingsScreen(
+          highlightAiPack: state.uri.queryParameters['highlight'] == 'ai-pack',
+        ),
         routes: [
           GoRoute(
             path: 'app-theme',
@@ -306,6 +310,18 @@ final routerProvider = Provider<GoRouter>((ref) {
             path: 'accounts',
             name: 'flexiyo-accounts',
             builder: (context, state) => const FlexiyoAccountsScreen(),
+            routes: [
+              GoRoute(
+                path: 'emails',
+                name: 'manage-emails',
+                builder: (context, state) => const ManageEmailsScreen(),
+              ),
+              GoRoute(
+                path: 'profiles',
+                name: 'manage-profiles',
+                builder: (context, state) => const ManageProfilesScreen(),
+              ),
+            ],
           ),
           GoRoute(
             path: 'change-password',

@@ -43,6 +43,15 @@ class ChatKeyRepository {
     return future;
   }
 
+  Future<Map<String, dynamic>> getEnvelopesBatch(
+    List<({String chatId, int? epoch})> items,
+  ) {
+    if (items.isEmpty) {
+      return Future.value(const {'envelopes': [], 'currentEpochs': {}});
+    }
+    return _api.fetchChatKeyEnvelopesBatch(items);
+  }
+
   Future<void> publishEpoch({
     required String chatId,
     required int epoch,

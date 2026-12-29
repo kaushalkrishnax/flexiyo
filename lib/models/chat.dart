@@ -1,3 +1,4 @@
+import 'package:flexiyo/models/message.dart';
 import 'package:flutter/foundation.dart';
 
 // A one to one chat between the current user and another user.
@@ -21,6 +22,7 @@ class Chat {
     this.isAvailable = true,
     this.peerSeenAt,
     this.lastMessageIsMine = false,
+    this.pinnedMessage,
   });
 
   final String id;
@@ -44,6 +46,7 @@ class Chat {
   // When the other user last read a message of mine; drives "Seen …".
   final DateTime? peerSeenAt;
   final bool lastMessageIsMine;
+  final Message? pinnedMessage;
 
   factory Chat.fromJson(Map<String, dynamic> json) {
     final otherUser =
@@ -93,6 +96,9 @@ class Chat {
           ? _parseTimestamp(json['peerSeenAt'])
           : null,
       lastMessageIsMine: json['lastMessageIsMine'] == true,
+      pinnedMessage: json['pinnedMessage'] is Map<String, dynamic>
+          ? Message.fromJson(json['pinnedMessage'] as Map<String, dynamic>)
+          : null,
     );
   }
 

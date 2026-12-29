@@ -8,6 +8,7 @@ import 'package:flexiyo/providers/app_lock_provider.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/services/app_lock_service.dart';
 import 'package:flexiyo/storage/secure_keys.dart';
+import 'package:flexiyo/widgets/auth/password_visibility_toggle.dart';
 import 'package:flexiyo/widgets/common/flexiyo_top_bar.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
@@ -70,7 +71,10 @@ Future<bool> showNewPassphraseModal(
                               ),
                             );
                           },
-                          icon: const Icon(Icons.copy_rounded, size: 18),
+                          icon: const HugeIcon(
+                            icon: HugeIcons.strokeRoundedCopy01,
+                            size: 18,
+                          ),
                           label: const Text('Copy'),
                         ),
                       ),
@@ -133,6 +137,10 @@ Future<bool> showLogoutCopyGate(BuildContext context, WidgetRef ref) async {
           child: const Text('Cancel'),
         ),
         FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: Theme.of(dialogContext).colorScheme.error,
+            foregroundColor: Theme.of(dialogContext).colorScheme.onError,
+          ),
           onPressed: () => Navigator.of(dialogContext).pop(true),
           child: const Text('Log out'),
         ),
@@ -462,7 +470,7 @@ class _SetupKeyVaultScreenState extends ConsumerState<SetupKeyVaultScreen> {
         actions: [
           IconButton(
             tooltip: 'How to find your Key Vault Passphrase',
-            icon: const Icon(Icons.help_outline_rounded),
+            icon: const HugeIcon(icon: HugeIcons.strokeRoundedHelpCircle),
             onPressed: () => showHowToFindPassphraseModal(context),
           ),
         ],
@@ -689,32 +697,41 @@ class _KeyVaultPassphraseScreenState
     final notifier = ref.read(appLockProvider.notifier);
     if (lock.mode == AppLockMode.pin) {
       final pinCtrl = TextEditingController();
+      var obscurePin = true;
       final ok = await showDialog<bool>(
         context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Enter App Lock PIN'),
-          content: TextField(
-            controller: pinCtrl,
-            obscureText: true,
-            keyboardType: TextInputType.number,
-            decoration: const InputDecoration(
-              labelText: 'PIN',
-              border: OutlineInputBorder(),
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDialogState) => AlertDialog(
+            title: const Text('Enter App Lock PIN'),
+            content: TextField(
+              controller: pinCtrl,
+              obscureText: obscurePin,
+              keyboardType: TextInputType.number,
+              decoration: InputDecoration(
+                labelText: 'PIN',
+                border: const OutlineInputBorder(),
+                suffixIcon: PasswordVisibilityToggle(
+                  obscure: obscurePin,
+                  onPressed: () =>
+                      setDialogState(() => obscurePin = !obscurePin),
+                ),
+              ),
             ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () async {
+                  final verified =
+                      await notifier.verifyPin(pinCtrl.text.trim());
+                  if (ctx.mounted) Navigator.of(ctx).pop(verified);
+                },
+                child: const Text('Verify'),
+              ),
+            ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                final verified = await notifier.verifyPin(pinCtrl.text.trim());
-                if (ctx.mounted) Navigator.of(ctx).pop(verified);
-              },
-              child: const Text('Verify'),
-            ),
-          ],
         ),
       );
       pinCtrl.dispose();
@@ -1061,6 +1078,7 @@ class _KeyVaultPassphraseScreenState
     final otpCtrl = TextEditingController();
     var otpSent = false;
     var busy = false;
+    var obscurePass = true;
     String? dialogError;
 
     final changed = await showDialog<bool>(
@@ -1079,10 +1097,15 @@ class _KeyVaultPassphraseScreenState
                 const SizedBox(height: 10),
                 TextField(
                   controller: passCtrl,
-                  obscureText: true,
-                  decoration: const InputDecoration(
+                  obscureText: obscurePass,
+                  decoration: InputDecoration(
                     labelText: 'Login password',
-                    border: OutlineInputBorder(),
+                    border: const OutlineInputBorder(),
+                    suffixIcon: PasswordVisibilityToggle(
+                      obscure: obscurePass,
+                      onPressed: () =>
+                          setModalState(() => obscurePass = !obscurePass),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -1265,7 +1288,10 @@ class _KeyVaultPassphraseScreenState
                               const SizedBox(height: 12),
                               FilledButton.tonalIcon(
                                 onPressed: _showPassphrase,
-                                icon: const Icon(Icons.visibility_rounded),
+                                icon: const HugeIcon(
+                                  icon: HugeIcons.strokeRoundedView,
+                                  size: 18,
+                                ),
                                 label: const Text('Show Passphrase'),
                               ),
                             ],
@@ -1608,6 +1634,7 @@ class _RecoverOrResetVaultScreenState
   bool _resetOtpSent = false;
   bool _resetAcknowledged = false;
   bool _busy = false;
+  bool _obscurePass = true;
   String? _error;
 
   @override
@@ -1791,7 +1818,9 @@ class _RecoverOrResetVaultScreenState
                               for (final d in _devices)
                                 ListTile(
                                   contentPadding: EdgeInsets.zero,
-                                  leading: const Icon(Icons.devices_rounded),
+                                  leading: const HugeIcon(
+                                    icon: HugeIcons.strokeRoundedSmartPhone01,
+                                  ),
                                   title: Text(
                                     (d['deviceName'] as String?) ??
                                         'Logged-in device',
@@ -1829,10 +1858,16 @@ class _RecoverOrResetVaultScreenState
                               const SizedBox(height: 10),
                               TextField(
                                 controller: _passCtrl,
-                                obscureText: true,
-                                decoration: const InputDecoration(
+                                obscureText: _obscurePass,
+                                decoration: InputDecoration(
                                   labelText: 'Login password',
-                                  border: OutlineInputBorder(),
+                                  border: const OutlineInputBorder(),
+                                  suffixIcon: PasswordVisibilityToggle(
+                                    obscure: _obscurePass,
+                                    onPressed: () => setState(
+                                      () => _obscurePass = !_obscurePass,
+                                    ),
+                                  ),
                                 ),
                               ),
                               const SizedBox(height: 8),

@@ -441,6 +441,44 @@ class ChatCryptoService {
     return key;
   }
 
+  Future<void> prefetchChatKeys({
+    required String userId,
+    required List<({String chatId, int epoch})> pairs,
+  }) async {
+    final missing = <({String chatId, int epoch})>[];
+    final seen = <String>{};
+    for (final pair in pairs) {
+      final cacheKey = _cacheId(userId, pair.chatId, pair.epoch);
+      if (!seen.add(cacheKey)) continue;
+      final cached = await _readKey(userId, pair.chatId, pair.epoch);
+      if (cached == null) missing.add(pair);
+    }
+    if (missing.isEmpty) return;
+
+    final deviceId = await ensureDeviceRegistered(userId: userId);
+    final response = await _keys.getEnvelopesBatch(
+      missing.map((p) => (chatId: p.chatId, epoch: p.epoch as int?)).toList(),
+    );
+    final envelopes = (response['envelopes'] as List<dynamic>?) ?? const [];
+    for (final raw in envelopes) {
+      if (raw is! Map) continue;
+      final env = raw.cast<String, dynamic>();
+      final chatId = env['chatId'] as String?;
+      final epoch = (env['epoch'] as num?)?.toInt();
+      if (chatId == null || epoch == null) continue;
+      try {
+        final key = await _unwrapChatKey(
+          userId: userId,
+          chatId: chatId,
+          epoch: epoch,
+          recipientDeviceId: deviceId,
+          envelope: env,
+        );
+        await _saveKey(userId, chatId, epoch, key);
+      } catch (_) {}
+    }
+  }
+
   Future<Map<String, dynamic>> encryptMessage({
     required String chatId,
     required String messageId,

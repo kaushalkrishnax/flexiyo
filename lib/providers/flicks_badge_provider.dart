@@ -42,22 +42,63 @@ class FlicksBadgeNotifier extends StateNotifier<FlicksBadgeState> {
   Future<void> hydrateFromInbox({
     required int unviewedCount,
     required int latestReactionAt,
+    List<FlickItem> flicks = const [],
   }) async {
-    final profileId = _ref.read(authProvider).activeProfileId as String?;
+    final auth = _ref.read(authProvider);
+    final profileId = auth.activeProfileId as String?;
+    final userId = auth.user?.id as String?;
     if (profileId == null) return;
     final prefs = await SharedPreferences.getInstance();
     final lastSeen = prefs.getInt(_seenKey(profileId)) ?? 0;
     final hasUnseen = latestReactionAt > lastSeen;
+
+    FlickItem? latest;
+    for (final item in flicks) {
+      if (latest == null || item.createdAt > latest.createdAt) {
+        latest = item;
+      }
+    }
+
+    Uint8List? previewBytes = state.latestPreviewBytes;
+    String? latestFlickId = state.latestFlickId;
+    if (latest != null) {
+      latestFlickId = latest.id;
+      if (latest.id != state.latestFlickId || state.latestPreviewBytes == null) {
+        previewBytes = await _loadPreviewBytes(latest, userId);
+      }
+    } else if (unviewedCount == 0) {
+      latestFlickId = null;
+      previewBytes = null;
+    }
+
     if (!mounted) return;
     state = FlicksBadgeState(
       unviewedCount: unviewedCount,
-      latestFlickId: state.latestFlickId,
-      latestPreviewBytes: state.latestPreviewBytes,
+      latestFlickId: latestFlickId,
+      latestPreviewBytes: previewBytes,
       hasUnseenReactions: hasUnseen,
       latestReactionAt: latestReactionAt > state.latestReactionAt
           ? latestReactionAt
           : state.latestReactionAt,
     );
+  }
+
+  Future<Uint8List?> _loadPreviewBytes(FlickItem latest, String? userId) async {
+    try {
+      final api = _ref.read(apiServiceProvider) as ApiService;
+      final rawBytes = await api.fetchFlickImageBytes(latest.flickUrl);
+      if (latest.isEncrypted && userId != null) {
+        final crypto = _ref.read(flickCryptoProvider);
+        return await crypto.decryptMedia(
+          userId: userId,
+          item: latest,
+          encryptedBytes: rawBytes,
+        ) as Uint8List?;
+      }
+      return rawBytes;
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<void> refresh() async {
@@ -136,6 +177,50 @@ class FlicksBadgeNotifier extends StateNotifier<FlicksBadgeState> {
     } finally {
       _refreshing = false;
     }
+  }
+
+  Future<void> markFlickViewed(
+    String flickId, {
+    int? remainingCount,
+    FlickItem? nextFlick,
+  }) async {
+    final auth = _ref.read(authProvider);
+    final userId = auth.user?.id as String?;
+    final nextCount = remainingCount ??
+        (state.unviewedCount > 0 ? state.unviewedCount - 1 : 0);
+    if (nextCount <= 0) {
+      state = FlicksBadgeState(
+        unviewedCount: 0,
+        latestFlickId: null,
+        latestPreviewBytes: null,
+        hasUnseenReactions: state.hasUnseenReactions,
+        latestReactionAt: state.latestReactionAt,
+      );
+      return;
+    }
+    if (state.latestFlickId == flickId || state.latestPreviewBytes == null) {
+      Uint8List? nextBytes;
+      String? nextId = nextFlick?.id;
+      if (nextFlick != null) {
+        nextBytes = await _loadPreviewBytes(nextFlick, userId);
+      }
+      if (!mounted) return;
+      state = FlicksBadgeState(
+        unviewedCount: nextCount,
+        latestFlickId: nextId,
+        latestPreviewBytes: nextBytes,
+        hasUnseenReactions: state.hasUnseenReactions,
+        latestReactionAt: state.latestReactionAt,
+      );
+      return;
+    }
+    state = FlicksBadgeState(
+      unviewedCount: nextCount,
+      latestFlickId: state.latestFlickId,
+      latestPreviewBytes: state.latestPreviewBytes,
+      hasUnseenReactions: state.hasUnseenReactions,
+      latestReactionAt: state.latestReactionAt,
+    );
   }
 
   Future<void> markReactionsSeen() async {

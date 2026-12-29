@@ -42,6 +42,7 @@ class ChatState {
     this.isTyping = false,
     this.replyTo,
     this.editDraft,
+    this.pinnedMessage,
     this.selectedMessageIds = const {},
     this.isSelectionMode = false,
   });
@@ -59,6 +60,7 @@ class ChatState {
   final bool isTyping;
   final Message? replyTo;
   final EditDraft? editDraft;
+  final Message? pinnedMessage;
   final Set<String> selectedMessageIds;
   final bool isSelectionMode;
 
@@ -79,6 +81,8 @@ class ChatState {
     bool clearReplyTo = false,
     EditDraft? editDraft,
     bool clearEditDraft = false,
+    Message? pinnedMessage,
+    bool clearPinnedMessage = false,
     Set<String>? selectedMessageIds,
     bool? isSelectionMode,
   }) {
@@ -98,6 +102,8 @@ class ChatState {
       isTyping: isTyping ?? this.isTyping,
       replyTo: clearReplyTo ? null : (replyTo ?? this.replyTo),
       editDraft: clearEditDraft ? null : (editDraft ?? this.editDraft),
+      pinnedMessage:
+          clearPinnedMessage ? null : (pinnedMessage ?? this.pinnedMessage),
       selectedMessageIds: selectedMessageIds ?? this.selectedMessageIds,
       isSelectionMode: isSelectionMode ?? this.isSelectionMode,
     );
@@ -308,10 +314,23 @@ class ChatNotifier extends StateNotifier<ChatState> {
 
       hydratedMessages.sort(_compareMessages);
 
+      Message? hydratedPinned = conv.pinnedMessage;
+      if (hydratedPinned != null) {
+        try {
+          hydratedPinned =
+              await _hydrateFromServer(hydratedPinned, crypto, cachedById);
+        } catch (_) {}
+      } else {
+        hydratedPinned =
+            hydratedMessages.where((m) => m.isPinned).firstOrNull;
+      }
+
       if (mounted) {
         state = state.copyWith(
           chat: conv,
           messages: hydratedMessages,
+          pinnedMessage: hydratedPinned,
+          clearPinnedMessage: hydratedPinned == null,
           isLoading: false,
           hasMoreMessages: hasMoreMessages,
         );
@@ -540,10 +559,14 @@ class ChatNotifier extends StateNotifier<ChatState> {
       case 'message_pinned':
         final pinnedId = event['messageId'] as String?;
         if (pinnedId != null && pinnedId.isNotEmpty) {
+          final updatedList = state.messages
+              .map((m) => m.copyWith(isPinned: m.id == pinnedId))
+              .toList();
+          final pinnedObj =
+              updatedList.where((m) => m.id == pinnedId).firstOrNull;
           state = state.copyWith(
-            messages: state.messages
-                .map((m) => m.copyWith(isPinned: m.id == pinnedId))
-                .toList(),
+            messages: updatedList,
+            pinnedMessage: pinnedObj,
           );
         }
       case 'message_unpinned':
@@ -555,6 +578,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
                   (m) => m.id == unpinnedId ? m.copyWith(isPinned: false) : m,
                 )
                 .toList(),
+            clearPinnedMessage: state.pinnedMessage?.id == unpinnedId,
           );
         }
       case 'disappearing_timer_changed':
@@ -1167,12 +1191,14 @@ class ChatNotifier extends StateNotifier<ChatState> {
     }
     if (text.isEmpty || conv == null) return;
     if (await _isRestricted()) {
-      if (mounted)
+      if (mounted) {
         state = state.copyWith(error: 'Unrestrict this chat to send messages');
+      }
       return;
     }
-    if (conv.requestStatus == 'pending' && conv.initiatedById != _myProfileId)
+    if (conv.requestStatus == 'pending' && conv.initiatedById != _myProfileId) {
       return;
+    }
     if (conv.requestStatus == 'pending' &&
         state.messages.any((message) =>
             !message.isUnsent && message.status != MessageStatus.failed)) {
@@ -1345,8 +1371,9 @@ class ChatNotifier extends StateNotifier<ChatState> {
       (m) => m.id == messageId,
       orElse: () => throw StateError('Message not found'),
     );
-    if (msg.senderId != _myProfileId || msg.status != MessageStatus.failed)
+    if (msg.senderId != _myProfileId || msg.status != MessageStatus.failed) {
       return;
+    }
     final text = msg.decryptedText;
     if (text == null || text.isEmpty) return;
 
@@ -1466,17 +1493,22 @@ class ChatNotifier extends StateNotifier<ChatState> {
   }
 
   Future<void> togglePinMessage(String messageId) async {
-    final target = state.messages.where((m) => m.id == messageId).firstOrNull;
+    final target = state.messages.where((m) => m.id == messageId).firstOrNull ??
+        (state.pinnedMessage?.id == messageId ? state.pinnedMessage : null);
     if (target == null) return;
     final nextPinned = !target.isPinned;
     state = state.copyWith(
       messages: state.messages
           .map(
             (m) => m.copyWith(
-              isPinned: nextPinned ? m.id == messageId : (m.id == messageId ? false : m.isPinned),
+              isPinned: nextPinned
+                  ? m.id == messageId
+                  : (m.id == messageId ? false : m.isPinned),
             ),
           )
           .toList(),
+      pinnedMessage: nextPinned ? target.copyWith(isPinned: true) : null,
+      clearPinnedMessage: !nextPinned,
     );
     try {
       if (nextPinned) {
@@ -1487,8 +1519,14 @@ class ChatNotifier extends StateNotifier<ChatState> {
     } catch (_) {
       state = state.copyWith(
         messages: state.messages
-            .map((m) => m.id == messageId ? m.copyWith(isPinned: target.isPinned) : m)
+            .map(
+              (m) => m.id == messageId
+                  ? m.copyWith(isPinned: target.isPinned)
+                  : m,
+            )
             .toList(),
+        pinnedMessage: target.isPinned ? target : null,
+        clearPinnedMessage: !target.isPinned,
       );
     }
   }

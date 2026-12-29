@@ -63,12 +63,7 @@ class _TypingIndicatorState extends State<TypingIndicator>
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: BoxDecoration(
               color: bubbleBg,
-              borderRadius: const BorderRadius.only(
-                topLeft: Radius.circular(20),
-                topRight: Radius.circular(20),
-                bottomRight: Radius.circular(20),
-                bottomLeft: Radius.circular(4),
-              ),
+              borderRadius: BorderRadius.circular(20),
             ),
             child: Center(
               child: AnimatedBuilder(

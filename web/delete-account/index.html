@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Delete Account — Flexiyo</title>
+  <meta name="description" content="How to permanently delete your Flexiyo account and associated data in-app or via the web.">
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="stylesheet" href="/legal/styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="/">
+        <img src="/icons/Icon-192.png" alt="Flexiyo logo" width="28" height="28">
+        <span>Flexiyo</span>
+      </a>
+      <nav class="nav-links" aria-label="Legal navigation">
+        <a href="/privacy">Privacy</a>
+        <a href="/child-safety">Child Safety</a>
+        <a href="/delete-account" aria-current="page">Delete Account</a>
+        <a href="/terms">Terms</a>
+        <a href="/">Home</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="page-hero">
+      <span class="badge">Account Deletion</span>
+      <h1>Delete Your Flexiyo Account</h1>
+      <p class="meta">Last Updated: December 29, 2026 &middot; Contact: <a href="mailto:support@flexiyo.kkrx.dev">support@flexiyo.kkrx.dev</a></p>
+    </div>
+
+    <div class="grid-2">
+      <section class="card danger">
+        <h2>Delete Account (Permanent)</h2>
+        <p><strong>30-day grace period.</strong> Permanently deletes your profile, login credentials, email, messages, Flicks, media, and Key Vault after 30 days. You can cancel by logging back in during the 30-day grace period.</p>
+      </section>
+      <section class="card">
+        <h2>Reset Account (Content Wipe)</h2>
+        <p><strong>48-hour countdown.</strong> Deletes your sent messages, Flicks, and owned media up to reset time while keeping your account, username, login, and relationships active.</p>
+      </section>
+    </div>
+
+    <section class="card">
+      <h2>Option 1: Delete Directly Inside the App</h2>
+      <ol>
+        <li>Open <strong>Flexiyo</strong> on Android or web and sign in.</li>
+        <li>Go to <strong>Settings &rarr; Flexiyo Accounts</strong>.</li>
+        <li>Tap <strong>Delete Account</strong> and confirm.</li>
+        <li>Your account enters a 30-day grace period, after which permanent deletion completes automatically.</li>
+      </ol>
+    </section>
+
+    <section class="card">
+      <h2>Option 2: Request Deletion via Web (No App Reinstall Required)</h2>
+      <p>If you uninstalled Flexiyo or cannot sign in, submit a deletion request below. We verify ownership via your registered email address before executing permanent deletion.</p>
+      <form id="delete-form">
+        <div class="field">
+          <label for="username">Username / Handle</label>
+          <input id="username" name="username" type="text" required placeholder="@yourhandle">
+        </div>
+        <div class="field">
+          <label for="email">Registered Email Address</label>
+          <input id="email" name="email" type="email" required placeholder="you@example.com">
+        </div>
+        <div class="field">
+          <label for="notes">Optional Note</label>
+          <textarea id="notes" name="notes" rows="3" placeholder="Any helpful context for verifying ownership"></textarea>
+        </div>
+        <label class="checkbox-row">
+          <input id="confirm" name="confirm" type="checkbox" required>
+          <span>I confirm that I want to permanently delete my Flexiyo account and associated personal data after the 30-day grace period.</span>
+        </label>
+        <button class="btn" type="submit">Open Pre-Filled Deletion Email</button>
+      </form>
+
+      <div class="fallback-box">
+        <span>No mail app configured? Email us directly at <a href="mailto:support@flexiyo.kkrx.dev?subject=Account%20Deletion%20Request">support@flexiyo.kkrx.dev</a></span>
+        <button class="btn secondary" type="button" id="copy-email">Copy email</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Data Deleted vs. Temporarily Retained</h2>
+      <ul>
+        <li><strong>Permanently deleted:</strong> account record, email, password hash, profiles, bio/avatar/banner, messages, Flicks, owned media, Key Vault wrappers, push tokens, and active sessions.</li>
+        <li><strong>Temporarily retained during cleanup:</strong> active encrypted export archives purge automatically at <code>max(48 hours from request, 24 hours after email delivery)</code>; temporary media objects expire per <code>MEDIA_TTL_DAYS</code> (default 14 days). Minimal security or abuse-prevention records may be retained strictly if required by law.</li>
+        <li><strong>Timeline:</strong> Up to 30-day grace period plus automated cleanup sweep.</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <span>&copy; 2026 Flexiyo</span>
+    <div class="footer-links">
+      <a href="/privacy">Privacy</a>
+      <a href="/child-safety">Child Safety</a>
+      <a href="/delete-account">Delete Account</a>
+      <a href="/terms">Terms</a>
+      <a href="mailto:support@flexiyo.kkrx.dev">support@flexiyo.kkrx.dev</a>
+    </div>
+  </footer>
+
+  <script>
+    // Build a pre-filled mailto request without sending data to any external script.
+    document.getElementById('delete-form').addEventListener('submit', function (event) {
+      event.preventDefault();
+      var username = document.getElementById('username').value.trim();
+      var email = document.getElementById('email').value.trim();
+      var notes = document.getElementById('notes').value.trim();
+      var body = [
+        'Please permanently delete my Flexiyo account and associated personal data.',
+        '',
+        'Username: ' + username,
+        'Registered email: ' + email,
+        notes ? 'Note: ' + notes : '',
+        '',
+        'I understand deletion is permanent after the 30 day grace period.'
+      ].filter(Boolean).join('\n');
+      var url = 'mailto:support@flexiyo.kkrx.dev?subject=' +
+        encodeURIComponent('Account Deletion Request - ' + username) +
+        '&body=' + encodeURIComponent(body);
+      window.location.href = url;
+    });
+
+    document.getElementById('copy-email').addEventListener('click', function () {
+      var btn = this;
+      if (navigator.clipboard) {
+        navigator.clipboard.writeText('support@flexiyo.kkrx.dev').then(function () {
+          btn.textContent = 'Copied';
+          setTimeout(function () { btn.textContent = 'Copy email'; }, 2000);
+        });
+      }
+    });
+  </script>
+</body>
+</html>

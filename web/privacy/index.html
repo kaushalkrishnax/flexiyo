@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Privacy Policy — Flexiyo</title>
+  <meta name="description" content="How Flexiyo collects, encrypts, stores, and deletes your personal data.">
+  <link rel="icon" type="image/png" href="/favicon.png">
+  <link rel="stylesheet" href="/legal/styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="/">
+        <img src="/icons/Icon-192.png" alt="Flexiyo logo" width="28" height="28">
+        <span>Flexiyo</span>
+      </a>
+      <nav class="nav-links" aria-label="Legal navigation">
+        <a href="/privacy" aria-current="page">Privacy</a>
+        <a href="/child-safety">Child Safety</a>
+        <a href="/delete-account">Delete Account</a>
+        <a href="/terms">Terms</a>
+        <a href="/">Home</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="page-hero">
+      <span class="badge">Privacy Policy</span>
+      <h1>Privacy Policy</h1>
+      <p class="meta">Last Updated: December 29, 2026 &middot; Contact: <a href="mailto:support@flexiyo.kkrx.dev">support@flexiyo.kkrx.dev</a></p>
+    </div>
+
+    <section class="card callout">
+      <h2>1. Who We Are &amp; Scope</h2>
+      <p>This Privacy Policy explains how <strong>Flexiyo</strong> (developed by Kaushal, operated at <code>flexiyo.kkrx.dev</code>) handles information across the Flexiyo Android app, web app, and backend services. For any privacy question or request, email <a href="mailto:support@flexiyo.kkrx.dev">support@flexiyo.kkrx.dev</a>.</p>
+    </section>
+
+    <section class="card">
+      <h2>2. Data We Collect &amp; Why</h2>
+      <ul>
+        <li><strong>Account &amp; profile information:</strong> display name, username, email address (for authentication, one-time verification codes, data exports, and account notices), hashed login password, bio, avatar, banner, and follower/following/close-friends relationships.</li>
+        <li><strong>User content:</strong> text messages, photos, videos, voice notes, Flicks, reactions, and file attachments you choose to send or share.</li>
+        <li><strong>Device &amp; session metadata:</strong> platform, device name, app or browser version, active session timestamps, and Firebase Cloud Messaging (FCM) push notification tokens for message and call alerts.</li>
+        <li><strong>Search queries:</strong> sent only when you actively search for GIFs/stickers (KLIPY) or music cards (Apple iTunes Search API).</li>
+        <li><strong>Security &amp; recovery metadata:</strong> encrypted Key Vault wrapper (<code>encrypted_mk</code>), salt/KDF parameters, and (when Server-Assisted Recovery is enabled) <code>recovery_blob</code> and <code>ServerKEK</code>-encrypted <code>per_user_pepper_enc</code>.</li>
+        <li><strong>Safety &amp; moderation records:</strong> reports submitted via in-app reporting, including the target ID, reason category (such as Child Safety / CSAE), optional details, and report status. Your identity is never shown to the reported user.</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2>3. Encryption &amp; Key Vault (Honest Disclosure)</h2>
+      <p>All network traffic between Flexiyo apps and our servers uses HTTPS/WSS TLS encryption in transit.</p>
+      <h3>Server-Assisted Recovery (ON by default)</h3>
+      <p>Messages and media are encrypted in transit and at rest with a per-user Master Key (<code>MK</code>). By default, a secondary recovery wrapper uses your login password, a <code>ServerKEK</code>-encrypted per-user pepper, and an Email OTP so you can unlock chats on a new device if you forget your 12-word Key Vault Passphrase. While enabled, this protects against database-only leaks, but it is <strong>not</strong> strict zero-knowledge end-to-end encryption because our server handles login credentials over TLS and holds <code>ServerKEK</code>.</p>
+      <h3>Strict E2EE Mode (Opt-in)</h3>
+      <p>You can turn on <strong>Strict E2EE Mode</strong> anytime in <code>Settings &rarr; Key Vault Passphrase</code>. Turning Server-Assisted Recovery off permanently deletes the server-side recovery wrapper and pepper metadata, leaving only your 12-word BIP-39 Key Vault Passphrase or an already logged-in device able to unlock chats. If you lose both your passphrase and all logged-in devices, older encrypted chats cannot be recovered by Flexiyo.</p>
+      <h3>Time Machine &amp; Offline Exports</h3>
+      <p>User-requested export archives (<code>.zip</code>) contain encrypted data and <strong>only</strong> the offline passphrase wrapper (<code>/key_blob.json</code>). Server recovery secrets and peppers are never included.</p>
+    </section>
+
+    <section class="card">
+      <h2>4. Third-Party Services &amp; APIs (No Ads)</h2>
+      <p><strong>Flexiyo contains no ads.</strong> Ad rendering and OpenRTB ad tracking parameters have been removed.</p>
+      <ul>
+        <li><strong>Cloudflare</strong> (Workers, Pages, R2 storage, DNS) — API hosting, static web hosting, and encrypted media/export storage.</li>
+        <li><strong>Turso (libSQL)</strong> — database hosting for accounts, encrypted messages, and operational metadata.</li>
+        <li><strong>Firebase Cloud Messaging (FCM)</strong> — push notification delivery for messages and incoming calls.</li>
+        <li><strong>KLIPY API</strong> — GIF and sticker search with attribution watermark (no ads; receives your search query and minimal technical request metadata).</li>
+        <li><strong>Apple iTunes Search API</strong> — music card metadata and 30-second audio previews (receives your search query only when you search music).</li>
+        <li><strong>Brevo</strong> — transactional email delivery for OTP verification codes, data export links, and account notices.</li>
+        <li><strong>Cloudflare TURN / WebRTC</strong> — peer-to-peer and relayed 1:1 voice/video calls, screen sharing, and direct file transfers.</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2>5. Data Retention &amp; Deletion</h2>
+      <ul>
+        <li><strong>Temporary media retention:</strong> default <code>MEDIA_TTL_DAYS</code> is <strong>14 days</strong> for server-hosted temporary media objects (configurable via server environment).</li>
+        <li><strong>Data exports (Download All Data):</strong> password-gated download page expires <strong>24 hours</strong> after email delivery; presigned download URLs expire in <strong>30 minutes</strong>; encrypted R2 export archives are purged automatically at <code>max(48 hours from request, 24 hours after email delivery)</code>.</li>
+        <li><strong>Reset Account (48-hour countdown):</strong> deletes your sent messages, Flicks, and owned media up to reset time while keeping your account, login, and relationships.</li>
+        <li><strong>Delete Account (30-day grace period):</strong> permanently deletes your account and associated personal data after 30 days. See <a href="/delete-account">Account Deletion</a> for full details and web deletion requests.</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2>6. Your Rights &amp; Choices</h2>
+      <ul>
+        <li>Export your data anytime via <strong>Download All Data</strong> in account settings.</li>
+        <li>Toggle <strong>Strict E2EE Mode</strong> in <code>Settings &rarr; Key Vault Passphrase</code>.</li>
+        <li>Revoke active device sessions in <code>Settings &rarr; Linked devices</code>.</li>
+        <li>Block, restrict, or report users and content directly inside the app.</li>
+        <li>Request permanent account deletion in-app or at <a href="/delete-account">flexiyo.kkrx.dev/delete-account</a>.</li>
+        <li>Contact <a href="mailto:support@flexiyo.kkrx.dev">support@flexiyo.kkrx.dev</a> for access, correction, or privacy inquiries.</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2>7. Children's Privacy</h2>
+      <p>Flexiyo is intended for users aged <strong>13 and older</strong>. We maintain zero tolerance for Child Sexual Abuse and Exploitation (CSAE) and Child Sexual Abuse Material (CSAM). Read our full <a href="/child-safety">Child Safety Standards</a>.</p>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <span>&copy; 2026 Flexiyo</span>
+    <div class="footer-links">
+      <a href="/privacy">Privacy</a>
+      <a href="/child-safety">Child Safety</a>
+      <a href="/delete-account">Delete Account</a>
+      <a href="/terms">Terms</a>
+      <a href="mailto:support@flexiyo.kkrx.dev">support@flexiyo.kkrx.dev</a>
+    </div>
+  </footer>
+</body>
+</html>

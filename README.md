@@ -4,9 +4,9 @@
 
 # Flexiyo
 
-### A Privacy-First, End-to-End Encrypted Messenger
+### A Private, Encrypted Messenger with Optional Strict E2EE Mode
 
-**Your messages. Your keys. Your conversation, readable only by you and the person you send it to.**
+**Messages are encrypted in transit and at rest with Server-Assisted Recovery on by default, and opt-in Strict E2EE Mode when you want only your Key Vault Passphrase or logged-in devices to unlock chats.**
 
 <br/>
 
@@ -145,7 +145,7 @@ for the Android APKs.
 
 ### Messaging
 
-- **End-to-end encrypted by design:** Every message is encrypted on the sender's device with conversation-key encryption (XChaCha20-Poly1305) and decrypted only on the recipient's. The server stores ciphertext it has no way to read.
+- **Encrypted messaging with optional Strict E2EE Mode:** Messages are encrypted with conversation-key encryption (XChaCha20-Poly1305) in transit and at rest. Server-Assisted Recovery is ON by default so your login password and an email OTP can unlock chats on a new device; enabling Strict E2EE Mode permanently deletes the server recovery wrapper so only your Key Vault Passphrase or an existing logged-in device can decrypt them.
 - **Instant, with offline catch-up:** Each conversation gets its own WebSocket hub on a Durable Object, so delivery and typing indicators are real time. Anything sent while you were away syncs the moment you reconnect.
 - **Accounts and profiles:** Sign up with a username and password, then manage multiple social profiles from one account. Session tokens live in the platform keychain.
 - **Requests and privacy:** Private profiles can require follow approval; follow and message requests have dedicated controls to accept or decline.
@@ -218,14 +218,14 @@ Messages are encrypted on the sender's device, routed through the Worker, and de
 
 ## 🔐 Privacy and Security
 
-Flexiyo is built around zero-knowledge message transport.
+Flexiyo encrypts messages in transit and at rest. With Server-Assisted Recovery ON by default, a recovery wrapper protected by your login password, email OTP, and a `ServerKEK`-encrypted per-user pepper allows account recovery; enabling **Strict E2EE Mode** removes that wrapper permanently.
 
 | Layer                  | What happens                                                                                              |
 | ---------------------- | --------------------------------------------------------------------------------------------------------- |
 | **Client cryptography** | Key generation, session negotiation, and encryption all happen on-device.                                |
-| **Key storage**         | Private identity and session keys live in hardware-backed storage (iOS Keychain, Android Keystore) and never reach the backend. |
-| **Server visibility**   | Public identity keys, ciphertexts, and operational metadata (delivery timestamps, user IDs). |
-| **Server blind spots**  | Message contents. The server cannot decrypt or inspect them.                                              |
+| **Key storage**         | Private identity and session keys live in platform secure storage (iOS Keychain, Android Keystore, browser storage on Web). |
+| **Server visibility**   | Public identity keys, ciphertexts, operational metadata, and (when Server-Assisted Recovery is ON) the recovery wrapper protected by `ServerKEK`. |
+| **Strict E2EE Mode**    | Permanently removes `recovery_blob` and `per_user_pepper_enc` so Flexiyo cannot recover lost chats. |
 
 > **⚠️ Security boundaries:** E2EE protects content in transit and at rest on the Turso/libSQL server, but security still depends on device integrity. Compromised devices, screen recordings, and external backups sit outside the protocol. Flexiyo has **not** undergone an independent third-party security audit.
 

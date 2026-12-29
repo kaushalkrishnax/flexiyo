@@ -21,6 +21,8 @@ class KlipyGif extends KlipyGridItem {
     this.isSticker = false,
   });
 
+  static const String messagePrefix = 'FYGIF:';
+
   final String slug;
   final String url;
   final String previewUrl;
@@ -29,33 +31,40 @@ class KlipyGif extends KlipyGridItem {
   final String? title;
   final bool isSticker;
 
-  String get previewLabel => isSticker ? 'Sticker' : 'GIF';
+  String get previewLabel => isSticker ? 'Sent a sticker' : 'Sent a GIF';
 
-  String toMessagePayload() {
-    return jsonEncode({
-      'slug': slug,
-      'url': url,
-      'previewUrl': previewUrl,
-      if (width != null) 'width': width,
-      if (height != null) 'height': height,
-      if (title != null && title!.isNotEmpty) 'title': title,
-      'isSticker': isSticker,
-    });
-  }
+  String toMessagePayload() => '$messagePrefix${jsonEncode({
+            'slug': slug,
+            'url': url,
+            'previewUrl': previewUrl,
+            if (width != null) 'width': width,
+            if (height != null) 'height': height,
+            if (title != null && title!.isNotEmpty) 'title': title,
+            if (isSticker) 'isSticker': true,
+          })}';
 
   static KlipyGif? tryParsePayload(String? text) {
     if (text == null) return null;
     final trimmed = text.trim();
-    if (!trimmed.startsWith('{') || !trimmed.endsWith('}')) return null;
+    final String jsonPart;
+    if (trimmed.startsWith(messagePrefix)) {
+      jsonPart = trimmed.substring(messagePrefix.length);
+    } else if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+      jsonPart = trimmed;
+    } else {
+      return null;
+    }
     try {
-      final decoded = jsonDecode(trimmed);
+      final decoded = jsonDecode(jsonPart);
       if (decoded is! Map<String, dynamic>) return null;
-      final url = decoded['url'];
-      if (url is! String || url.isEmpty) return null;
+      final url = decoded['url'] as String?;
+      if (url == null || url.isEmpty) return null;
       final looksLikeKlipy = decoded.containsKey('slug') ||
           decoded.containsKey('previewUrl') ||
-          decoded['isSticker'] == true;
+          decoded.containsKey('isSticker') ||
+          trimmed.startsWith(messagePrefix);
       if (!looksLikeKlipy) return null;
+      final type = decoded['type']?.toString().toLowerCase();
       return KlipyGif(
         slug: decoded['slug']?.toString() ?? '',
         url: url,
@@ -63,7 +72,7 @@ class KlipyGif extends KlipyGridItem {
         width: (decoded['width'] as num?)?.toDouble(),
         height: (decoded['height'] as num?)?.toDouble(),
         title: decoded['title']?.toString(),
-        isSticker: decoded['isSticker'] == true,
+        isSticker: decoded['isSticker'] == true || type == 'sticker',
       );
     } catch (_) {
       return null;

@@ -140,6 +140,31 @@ class Message {
     return text;
   }
 
+  // Defines which message types can be forwarded to other chats.
+  bool get isForwardable {
+    if (isUnsent || isLocallyDeleted) return false;
+    final text = decryptedText;
+    if (text == null || text.trim().isEmpty) return false;
+    if (callSignal != null ||
+        p2pSignal != null ||
+        privateFeedReply != null ||
+        text.startsWith(kCallMessagePrefix) ||
+        text.startsWith(kP2pFilePrefix) ||
+        text.startsWith(kPrivateFeedReplyPrefix)) {
+      return false;
+    }
+    final group = mediaGroupRef;
+    if (group != null) {
+      return group.items.every((item) => item.policy == ViewPolicy.unlimited);
+    }
+    final media = mediaRef;
+    if (media != null) {
+      return media.kind == MediaKind.voice ||
+          media.policy == ViewPolicy.unlimited;
+    }
+    return true;
+  }
+
   // Human readable preview for quoted reply banners (never leaks raw payloads).
   String get replyPreviewLabel {
     final mediaGroup = mediaGroupRef;

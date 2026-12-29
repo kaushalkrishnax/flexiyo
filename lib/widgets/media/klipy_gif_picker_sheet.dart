@@ -11,7 +11,6 @@ import 'package:flexiyo/services/music/itunes_music_service.dart';
 import 'package:flexiyo/widgets/chat/skeleton.dart';
 import 'package:flexiyo/widgets/media/compact_search_bar.dart';
 import 'package:flexiyo/widgets/media/cutout_creator_sheet.dart';
-import 'package:flexiyo/widgets/media/klipy_ad_view.dart';
 import 'package:flexiyo/widgets/media/music_browser_view.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
@@ -78,8 +77,8 @@ class KlipyMediaDrawerState extends State<KlipyMediaDrawer>
   final _searchFocus = FocusNode();
   Timer? _debounce;
   late KlipyDrawerTab _tab = widget.initialTab;
-  List<KlipyGridItem> _gifItems = const [];
-  List<KlipyGridItem> _stickerItems = const [];
+  List<KlipyGif> _gifItems = const [];
+  List<KlipyGif> _stickerItems = const [];
   List<StickerCutoutRef> _ownCutouts = const [];
   List<RecentStickerItem> _recentStickers = const [];
   bool _loadingKlipy = true;
@@ -98,42 +97,6 @@ class KlipyMediaDrawerState extends State<KlipyMediaDrawer>
         MediaQuery.paddingOf(context).top,
         MediaQuery.viewPaddingOf(context).top,
       );
-
-  ({int minW, int maxW, int minH, int maxH}) _tileAdBounds() {
-    final screenW = mounted ? MediaQuery.sizeOf(context).width : 390.0;
-    return (
-      minW: 50,
-      maxW: screenW.round().clamp(300, 432),
-      minH: 50,
-      maxH: 250,
-    );
-  }
-
-  KlipyDeviceMetrics _collectDeviceMetrics() {
-    if (!mounted) return const KlipyDeviceMetrics();
-    final view = View.of(context);
-    final physicalSize = view.physicalSize;
-    final pixelRatio = MediaQuery.devicePixelRatioOf(context);
-    final deviceLocale = PlatformDispatcher.instance.locale;
-    final appLocale = Localizations.localeOf(context);
-    final deviceCountry = deviceLocale.countryCode?.toLowerCase();
-    final appCountry = appLocale.countryCode?.toLowerCase();
-    final locale = (deviceCountry != null && deviceCountry.isNotEmpty)
-        ? deviceCountry
-        : (appCountry != null && appCountry.isNotEmpty)
-            ? appCountry
-            : deviceLocale.languageCode.toLowerCase();
-    final language = deviceLocale.languageCode.isNotEmpty
-        ? deviceLocale.languageCode
-        : appLocale.languageCode;
-    return KlipyDeviceMetrics(
-      locale: locale,
-      language: language,
-      deviceWidth: physicalSize.width.round(),
-      deviceHeight: physicalSize.height.round(),
-      pixelRatio: pixelRatio,
-    );
-  }
 
   @override
   void initState() {
@@ -389,16 +352,9 @@ class KlipyMediaDrawerState extends State<KlipyMediaDrawer>
       _error = null;
     });
     try {
-      final bounds = _tileAdBounds();
-      final metrics = _collectDeviceMetrics();
       if (_tab == KlipyDrawerTab.gifs) {
         final results = await _service.fetchTrending(
           userId: widget.userId,
-          adMinWidth: bounds.minW,
-          adMaxWidth: bounds.maxW,
-          adMinHeight: bounds.minH,
-          adMaxHeight: bounds.maxH,
-          deviceMetrics: metrics,
         );
         if (!mounted) return;
         setState(() {
@@ -408,11 +364,6 @@ class KlipyMediaDrawerState extends State<KlipyMediaDrawer>
       } else {
         final results = await _service.fetchTrendingStickers(
           userId: widget.userId,
-          adMinWidth: bounds.minW,
-          adMaxWidth: bounds.maxW,
-          adMinHeight: bounds.minH,
-          adMaxHeight: bounds.maxH,
-          deviceMetrics: metrics,
         );
         if (!mounted) return;
         setState(() {
@@ -449,17 +400,10 @@ class KlipyMediaDrawerState extends State<KlipyMediaDrawer>
       _error = null;
     });
     try {
-      final bounds = _tileAdBounds();
-      final metrics = _collectDeviceMetrics();
       if (_tab == KlipyDrawerTab.gifs) {
         final results = await _service.search(
           userId: widget.userId,
           query: query,
-          adMinWidth: bounds.minW,
-          adMaxWidth: bounds.maxW,
-          adMinHeight: bounds.minH,
-          adMaxHeight: bounds.maxH,
-          deviceMetrics: metrics,
         );
         if (!mounted) return;
         setState(() {
@@ -470,11 +414,6 @@ class KlipyMediaDrawerState extends State<KlipyMediaDrawer>
         final results = await _service.searchStickers(
           userId: widget.userId,
           query: query,
-          adMinWidth: bounds.minW,
-          adMaxWidth: bounds.maxW,
-          adMinHeight: bounds.minH,
-          adMaxHeight: bounds.maxH,
-          deviceMetrics: metrics,
         );
         if (!mounted) return;
         setState(() {
@@ -881,28 +820,20 @@ class KlipyMediaDrawerState extends State<KlipyMediaDrawer>
           delegate: SliverChildBuilderDelegate(
             (context, index) {
               final item = _stickerItems[index];
-              return switch (item) {
-                KlipyAd() => KlipyAdView(
-                    key: ValueKey(item.cacheKey),
-                    ad: item,
-                    borderRadius: 12,
-                    fit: BoxFit.contain,
-                  ),
-                KlipyGif() => _StickerGridTile(
-                    onTap: () => _pickKlipySticker(item),
-                    child: Image.network(
-                      item.previewUrl,
-                      fit: BoxFit.contain,
-                      loadingBuilder: (ctx, child, prog) => prog == null
-                          ? child
-                          : SkeletonBox(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                      errorBuilder: (_, __, ___) =>
-                          const Icon(Icons.broken_image),
-                    ),
-                  ),
-              };
+              return _StickerGridTile(
+                onTap: () => _pickKlipySticker(item),
+                child: Image.network(
+                  item.previewUrl,
+                  fit: BoxFit.contain,
+                  loadingBuilder: (ctx, child, prog) => prog == null
+                      ? child
+                      : SkeletonBox(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                  errorBuilder: (_, __, ___) =>
+                      const Icon(Icons.broken_image),
+                ),
+              );
             },
             childCount: _stickerItems.length,
           ),
@@ -993,37 +924,29 @@ class KlipyMediaDrawerState extends State<KlipyMediaDrawer>
           itemCount: _gifItems.length,
           itemBuilder: (context, idx) {
             final item = _gifItems[idx];
-            return switch (item) {
-              KlipyAd() => KlipyAdView(
-                  key: ValueKey(item.cacheKey),
-                  ad: item,
-                  borderRadius: 12,
+            return InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: () => _emitPicked(
+                KlipyPickerGifResult(
+                  gif: item,
+                  query: _searchController.text.trim(),
+                ),
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: Image.network(
+                  item.previewUrl,
                   fit: BoxFit.cover,
-                ),
-              KlipyGif() => InkWell(
-                  borderRadius: BorderRadius.circular(12),
-                  onTap: () => _emitPicked(
-                    KlipyPickerGifResult(
-                      gif: item,
-                      query: _searchController.text.trim(),
-                    ),
-                  ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(12),
-                    child: Image.network(
-                      item.previewUrl,
-                      fit: BoxFit.cover,
-                      loadingBuilder: (ctx, child, prog) => prog == null
-                          ? child
-                          : Container(color: cs.surfaceContainerHighest),
-                      errorBuilder: (_, __, ___) => Container(
-                        color: cs.surfaceContainerHighest,
-                        child: const Icon(Icons.broken_image),
-                      ),
-                    ),
+                  loadingBuilder: (ctx, child, prog) => prog == null
+                      ? child
+                      : Container(color: cs.surfaceContainerHighest),
+                  errorBuilder: (_, __, ___) => Container(
+                    color: cs.surfaceContainerHighest,
+                    child: const Icon(Icons.broken_image),
                   ),
                 ),
-            };
+              ),
+            );
           },
         ),
       ),

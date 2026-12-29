@@ -892,9 +892,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                 ),
               );
             },
-      onForward: message.copyableText == null
-          ? null
-          : () => _openForwardSheet(message),
+      onForward: message.isForwardable
+          ? () => _openForwardSheet(message)
+          : null,
       onPin: () async {
         final messenger = ScaffoldMessenger.of(context);
         final wasPinned = message.isPinned;
@@ -2048,82 +2048,162 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   }
 
   Future<void> _openForwardSheet(Message message) async {
-    final text = message.copyableText;
-    if (text == null || text.isEmpty) return;
+    final text = message.decryptedText;
+    if (!message.isForwardable || text == null || text.isEmpty) return;
     final chats = ref
         .read(chatsProvider)
         .chats
         .where((c) => c.id != widget.chatId && c.isAvailable)
         .toList();
     if (!mounted) return;
-    final target = await showModalBottomSheet<Chat>(
+    final selectedIds = <String>{};
+    final targets = await showModalBottomSheet<List<Chat>>(
       context: context,
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-              child: Text(
-                'Forward to',
-                style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          final theme = Theme.of(ctx);
+          return FractionallySizedBox(
+            heightFactor: 0.88,
+            child: SafeArea(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
+                    child: Row(
+                      children: [
+                        TextButton(
+                          onPressed: () => Navigator.of(ctx).pop(),
+                          child: const Text('Cancel'),
+                        ),
+                        Expanded(
+                          child: Text(
+                            'Forward to',
+                            textAlign: TextAlign.center,
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: selectedIds.isEmpty
+                              ? null
+                              : () {
+                                  final chosen = chats
+                                      .where((c) => selectedIds.contains(c.id))
+                                      .toList();
+                                  Navigator.of(ctx).pop(chosen);
+                                },
+                          child: Text(
+                            'Done',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              color: selectedIds.isEmpty
+                                  ? theme.disabledColor
+                                  : theme.colorScheme.primary,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
+                  ),
+                  const Divider(height: 1),
+                  if (chats.isEmpty)
+                    const Expanded(
+                      child: Center(
+                        child: Text('No other chats available.'),
+                      ),
+                    )
+                  else
+                    Expanded(
+                      child: ListView.builder(
+                        itemCount: chats.length,
+                        itemBuilder: (_, idx) {
+                          final chat = chats[idx];
+                          final isSelected = selectedIds.contains(chat.id);
+                          return ListTile(
+                            leading: UserAvatar(
+                              username: chat.otherUsername,
+                              radius: 20,
+                            ),
+                            title: Text(chat.otherName ?? chat.otherUsername),
+                            subtitle: Text('@${chat.otherUsername}'),
+                            trailing: isSelected
+                                ? OutlinedButton(
+                                    style: OutlinedButton.styleFrom(
+                                      visualDensity: VisualDensity.compact,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 14,
+                                        vertical: 4,
+                                      ),
+                                      minimumSize: const Size(64, 30),
+                                    ),
+                                    onPressed: () => setSheetState(
+                                      () => selectedIds.remove(chat.id),
+                                    ),
+                                    child: const Text(
+                                      'Undo',
+                                      style: TextStyle(fontSize: 13),
+                                    ),
+                                  )
+                                : FilledButton(
+                                    style: FilledButton.styleFrom(
+                                      visualDensity: VisualDensity.compact,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 14,
+                                        vertical: 4,
+                                      ),
+                                      minimumSize: const Size(64, 30),
+                                    ),
+                                    onPressed: () => setSheetState(
+                                      () => selectedIds.add(chat.id),
+                                    ),
+                                    child: const Text(
+                                      'Send',
+                                      style: TextStyle(fontSize: 13),
+                                    ),
+                                  ),
+                          );
+                        },
+                      ),
+                    ),
+                ],
               ),
             ),
-            if (chats.isEmpty)
-              const Padding(
-                padding: EdgeInsets.fromLTRB(16, 8, 16, 24),
-                child: Text('No other chats available.'),
-              )
-            else
-              Flexible(
-                child: ListView.builder(
-                  shrinkWrap: true,
-                  itemCount: chats.length,
-                  itemBuilder: (_, idx) {
-                    final chat = chats[idx];
-                    return ListTile(
-                      leading: UserAvatar(
-                        username: chat.otherUsername,
-                        radius: 20,
-                      ),
-                      title: Text(chat.otherName ?? chat.otherUsername),
-                      subtitle: Text('@${chat.otherUsername}'),
-                      onTap: () => Navigator.of(ctx).pop(chat),
-                    );
-                  },
-                ),
-              ),
-          ],
-        ),
+          );
+        },
       ),
     );
-    if (target == null || !mounted) return;
-    try {
-      await ref.read(chatProvider(widget.chatId).notifier).forwardMessageTo(
-            targetChatId: target.id,
-            recipientId: target.otherProfileId,
-            text: text,
-          );
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Forwarded to @${target.otherUsername}'),
-          duration: const Duration(seconds: 2),
-        ),
-      );
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Failed to forward message'),
-          duration: Duration(seconds: 2),
-        ),
-      );
+    if (targets == null || targets.isEmpty || !mounted) return;
+    var successCount = 0;
+    var failureCount = 0;
+    final notifier = ref.read(chatProvider(widget.chatId).notifier);
+    for (final target in targets) {
+      try {
+        await notifier.forwardMessageTo(
+          targetChatId: target.id,
+          recipientId: target.otherProfileId,
+          text: text,
+        );
+        successCount++;
+      } catch (_) {
+        failureCount++;
+      }
     }
+    if (!mounted) return;
+    final msg = failureCount == 0
+        ? (successCount == 1
+            ? 'Forwarded to @${targets.first.otherUsername}'
+            : 'Forwarded to $successCount chats')
+        : 'Forwarded to $successCount, failed for $failureCount';
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(msg),
+        duration: const Duration(seconds: 2),
+      ),
+    );
   }
 }
 

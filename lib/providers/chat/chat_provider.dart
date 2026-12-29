@@ -1,6 +1,8 @@
 import 'dart:async';
 
+import 'package:flexiyo/features/key_vault/key_vault_service.dart';
 import 'package:flexiyo/models/chat.dart';
+import 'package:flexiyo/storage/secure_keys.dart';
 import 'package:flexiyo/models/message.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/providers/chat_crypto_provider.dart';
@@ -473,6 +475,21 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
         break;
       case 'call_signal':
         ChatsNotifier.onCallSignal?.call(event);
+        break;
+      case 'vault_version_updated':
+        final reason = event['reason'] as String?;
+        final userId = _ref.read(authProvider).user?.id;
+        if (userId != null && userId.isNotEmpty) {
+          final vaultService = KeyVaultService(_ref.read(secureKeysProvider));
+          if (reason == 'passphrase_changed') {
+            unawaited(vaultService.markPassphraseCacheStale(userId));
+          } else if (reason == 'vault_reset') {
+            unawaited(vaultService.clearLocalMasterKey(userId: userId));
+            unawaited(_ref.read(authProvider.notifier).invalidateSession());
+          }
+        }
+        break;
+      case 'vault_recovery_updated':
         break;
       case 'chat_upsert':
         final payload = event['chat'];

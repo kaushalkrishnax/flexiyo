@@ -1555,6 +1555,41 @@ class ChatNotifier extends StateNotifier<ChatState> {
     required String recipientId,
     required String text,
   }) async {
+    String payloadToSend = text;
+    final mediaService = _ref.read(mediaServiceProvider);
+
+    final mediaGroup = MediaGroupRef.parse(text);
+    if (mediaGroup != null) {
+      final reuploaded = <MediaRef>[];
+      for (final item in mediaGroup.items) {
+        final bytes = await mediaService.fetchAndDecrypt(item);
+        final uploaded = await mediaService.encryptAndUpload(
+          bytes: bytes,
+          chatId: targetChatId,
+          kind: item.kind,
+          policy: ViewPolicy.unlimited,
+          durationMs: item.durationMs,
+          mimeType: item.mimeType,
+        );
+        reuploaded.add(uploaded);
+      }
+      payloadToSend = MediaGroupRef(items: reuploaded).toEnvelopeString();
+    } else {
+      final media = MediaRef.parse(text);
+      if (media != null) {
+        final bytes = await mediaService.fetchAndDecrypt(media);
+        final uploaded = await mediaService.encryptAndUpload(
+          bytes: bytes,
+          chatId: targetChatId,
+          kind: media.kind,
+          policy: ViewPolicy.unlimited,
+          durationMs: media.durationMs,
+          mimeType: media.mimeType,
+        );
+        payloadToSend = uploaded.toEnvelopeString();
+      }
+    }
+
     final crypto = _ref.read(chatCryptoProvider);
     final messageId = const Uuid().v4();
     final envelope = await crypto.encryptMessage(
@@ -1562,7 +1597,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
       messageId: messageId,
       myUserId: _myUserId,
       peerUserId: recipientId,
-      plaintext: text,
+      plaintext: payloadToSend,
     );
     await _api.forwardMessageV2(
       targetChatId,

@@ -1,14 +1,26 @@
 import 'package:flexiyo/core/image_picker/platform_image_picker.dart';
 import 'package:flexiyo/widgets/common/flexiyo_spinner.dart';
 import 'package:flutter/foundation.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:photo_manager/photo_manager.dart';
 
+bool get _useSystemPhotoPicker =>
+    !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
 Future<({Uint8List bytes, bool edit})?> showMediaGallerySheet(
   BuildContext context, {
   bool pickDirectForEdit = false,
-}) {
+}) async {
+  if (_useSystemPhotoPicker) {
+    final picked = await ImagePicker().pickImage(source: ImageSource.gallery);
+    if (picked == null) return null;
+    final bytes = await picked.readAsBytes();
+    if (bytes.isEmpty) return null;
+    return (bytes: bytes, edit: pickDirectForEdit || true);
+  }
+
   if (kIsWeb) {
     return showModalBottomSheet<({Uint8List bytes, bool edit})>(
       context: context,
@@ -39,6 +51,18 @@ Future<({Uint8List bytes, bool edit})?> showMediaGallerySheet(
 Future<({List<Uint8List> items, bool edit})?> showMultiMediaGallerySheet(
   BuildContext context,
 ) async {
+  if (_useSystemPhotoPicker) {
+    final picked = await ImagePicker().pickMultiImage(limit: 10);
+    if (picked.isEmpty) return null;
+    final items = <Uint8List>[];
+    for (final file in picked.take(10)) {
+      final bytes = await file.readAsBytes();
+      if (bytes.isNotEmpty) items.add(bytes);
+    }
+    if (items.isEmpty) return null;
+    return (items: items, edit: items.length == 1);
+  }
+
   if (kIsWeb) {
     final single = await showMediaGallerySheet(context);
     if (single == null) return null;

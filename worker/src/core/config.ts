@@ -50,7 +50,7 @@ export function buildConfig(env: Env): AppConfig {
     corsOrigin: env.CORS_ORIGIN || 'https://flexiyo.kkrx.dev',
     googleOauthClientId: env.GOOGLE_OAUTH_CLIENT_ID?.trim() || undefined,
     brevoApiKey: env.BREVO_API_KEY?.trim() || undefined,
-    brevoSenderEmail: (env.BREVO_SENDER_EMAIL || 'no-reply@flexiyo.app').trim(),
+    brevoSenderEmail: (env.BREVO_SENDER_EMAIL || 'noreply@flexiyo.kkrx.dev').trim(),
     brevoSenderName: (env.BREVO_SENDER_NAME || 'Flexiyo').trim(),
     updateGithubRepo: (env.UPDATE_GITHUB_REPO || 'kaushalkrishnax/flexiyo').trim(),
     githubToken: env.GITHUB_TOKEN?.trim() || undefined,

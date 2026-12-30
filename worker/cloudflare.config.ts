@@ -38,7 +38,7 @@ export default defineConfig({
 			}),
 		],
 		env: {
-			BREVO_SENDER_EMAIL: bindings.text("noreply.flexiyo@gmail.com"),
+			BREVO_SENDER_EMAIL: bindings.text("noreply@flexiyo.kkrx.dev"),
 			BREVO_SENDER_NAME: bindings.text("Flexiyo"),
 			CORS_ORIGIN: bindings.text("https://flexiyo.kkrx.dev"),
 			GOOGLE_OAUTH_CLIENT_ID: bindings.text("1053892601915-pv8md97j50fb70u72rrdkfkvlfabog25.apps.googleusercontent.com"),

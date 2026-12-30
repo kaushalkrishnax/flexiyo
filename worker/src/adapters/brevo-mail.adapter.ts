@@ -19,7 +19,7 @@ export class BrevoMailAdapter implements MailPort {
       return { ok: false, reason: 'missing_api_key', error: 'BREVO_API_KEY is not configured' };
     }
 
-    const senderEmail = (this.config.senderEmail || 'no-reply@flexiyo.app').trim();
+    const senderEmail = (this.config.senderEmail || 'noreply@flexiyo.kkrx.dev').trim();
     const senderName = (this.config.senderName || 'Flexiyo').trim();
     if (!EMAIL_RE.test(senderEmail)) {
       console.error('[brevo] invalid BREVO_SENDER_EMAIL', senderEmail);

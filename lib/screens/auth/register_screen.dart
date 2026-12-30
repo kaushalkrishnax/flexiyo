@@ -184,13 +184,17 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     });
 
     try {
-      await ref.read(authProvider.notifier).loginWithGoogle(
+      final needsUnlock = await ref.read(authProvider.notifier).loginWithGoogle(
             idToken: idToken,
           );
 
       if (!mounted) return;
       ref.read(authProvider.notifier).completeOnboarding();
-      context.go('/chats');
+      if (needsUnlock) {
+        context.go('/settings/vault');
+      } else {
+        context.go('/chats');
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() => _usernameError = _formatError(e));

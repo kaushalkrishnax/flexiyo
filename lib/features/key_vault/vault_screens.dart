@@ -444,11 +444,13 @@ class _SetupKeyVaultScreenState extends ConsumerState<SetupKeyVaultScreen> {
         blob: blob,
       );
       final version = (vaultJson['version'] as num?)?.toInt() ?? 1;
-      await vaultService.storeMasterKey(mk, userId: userId);
+      final vaultId = vaultJson['vaultId'] as String?;
+      await vaultService.storeMasterKey(mk, userId: userId, vaultId: vaultId);
       await vaultService.storePassphraseCache(
         userId: userId,
         mnemonic: normalized,
         vaultVersion: version,
+        vaultId: vaultId,
       );
       KeyVaultCrypto.zeroBytes(mk);
       if (mounted) {
@@ -1130,6 +1132,11 @@ class _KeyVaultPassphraseScreenState
                             mnemonic: currentPhraseProof,
                             blob: EncryptedVaultBlob.fromJson(existingVault),
                           );
+                          await vaultService.storeMasterKey(
+                            mk,
+                            userId: user.id,
+                            vaultId: (existingVault['vaultId'] as String?) ?? primaryVaultId,
+                          );
                         }
                         if (mk == null) {
                           setModalState(() {
@@ -1472,7 +1479,10 @@ class _KeyVaultPassphraseScreenState
                         busy = true;
                         dialogError = null;
                       });
-                      final mk = await vaultService.readMasterKey(userId: userId);
+                      final mk = await vaultService.readMasterKey(
+                        userId: userId,
+                        vaultId: await vaultService.readPrimaryVaultId(userId),
+                      );
                       if (mk == null) {
                         setModalState(() {
                           busy = false;

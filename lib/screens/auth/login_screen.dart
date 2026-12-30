@@ -10,6 +10,7 @@ import 'package:flexiyo/providers/update_provider.dart';
 import 'package:flexiyo/services/google_auth_service.dart';
 import 'package:flexiyo/storage/secure_keys.dart';
 import 'package:flexiyo/widgets/app_popup.dart';
+import 'package:flexiyo/widgets/context_menu.dart';
 import 'package:flexiyo/widgets/auth/auth_background.dart';
 import 'package:flexiyo/widgets/auth/auth_text_field.dart';
 import 'package:flexiyo/widgets/auth/password_visibility_toggle.dart';
@@ -711,34 +712,50 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         .read(updateControllerProvider.notifier)
                         .openUnifiedDialog(),
                   ),
-                  PopupMenuButton<String>(
-                    tooltip: 'Legal & Safety',
-                    icon: Icon(
-                      Icons.more_vert_rounded,
-                      color: isDark ? Colors.white70 : Colors.black54,
+                  Builder(
+                    builder: (menuContext) => IconButton(
+                      tooltip: 'Legal & Safety',
+                      icon: Icon(
+                        Icons.more_vert_rounded,
+                        color: isDark ? Colors.white70 : Colors.black54,
+                      ),
+                      onPressed: () async {
+                        final selected = await showFlexiyoContextMenu(
+                          context: context,
+                          anchor: FlexiyoContextMenuAnchor.fromContext(menuContext),
+                          align: FlexiyoContextMenuAlign.right,
+                          items: const [
+                            FlexiyoContextMenuItem(
+                              id: 'https://flexiyo.kkrx.dev/child-safety',
+                              label: 'Child Safety Standards',
+                              icon: HugeIcons.strokeRoundedShield01,
+                            ),
+                            FlexiyoContextMenuItem(
+                              id: 'https://flexiyo.kkrx.dev/terms',
+                              label: 'Terms of Use',
+                              icon: HugeIcons.strokeRoundedFile01,
+                            ),
+                            FlexiyoContextMenuItem(
+                              id: 'https://flexiyo.kkrx.dev/privacy',
+                              label: 'Privacy Policy',
+                              icon: HugeIcons.strokeRoundedLockPassword,
+                            ),
+                            FlexiyoContextMenuItem(
+                              id: 'https://flexiyo.kkrx.dev/delete-account',
+                              label: 'Delete Account',
+                              icon: HugeIcons.strokeRoundedDelete02,
+                              destructive: true,
+                            ),
+                          ],
+                        );
+                        if (selected != null) {
+                          await launchUrl(
+                            Uri.parse(selected),
+                            mode: LaunchMode.externalApplication,
+                          );
+                        }
+                      },
                     ),
-                    onSelected: (url) => launchUrl(
-                      Uri.parse(url),
-                      mode: LaunchMode.externalApplication,
-                    ),
-                    itemBuilder: (_) => const [
-                      PopupMenuItem(
-                        value: 'https://flexiyo.kkrx.dev/child-safety',
-                        child: Text('Child Safety Standards'),
-                      ),
-                      PopupMenuItem(
-                        value: 'https://flexiyo.kkrx.dev/terms',
-                        child: Text('Terms of Use'),
-                      ),
-                      PopupMenuItem(
-                        value: 'https://flexiyo.kkrx.dev/privacy',
-                        child: Text('Privacy Policy'),
-                      ),
-                      PopupMenuItem(
-                        value: 'https://flexiyo.kkrx.dev/delete-account',
-                        child: Text('Delete Account'),
-                      ),
-                    ],
                   ),
                 ],
               ),

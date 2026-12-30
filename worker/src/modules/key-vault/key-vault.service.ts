@@ -343,6 +343,11 @@ export class KeyVaultService {
   }
 
   async sendVaultOtp(userId: string, purpose: VaultOtpPurpose) {
+    const existingVault = await this.repo.getVault(userId);
+    if (!existingVault) {
+      throw new AppError('VAULT_NOT_FOUND', 'Initialize key vault first', 404);
+    }
+
     const authInfo = await this.repo.getUserAuthInfo(userId);
     if (!authInfo) {
       throw new AppError('ACCOUNT_NOT_FOUND', 'Account not found', 404);
@@ -451,6 +456,7 @@ export class KeyVaultService {
         tokenHash,
         userId: params.userId,
         purpose: params.purpose,
+        allowUnifiedKeyVault: true,
         nowSec,
       });
       if (!ok) {
@@ -484,6 +490,11 @@ export class KeyVaultService {
         'Server Assisted Recovery is not configured on this server',
         503,
       );
+    }
+
+    const existingVault = await this.repo.getVault(userId);
+    if (!existingVault) {
+      throw new AppError('VAULT_NOT_FOUND', 'Initialize key vault first', 404);
     }
 
     const authInfo = await this.repo.getUserAuthInfo(userId);
@@ -532,6 +543,11 @@ export class KeyVaultService {
     const existing = await this.repo.getVault(userId);
     if (!existing) {
       throw new AppError('VAULT_NOT_FOUND', 'Key vault not found', 404);
+    }
+
+    const existingVault = await this.repo.getVault(userId);
+    if (!existingVault) {
+      throw new AppError('VAULT_NOT_FOUND', 'Initialize key vault first', 404);
     }
 
     const authInfo = await this.repo.getUserAuthInfo(userId);
@@ -623,10 +639,16 @@ export class KeyVaultService {
       tokenHash,
       userId,
       purpose: 'recover',
+      allowUnifiedKeyVault: true,
       nowSec,
     });
     if (!otpValid) {
       throw new AppError('INVALID_OTP_TOKEN', 'Verification code expired or already used', 403);
+    }
+
+    const existingVault = await this.repo.getVault(userId);
+    if (!existingVault) {
+      throw new AppError('VAULT_NOT_FOUND', 'Initialize key vault first', 404);
     }
 
     const authInfo = await this.repo.getUserAuthInfo(userId);
@@ -655,6 +677,14 @@ export class KeyVaultService {
       });
     }
 
+    if (!this.pepperCipher.isConfigured()) {
+      throw new AppError(
+        'SERVER_KEK_NOT_CONFIGURED',
+        'Server Assisted Recovery is not configured on this server',
+        503,
+      );
+    }
+
     const kekVersion = vault.serverKekVersion ?? this.pepperCipher.getCurrentVersion();
     const pepperBytes = await this.pepperCipher.decryptPepper(
       userId,
@@ -664,6 +694,8 @@ export class KeyVaultService {
     await this.repo.resetRecoveryFailures(userId);
 
     return {
+      vaultId: vault.vaultId,
+      primary_vault_id: vault.vaultId,
       recoveryBlob: vault.recoveryBlob,
       recoverySalt: vault.recoverySalt,
       recoveryKdfAlgo: vault.recoveryKdfAlgo,
@@ -683,6 +715,7 @@ export class KeyVaultService {
       tokenHash,
       userId,
       purpose: 'toggle_recovery',
+      allowUnifiedKeyVault: true,
       nowSec,
     });
     if (!otpValid) {
@@ -769,6 +802,7 @@ export class KeyVaultService {
       tokenHash,
       userId,
       purpose: 'reset',
+      allowUnifiedKeyVault: true,
       nowSec,
     });
     if (!otpValid) {
@@ -795,6 +829,7 @@ export class KeyVaultService {
         {
           type: 'vault_version_updated',
           vaultVersion: result.vault.version,
+          primary_vault_id: result.vault.vaultId,
           reason: 'vault_reset',
         },
       ])

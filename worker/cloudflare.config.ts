@@ -50,6 +50,8 @@ export default defineConfig({
 			USER_WORKERS_AI_PER_DAY_LIMIT: bindings.text("100"),
 			EXPORT_BUCKET_NAME: bindings.text("flexiyo-exports"),
 			EXPORT_GATE_BASE_URL: bindings.text("https://flexiyo.kkrx.dev"),
+			APP_BASE_URL: bindings.text("https://flexiyo.kkrx.dev"),
+			MAX_GROUP_MEMBERS: bindings.text("250"),
 			RESET_DELETE_MONTHLY_READ_LIMIT: bindings.text("50000000"),
 			RESET_DELETE_MONTHLY_WRITE_LIMIT: bindings.text("2000000"),
 			RESET_DELETE_BATCH_SIZE: bindings.text("200"),
@@ -67,10 +69,17 @@ export default defineConfig({
 				worker: "flexiyo",
 				exportName: "ChatRoom",
 			}),
+			GROUP_ROOM: bindings.durableObject({
+				worker: "flexiyo",
+				exportName: "GroupRoom",
+			}),
 			AI: bindings.ai({}),
 		},
 		exports: {
 			ChatRoom: exports.durableObject({
+				storage: "sqlite",
+			}),
+			GroupRoom: exports.durableObject({
 				storage: "sqlite",
 			}),
 		},

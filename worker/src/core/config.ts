@@ -34,6 +34,8 @@ export interface AppConfig {
   serverKekVersion: number;
   serverKekPrevious?: string;
   serverKekPreviousVersion?: number;
+  maxGroupMembers: number;
+  appBaseUrl: string;
 }
 
 function parsePositiveInt(raw: string | undefined, fallback: number): number {
@@ -79,5 +81,7 @@ export function buildConfig(env: Env): AppConfig {
     serverKekPreviousVersion: env.SERVER_KEK_PREVIOUS_VERSION
       ? parsePositiveInt(env.SERVER_KEK_PREVIOUS_VERSION, 0) || undefined
       : undefined,
+    maxGroupMembers: parsePositiveInt(env.MAX_GROUP_MEMBERS, 250),
+    appBaseUrl: (env.APP_BASE_URL || env.CORS_ORIGIN || 'https://flexiyo.kkrx.dev').trim().replace(/\/+$/, ''),
   };
 }

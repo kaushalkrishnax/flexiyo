@@ -3,6 +3,7 @@ export interface Env {
   TURSO_DB_URL?: string;
   TURSO_DB_TOKEN?: string;
   CHAT_ROOM: DurableObjectNamespace;
+  GROUP_ROOM: DurableObjectNamespace;
   JWT_SECRET: string;
   CORS_ORIGIN: string;
   BREVO_API_KEY?: string;
@@ -37,6 +38,8 @@ export interface Env {
   GOOGLE_OAUTH_CLIENT_ID?: string;
   CLOUDFLARE_TURN_KEY_ID?: string;
   CLOUDFLARE_TURN_API_TOKEN?: string;
+  MAX_GROUP_MEMBERS?: string;
+  APP_BASE_URL?: string;
 }
 
 export type ViewPolicy = 'once' | 'twice' | 'unlimited';

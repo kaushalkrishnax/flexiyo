@@ -18,6 +18,20 @@ export const TURSO_INDEX_STATEMENTS: readonly string[] = [
   'CREATE INDEX IF NOT EXISTS idx_chat_user_state_profile ON chat_user_state(profile_id, chat_id)',
   'CREATE INDEX IF NOT EXISTS idx_device_key_envelopes_chat_epoch_recipient ON device_key_envelopes(chat_id, epoch, recipient_device_id)',
   'CREATE INDEX IF NOT EXISTS idx_device_key_envelopes_recipient ON device_key_envelopes(recipient_device_id)',
+  'CREATE INDEX IF NOT EXISTS idx_key_epochs_chat ON chat_key_epochs(chat_id, epoch)',
+  'CREATE INDEX IF NOT EXISTS idx_groups_owner ON groups(owner_profile_id)',
+  'CREATE INDEX IF NOT EXISTS idx_groups_last_message ON groups(last_message_at)',
+  'CREATE INDEX IF NOT EXISTS idx_group_members_group_status ON group_members(group_id, status)',
+  'CREATE INDEX IF NOT EXISTS idx_group_members_profile_status ON group_members(profile_id, status)',
+  'CREATE INDEX IF NOT EXISTS idx_group_user_state_profile ON group_user_state(profile_id, group_id)',
+  'CREATE INDEX IF NOT EXISTS idx_group_messages_group_latest ON group_messages(group_id, created_at DESC, id DESC)',
+  'CREATE INDEX IF NOT EXISTS idx_group_messages_group_pinned ON group_messages(group_id, is_pinned)',
+  'CREATE INDEX IF NOT EXISTS idx_group_messages_expires_active ON group_messages(expires_at) WHERE expires_at IS NOT NULL',
+  'CREATE INDEX IF NOT EXISTS idx_group_reactions_message ON group_message_reactions(message_id)',
+  'CREATE INDEX IF NOT EXISTS idx_group_reactions_profile ON group_message_reactions(profile_id)',
+  'CREATE INDEX IF NOT EXISTS idx_group_key_epochs_group ON group_key_epochs(group_id, epoch)',
+  'CREATE INDEX IF NOT EXISTS idx_group_key_envelopes_recipient ON group_device_key_envelopes(recipient_device_id, group_id, epoch)',
+  'CREATE INDEX IF NOT EXISTS idx_group_key_envelopes_group_epoch ON group_device_key_envelopes(group_id, epoch, recipient_device_id)',
   'CREATE INDEX IF NOT EXISTS idx_followers_follower_profile ON followers(follower_profile_id, created_at DESC)',
   'CREATE INDEX IF NOT EXISTS idx_followers_following_profile ON followers(following_profile_id, created_at DESC)',
   'CREATE INDEX IF NOT EXISTS idx_pending_requests_receiver ON pending_requests(receiver_id, type, is_declined, created_at DESC)',
@@ -57,6 +71,7 @@ export const TURSO_DROP_INDEX_STATEMENTS: readonly string[] = [
   'DROP INDEX IF EXISTS idx_media_attached',
   'DROP INDEX IF EXISTS idx_media_views_profile',
   'DROP INDEX IF EXISTS idx_limits_scope_period',
+  'DROP INDEX IF EXISTS idx_key_epochs_conversation',
 ];
 
 let ensuredPromise: Promise<void> | null = null;

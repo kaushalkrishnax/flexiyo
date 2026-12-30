@@ -84,7 +84,12 @@ const hasDeviceArg = extraFlutterArgs.some(
 );
 
 if (platform === 'android') {
-  const args = ['run', '--debug', '--flavor', 'development'];
+  const hasFlavorArg = extraFlutterArgs.some(
+    (arg) => arg === '--flavor' || arg.startsWith('--flavor='),
+  );
+  const args = hasFlavorArg
+    ? ['run', '--debug']
+    : ['run', '--debug', '--flavor', 'developmentSideload'];
   if (!hasDeviceArg) {
     const deviceId = resolveDeviceId('android');
     if (!deviceId) {

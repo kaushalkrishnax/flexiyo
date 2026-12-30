@@ -1,19 +1,74 @@
 package com.flexiyo.flexiyo
 
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
+import android.content.ComponentName
+import android.content.ContentValues
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.app.DownloadManager
+import android.app.PictureInPictureParams
+import android.os.Environment
+import android.util.Rational
+import android.provider.DocumentsContract
+import android.provider.MediaStore
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.Manifest
+import androidx.core.content.ContextCompat
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.view.WindowManager
 import androidx.core.content.FileProvider
-import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 
 // MethodChannel for app version, ABI, URL opening and APK install.
-class MainActivity : FlutterActivity() {
+class MainActivity : FlutterFragmentActivity() {
     private val channelName = "com.flexiyo.flexiyo/app_update"
+    private val iconAliases = listOf(
+        ".MainActivityDefault",
+        ".MainActivityMono",
+        ".MainActivityPulse",
+        ".MainActivityPhantom",
+        ".MainActivityPixel",
+        ".MainActivityPetal",
+        ".MainActivitySlate",
+        ".MainActivitySky",
+        ".MainActivityPaper",
+        ".MainActivityCipher",
+    )
+    private var pendingAlias: String? = null
+    private var aiPackBridge: AiPackBridge? = null
+    private var callsChannel: MethodChannel? = null
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        extractCallIntent(intent)?.let { payload ->
+            dispatchCallAction(payload)
+        }
+    }
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(newBase)
+        DistributionCompat.installApp(this)
+    }
+
+    override fun onDestroy() {
+        if (activeCallChannel === callsChannel) {
+            activeCallChannel = null
+        }
+        callsChannel = null
+        aiPackBridge?.detach()
+        aiPackBridge = null
+        super.onDestroy()
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -21,14 +76,24 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "isPlayDistribution" -> result.success(BuildConfig.IS_PLAY_DISTRIBUTION)
+
                     "getVersion" -> result.success(getVersion())
 
                     "getArchitecture" -> result.success(getArchitecture())
 
-                    "canInstallPackages" -> result.success(canInstallPackages())
+                    "canInstallPackages" -> {
+                        if (BuildConfig.IS_PLAY_DISTRIBUTION) {
+                            result.success(false)
+                        } else {
+                            result.success(canInstallPackages())
+                        }
+                    }
 
                     "openInstallSettings" -> {
-                        openInstallSettings()
+                        if (!BuildConfig.IS_PLAY_DISTRIBUTION) {
+                            openInstallSettings()
+                        }
                         result.success(null)
                     }
 
@@ -43,12 +108,16 @@ class MainActivity : FlutterActivity() {
                     }
 
                     "installApk" -> {
-                        val path = call.argument<String>("path")
-                        if (path.isNullOrEmpty()) {
-                            result.error("NO_PATH", "A path argument is required", null)
+                        if (BuildConfig.IS_PLAY_DISTRIBUTION) {
+                            result.error("UNSUPPORTED_ON_PLAY", "In app APK installation is disabled on Play builds", null)
                         } else {
-                            installApk(path)
-                            result.success(null)
+                            val path = call.argument<String>("path")
+                            if (path.isNullOrEmpty()) {
+                                result.error("NO_PATH", "A path argument is required", null)
+                            } else {
+                                installApk(path)
+                                result.success(null)
+                            }
                         }
                     }
 
@@ -125,9 +194,399 @@ class MainActivity : FlutterActivity() {
                         result.success(null)
                     }
 
+                    "saveToDownloads" -> {
+                        val sourcePath = call.argument<String>("sourcePath")
+                        val fileName = call.argument<String>("fileName") ?: "transfer.bin"
+                        val mimeType = call.argument<String>("mimeType") ?: "application/octet-stream"
+                        if (sourcePath.isNullOrEmpty()) {
+                            result.error("NO_PATH", "A sourcePath argument is required", null)
+                        } else {
+                            val savedPath = saveFileToFlexiyoTransfers(sourcePath, fileName, mimeType)
+                            if (savedPath != null) {
+                                result.success(savedPath)
+                            } else {
+                                result.error("SAVE_FAILED", "Could not save file to Downloads/Flexiyo/Transfers", null)
+                            }
+                        }
+                    }
+
+                    "openFolder" -> {
+                        val folderPath = call.argument<String>("folderPath")
+                        val opened = openTransfersFolder(folderPath)
+                        result.success(opened)
+                    }
+
                     else -> result.notImplemented()
                 }
             }
+
+        aiPackBridge?.detach()
+        aiPackBridge = AiPackBridge(this, flutterEngine.dartExecutor.binaryMessenger)
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.flexiyo.flexiyo/app_icon")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "setAlias" -> {
+                        val alias = call.argument<String>("alias")
+                        if (alias == null || !iconAliases.contains(alias)) {
+                            result.error("INVALID_ALIAS", "Unknown launcher alias", null)
+                        } else {
+                            pendingAlias = alias
+                            result.success(null)
+                        }
+                    }
+
+                    else -> result.notImplemented()
+                }
+            }
+
+        val callBridge = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "com.flexiyo.flexiyo/calls",
+        )
+        callsChannel = callBridge
+        activeCallChannel = callBridge
+        callBridge.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "showIncomingCall" -> {
+                    val intent = Intent(this, CallService::class.java).apply {
+                        action = CallService.ACTION_INCOMING
+                        putExtra(CallService.EXTRA_CALL_ID, call.argument<String>("callId"))
+                        putExtra(CallService.EXTRA_CHAT_ID, call.argument<String>("chatId"))
+                        putExtra(CallService.EXTRA_CALL_TYPE, call.argument<String>("callType") ?: "voice")
+                        putExtra(CallService.EXTRA_CALLER_USERNAME, call.argument<String>("callerUsername"))
+                        putExtra(CallService.EXTRA_CALLER_DISPLAY_NAME, call.argument<String>("callerDisplayName"))
+                        putExtra(CallService.EXTRA_CALLER_AVATAR_URL, call.argument<String>("callerAvatarUrl"))
+                    }
+                    startCallService(intent)
+                    result.success(null)
+                }
+
+                "showOngoingCall" -> {
+                    val intent = Intent(this, CallService::class.java).apply {
+                        action = CallService.ACTION_ONGOING
+                        putExtra(CallService.EXTRA_CALL_ID, call.argument<String>("callId"))
+                        putExtra(CallService.EXTRA_CHAT_ID, call.argument<String>("chatId"))
+                        putExtra(CallService.EXTRA_CALL_TYPE, call.argument<String>("callType") ?: "voice")
+                        putExtra(CallService.EXTRA_CALLER_USERNAME, call.argument<String>("peerName"))
+                        putExtra(CallService.EXTRA_CALLER_AVATAR_URL, call.argument<String>("peerAvatarUrl"))
+                        putExtra(CallService.EXTRA_SCREEN_SHARING, call.argument<Boolean>("screenSharing") ?: false)
+                        putExtra(CallService.EXTRA_IS_RINGING, call.argument<Boolean>("isRinging") ?: false)
+                        putExtra(CallService.EXTRA_IS_MUTED, call.argument<Boolean>("isMuted") ?: false)
+                        putExtra(CallService.EXTRA_IS_SPEAKER, call.argument<Boolean>("isSpeakerOn") ?: false)
+                    }
+                    startCallService(intent)
+                    result.success(null)
+                }
+
+                "promoteMediaProjection" -> {
+                    var replied = false
+                    val replyOnce = { ok: Boolean ->
+                        runOnUiThread {
+                            if (!replied) {
+                                replied = true
+                                result.success(ok)
+                            }
+                        }
+                    }
+                    CallService.onMediaProjectionReady = replyOnce
+                    val intent = Intent(this, CallService::class.java).apply {
+                        action = CallService.ACTION_ONGOING
+                        putExtra(CallService.EXTRA_CALL_ID, call.argument<String>("callId"))
+                        putExtra(CallService.EXTRA_CHAT_ID, call.argument<String>("chatId"))
+                        putExtra(CallService.EXTRA_CALL_TYPE, call.argument<String>("callType") ?: "voice")
+                        putExtra(CallService.EXTRA_CALLER_USERNAME, call.argument<String>("peerName"))
+                        putExtra(CallService.EXTRA_CALLER_AVATAR_URL, call.argument<String>("peerAvatarUrl"))
+                        putExtra(CallService.EXTRA_SCREEN_SHARING, true)
+                        putExtra(CallService.EXTRA_IS_RINGING, call.argument<Boolean>("isRinging") ?: false)
+                        putExtra(CallService.EXTRA_IS_MUTED, call.argument<Boolean>("isMuted") ?: false)
+                        putExtra(CallService.EXTRA_IS_SPEAKER, call.argument<Boolean>("isSpeakerOn") ?: false)
+                    }
+                    try {
+                        startCallService(intent)
+                    } catch (_: Exception) {
+                        CallService.onMediaProjectionReady = null
+                        replyOnce(false)
+                    }
+                    window.decorView.postDelayed({
+                        if (CallService.onMediaProjectionReady === replyOnce) {
+                            CallService.onMediaProjectionReady = null
+                        }
+                        replyOnce(false)
+                    }, 2500L)
+                }
+
+                "enterPipMode" -> {
+                    val entered = tryEnterPipMode()
+                    result.success(entered)
+                }
+
+                "stopRingtone" -> {
+                    val intent = Intent(this, CallService::class.java).apply {
+                        action = CallService.ACTION_STOP_RINGTONE
+                    }
+                    startService(intent)
+                    result.success(null)
+                }
+
+                "showMissedCall" -> {
+                    val intent = Intent(this, CallService::class.java).apply {
+                        action = CallService.ACTION_MISSED
+                        putExtra(CallService.EXTRA_CALL_ID, call.argument<String>("callId"))
+                        putExtra(CallService.EXTRA_CHAT_ID, call.argument<String>("chatId"))
+                        putExtra(CallService.EXTRA_CALL_TYPE, call.argument<String>("callType") ?: "voice")
+                        putExtra(CallService.EXTRA_CALLER_USERNAME, call.argument<String>("callerUsername"))
+                        putExtra(CallService.EXTRA_CALLER_DISPLAY_NAME, call.argument<String>("callerDisplayName"))
+                        putExtra(CallService.EXTRA_CALLER_AVATAR_URL, call.argument<String>("callerAvatarUrl"))
+                    }
+                    startCallService(intent)
+                    result.success(null)
+                }
+
+                "dismissCallNotification" -> {
+                    val intent = Intent(this, CallService::class.java).apply {
+                        action = CallService.ACTION_DISMISS
+                    }
+                    startService(intent)
+                    result.success(null)
+                }
+
+                "getPendingCallAction" -> {
+                    val fromPending = pendingCallAction
+                    pendingCallAction = null
+                    val payload = fromPending ?: extractCallIntent(intent)
+                    if (payload != null) {
+                        intent?.removeExtra(CallService.EXTRA_CALL_ACTION)
+                    }
+                    result.success(payload)
+                }
+
+                "hasBluetoothAudio" -> {
+                    result.success(hasConnectedBluetoothAudio())
+                }
+
+                "getBluetoothDeviceName" -> {
+                    result.success(getConnectedBluetoothDeviceName())
+                }
+
+                "setAudioRoute" -> {
+                    val route = call.argument<String>("route") ?: "earpiece"
+                    result.success(applyAudioRoute(route))
+                }
+
+                "resetAudioMode" -> {
+                    resetAudioMode()
+                    result.success(null)
+                }
+
+                else -> result.notImplemented()
+            }
+        }
+        extractCallIntent(intent)?.let { payload ->
+            pendingCallAction = payload
+        }
+    }
+
+    private fun tryEnterPipMode(): Boolean {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val params = PictureInPictureParams.Builder()
+                    .setAspectRatio(Rational(9, 16))
+                    .build()
+                enterPictureInPictureMode(params)
+            } else {
+                false
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun startCallService(intent: Intent) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            startForegroundService(intent)
+        } else {
+            startService(intent)
+        }
+    }
+
+    private fun extractCallIntent(source: Intent?): Map<String, String>? {
+        val action = source?.getStringExtra(CallService.EXTRA_CALL_ACTION) ?: return null
+        return mapOf(
+            "action" to action,
+            "callId" to source.getStringExtra(CallService.EXTRA_CALL_ID).orEmpty(),
+            "chatId" to source.getStringExtra(CallService.EXTRA_CHAT_ID).orEmpty(),
+            "callType" to (source.getStringExtra(CallService.EXTRA_CALL_TYPE) ?: "voice"),
+            "callerUsername" to source.getStringExtra(CallService.EXTRA_CALLER_USERNAME).orEmpty(),
+            "callerDisplayName" to source.getStringExtra(CallService.EXTRA_CALLER_DISPLAY_NAME).orEmpty(),
+            "callerAvatarUrl" to source.getStringExtra(CallService.EXTRA_CALLER_AVATAR_URL).orEmpty(),
+        )
+    }
+
+    private fun hasConnectedBluetoothAudio(): Boolean {
+        val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val devices = audioManager.availableCommunicationDevices
+            val hasBtDevice = devices.any {
+                it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                    it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                    it.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                    it.type == AudioDeviceInfo.TYPE_BLE_SPEAKER
+            }
+            if (hasBtDevice) return true
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return false
+        }
+        return try {
+            val btManager = getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+            val adapter: BluetoothAdapter? = btManager?.adapter
+            adapter != null &&
+                adapter.isEnabled &&
+                adapter.getProfileConnectionState(BluetoothProfile.HEADSET) == BluetoothProfile.STATE_CONNECTED
+        } catch (_: SecurityException) {
+            false
+        }
+    }
+
+    private fun getConnectedBluetoothDeviceName(): String? {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val btDevice = audioManager.availableCommunicationDevices.firstOrNull {
+                it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                    it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                    it.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                    it.type == AudioDeviceInfo.TYPE_BLE_SPEAKER
+            }
+            val label = btDevice?.productName?.toString()?.trim()
+            if (!label.isNullOrEmpty()) return label
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return null
+        }
+        return try {
+            val btManager = getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+            val adapter = btManager?.adapter
+            adapter?.bondedDevices?.firstOrNull()?.name
+        } catch (_: SecurityException) {
+            null
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun applyAudioRoute(route: String): Boolean {
+        val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val devices = audioManager.availableCommunicationDevices
+                val target = when (route) {
+                    "bluetooth" -> devices.firstOrNull {
+                        it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                            it.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                            it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+                    }
+                    "speaker" -> devices.firstOrNull {
+                        it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+                    }
+                    else -> devices.firstOrNull {
+                        it.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
+                    }
+                }
+                if (target != null) {
+                    audioManager.setCommunicationDevice(target)
+                    audioManager.isSpeakerphoneOn = route == "speaker"
+                    true
+                } else {
+                    audioManager.isSpeakerphoneOn = route == "speaker"
+                    false
+                }
+            } else {
+                when (route) {
+                    "bluetooth" -> {
+                        audioManager.isSpeakerphoneOn = false
+                        audioManager.startBluetoothSco()
+                        audioManager.isBluetoothScoOn = true
+                    }
+                    "speaker" -> {
+                        audioManager.stopBluetoothSco()
+                        audioManager.isBluetoothScoOn = false
+                        audioManager.isSpeakerphoneOn = true
+                    }
+                    else -> {
+                        audioManager.stopBluetoothSco()
+                        audioManager.isBluetoothScoOn = false
+                        audioManager.isSpeakerphoneOn = false
+                    }
+                }
+                true
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun resetAudioMode() {
+        val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                audioManager.clearCommunicationDevice()
+            } else {
+                audioManager.stopBluetoothSco()
+                audioManager.isBluetoothScoOn = false
+            }
+            audioManager.isSpeakerphoneOn = false
+            audioManager.mode = AudioManager.MODE_NORMAL
+        } catch (_: Exception) {
+        }
+    }
+
+    companion object {
+        @Volatile
+        private var activeCallChannel: MethodChannel? = null
+
+        @Volatile
+        private var pendingCallAction: Map<String, String>? = null
+
+        fun dispatchCallAction(payload: Map<String, String>) {
+            val channel = activeCallChannel
+            if (channel != null) {
+                channel.invokeMethod("onCallAction", payload)
+            } else {
+                pendingCallAction = payload
+            }
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        val alias = pendingAlias ?: return
+        pendingAlias = null
+        setLauncherAlias(alias)
+    }
+
+    private fun setLauncherAlias(targetAlias: String) {
+        val pm = packageManager
+        val classPrefix = "com.flexiyo.flexiyo"
+        val targetComponent = ComponentName(packageName, "$classPrefix$targetAlias")
+        val targetState = pm.getComponentEnabledSetting(targetComponent)
+        if (targetState == PackageManager.COMPONENT_ENABLED_STATE_ENABLED) return
+        for (alias in iconAliases) {
+            val component = ComponentName(packageName, "$classPrefix$alias")
+            val state = if (alias == targetAlias) {
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            } else {
+                PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+            }
+            pm.setComponentEnabledSetting(component, state, PackageManager.DONT_KILL_APP)
+        }
     }
 
     private fun getVersion(): String {
@@ -168,6 +627,104 @@ class MainActivity : FlutterActivity() {
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         startActivity(intent)
+    }
+
+    private fun saveFileToFlexiyoTransfers(
+        sourcePath: String,
+        rawFileName: String,
+        mimeType: String,
+    ): String? {
+        val sourceFile = File(sourcePath)
+        if (!sourceFile.exists()) return null
+        val safeName = rawFileName.replace(Regex("[/\\\\]"), "_").ifBlank { "transfer.bin" }
+        val relativeDir = "${Environment.DIRECTORY_DOWNLOADS}/Flexiyo/Transfers"
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val resolver = contentResolver
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, safeName)
+                put(MediaStore.Downloads.MIME_TYPE, mimeType.ifBlank { "application/octet-stream" })
+                put(MediaStore.Downloads.RELATIVE_PATH, relativeDir)
+                put(MediaStore.Downloads.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            if (uri != null) {
+                return try {
+                    resolver.openOutputStream(uri)?.use { outStream ->
+                        sourceFile.inputStream().use { inStream ->
+                            inStream.copyTo(outStream)
+                        }
+                    }
+                    values.clear()
+                    values.put(MediaStore.Downloads.IS_PENDING, 0)
+                    resolver.update(uri, values, null, null)
+                    sourceFile.delete()
+                    "/storage/emulated/0/$relativeDir/$safeName"
+                } catch (_: Exception) {
+                    try {
+                        resolver.delete(uri, null, null)
+                    } catch (_: Exception) {
+                    }
+                    null
+                }
+            }
+        }
+
+        return try {
+            val dir = File(
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                "Flexiyo/Transfers",
+            )
+            if (!dir.exists()) dir.mkdirs()
+            var target = File(dir, safeName)
+            var counter = 1
+            val dot = safeName.lastIndexOf('.')
+            val base = if (dot > 0) safeName.substring(0, dot) else safeName
+            val ext = if (dot > 0) safeName.substring(dot) else ""
+            while (target.exists()) {
+                target = File(dir, "${base}_$counter$ext")
+                counter++
+            }
+            sourceFile.copyTo(target, overwrite = true)
+            sourceFile.delete()
+            target.absolutePath
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun openTransfersFolder(folderPath: String?): Boolean {
+        val docId = when {
+            folderPath != null && folderPath.contains("/Android/media/") ->
+                "primary:Android/media/$packageName/Transfers"
+            folderPath != null && folderPath.contains("/Flexiyo/Transfers") ->
+                "primary:Download/Flexiyo/Transfers"
+            else -> "primary:Download/Flexiyo/Transfers"
+        }
+        val docUri = DocumentsContract.buildDocumentUri(
+            "com.android.externalstorage.documents",
+            docId,
+        )
+        val folderIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(docUri, DocumentsContract.Document.MIME_TYPE_DIR)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        if (tryStartActivity(folderIntent)) return true
+
+        val downloadsIntent = Intent(DownloadManager.ACTION_VIEW_DOWNLOADS).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return tryStartActivity(downloadsIntent)
+    }
+
+    private fun tryStartActivity(intent: Intent): Boolean {
+        return try {
+            startActivity(intent)
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun installApk(path: String) {

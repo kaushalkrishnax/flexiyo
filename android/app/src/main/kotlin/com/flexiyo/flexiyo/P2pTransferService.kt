@@ -108,7 +108,7 @@ class P2pTransferService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_notification)
+            .setSmallIcon(resolveNotificationIcon())
             .setContentTitle(title)
             .setContentText(message)
             .setOngoing(true)
@@ -120,6 +120,23 @@ class P2pTransferService : Service() {
             builder.addAction(0, "Cancel", cancelPending)
         }
         return builder.build()
+    }
+
+    private fun resolveNotificationIcon(): Int {
+        val prefs = getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+        val themeId = prefs.getString("flutter.flexiyo.app_theme_preset", "default")
+        return when (themeId) {
+            "mono" -> R.drawable.ic_notification_mono
+            "pulse" -> R.drawable.ic_notification_pulse
+            "phantom" -> R.drawable.ic_notification_phantom
+            "pixel" -> R.drawable.ic_notification_pixel
+            "petal" -> R.drawable.ic_notification_petal
+            "slate" -> R.drawable.ic_notification_slate
+            "sky" -> R.drawable.ic_notification_sky
+            "paper" -> R.drawable.ic_notification_paper
+            "cipher" -> R.drawable.ic_notification_cipher
+            else -> R.drawable.ic_notification
+        }
     }
 
     private fun acquireWakeLock() {

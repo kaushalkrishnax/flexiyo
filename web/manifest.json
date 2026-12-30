@@ -5,7 +5,7 @@
     "display": "standalone",
     "background_color": "#0175C2",
     "theme_color": "#0175C2",
-    "description": "Private messaging with end-to-end encrypted conversations, photo sharing, and voice notes.",
+    "description": "Private messaging with encryption in transit and at rest, optional Strict E2EE Mode, photo sharing, and voice notes.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

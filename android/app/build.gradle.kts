@@ -26,6 +26,18 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    buildFeatures {
+        buildConfig = true
+    }
+
+    dynamicFeatures += setOf(":ai_pack")
+
+    packaging {
+        jniLibs {
+            excludes += setOf("**/libonnxruntime*.so")
+        }
+    }
+
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.flexiyo.flexiyo"
@@ -41,7 +53,7 @@ android {
         versionName = flutter.versionName
     }
 
-    flavorDimensions += "environment"
+    flavorDimensions += listOf("environment", "distribution")
     productFlavors {
         create("production") {
             dimension = "environment"
@@ -51,6 +63,19 @@ android {
             dimension = "environment"
             applicationIdSuffix = ".debug"
             manifestPlaceholders["appName"] = "Flexiyo Debug"
+        }
+        create("play") {
+            dimension = "distribution"
+            buildConfigField("boolean", "IS_PLAY_DISTRIBUTION", "true")
+        }
+        create("sideload") {
+            dimension = "distribution"
+            buildConfigField("boolean", "IS_PLAY_DISTRIBUTION", "false")
+            buildConfigField(
+                "String",
+                "GLOBALLY_DYNAMIC_SERVER_URL",
+                "\"${findProperty("globallyDynamicServerUrl") ?: "https://flexiyo-gdd.kaushalkrishnax.workers.dev"}\"",
+            )
         }
     }
 
@@ -110,11 +135,34 @@ flutter {
 
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
+    "playImplementation"("com.google.android.play:feature-delivery:2.1.0")
+    "sideloadImplementation"("com.jeppeman.globallydynamic.android:selfhosted:1.3.0")
+}
+
+configurations.configureEach {
+    exclude(group = "com.microsoft.onnxruntime", module = "onnxruntime-android")
 }
 
 // Development flavor uses a .debug applicationId without a Firebase client entry.
 tasks.configureEach {
     if (name.contains("Development") && name.endsWith("GoogleServices")) {
         enabled = false
+    }
+}
+
+// Keep flutter_onnxruntime out of Android base plugin registration because ONNX Runtime lives in :ai_pack.
+tasks.withType<JavaCompile>().configureEach {
+    doFirst {
+        val registrant = file("src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java")
+        if (registrant.exists()) {
+            val original = registrant.readText()
+            val updated = original.replace(
+                "flutterEngine.getPlugins().add(new com.masicai.flutteronnxruntime.FlutterOnnxruntimePlugin());",
+                "// Excluded on Android; ONNX Runtime runs inside :ai_pack.",
+            )
+            if (updated != original) {
+                registrant.writeText(updated)
+            }
+        }
     }
 }

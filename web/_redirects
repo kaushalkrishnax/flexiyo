@@ -1,2 +1,10 @@
-/*    /index.html   200
-
+/privacy        /privacy/index.html        200
+/privacy/       /privacy/index.html        200
+/child-safety   /child-safety/index.html   200
+/child-safety/  /child-safety/index.html   200
+/delete-account /delete-account/index.html 200
+/delete-account/ /delete-account/index.html 200
+/terms          /terms/index.html          200
+/terms/         /terms/index.html          200
+/legal/*        /legal/:splat              200
+/*              /index.html                200

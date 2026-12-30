@@ -1,3 +1,5 @@
+import { uuidToBase62 } from '../../core/base62.js';
+
 export type ChatScope = 'inbox' | 'requests' | 'blocked' | 'all';
 
 export interface ChatListRow {
@@ -72,6 +74,7 @@ export function mapChatRow(row: ChatListRow): Record<string, unknown> {
     row.conversant_deactivated_at == null && row.is_blocked_by_other !== 1;
   return {
     id: row.id,
+    shortId: uuidToBase62(row.id),
     conversant: isAvailable
       ? {
           id: row.conversant_id,

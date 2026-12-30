@@ -48,6 +48,36 @@ export class ReportsTursoRepository implements ReportsRepository {
       return row ? { ownerUserId: row.other_user_id } : null;
     }
 
+    if (targetType === 'group') {
+      const row = await this.db
+        .prepare(
+          `SELECT up.user_id AS owner_user_id
+           FROM groups g
+           JOIN group_members gm ON gm.group_id = g.id AND gm.profile_id = ? AND gm.status = 'active'
+           JOIN user_profiles up ON up.id = g.owner_profile_id
+           WHERE g.id = ?
+           LIMIT 1`,
+        )
+        .bind(reporterProfileId, targetId)
+        .first<{ owner_user_id: string }>();
+      return row ? { ownerUserId: row.owner_user_id } : null;
+    }
+
+    if (targetType === 'group_message') {
+      const row = await this.db
+        .prepare(
+          `SELECT up.user_id
+           FROM group_messages gm_msg
+           JOIN group_members gm ON gm.group_id = gm_msg.group_id AND gm.profile_id = ? AND gm.status = 'active'
+           LEFT JOIN user_profiles up ON up.id = gm_msg.sender_profile_id
+           WHERE gm_msg.id = ?
+           LIMIT 1`,
+        )
+        .bind(reporterProfileId, targetId)
+        .first<{ user_id: string | null }>();
+      return row ? { ownerUserId: row.user_id ?? null } : null;
+    }
+
     const row = await this.db
       .prepare(
         `SELECT up.user_id

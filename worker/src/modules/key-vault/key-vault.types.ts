@@ -1,4 +1,4 @@
-export type WrappedKeyScope = 'chat_epoch' | 'flick' | 'media' | 'private_feed';
+export type WrappedKeyScope = 'chat_epoch' | 'group_epoch' | 'flick' | 'media' | 'private_feed';
 export type VaultOtpPurpose =
   | 'change'
   | 'recover'

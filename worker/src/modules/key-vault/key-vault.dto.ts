@@ -2,7 +2,13 @@ import { z } from 'zod';
 
 const BASE64URL_SALT_RE = /^[A-Za-z0-9_-]{22,44}$/;
 
-export const wrappedKeyScopeSchema = z.enum(['chat_epoch', 'flick', 'media', 'private_feed']);
+export const wrappedKeyScopeSchema = z.enum([
+  'chat_epoch',
+  'group_epoch',
+  'flick',
+  'media',
+  'private_feed',
+]);
 export const vaultOtpPurposeSchema = z.enum([
   'change',
   'recover',

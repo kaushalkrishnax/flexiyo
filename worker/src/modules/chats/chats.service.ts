@@ -1,4 +1,5 @@
 import { AppError } from '../../core/app-error.js';
+import { uuidToBase62 } from '../../core/base62.js';
 import type { Clock } from '../../core/clock.js';
 import { generateId } from '../../ports/crypto.port.js';
 import type { PushNotification } from '../../ports/push.port.js';
@@ -55,6 +56,7 @@ export class ChatsService {
         status: 200 as const,
         body: {
           id: existing.id,
+          shortId: uuidToBase62(existing.id),
           conversant: {
             id: otherId,
             profile_id: otherId,

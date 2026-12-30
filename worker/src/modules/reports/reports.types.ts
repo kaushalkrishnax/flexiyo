@@ -1,4 +1,4 @@
-export type ReportTargetType = 'flick' | 'profile' | 'chat' | 'message';
+export type ReportTargetType = 'flick' | 'profile' | 'chat' | 'message' | 'group' | 'group_message';
 
 export type ReportReason =
   | 'csae_csam'

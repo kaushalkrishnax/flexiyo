@@ -4,6 +4,8 @@ import 'package:flexiyo/models/message.dart';
 import 'package:flexiyo/models/user_profile.dart';
 import 'package:flexiyo/storage/local_db.dart';
 import 'package:flexiyo/widgets/chat/avatar.dart';
+import 'package:flexiyo/widgets/common/compact_profile_item.dart';
+import 'package:flexiyo/widgets/groups/group_avatar.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:hugeicons/hugeicons.dart';
 
@@ -44,56 +46,16 @@ class InboxUserTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return InkWell(
+    final displayName = (user.name?.trim().isNotEmpty ?? false)
+        ? user.name!.trim()
+        : user.username;
+    return CompactProfileItem(
+      username: user.username,
+      displayName: displayName,
+      subtitle: '@${user.username}',
+      avatarUrl: user.avatarUrl,
+      avatarRadius: 24,
       onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
-        child: Row(
-          children: [
-            UserAvatar(
-              username: user.username,
-              avatarUrl: user.avatarUrl,
-              radius: 24,
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    (user.name?.trim().isNotEmpty ?? false)
-                        ? user.name!.trim()
-                        : user.username,
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                      color: isDark ? Colors.white : Colors.black,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    '@${user.username}',
-                    style: TextStyle(fontSize: 13, color: Colors.grey[500]),
-                  ),
-                ],
-              ),
-            ),
-            IconButton(
-              onPressed: onStartChat,
-              tooltip: 'Message',
-              icon: HugeIcon(
-                icon: HugeIcons.strokeRoundedPencilEdit02,
-                size: 24,
-                color: Colors.grey[500],
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }
@@ -228,6 +190,7 @@ class InboxChatTile extends StatefulWidget {
     required this.onTap,
     this.isSelected = false,
     this.onLongPress,
+    this.onCameraTap,
   });
 
   final Chat chat;
@@ -236,6 +199,7 @@ class InboxChatTile extends StatefulWidget {
   final bool isSelected;
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
+  final VoidCallback? onCameraTap;
 
   @override
   State<InboxChatTile> createState() => InboxChatTileState();
@@ -263,6 +227,7 @@ class InboxChatTileState extends State<InboxChatTile> {
   }
 
   Future<void> _loadProfile() async {
+    if (widget.chat.isGroup) return;
     final uid = widget.chat.otherProfileId;
     final cached = _profileCache[uid];
     if (cached != null) {
@@ -346,6 +311,11 @@ class InboxChatTileState extends State<InboxChatTile> {
       rawSubtitle = preview;
     } else if (chat.lastMessageAt != null) {
       rawSubtitle = 'Sent a message';
+    } else if (chat.isGroup) {
+      rawSubtitle = chat.memberCount > 0
+          ? '${chat.memberCount} members'
+          : 'Group chat';
+      appendTimestamp = false;
     } else {
       rawSubtitle = 'New chat';
       appendTimestamp = false;
@@ -368,11 +338,18 @@ class InboxChatTileState extends State<InboxChatTile> {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         child: Row(
           children: [
-            UserAvatar(
-              username: chat.otherUsername,
-              avatarUrl: _avatarUrl ?? chat.otherAvatarUrl,
-              radius: 25,
-            ),
+            if (chat.isGroup)
+              GroupAvatar(
+                groupName: chat.otherName ?? chat.otherUsername,
+                avatarUrl: chat.otherAvatarUrl,
+                size: 50,
+              )
+            else
+              UserAvatar(
+                username: chat.otherUsername,
+                avatarUrl: _avatarUrl ?? chat.otherAvatarUrl,
+                radius: 25,
+              ),
             const SizedBox(width: 13),
             Expanded(
               child: Column(
@@ -380,7 +357,9 @@ class InboxChatTileState extends State<InboxChatTile> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    _displayName ?? chat.otherUsername,
+                    chat.isGroup
+                        ? (chat.otherName ?? chat.otherUsername)
+                        : (_displayName ?? chat.otherUsername),
                     style: TextStyle(
                       fontSize: 14.5,
                       height: 1.2,
@@ -436,9 +415,29 @@ class InboxChatTileState extends State<InboxChatTile> {
               Container(
                 width: 8,
                 height: 8,
-                decoration: const BoxDecoration(
-                  color: Color(0xFF1572DB),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.primary,
                   shape: BoxShape.circle,
+                ),
+              ),
+            ],
+            if (widget.onCameraTap != null) ...[
+              const SizedBox(width: 4),
+              IconButton(
+                onPressed: widget.onCameraTap,
+                tooltip: 'Camera',
+                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints(
+                  minWidth: 36,
+                  minHeight: 36,
+                ),
+                padding: EdgeInsets.zero,
+                icon: HugeIcon(
+                  icon: HugeIcons.strokeRoundedCamera01,
+                  size: 22,
+                  color: hasUnread
+                      ? (isDark ? Colors.white : Colors.black87)
+                      : (isDark ? Colors.white60 : Colors.black54),
                 ),
               ),
             ],

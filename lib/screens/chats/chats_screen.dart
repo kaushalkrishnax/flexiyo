@@ -2,18 +2,26 @@ import 'dart:async';
 
 import 'package:flexiyo/core/app_version.dart';
 import 'package:flexiyo/models/chat.dart';
+import 'package:flexiyo/models/group.dart';
 import 'package:flexiyo/models/user_profile.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/providers/chat/chat_provider.dart';
 import 'package:flexiyo/providers/chat_crypto_provider.dart';
 import 'package:flexiyo/providers/notes_provider.dart';
+import 'package:flexiyo/core/image_picker/platform_image_picker.dart';
+import 'package:flexiyo/screens/media/camera_screen.dart';
 import 'package:flexiyo/services/api_service.dart';
+import 'package:flexiyo/services/group_api_service.dart';
+import 'package:flexiyo/storage/secure_keys.dart';
 import 'package:flexiyo/services/profile_media_cache.dart';
+import 'package:flexiyo/services/push_service.dart';
 import 'package:flexiyo/widgets/chat/app_popup_menu.dart';
+import 'package:flexiyo/widgets/common/compact_profile_item.dart';
 import 'package:flexiyo/widgets/confirm_popup.dart';
 import 'package:flexiyo/widgets/chats/inbox_tiles.dart';
 import 'package:flexiyo/widgets/chat/skeleton.dart';
 import 'package:flexiyo/widgets/common/flexiyo_spinner.dart';
+import 'package:flexiyo/widgets/groups/group_avatar.dart';
 import 'package:flexiyo/widgets/media/compact_search_bar.dart';
 import 'package:flexiyo/widgets/notes/add_note_screen.dart';
 import 'package:flexiyo/widgets/notes/notes_tray.dart';
@@ -21,6 +29,7 @@ import 'package:flexiyo/widgets/notes/owner_note_sheet.dart';
 import 'package:flexiyo/widgets/notes/view_note_sheet.dart';
 import 'package:flexiyo/widgets/web_android_download_button.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons/hugeicons.dart';
@@ -41,10 +50,12 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
   final _searchController = TextEditingController();
   final _searchFocus = FocusNode();
 
-  List<UserProfile> _userResults = const [];
   bool _searchingUsers = false;
   Timer? _userSearchDebounce;
   int _userSearchSeq = 0;
+  final Map<String, List<UserProfile>> _userSearchCache = {};
+  bool _webPushBannerDismissed = false;
+  List<GroupSummary> _groups = const [];
 
   @override
   void initState() {
@@ -52,7 +63,28 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.read(chatsProvider.notifier).load();
+      unawaited(_loadGroups());
     });
+  }
+
+  Future<void> _loadGroups() async {
+    try {
+      final api = GroupApiService(ref.read(secureKeysProvider));
+      final list = await api.listGroups();
+      if (mounted) setState(() => _groups = list);
+    } catch (_) {}
+  }
+
+  void _clearSearch() {
+    if (_searchQuery.isEmpty && _searchController.text.isEmpty) return;
+    _searchController.clear();
+    _onSearchChanged('');
+  }
+
+  Future<void> _openGroup(GroupDetail group) async {
+    _clearSearch();
+    await context.push('/chats/${group.id}', extra: group);
+    if (mounted) unawaited(_loadGroups());
   }
 
   @override
@@ -65,12 +97,7 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
   }
 
   @override
-  void didChangeAppLifecycleState(AppLifecycleState lifecycle) {
-    // Inbox WebSocket already streams updates; avoid polling chats on every window focus.
-    if (lifecycle == AppLifecycleState.resumed) {
-      ref.read(chatsProvider.notifier).load();
-    }
-  }
+  void didChangeAppLifecycleState(AppLifecycleState lifecycle) {}
 
   void _onSearchChanged(String value) {
     setState(() => _searchQuery = value);
@@ -80,7 +107,15 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
     if (query.isEmpty) {
       _userSearchSeq++;
       setState(() {
-        _userResults = const [];
+        _searchingUsers = false;
+      });
+      return;
+    }
+
+    final cacheKey = query.toLowerCase();
+    final cached = _userSearchCache[cacheKey];
+    if (cached != null) {
+      setState(() {
         _searchingUsers = false;
       });
       return;
@@ -88,7 +123,7 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
 
     setState(() => _searchingUsers = true);
     _userSearchDebounce = Timer(
-      const Duration(milliseconds: 280),
+      const Duration(milliseconds: 180),
       () => _searchUsers(query),
     );
   }
@@ -98,14 +133,13 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
     try {
       final users = await ref.read(apiServiceProvider).searchUsers(query);
       if (!mounted || seq != _userSearchSeq) return;
+      _userSearchCache[query.toLowerCase()] = users;
       setState(() {
-        _userResults = users;
         _searchingUsers = false;
       });
     } catch (_) {
       if (!mounted || seq != _userSearchSeq) return;
       setState(() {
-        _userResults = const [];
         _searchingUsers = false;
       });
     }
@@ -150,26 +184,24 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
       });
     }
 
-    final totalUnread = chatsState.chats.fold<int>(
-      0,
-      (sum, conv) => sum + conv.unreadCount,
-    );
-    final hasActivityBadge = totalUnread > 0 || chatsState.requestCount > 0;
+    final hasNotificationBadge = chatsState.hasNotifications;
 
     final isSearching = _searchQuery.trim().isNotEmpty;
     final chats = chatsState.chats.where((conv) {
       if (isSearching) {
+        if (conv.isGroup) return false;
         return conv.otherUsername
             .toLowerCase()
             .contains(_searchQuery.toLowerCase());
       }
-      // Initiated chats without messages live in the top avatar rail only.
-      return conv.lastMessageAt != null || conv.lastMessagePreview != null;
+      // Initiated 1:1 chats without messages live in the top avatar rail only.
+      return conv.isGroup ||
+          conv.lastMessageAt != null ||
+          conv.lastMessagePreview != null;
     }).toList();
 
-    final userResults = isSearching
-        ? _userResults.where((p) => p.userId != userId).toList()
-        : const <UserProfile>[];
+    // Inbox search is restricted to initiated chats only (no global non-chatted users).
+    const userResults = <UserProfile>[];
 
     return Scaffold(
       backgroundColor: colorScheme.surface,
@@ -186,17 +218,20 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
           child: RefreshIndicator(
             onRefresh: () async {
               final urls = chats.map((c) => c.otherAvatarUrl).toList();
-              await ProfileMediaCacheManager.evictUrls(urls);
-              await ref.read(chatsProvider.notifier).load(forceRefresh: true);
+              unawaited(ProfileMediaCacheManager.evictUrls(urls));
+              await Future.wait([
+                ref.read(chatsProvider.notifier).load(forceRefresh: true),
+                _loadGroups(),
+              ]);
             },
             child: CustomScrollView(
               slivers: [
                 SliverToBoxAdapter(
                   child: Padding(
                     padding:
-                        const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                        const EdgeInsets.fromLTRB(16, 4, 16, 0),
                     child: SizedBox(
-                      height: 58,
+                      height: 46,
                       child: Row(
                         children: [
                           ClipRRect(
@@ -239,28 +274,56 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
                                         ),
                                   ),
                                 ),
-                                if (hasActivityBadge) ...[
-                                  const SizedBox(width: 7),
-                                  Container(
-                                    width: 8,
-                                    height: 8,
-                                    decoration: const BoxDecoration(
-                                      color: Color(0xFFFF3040),
-                                      shape: BoxShape.circle,
-                                    ),
-                                  ),
-                                ],
                               ],
                             ),
                           ),
                           const WebAndroidDownloadButton(),
                           IconButton(
-                            onPressed: () => context.push('/notifications'),
+                            onPressed: () {
+                              ref
+                                  .read(chatsProvider.notifier)
+                                  .clearNotificationsBadge();
+                              context.push('/notifications');
+                            },
                             tooltip: 'Notifications',
+                            icon: Stack(
+                              clipBehavior: Clip.none,
+                              children: [
+                                HugeIcon(
+                                  icon: HugeIcons.strokeRoundedHeart,
+                                  size: 26,
+                                  color: colorScheme.onSurface,
+                                ),
+                                if (hasNotificationBadge)
+                                  Positioned(
+                                    top: -1,
+                                    right: -1,
+                                    child: Container(
+                                      width: 10,
+                                      height: 10,
+                                      decoration: BoxDecoration(
+                                        color: const Color(0xFFFF3040),
+                                        shape: BoxShape.circle,
+                                        border: Border.all(
+                                          color: colorScheme.surface,
+                                          width: 2,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            onPressed: () {
+                              _clearSearch();
+                              context.push('/chats/new');
+                            },
+                            tooltip: 'New message',
                             icon: HugeIcon(
-                              icon: HugeIcons.strokeRoundedNotification01,
-                              size: 26,
-                              color: isDark ? Colors.white : Colors.black,
+                              icon: HugeIcons.strokeRoundedPencilEdit02,
+                              size: 24,
+                              color: colorScheme.onSurface,
                             ),
                           ),
                         ],
@@ -270,7 +333,7 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
                 ),
                 SliverToBoxAdapter(
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
                     child: CompactSearchBar(
                       controller: _searchController,
                       focusNode: _searchFocus,
@@ -283,7 +346,7 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
                 if (_searchQuery.isEmpty)
                   SliverToBoxAdapter(
                     child: Padding(
-                      padding: const EdgeInsets.only(top: 6, bottom: 10),
+                      padding: const EdgeInsets.only(top: 10, bottom: 10),
                       child: NotesTray(
                         myProfileId: authState.activeProfile?.id ?? '',
                         myUsername: authState.activeProfile?.username ?? 'You',
@@ -321,7 +384,9 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
                                 Text(
                                   'Requests',
                                   style: TextStyle(
-                                    color: const Color(0xFF0095F6),
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .primary,
                                     fontWeight: chatsState.requestCount > 0
                                         ? FontWeight.w700
                                         : FontWeight.w600,
@@ -336,13 +401,17 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
                                       vertical: 2,
                                     ),
                                     decoration: BoxDecoration(
-                                      color: const Color(0xFF0095F6),
+                                      color: Theme.of(context)
+                                          .colorScheme
+                                          .primary,
                                       borderRadius: BorderRadius.circular(10),
                                     ),
                                     child: Text(
                                       '${chatsState.requestCount}',
-                                      style: const TextStyle(
-                                        color: Colors.white,
+                                      style: TextStyle(
+                                        color: Theme.of(context)
+                                            .colorScheme
+                                            .onPrimary,
                                         fontSize: 11,
                                         fontWeight: FontWeight.w700,
                                       ),
@@ -356,6 +425,121 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
                       ),
                     ),
                   ),
+                  if (isSearching)
+                    Builder(
+                      builder: (context) {
+                        final q = _searchQuery.trim().toLowerCase();
+                        final matchingGroups = _groups
+                            .where((g) => g.name.toLowerCase().contains(q))
+                            .toList();
+                        if (matchingGroups.isEmpty) {
+                          return const SliverToBoxAdapter(child: SizedBox.shrink());
+                        }
+                        return SliverToBoxAdapter(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
+                                child: Text(
+                                  'Group chats',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                    color: colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ),
+                              for (final g in matchingGroups)
+                                CompactProfileItem(
+                                  username: g.name,
+                                  displayName: g.name,
+                                  subtitle: '${g.memberCount} members',
+                                  leadingOverride: GroupAvatar(
+                                    groupName: g.name,
+                                    avatarUrl: g.avatarUrl,
+                                    size: 46,
+                                  ),
+                                  onTap: () async {
+                                    try {
+                                      final api = GroupApiService(
+                                        ref.read(secureKeysProvider),
+                                      );
+                                      final detail = await api.getGroup(g.id);
+                                      if (mounted) _openGroup(detail);
+                                    } catch (_) {}
+                                  },
+                                ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  if (PushService.shouldPromptWebPermission &&
+                      !_webPushBannerDismissed)
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                        child: Material(
+                          color: colorScheme.primaryContainer
+                              .withValues(alpha: 0.65),
+                          borderRadius: BorderRadius.circular(12),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.notifications_active_outlined,
+                                  size: 18,
+                                  color: colorScheme.onPrimaryContainer,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    'Enable browser notifications for new messages',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w500,
+                                      color: colorScheme.onPrimaryContainer,
+                                    ),
+                                  ),
+                                ),
+                                TextButton(
+                                  onPressed: () async {
+                                    final api = ref.read(apiServiceProvider);
+                                    await PushService
+                                        .requestWebPermissionAndSubscribe(
+                                      register: (token, platform) =>
+                                          api.registerPushToken(
+                                        token,
+                                        platform: platform,
+                                      ),
+                                      getVapidPublicKey: api.getVapidPublicKey,
+                                    );
+                                    if (mounted) {
+                                      setState(
+                                        () => _webPushBannerDismissed = true,
+                                      );
+                                    }
+                                  },
+                                  child: const Text('Enable'),
+                                ),
+                                IconButton(
+                                  icon: const Icon(Icons.close, size: 16),
+                                  visualDensity: VisualDensity.compact,
+                                  onPressed: () => setState(
+                                    () => _webPushBannerDismissed = true,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                 if (authState.user == null ||
                     (!chatsState.hasLoaded &&
                         chatsState.chats.isEmpty &&
@@ -424,12 +608,22 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
     required String? userId,
     required bool isDark,
   }) {
+    if (conv.isGroup) {
+      return InboxChatTile(
+        chat: conv,
+        currentUserId: userId,
+        isDark: isDark,
+        isSelected: widget.selectedChatId == conv.id,
+        onTap: () => context.go('/chats/${conv.id}'),
+      );
+    }
     return InboxChatTile(
       chat: conv,
       currentUserId: userId,
       isDark: isDark,
       isSelected: widget.selectedChatId == conv.id,
       onTap: () => context.go('/chats/${conv.id}'),
+      onCameraTap: () => _openChatCamera(conv),
       onLongPress: () {
         AppPopupMenu.showInboxModal(
           context,
@@ -445,6 +639,31 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
           onDelete: () => _confirmDeleteChat(conv.id),
         );
       },
+    );
+  }
+
+  Future<void> _openChatCamera(Chat conv) async {
+    if (kIsWeb) {
+      final bytes = await pickImageBytes(fromCamera: true);
+      if (bytes == null || !mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => CameraScreen(
+            chatId: conv.id,
+            initialImage: bytes,
+            otherUsername: conv.otherUsername,
+          ),
+        ),
+      );
+      return;
+    }
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => CameraScreen(
+          chatId: conv.id,
+          otherUsername: conv.otherUsername,
+        ),
+      ),
     );
   }
 

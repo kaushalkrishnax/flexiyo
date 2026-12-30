@@ -99,7 +99,7 @@ class SkeletonCircle extends StatelessWidget {
   }
 }
 
-// Full chats list skeleton: avatar circle + two text lines, repeated.
+// Full chats list skeleton: avatar circle + title + subtitle lines, repeated.
 class ChatsSkeletonList extends StatelessWidget {
   const ChatsSkeletonList({super.key, this.itemCount = 8});
 
@@ -120,9 +120,9 @@ class ChatsSkeletonList extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    SkeletonBox(width: 140, height: 13),
-                    SizedBox(height: 8),
-                    SkeletonBox(height: 12),
+                    SkeletonBox(width: 132, height: 14),
+                    SizedBox(height: 7),
+                    SkeletonBox(width: 196, height: 11),
                   ],
                 ),
               ),

@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:flexiyo/models/message.dart';
 import 'package:flexiyo/providers/chat/chat_room_provider.dart';
 import 'package:flexiyo/widgets/chat/message_effects.dart';
@@ -83,55 +85,73 @@ class ChatComposerBar extends ConsumerWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
-    return Container(
-      color: Theme.of(context).scaffoldBackgroundColor,
-      child: SafeArea(
-        top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (replyTo != null)
-              _ReplyBanner(
-                message: replyTo!,
-                title: replyToTitle ?? 'Replying',
-                onDismiss: onCancelReply,
-                colorScheme: colorScheme,
-              ),
-            if (editDraft != null)
-              _EditBanner(
-                originalText: editDraft!.text,
-                onDismiss: onCancelEdit,
-                colorScheme: colorScheme,
-              ),
-            if (pendingFilePreview != null) pendingFilePreview!,
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-              child: ValueListenableBuilder<TextEditingValue>(
-                valueListenable: controller,
-                builder: (context, value, _) {
-                  final hasText = value.text.trim().isNotEmpty;
-                  final isUnchangedEdit = editDraft != null &&
-                      value.text == (editDraft!.message.decryptedText ?? '');
-                  final canSend = hasText && !isUnchangedEdit;
-                  final isMultiline =
-                      value.text.contains('\n') || value.text.length > 40;
-                  final accentPink = colorScheme.primary;
+    final bottomGapColor = Theme.of(context).scaffoldBackgroundColor;
+    final glassFill = isDark
+        ? const Color(0xFF1A1C22).withValues(alpha: 0.72)
+        : Colors.white.withValues(alpha: 0.78);
+    final glassBorder = isDark
+        ? Colors.white.withValues(alpha: 0.14)
+        : Colors.black.withValues(alpha: 0.10);
 
-                  return Row(
-                    crossAxisAlignment: isMultiline
-                        ? CrossAxisAlignment.end
-                        : CrossAxisAlignment.center,
-                    children: [
-                      Expanded(
-                        child: Container(
-                          constraints: const BoxConstraints(minHeight: 52),
-                          decoration: BoxDecoration(
-                            color: colorScheme.surfaceContainer,
-                            border:
-                                Border.all(color: colorScheme.outlineVariant),
+    return Stack(
+      children: [
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          height: MediaQuery.paddingOf(context).bottom + 10,
+          child: ColoredBox(color: bottomGapColor),
+        ),
+        SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (replyTo != null)
+                _ReplyBanner(
+                  message: replyTo!,
+                  title: replyToTitle ?? 'Replying',
+                  onDismiss: onCancelReply,
+                  colorScheme: colorScheme,
+                ),
+              if (editDraft != null)
+                _EditBanner(
+                  originalText: editDraft!.text,
+                  onDismiss: onCancelEdit,
+                  colorScheme: colorScheme,
+                ),
+              if (pendingFilePreview != null) pendingFilePreview!,
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+                child: ValueListenableBuilder<TextEditingValue>(
+                  valueListenable: controller,
+                  builder: (context, value, _) {
+                    final hasText = value.text.trim().isNotEmpty;
+                    final isUnchangedEdit = editDraft != null &&
+                        value.text == (editDraft!.message.decryptedText ?? '');
+                    final canSend = hasText && !isUnchangedEdit;
+                    final isMultiline =
+                        value.text.contains('\n') || value.text.length > 40;
+                    final accentPink = colorScheme.primary;
+
+                    return Row(
+                      crossAxisAlignment: isMultiline
+                          ? CrossAxisAlignment.end
+                          : CrossAxisAlignment.center,
+                      children: [
+                        Expanded(
+                          child: ClipRRect(
                             borderRadius: BorderRadius.circular(24),
-                          ),
-                          child: Row(
+                            child: BackdropFilter(
+                              filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+                              child: Container(
+                                constraints: const BoxConstraints(minHeight: 52),
+                                decoration: BoxDecoration(
+                                  color: glassFill,
+                                  border: Border.all(color: glassBorder),
+                                  borderRadius: BorderRadius.circular(24),
+                                ),
+                                child: Row(
                             crossAxisAlignment: isMultiline
                                 ? CrossAxisAlignment.end
                                 : CrossAxisAlignment.center,
@@ -259,7 +279,9 @@ class ChatComposerBar extends ConsumerWidget {
                                   onTap: canSend ? onSend : null,
                                 ),
                               ],
-                            ],
+                                ],
+                              ),
+                            ),
                           ),
                         ),
                       ),
@@ -271,7 +293,8 @@ class ChatComposerBar extends ConsumerWidget {
           ],
         ),
       ),
-    );
+    ],
+  );
   }
 }
 

@@ -1,6 +1,9 @@
 import 'dart:async';
 
 import 'package:flexiyo/core/exceptions.dart';
+import 'package:flexiyo/features/key_vault/bip39_service.dart';
+import 'package:flexiyo/features/key_vault/key_vault_crypto.dart';
+import 'package:flexiyo/features/key_vault/key_vault_service.dart';
 import 'package:flexiyo/models/user.dart';
 import 'package:flexiyo/models/user_profile.dart';
 import 'package:flexiyo/providers/chat/chat_provider.dart';
@@ -21,6 +24,9 @@ class AuthState {
     this.isLoading = false,
     this.isInitialized = false,
     this.isOnboarding = false,
+    this.requiresVaultUnlock = false,
+    this.isServerRecoveryEnabled = true,
+    this.primaryVaultId,
   });
 
   final String? token;
@@ -30,6 +36,9 @@ class AuthState {
   final bool isLoading;
   final bool isInitialized;
   final bool isOnboarding;
+  final bool requiresVaultUnlock;
+  final bool isServerRecoveryEnabled;
+  final String? primaryVaultId;
 
   bool get isAuthenticated => token != null && token!.isNotEmpty;
 
@@ -51,6 +60,9 @@ class AuthState {
     bool? isLoading,
     bool? isInitialized,
     bool? isOnboarding,
+    bool? requiresVaultUnlock,
+    bool? isServerRecoveryEnabled,
+    String? primaryVaultId,
   }) {
     return AuthState(
       token: token ?? this.token,
@@ -60,6 +72,10 @@ class AuthState {
       isLoading: isLoading ?? this.isLoading,
       isInitialized: isInitialized ?? this.isInitialized,
       isOnboarding: isOnboarding ?? this.isOnboarding,
+      requiresVaultUnlock: requiresVaultUnlock ?? this.requiresVaultUnlock,
+      isServerRecoveryEnabled:
+          isServerRecoveryEnabled ?? this.isServerRecoveryEnabled,
+      primaryVaultId: primaryVaultId ?? this.primaryVaultId,
     );
   }
 }
@@ -83,15 +99,32 @@ class AuthController extends StateNotifier<AuthState> {
           ApiService(_secureKeys, onServerRejected: invalidateSession);
       final me = await service.getMe();
       final savedProfileId = await _secureKeys.getActiveProfileId();
+      final vaultService = KeyVaultService(_secureKeys);
+      final localPrimaryId = await vaultService.readPrimaryVaultId(me.id);
+      final serverPrimaryId = me.primaryVaultId;
+      final existingMk = await vaultService.readMasterKey(
+        userId: me.id,
+        vaultId: serverPrimaryId,
+      );
+      final mismatch = serverPrimaryId != null &&
+          serverPrimaryId.isNotEmpty &&
+          localPrimaryId != serverPrimaryId;
+      final needsUnlock = me.hasKeyVault == true && (existingMk == null || mismatch);
       state = state.copyWith(
         token: token,
         user: me,
         activeProfileId: savedProfileId,
         isLoading: false,
         isInitialized: true,
+        requiresVaultUnlock: needsUnlock,
+        primaryVaultId: serverPrimaryId ?? localPrimaryId,
+        isServerRecoveryEnabled: me.isServerRecoveryEnabled ?? false,
       );
       unawaited(_syncOwnProfiles(preferredProfileId: savedProfileId));
       unawaited(_registerForPush());
+      if (me.hasKeyVault != true) {
+        unawaited(_ensureVaultInBackground(userId: me.id));
+      }
     } on UnauthorizedException {
       await invalidateSession();
     } catch (_) {
@@ -99,7 +132,7 @@ class AuthController extends StateNotifier<AuthState> {
     }
   }
 
-  Future<void> login(
+  Future<bool> login(
       {required String username, required String password}) async {
     state = state.copyWith(isLoading: true);
     try {
@@ -127,15 +160,40 @@ class AuthController extends StateNotifier<AuthState> {
       if (profileId != null && profileId.isNotEmpty) {
         await _secureKeys.saveActiveProfileId(profileId);
       }
+      final hasKeyVault = result['hasKeyVault'] == true;
+      final serverRecovery =
+          (result['isServerRecoveryEnabled'] ?? result['serverRecoveryEnabled']) == true;
+      final serverPrimaryId = result['primary_vault_id'] as String?;
+      final vaultService = KeyVaultService(_secureKeys);
+      final localPrimaryId = await vaultService.readPrimaryVaultId(user.id);
+      final existingMk = await vaultService.readMasterKey(
+        userId: user.id,
+        vaultId: serverPrimaryId,
+      );
+      final needsUnlock = hasKeyVault &&
+          (existingMk == null ||
+              (serverPrimaryId != null && localPrimaryId != serverPrimaryId));
+
       state = state.copyWith(
         token: token,
-        user: user,
+        user: user.copyWith(
+          primaryVaultId: serverPrimaryId,
+          hasKeyVault: hasKeyVault,
+          isServerRecoveryEnabled: serverRecovery,
+        ),
         activeProfileId: profileId,
         isLoading: false,
         isInitialized: true,
+        requiresVaultUnlock: needsUnlock,
+        primaryVaultId: serverPrimaryId,
+        isServerRecoveryEnabled: serverRecovery,
       );
       unawaited(_syncOwnProfiles(preferredProfileId: profileId));
       unawaited(_registerForPush());
+      if (!hasKeyVault) {
+        unawaited(_ensureVaultInBackground(userId: user.id));
+      }
+      return needsUnlock;
     } catch (error) {
       state = state.copyWith(isLoading: false);
       rethrow;
@@ -184,13 +242,125 @@ class AuthController extends StateNotifier<AuthState> {
       );
       unawaited(_syncOwnProfiles(preferredProfileId: profileId));
       unawaited(_registerForPush());
+      unawaited(_initializeVaultAfterSignup(userId: user.id, password: password));
     } catch (error) {
       state = state.copyWith(isLoading: false);
       rethrow;
     }
   }
 
-  Future<void> loginWithGoogle({
+  Future<void> _ensureVaultInBackground({required String userId}) async {
+    if (userId.isEmpty || userId == 'local-user' || userId == 'google-user') {
+      return;
+    }
+    try {
+      final vaultService = KeyVaultService(_secureKeys);
+      final existing = await vaultService.getVault();
+      if (existing != null) return;
+
+      final mk = KeyVaultCrypto.generateMasterKey();
+      try {
+        final bip39 = await Bip39Service.loadFromAsset();
+        final mnemonic = bip39.generateMnemonic();
+        final blob = await KeyVaultCrypto.wrapMasterKey(
+          userId: userId,
+          masterKey: mk,
+          mnemonic: mnemonic,
+        );
+        final vault = await vaultService.initializeVault(blob: blob);
+        final version = (vault['version'] as num?)?.toInt() ?? 1;
+        final vaultId = vault['vaultId'] as String?;
+        await vaultService.storeMasterKey(mk, userId: userId, vaultId: vaultId);
+        await vaultService.storePassphraseCache(
+          userId: userId,
+          mnemonic: mnemonic,
+          vaultVersion: version,
+          vaultId: vaultId,
+        );
+        if (state.user?.id == userId) {
+          state = state.copyWith(
+            user: state.user?.copyWith(
+              hasKeyVault: true,
+              primaryVaultId: vaultId,
+              isServerRecoveryEnabled: false,
+            ),
+            primaryVaultId: vaultId,
+            requiresVaultUnlock: false,
+            isServerRecoveryEnabled: false,
+          );
+        }
+      } finally {
+        KeyVaultCrypto.zeroBytes(mk);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _initializeVaultAfterSignup({
+    required String userId,
+    required String password,
+  }) async {
+    final mk = KeyVaultCrypto.generateMasterKey();
+    try {
+      final vaultService = KeyVaultService(_secureKeys);
+      final bip39 = await Bip39Service.loadFromAsset();
+      final mnemonic = bip39.generateMnemonic();
+      final blob = await KeyVaultCrypto.wrapMasterKey(
+        userId: userId,
+        masterKey: mk,
+        mnemonic: mnemonic,
+      );
+      final vault = await vaultService.initializeVault(blob: blob);
+      final version = (vault['version'] as num?)?.toInt() ?? 1;
+      final vaultId = vault['vaultId'] as String?;
+      await vaultService.storeMasterKey(mk, userId: userId, vaultId: vaultId);
+      await vaultService.storePassphraseCache(
+        userId: userId,
+        mnemonic: mnemonic,
+        vaultVersion: version,
+        vaultId: vaultId,
+      );
+      var recoveryEnabled = false;
+      if (password.isNotEmpty) {
+        final prepared = await vaultService.prepareRecovery(isFreshInit: true);
+        final pepper = KeyVaultCrypto.decodeBase64Url(
+          prepared['perUserPepper'] as String,
+        );
+        try {
+          final recoveryBlob = await KeyVaultCrypto.wrapMasterKeyForRecovery(
+            userId: userId,
+            masterKey: mk,
+            password: password,
+            perUserPepper: pepper,
+          );
+          await vaultService.commitRecovery(
+            pepperTicket: prepared['pepperTicket'] as String,
+            recoveryBlob: recoveryBlob,
+            isFreshInit: true,
+          );
+          recoveryEnabled = true;
+        } finally {
+          KeyVaultCrypto.zeroBytes(pepper);
+        }
+      }
+      if (state.user?.id == userId) {
+        state = state.copyWith(
+          user: state.user?.copyWith(
+            hasKeyVault: true,
+            primaryVaultId: vaultId,
+            isServerRecoveryEnabled: recoveryEnabled,
+          ),
+          primaryVaultId: vaultId,
+          requiresVaultUnlock: false,
+          isServerRecoveryEnabled: recoveryEnabled,
+        );
+      }
+    } catch (_) {
+    } finally {
+      KeyVaultCrypto.zeroBytes(mk);
+    }
+  }
+
+  Future<bool> loginWithGoogle({
     required String idToken,
   }) async {
     state = state.copyWith(isLoading: true);
@@ -218,15 +388,40 @@ class AuthController extends StateNotifier<AuthState> {
       if (profileId != null && profileId.isNotEmpty) {
         await _secureKeys.saveActiveProfileId(profileId);
       }
+      final hasKeyVault = result['hasKeyVault'] == true;
+      final serverRecovery =
+          (result['isServerRecoveryEnabled'] ?? result['serverRecoveryEnabled']) == true;
+      final serverPrimaryId = result['primary_vault_id'] as String?;
+      final vaultService = KeyVaultService(_secureKeys);
+      final localPrimaryId = await vaultService.readPrimaryVaultId(user.id);
+      final existingMk = await vaultService.readMasterKey(
+        userId: user.id,
+        vaultId: serverPrimaryId,
+      );
+      final needsUnlock = hasKeyVault &&
+          (existingMk == null ||
+              (serverPrimaryId != null && localPrimaryId != serverPrimaryId));
+
       state = state.copyWith(
         token: token,
-        user: user,
+        user: user.copyWith(
+          primaryVaultId: serverPrimaryId,
+          hasKeyVault: hasKeyVault,
+          isServerRecoveryEnabled: serverRecovery,
+        ),
         activeProfileId: profileId,
         isLoading: false,
         isInitialized: true,
+        requiresVaultUnlock: needsUnlock,
+        primaryVaultId: serverPrimaryId,
+        isServerRecoveryEnabled: serverRecovery,
       );
       unawaited(_syncOwnProfiles(preferredProfileId: profileId));
       unawaited(_registerForPush());
+      if (!hasKeyVault) {
+        unawaited(_ensureVaultInBackground(userId: user.id));
+      }
+      return needsUnlock;
     } catch (error) {
       state = state.copyWith(isLoading: false);
       rethrow;
@@ -257,6 +452,31 @@ class AuthController extends StateNotifier<AuthState> {
     state = state.copyWith(isOnboarding: false);
   }
 
+  void clearVaultUnlockRequired({String? primaryVaultId}) {
+    state = state.copyWith(
+      requiresVaultUnlock: false,
+      primaryVaultId: primaryVaultId ?? state.primaryVaultId,
+    );
+  }
+
+  Future<void> syncPrimaryVaultIdFromServer(String? serverPrimaryVaultId) async {
+    final userId = state.user?.id;
+    if (userId == null ||
+        userId.isEmpty ||
+        serverPrimaryVaultId == null ||
+        serverPrimaryVaultId.isEmpty) {
+      return;
+    }
+    final localPrimaryId =
+        await KeyVaultService(_secureKeys).readPrimaryVaultId(userId);
+    if (localPrimaryId != serverPrimaryVaultId) {
+      state = state.copyWith(
+        requiresVaultUnlock: true,
+        primaryVaultId: serverPrimaryVaultId,
+      );
+    }
+  }
+
   Future<void> completePairedLogin({
     required String token,
     required User user,
@@ -273,33 +493,48 @@ class AuthController extends StateNotifier<AuthState> {
     unawaited(_registerForPush());
   }
 
+  Future<void>? _syncOwnProfilesInFlight;
+
   Future<void> _syncOwnProfiles({
     String? preferredProfileId,
     bool rethrowErrors = false,
   }) async {
+    final existing = _syncOwnProfilesInFlight;
+    if (existing != null) {
+      await existing;
+      return;
+    }
+    final future = () async {
+      try {
+        final service =
+            ApiService(_secureKeys, onServerRejected: invalidateSession);
+        final profiles = await service.getMyProfiles();
+        if (profiles.isEmpty) return;
+        await LocalDb.instance
+            .upsertUserProfiles(profiles.map((p) => p.toDbRow()).toList());
+
+        final resolvedId = preferredProfileId != null &&
+                profiles.any((p) => p.id == preferredProfileId)
+            ? preferredProfileId
+            : (state.activeProfileId != null &&
+                    profiles.any((p) => p.id == state.activeProfileId)
+                ? state.activeProfileId!
+                : profiles.first.id);
+
+        await _secureKeys.saveActiveProfileId(resolvedId);
+        state = state.copyWith(
+          ownProfiles: profiles,
+          activeProfileId: resolvedId,
+        );
+      } catch (_) {
+        if (rethrowErrors) rethrow;
+      }
+    }();
+    _syncOwnProfilesInFlight = future;
     try {
-      final service =
-          ApiService(_secureKeys, onServerRejected: invalidateSession);
-      final profiles = await service.getMyProfiles();
-      if (profiles.isEmpty) return;
-      await LocalDb.instance
-          .upsertUserProfiles(profiles.map((p) => p.toDbRow()).toList());
-
-      final resolvedId = preferredProfileId != null &&
-              profiles.any((p) => p.id == preferredProfileId)
-          ? preferredProfileId
-          : (state.activeProfileId != null &&
-                  profiles.any((p) => p.id == state.activeProfileId)
-              ? state.activeProfileId!
-              : profiles.first.id);
-
-      await _secureKeys.saveActiveProfileId(resolvedId);
-      state = state.copyWith(
-        ownProfiles: profiles,
-        activeProfileId: resolvedId,
-      );
-    } catch (_) {
-      if (rethrowErrors) rethrow;
+      await future;
+    } finally {
+      _syncOwnProfilesInFlight = null;
     }
   }
 
@@ -336,8 +571,10 @@ class AuthController extends StateNotifier<AuthState> {
   }
 
   Future<void> invalidateSession() async {
+    final previousUserId = state.user?.id;
     await _secureKeys.clearJwt();
     await _secureKeys.clearActiveProfileId();
+    await KeyVaultService(_secureKeys).clearLocalMasterKey(userId: previousUserId);
     await _ref?.read(chatsProvider.notifier).reset();
     await LocalDb.instance.clearAllUserData();
     state = const AuthState(isInitialized: true);

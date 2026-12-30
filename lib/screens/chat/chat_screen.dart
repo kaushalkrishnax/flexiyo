@@ -2,17 +2,24 @@ import 'dart:async';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flexiyo/core/back_handler.dart';
+import 'package:flexiyo/features/calls/models/call_models.dart';
+import 'package:flexiyo/features/calls/providers/call_provider.dart';
+import 'package:flexiyo/features/calls/widgets/call_chat_card.dart';
 import 'package:flexiyo/core/image_picker/platform_image_picker.dart';
 import 'package:flexiyo/features/p2p_transfer/providers/p2p_transfer_provider.dart';
 import 'package:flexiyo/features/p2p_transfer/widgets/p2p_chat_card.dart';
 import 'package:flexiyo/features/p2p_transfer/widgets/p2p_file_preview_strip.dart';
+import 'package:flexiyo/models/chat.dart';
 import 'package:flexiyo/models/message.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/providers/chat/chat_provider.dart';
 import 'package:flexiyo/providers/chat/chat_room_provider.dart';
+import 'package:flexiyo/screens/chats/chat_info_screen.dart';
 import 'package:flexiyo/screens/media/camera_screen.dart';
 import 'package:flexiyo/screens/conversation/scroll_metrics.dart';
 import 'package:flexiyo/services/api_service.dart';
+import 'package:flexiyo/services/group_api_service.dart';
+import 'package:flexiyo/storage/secure_keys.dart';
 import 'package:flexiyo/services/cutout/local_sticker_store.dart';
 import 'package:flexiyo/services/cutout/sticker_cutout_service.dart';
 import 'package:flexiyo/services/klipy_service.dart';
@@ -35,6 +42,7 @@ import 'package:flexiyo/widgets/chat/new_messages_indicator.dart';
 import 'package:flexiyo/widgets/chat/skeleton.dart';
 import 'package:flexiyo/widgets/chat/typing_indicator.dart';
 import 'package:flexiyo/widgets/common/flexiyo_spinner.dart';
+import 'package:flexiyo/widgets/groups/group_avatar.dart';
 import 'package:flexiyo/widgets/media/voice_recorder_bar.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/gestures.dart';
@@ -64,7 +72,7 @@ class ChatScreen extends ConsumerStatefulWidget {
 }
 
 class _ChatScreenState extends ConsumerState<ChatScreen>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   final _messageController = TextEditingController();
   final _composerFocus = FocusNode();
   final _scrollController = ScrollController();
@@ -110,6 +118,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _chatsNotifier = ref.read(chatsProvider.notifier);
     _scrollController.addListener(_onScroll);
     _composerFocus.addListener(_onComposerFocusChanged);
@@ -408,6 +417,14 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
         !_loadingOlderFromTop) {
       unawaited(_loadOlderMessagesPreservingPosition());
     }
+    final chatState = ref.read(chatProvider(widget.chatId));
+    if (chatState.hasMoreNewerMessages &&
+        !chatState.isLoadingNewerMessages &&
+        pos.pixels >= pos.maxScrollExtent - 180) {
+      unawaited(
+        ref.read(chatProvider(widget.chatId).notifier).loadNewerMessages(),
+      );
+    }
   }
 
   bool _onScrollMetricsChanged(ScrollMetricsNotification notification) {
@@ -554,7 +571,18 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState lifecycle) {
+    if (lifecycle == AppLifecycleState.resumed) {
+      final chatState = ref.read(chatProvider(widget.chatId));
+      if (chatState.messages.isEmpty) {
+        unawaited(ref.read(chatProvider(widget.chatId).notifier).initialize());
+      }
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     BackDismissRegistry.instance.unregister(this);
     unawaited(MusicPlaybackController.instance.stop());
     _chatsNotifier.clearActiveChat(widget.chatId);
@@ -871,9 +899,18 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                 ),
               );
             },
-      onPin: () {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Pinned message')),
+      onForward: message.isForwardable
+          ? () => _openForwardSheet(message)
+          : null,
+      onPin: () async {
+        final messenger = ScaffoldMessenger.of(context);
+        final wasPinned = message.isPinned;
+        await notifier.togglePinMessage(message.id);
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(wasPinned ? 'Message unpinned' : 'Message pinned'),
+            duration: const Duration(seconds: 2),
+          ),
         );
       },
       onUnsend: isMine ? () => notifier.unsendMessage(message.id) : null,
@@ -992,6 +1029,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       BackDismissRegistry.instance.register(this, () {
         if (!mounted) return;
         if (_showMediaDrawer) {
+          if (_mediaDrawerKey.currentState?.clearSearchForBack() ?? false) {
+            return;
+          }
           if (_mediaDrawerExpanded) {
             _mediaDrawerKey.currentState?.collapseForBack();
             FocusManager.instance.primaryFocus?.unfocus();
@@ -1019,8 +1059,29 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
           backgroundColor: colorScheme.surface,
           appBar: _buildAppBar(context, chatState, colorScheme),
           body: SafeArea(
+            bottom: false,
             child: Column(
               children: [
+                if ((chatState.pinnedMessage ??
+                        messages.where((m) => m.isPinned).firstOrNull) !=
+                    null)
+                  Builder(
+                    builder: (context) {
+                      final pinned = chatState.pinnedMessage ??
+                          messages.firstWhere((m) => m.isPinned);
+                      return _PinnedMessageBanner(
+                        message: pinned,
+                        onTap: () => unawaited(
+                          _jumpToPinnedMessage(pinned.id),
+                        ),
+                        onUnpin: () => unawaited(
+                          ref
+                              .read(chatProvider(widget.chatId).notifier)
+                              .togglePinMessage(pinned.id),
+                        ),
+                      );
+                    },
+                  ),
                 Expanded(
                   key: _messagesAreaKey,
                   child: Stack(
@@ -1331,9 +1392,32 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                                                   speakerAvatarUrl:
                                                       conv?.otherAvatarUrl,
                                                   customContent: message
-                                                              .p2pSignal !=
+                                                              .callSignal !=
                                                           null
-                                                      ? P2pChatCard(
+                                                      ? CallChatCard(
+                                                          chatId: widget.chatId,
+                                                          peerProfileId: conv
+                                                                  ?.otherProfileId ??
+                                                              '',
+                                                          peerUsername: conv
+                                                                  ?.otherUsername ??
+                                                              'peer',
+                                                          peerDisplayName:
+                                                              conv?.otherName,
+                                                          peerAvatarUrl:
+                                                              AvatarUrlResolver
+                                                                  .getCached(conv
+                                                                          ?.otherUsername ??
+                                                                      ''),
+                                                          signal: message
+                                                              .callSignal!,
+                                                          createdAt:
+                                                              message.createdAt,
+                                                          isMine: isMine,
+                                                        )
+                                                      : message.p2pSignal !=
+                                                              null
+                                                          ? P2pChatCard(
                                                           chatId: widget.chatId,
                                                           messageId: message.id,
                                                           peerLabel: conv
@@ -1558,6 +1642,16 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                                             },
                                           ),
                                         ),
+                                        if (widget.browseMode == null &&
+                                            !chatState.isSelectionMode &&
+                                            !_recordingVoice)
+                                          SliverToBoxAdapter(
+                                            child: SizedBox(
+                                              height: 76 +
+                                                  MediaQuery.paddingOf(context)
+                                                      .bottom,
+                                            ),
+                                          ),
                                       ],
                                     );
                                   },
@@ -1569,7 +1663,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                       ),
                       if (_unseenMessageIds.isNotEmpty && conv != null)
                         Positioned(
-                          bottom: 8,
+                          bottom: 76 + MediaQuery.paddingOf(context).bottom,
                           left: 0,
                           right: 0,
                           child: Center(
@@ -1578,6 +1672,79 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                               count: _unseenMessageIds.length,
                               onTap: _scrollToBottom,
                             ),
+                          ),
+                        ),
+                      if (widget.browseMode == null &&
+                          !(chatState.chat != null &&
+                              !chatState.chat!.isAvailable) &&
+                          !widget.isMessageRequest &&
+                          !(chatState.chat?.requestStatus == 'pending' &&
+                              chatState.chat?.initiatedById == myProfileId &&
+                              messages.any((m) =>
+                                  !m.isUnsent &&
+                                  m.status != MessageStatus.failed)) &&
+                          chatState.chat?.requestStatus != 'rejected' &&
+                          !chatState.isSelectionMode &&
+                          !_recordingVoice)
+                        Positioned(
+                          left: 0,
+                          right: 0,
+                          bottom: 0,
+                          child: ChatComposerBar(
+                            controller: _messageController,
+                            focusNode: _composerFocus,
+                            chatId: widget.chatId,
+                            onSend: _sendMessage,
+                            onChanged: (_) => _onUserTyping(),
+                            isSending: chatState.isSending,
+                            replyTo: chatState.replyTo,
+                            replyToTitle: replyToTitle,
+                            editDraft: chatState.editDraft,
+                            selectedEffectId: _selectedEffectId,
+                            isMediaDrawerOpen: _showMediaDrawer,
+                            onEffectsTap: _openEffectsPicker,
+                            onStickerTap: _toggleMediaDrawer,
+                            onMoreTap: _openEffectsPicker,
+                            onCameraTap: _openCamera,
+                            onGalleryTap: _openGallery,
+                            onPickFileTap: _pickGenericFile,
+                            pendingFilePreview: _pendingP2pFile == null
+                                ? null
+                                : P2pFilePreviewStrip(
+                                    fileName: _pendingP2pFile!.name,
+                                    fileSize: _pendingP2pFileSize,
+                                    mime: _guessP2pMime(
+                                      _pendingP2pFile!.extension,
+                                    ),
+                                    onClear: () => setState(() {
+                                      _pendingP2pFile = null;
+                                      _pendingP2pFileSize = 0;
+                                    }),
+                                    onSend: _sendPendingP2pFile,
+                                    isSending: chatState.isSending,
+                                  ),
+                            onMicTap: () {
+                              if (!_requireVerifiedEmail('voice notes')) return;
+                              if (_showMediaDrawer) {
+                                unawaited(
+                                  MusicPlaybackController.instance.stop(),
+                                );
+                              }
+                              setState(() {
+                                _showMediaDrawer = false;
+                                _mediaDrawerExpanded = false;
+                                _recordingVoice = true;
+                              });
+                            },
+                            onCancelReply: () => ref
+                                .read(chatProvider(widget.chatId).notifier)
+                                .clearReplyTo(),
+                            onCancelEdit: () {
+                              ref
+                                  .read(chatProvider(widget.chatId).notifier)
+                                  .clearEditDraft();
+                              _messageController.clear();
+                            },
                           ),
                         ),
                     ],
@@ -1618,6 +1785,17 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                           ),
                         ),
                       ],
+                    ),
+                  )
+                else if (chatState.chat != null && !chatState.chat!.isAvailable)
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Text(
+                      'This account is unavailable. You cannot send messages or make calls.',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                            color: colorScheme.onSurfaceVariant,
+                          ),
                     ),
                   )
                 else if (widget.isMessageRequest)
@@ -1694,59 +1872,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                         mimeType: mimeType,
                       );
                     },
-                  )
-                else
-                  ChatComposerBar(
-                    controller: _messageController,
-                    focusNode: _composerFocus,
-                    chatId: widget.chatId,
-                    onSend: _sendMessage,
-                    onChanged: (_) => _onUserTyping(),
-                    isSending: chatState.isSending,
-                    replyTo: chatState.replyTo,
-                    replyToTitle: replyToTitle,
-                    editDraft: chatState.editDraft,
-                    selectedEffectId: _selectedEffectId,
-                    isMediaDrawerOpen: _showMediaDrawer,
-                    onEffectsTap: _openEffectsPicker,
-                    onStickerTap: _toggleMediaDrawer,
-                    onMoreTap: _openEffectsPicker,
-                    onCameraTap: _openCamera,
-                    onGalleryTap: _openGallery,
-                    onPickFileTap: _pickGenericFile,
-                    pendingFilePreview: _pendingP2pFile == null
-                        ? null
-                        : P2pFilePreviewStrip(
-                            fileName: _pendingP2pFile!.name,
-                            fileSize: _pendingP2pFileSize,
-                            mime: _guessP2pMime(_pendingP2pFile!.extension),
-                            onClear: () => setState(() {
-                              _pendingP2pFile = null;
-                              _pendingP2pFileSize = 0;
-                            }),
-                            onSend: _sendPendingP2pFile,
-                            isSending: chatState.isSending,
-                          ),
-                    onMicTap: () {
-                      if (!_requireVerifiedEmail('voice notes')) return;
-                      if (_showMediaDrawer) {
-                        unawaited(MusicPlaybackController.instance.stop());
-                      }
-                      setState(() {
-                        _showMediaDrawer = false;
-                        _mediaDrawerExpanded = false;
-                        _recordingVoice = true;
-                      });
-                    },
-                    onCancelReply: () => ref
-                        .read(chatProvider(widget.chatId).notifier)
-                        .clearReplyTo(),
-                    onCancelEdit: () {
-                      ref
-                          .read(chatProvider(widget.chatId).notifier)
-                          .clearEditDraft();
-                      _messageController.clear();
-                    },
                   ),
                 AnimatedSize(
                   duration: const Duration(milliseconds: 200),
@@ -1782,13 +1907,16 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                 alignment: Alignment.bottomCenter,
                 child: Material(
                   type: MaterialType.transparency,
-                  child: KlipyMediaDrawer(
-                    key: _mediaDrawerKey,
-                    userId: ref.read(authProvider).user!.id,
-                    onPicked: _handleMediaDrawerPick,
-                    onExpandedChanged: (expanded) =>
-                        setState(() => _mediaDrawerExpanded = expanded),
-                    onClose: _closeMediaDrawer,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 480),
+                    child: KlipyMediaDrawer(
+                      key: _mediaDrawerKey,
+                      userId: ref.read(authProvider).user!.id,
+                      onPicked: _handleMediaDrawerPick,
+                      onExpandedChanged: (expanded) =>
+                          setState(() => _mediaDrawerExpanded = expanded),
+                      onClose: _closeMediaDrawer,
+                    ),
                   ),
                 ),
               ),
@@ -1804,7 +1932,6 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     ColorScheme colorScheme,
   ) {
     final conv = state.chat;
-    final isTyping = state.isTyping;
     final otherName = conv?.otherName?.trim();
     final title = otherName == null || otherName.isEmpty
         ? conv?.otherUsername
@@ -1842,14 +1969,32 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
           : Row(
               children: [
                 GestureDetector(
-                  onTap: () => context.push('/${conv.otherUsername}'),
-                  child: UserAvatar(username: conv.otherUsername, radius: 18),
+                  onTap: () {
+                    if (conv.isGroup) {
+                      unawaited(_openGroupInfo());
+                    } else {
+                      context.push('/${conv.otherUsername}');
+                    }
+                  },
+                  child: conv.isGroup
+                      ? GroupAvatar(
+                          groupName: conv.otherName ?? conv.otherUsername,
+                          avatarUrl: conv.otherAvatarUrl,
+                          size: 36,
+                        )
+                      : UserAvatar(username: conv.otherUsername, radius: 18),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: InkWell(
                     borderRadius: BorderRadius.circular(8),
-                    onTap: () => context.push('/chats/${widget.chatId}/info'),
+                    onTap: () {
+                      if (conv.isGroup) {
+                        unawaited(_openGroupInfo());
+                      } else {
+                        context.push('/chats/${widget.chatId}/info');
+                      }
+                    },
                     child: Padding(
                       padding: const EdgeInsets.symmetric(vertical: 4),
                       child: Column(
@@ -1857,7 +2002,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(
-                            title ?? conv.otherUsername,
+                            title ??
+                                (conv.isAvailable
+                                    ? conv.otherUsername
+                                    : 'Unavailable user'),
                             style: Theme.of(context)
                                 .textTheme
                                 .titleMedium
@@ -1868,19 +2016,30 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
-                          Text(
-                            '@${conv.otherUsername}${isTyping ? ' · typing…' : ''}',
-                            style:
-                                Theme.of(context).textTheme.bodySmall?.copyWith(
-                                      color: isTyping
-                                          ? colorScheme.primary
-                                          : colorScheme.onSurfaceVariant,
-                                      fontStyle: isTyping
-                                          ? FontStyle.italic
-                                          : FontStyle.normal,
-                                      fontSize: 11,
-                                    ),
-                          ),
+                          if (conv.isGroup)
+                            Text(
+                              conv.memberCount > 0
+                                  ? '${conv.memberCount} members'
+                                  : 'Group chat',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .bodySmall
+                                  ?.copyWith(
+                                    color: colorScheme.onSurfaceVariant,
+                                    fontSize: 11,
+                                  ),
+                            )
+                          else if (conv.isAvailable)
+                            Text(
+                              '@${conv.otherUsername}',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .bodySmall
+                                  ?.copyWith(
+                                    color: colorScheme.onSurfaceVariant,
+                                    fontSize: 11,
+                                  ),
+                            ),
                         ],
                       ),
                     ),
@@ -1889,37 +2048,356 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
               ],
             ),
       actions: [
-        IconButton(
-          onPressed: () {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Video call not available')),
-            );
-          },
-          icon: const HugeIcon(
-            icon: HugeIcons.strokeRoundedVideo01,
-            size: 22,
+        if (conv == null || !conv.isGroup) ...[
+          IconButton(
+            onPressed: conv == null || !conv.isAvailable
+                ? null
+                : () {
+                    unawaited(
+                      ref.read(callProvider.notifier).startCall(
+                            chatId: widget.chatId,
+                            peerProfileId: conv.otherProfileId,
+                            peerUsername: conv.otherUsername,
+                            peerDisplayName: conv.otherName,
+                            peerAvatarUrl:
+                                AvatarUrlResolver.getCached(conv.otherUsername),
+                            type: CallMediaType.voice,
+                          ),
+                    );
+                  },
+            icon: const HugeIcon(
+              icon: HugeIcons.strokeRoundedCall02,
+              size: 22,
+            ),
+            tooltip: 'Voice call',
           ),
-          tooltip: 'Video call',
-        ),
-        IconButton(
-          onPressed: () {
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('Voice call not available')),
-            );
-          },
-          icon: const HugeIcon(
-            icon: HugeIcons.strokeRoundedCall,
-            size: 22,
+          IconButton(
+            onPressed: conv == null || !conv.isAvailable
+                ? null
+                : () {
+                    unawaited(
+                      ref.read(callProvider.notifier).startCall(
+                            chatId: widget.chatId,
+                            peerProfileId: conv.otherProfileId,
+                            peerUsername: conv.otherUsername,
+                            peerDisplayName: conv.otherName,
+                            peerAvatarUrl:
+                                AvatarUrlResolver.getCached(conv.otherUsername),
+                            type: CallMediaType.video,
+                          ),
+                    );
+                  },
+            icon: const HugeIcon(
+              icon: HugeIcons.strokeRoundedVideo01,
+              size: 22,
+            ),
+            tooltip: 'Video call',
           ),
-          tooltip: 'Voice call',
-        ),
+        ],
       ],
     );
+  }
+
+  Future<void> _openGroupInfo() async {
+    final groupApi = GroupApiService(ref.read(secureKeysProvider));
+    final myProfileId = ref.read(authProvider).activeProfile?.id ?? '';
+    try {
+      final detail = await groupApi.getGroup(widget.chatId);
+      if (!mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => ChatInfoScreen.forGroup(
+            group: detail,
+            myProfileId: myProfileId,
+            groupApi: groupApi,
+            onLeftGroup: () {
+              Navigator.of(context).pop();
+              if (mounted) context.go('/chats');
+            },
+          ),
+        ),
+      );
+    } catch (_) {}
   }
 
   bool _isSameDay(DateTime a, DateTime b) {
     final la = a.toLocal();
     final lb = b.toLocal();
     return la.year == lb.year && la.month == lb.month && la.day == lb.day;
+  }
+
+  Future<void> _jumpToPinnedMessage(String messageId) async {
+    final existing = ref
+        .read(chatProvider(widget.chatId))
+        .messages
+        .any((m) => m.id == messageId);
+    if (!existing) {
+      final loaded = await ref
+          .read(chatProvider(widget.chatId).notifier)
+          .loadAroundMessage(messageId);
+      if (!loaded || !mounted) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_scrollToParentReply(messageId));
+      });
+      return;
+    }
+    await _scrollToParentReply(messageId);
+  }
+
+  Future<void> _openForwardSheet(Message message) async {
+    final text = message.decryptedText;
+    if (!message.isForwardable || text == null || text.isEmpty) return;
+    final chats = ref
+        .read(chatsProvider)
+        .chats
+        .where((c) => c.id != widget.chatId && c.isAvailable)
+        .toList();
+    if (!mounted) return;
+    final selectedIds = <String>{};
+    const maxForwardTargets = 5;
+    final targets = await showModalBottomSheet<List<Chat>>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          final theme = Theme.of(ctx);
+          final atLimit = selectedIds.length >= maxForwardTargets;
+          return FractionallySizedBox(
+            heightFactor: 0.88,
+            child: SafeArea(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
+                    child: Row(
+                      children: [
+                        TextButton(
+                          onPressed: () => Navigator.of(ctx).pop(),
+                          child: const Text('Cancel'),
+                        ),
+                        Expanded(
+                          child: Text(
+                            selectedIds.isEmpty
+                                ? 'Forward to'
+                                : 'Forward (${selectedIds.length}/$maxForwardTargets)',
+                            textAlign: TextAlign.center,
+                            style: theme.textTheme.titleMedium?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: selectedIds.isEmpty
+                              ? null
+                              : () {
+                                  final chosen = chats
+                                      .where((c) => selectedIds.contains(c.id))
+                                      .toList();
+                                  Navigator.of(ctx).pop(chosen);
+                                },
+                          child: Text(
+                            'Done',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w700,
+                              color: selectedIds.isEmpty
+                                  ? theme.disabledColor
+                                  : theme.colorScheme.primary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const Divider(height: 1),
+                  if (chats.isEmpty)
+                    const Expanded(
+                      child: Center(
+                        child: Text('No other chats available.'),
+                      ),
+                    )
+                  else
+                    Expanded(
+                      child: ListView.builder(
+                        itemCount: chats.length,
+                        itemBuilder: (_, idx) {
+                          final chat = chats[idx];
+                          final isSelected = selectedIds.contains(chat.id);
+                          final disabled = !isSelected && atLimit;
+                          return ListTile(
+                            leading: UserAvatar(
+                              username: chat.otherUsername,
+                              radius: 20,
+                            ),
+                            title: Text(chat.otherName ?? chat.otherUsername),
+                            subtitle: Text('@${chat.otherUsername}'),
+                            trailing: isSelected
+                                ? OutlinedButton(
+                                    style: OutlinedButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 18,
+                                        vertical: 10,
+                                      ),
+                                      minimumSize: const Size(78, 38),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                    ),
+                                    onPressed: () => setSheetState(
+                                      () => selectedIds.remove(chat.id),
+                                    ),
+                                    child: const Text(
+                                      'Undo',
+                                      style: TextStyle(
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  )
+                                : FilledButton(
+                                    style: FilledButton.styleFrom(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 18,
+                                        vertical: 10,
+                                      ),
+                                      minimumSize: const Size(78, 38),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                    ),
+                                    onPressed: disabled
+                                        ? null
+                                        : () => setSheetState(
+                                              () => selectedIds.add(chat.id),
+                                            ),
+                                    child: const Text(
+                                      'Send',
+                                      style: TextStyle(
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                          );
+                        },
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+    if (targets == null || targets.isEmpty || !mounted) return;
+    final notifier = ref.read(chatProvider(widget.chatId).notifier);
+    final results = await Future.wait(
+      targets.map((target) async {
+        try {
+          await notifier.forwardMessageTo(
+            targetChatId: target.id,
+            recipientId: target.otherProfileId,
+            text: text,
+          );
+          return true;
+        } catch (_) {
+          return false;
+        }
+      }),
+    );
+    final successCount = results.where((ok) => ok).length;
+    final failureCount = results.length - successCount;
+    if (!mounted) return;
+    final msg = failureCount == 0
+        ? (successCount == 1
+            ? 'Forwarded to @${targets.first.otherUsername}'
+            : 'Forwarded to $successCount chats')
+        : 'Forwarded to $successCount, failed for $failureCount';
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(msg),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+}
+
+class _PinnedMessageBanner extends StatelessWidget {
+  const _PinnedMessageBanner({
+    required this.message,
+    required this.onTap,
+    required this.onUnpin,
+  });
+
+  final Message message;
+  final VoidCallback onTap;
+  final VoidCallback onUnpin;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bannerColor =
+        isDark ? cs.surfaceContainerHigh : cs.surfaceContainer;
+    return Material(
+      color: bannerColor,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            border: Border(
+              bottom: BorderSide(
+                color: isDark
+                    ? Colors.grey.shade800
+                    : Colors.grey.shade300,
+                width: 0.75,
+              ),
+            ),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: cs.onSurface.withValues(alpha: isDark ? 0.14 : 0.08),
+                  shape: BoxShape.circle,
+                ),
+                alignment: Alignment.center,
+                child: HugeIcon(
+                  icon: HugeIcons.strokeRoundedPin,
+                  size: 16,
+                  color: cs.onSurface.withValues(alpha: isDark ? 0.85 : 0.72),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  message.replyPreviewLabel,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                        color: cs.onSurface,
+                        fontWeight: FontWeight.w600,
+                      ),
+                ),
+              ),
+              IconButton(
+                icon: HugeIcon(
+                  icon: HugeIcons.strokeRoundedCancel01,
+                  size: 18,
+                  color: cs.onSurfaceVariant,
+                ),
+                tooltip: 'Unpin',
+                visualDensity: VisualDensity.compact,
+                onPressed: onUnpin,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }

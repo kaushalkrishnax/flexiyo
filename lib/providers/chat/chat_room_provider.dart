@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:dio/dio.dart';
 import 'package:flexiyo/core/exceptions.dart';
 import 'package:flexiyo/features/p2p_transfer/providers/p2p_transfer_provider.dart';
 import 'package:flexiyo/models/chat.dart';
@@ -12,11 +13,14 @@ import 'package:flexiyo/providers/chat/chat_pagination.dart';
 import 'package:flexiyo/providers/chat_crypto_provider.dart';
 import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/services/chat_crypto_service.dart';
+import 'package:flexiyo/services/group_api_service.dart';
+import 'package:flexiyo/services/group_crypto_service.dart';
 import 'package:flexiyo/services/link_preview_service.dart';
 import 'package:flexiyo/services/media/media_service.dart';
 import 'package:flexiyo/services/push_service.dart';
 import 'package:flexiyo/services/ws_service.dart';
 import 'package:flexiyo/storage/local_db.dart';
+import 'package:flexiyo/storage/secure_keys.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:uuid/uuid.dart';
@@ -33,13 +37,16 @@ class ChatState {
     this.messages = const [],
     this.isLoading = false,
     this.isLoadingOlderMessages = false,
+    this.isLoadingNewerMessages = false,
     this.hasMoreMessages = true,
+    this.hasMoreNewerMessages = false,
     this.newIncomingMessages = 0,
     this.isSending = false,
     this.error,
     this.isTyping = false,
     this.replyTo,
     this.editDraft,
+    this.pinnedMessage,
     this.selectedMessageIds = const {},
     this.isSelectionMode = false,
   });
@@ -48,13 +55,16 @@ class ChatState {
   final List<Message> messages;
   final bool isLoading;
   final bool isLoadingOlderMessages;
+  final bool isLoadingNewerMessages;
   final bool hasMoreMessages;
+  final bool hasMoreNewerMessages;
   final int newIncomingMessages;
   final bool isSending;
   final String? error;
   final bool isTyping;
   final Message? replyTo;
   final EditDraft? editDraft;
+  final Message? pinnedMessage;
   final Set<String> selectedMessageIds;
   final bool isSelectionMode;
 
@@ -63,7 +73,9 @@ class ChatState {
     List<Message>? messages,
     bool? isLoading,
     bool? isLoadingOlderMessages,
+    bool? isLoadingNewerMessages,
     bool? hasMoreMessages,
+    bool? hasMoreNewerMessages,
     int? newIncomingMessages,
     bool? isSending,
     String? error,
@@ -73,6 +85,8 @@ class ChatState {
     bool clearReplyTo = false,
     EditDraft? editDraft,
     bool clearEditDraft = false,
+    Message? pinnedMessage,
+    bool clearPinnedMessage = false,
     Set<String>? selectedMessageIds,
     bool? isSelectionMode,
   }) {
@@ -82,13 +96,18 @@ class ChatState {
       isLoading: isLoading ?? this.isLoading,
       isLoadingOlderMessages:
           isLoadingOlderMessages ?? this.isLoadingOlderMessages,
+      isLoadingNewerMessages:
+          isLoadingNewerMessages ?? this.isLoadingNewerMessages,
       hasMoreMessages: hasMoreMessages ?? this.hasMoreMessages,
+      hasMoreNewerMessages: hasMoreNewerMessages ?? this.hasMoreNewerMessages,
       newIncomingMessages: newIncomingMessages ?? this.newIncomingMessages,
       isSending: isSending ?? this.isSending,
       error: clearError ? null : (error ?? this.error),
       isTyping: isTyping ?? this.isTyping,
       replyTo: clearReplyTo ? null : (replyTo ?? this.replyTo),
       editDraft: clearEditDraft ? null : (editDraft ?? this.editDraft),
+      pinnedMessage:
+          clearPinnedMessage ? null : (pinnedMessage ?? this.pinnedMessage),
       selectedMessageIds: selectedMessageIds ?? this.selectedMessageIds,
       isSelectionMode: isSelectionMode ?? this.isSelectionMode,
     );
@@ -120,6 +139,11 @@ class ChatNotifier extends StateNotifier<ChatState> {
   Timer? _expiryTimer;
   bool _peerIsTyping = false;
   bool _initializing = false;
+  final Map<int, Uint8List> _groupEpochKeys = {};
+
+  bool get _isGroup => state.chat?.isGroup == true;
+  GroupApiService get _groupApi =>
+      GroupApiService(_ref.read(secureKeysProvider));
 
   static const _uuid = Uuid();
 
@@ -165,27 +189,31 @@ class ChatNotifier extends StateNotifier<ChatState> {
     var hasMoreMessages = false;
     var hasLocalMessages = false;
 
-    try {
-      final cachedRows = await LocalDb.instance.getMessages(chatId, limit: 20);
-      final cached = cachedRows.reversed
-          .map(Message.fromDbJson)
-          .where((m) =>
-              m.decryptedText != null ||
-              m.isUnsent ||
-              m.encryptedPayload == null)
-          .toList();
-      if (cached.isNotEmpty) {
-        hasLocalMessages = true;
-        hasMoreMessages = hasOlderPage(fetched: cachedRows.length);
-        state = state.copyWith(
-          messages: cached,
-          isLoading: false,
-          hasMoreMessages: hasMoreMessages,
-        );
-      }
-    } catch (_) {}
+    if (state.messages.isEmpty) {
+      try {
+        final cachedRows = await LocalDb.instance.getMessages(chatId, limit: 20);
+        final cached = cachedRows.reversed
+            .map(Message.fromDbJson)
+            .where((m) =>
+                m.decryptedText != null ||
+                m.isUnsent ||
+                m.encryptedPayload == null)
+            .toList();
+        if (cached.isNotEmpty) {
+          hasLocalMessages = true;
+          hasMoreMessages = hasOlderPage(fetched: cachedRows.length);
+          state = state.copyWith(
+            messages: cached,
+            isLoading: false,
+            hasMoreMessages: hasMoreMessages,
+          );
+        }
+      } catch (_) {}
+    } else {
+      hasLocalMessages = true;
+    }
 
-    if (!hasLocalMessages) {
+    if (!hasLocalMessages && state.messages.isEmpty) {
       state = state.copyWith(isLoading: true);
     }
 
@@ -202,6 +230,11 @@ class ChatNotifier extends StateNotifier<ChatState> {
     unawaited(PushService.dismissChatNotifications(chatId));
     unawaited(_connectWs());
 
+    if (cachedChat?.isGroup == true) {
+      unawaited(_initializeGroup());
+      return;
+    }
+
     try {
       final chatFuture = _api.getChat(chatId);
       final messagesFuture = _api.getMessages(chatId, limit: 20);
@@ -211,6 +244,15 @@ class ChatNotifier extends StateNotifier<ChatState> {
         conv = await chatFuture;
       } catch (e) {
         if (e is ApiException && e.statusCode == 404) {
+          // Direct link or uncached group: check /api/groups/:id before returning 404.
+          try {
+            final group = await _groupApi.getGroup(chatId);
+            final asChat = Chat.fromGroupDetail(group);
+            if (mounted) state = state.copyWith(chat: asChat);
+            unawaited(_ref.read(chatsProvider.notifier).upsertChat(asChat));
+            await _initializeGroup();
+            return;
+          } catch (_) {}
           await LocalDb.instance.deleteChatData(chatId);
           if (mounted) {
             state = state.copyWith(
@@ -295,10 +337,23 @@ class ChatNotifier extends StateNotifier<ChatState> {
 
       hydratedMessages.sort(_compareMessages);
 
+      Message? hydratedPinned = conv.pinnedMessage;
+      if (hydratedPinned != null) {
+        try {
+          hydratedPinned =
+              await _hydrateFromServer(hydratedPinned, crypto, cachedById);
+        } catch (_) {}
+      } else {
+        hydratedPinned =
+            hydratedMessages.where((m) => m.isPinned).firstOrNull;
+      }
+
       if (mounted) {
         state = state.copyWith(
           chat: conv,
           messages: hydratedMessages,
+          pinnedMessage: hydratedPinned,
+          clearPinnedMessage: hydratedPinned == null,
           isLoading: false,
           hasMoreMessages: hasMoreMessages,
         );
@@ -458,6 +513,9 @@ class ChatNotifier extends StateNotifier<ChatState> {
         msg.keyEpoch == null) {
       return msg;
     }
+    if (_isGroup) {
+      return _decryptGroupMessage(msg);
+    }
     try {
       final plaintext = await crypto.decryptMessage(
         userId: _myUserId,
@@ -474,15 +532,208 @@ class ChatNotifier extends StateNotifier<ChatState> {
     }
   }
 
-  Future<void> _connectWs() async {
+  Future<void> _initializeGroup() async {
     try {
-      final wsUrl = await _api.buildWsUrl(chatId, profileId: _myProfileId);
+      final detail = await _groupApi.getGroup(chatId);
+      final asChat = Chat.fromGroupDetail(detail);
+      if (mounted) state = state.copyWith(chat: asChat);
+      unawaited(_ref.read(chatsProvider.notifier).upsertChat(asChat));
+      unawaited(_connectWs());
+
+      final rawList = await _groupApi.listMessages(chatId, limit: 50);
+      final decoded = <Message>[];
+      for (final raw in rawList.reversed) {
+        final msg = _parseGroupMessageRow(raw);
+        if (msg == null) continue;
+        decoded.add(await _decryptGroupMessage(msg));
+      }
+      if (!mounted) return;
+      state = state.copyWith(
+        messages: decoded,
+        isLoading: false,
+        hasMoreMessages: false,
+      );
+      unawaited(_groupApi.markRead(chatId));
+    } catch (e) {
+      if (mounted) {
+        state = state.copyWith(isLoading: false, error: 'Failed to load group: $e');
+      }
+    }
+  }
+
+  Message? _parseGroupMessageRow(Map<String, dynamic> raw) {
+    final msgId = (raw['id'] as String?) ?? '';
+    if (msgId.isEmpty) return null;
+    final rawTs = (raw['createdAt'] as num?)?.toInt() ?? 0;
+    final tsMs = rawTs > 1000000000000 ? rawTs : rawTs * 1000;
+    return Message(
+      id: msgId,
+      chatId: chatId,
+      senderId: (raw['senderId'] as String?) ?? '',
+      senderDeviceId: (raw['senderDeviceId'] as num?)?.toInt(),
+      messageType: MessageType.signal,
+      version: 1,
+      createdAt: DateTime.fromMillisecondsSinceEpoch(tsMs),
+      status: MessageStatus.sent,
+      encryptedPayload: raw['ciphertext'] as String?,
+      encryptionVersion: 2,
+      nonce: raw['nonce'] as String?,
+      authTag: raw['authTag'] as String?,
+      keyEpoch: (raw['keyEpoch'] as num?)?.toInt(),
+      replyToId: raw['replyToId'] as String?,
+      effectId: raw['effectId'] as String?,
+      isForwarded: raw['isForwarded'] == true,
+      isPinned: raw['isPinned'] == true,
+    );
+  }
+
+  Future<({Uint8List key, int epoch, String installationId, int deviceId})>
+      _ensureGroupKey() async {
+    final store = _ref.read(localChatKeyStoreProvider);
+    final chatCrypto = _ref.read(chatCryptoProvider);
+    final groupCrypto = GroupCryptoService(store);
+
+    final deviceId = await chatCrypto.ensureDeviceRegistered(userId: _myUserId);
+    final installationId = await store.getOrCreateInstallationId();
+    final epochState = await _groupApi.getKeyEpochs(chatId);
+    final currentEpoch = (epochState['currentEpoch'] as num?)?.toInt() ?? 0;
+    final rotationRequired = epochState['keyRotationRequired'] == true;
+
+    if (currentEpoch > 0 && !rotationRequired) {
+      final cached = _groupEpochKeys[currentEpoch];
+      if (cached != null) {
+        return (
+          key: cached,
+          epoch: currentEpoch,
+          installationId: installationId,
+          deviceId: deviceId,
+        );
+      }
+      final envs = await _groupApi.getEnvelopes(
+        groupId: chatId,
+        installationId: installationId,
+        epoch: currentEpoch,
+      );
+      if (envs.isNotEmpty) {
+        final key = await groupCrypto.unwrapGroupKeyEnvelope(
+          userId: _myUserId,
+          groupId: chatId,
+          epoch: currentEpoch,
+          recipientDeviceId: deviceId,
+          envelope: envs.first,
+        );
+        _groupEpochKeys[currentEpoch] = key;
+        return (
+          key: key,
+          epoch: currentEpoch,
+          installationId: installationId,
+          deviceId: deviceId,
+        );
+      }
+    }
+
+    final nextEpoch = currentEpoch + 1;
+    final devices = await _groupApi.getDeviceKeys(chatId);
+    if (devices.isEmpty) {
+      throw StateError('No active devices available for this group');
+    }
+    final newKey = groupCrypto.generateGroupKey();
+    final envelopes = <Map<String, dynamic>>[];
+    final seenDevices = <int>{};
+    for (final dev in devices) {
+      final devId = (dev['deviceId'] as num).toInt();
+      if (!seenDevices.add(devId)) continue;
+      final pub = dev['identityPublicKey'] as String;
+      envelopes.add(await groupCrypto.sealGroupKeyForDevice(
+        groupId: chatId,
+        epoch: nextEpoch,
+        recipientDeviceId: devId,
+        recipientPublicKey: pub,
+        groupKey: newKey,
+      ));
+    }
+    await _groupApi.publishEpoch(
+      groupId: chatId,
+      installationId: installationId,
+      epoch: nextEpoch,
+      envelopes: envelopes,
+    );
+    _groupEpochKeys[nextEpoch] = newKey;
+    return (
+      key: newKey,
+      epoch: nextEpoch,
+      installationId: installationId,
+      deviceId: deviceId,
+    );
+  }
+
+  Future<Message> _decryptGroupMessage(Message msg) async {
+    final epoch = msg.keyEpoch;
+    final ciphertext = msg.encryptedPayload;
+    final nonce = msg.nonce;
+    final authTag = msg.authTag;
+    if (epoch == null ||
+        epoch < 1 ||
+        ciphertext == null ||
+        nonce == null ||
+        authTag == null) {
+      return msg;
+    }
+    try {
+      final store = _ref.read(localChatKeyStoreProvider);
+      final chatCrypto = _ref.read(chatCryptoProvider);
+      final groupCrypto = GroupCryptoService(store);
+      var key = _groupEpochKeys[epoch];
+      if (key == null) {
+        final deviceId =
+            await chatCrypto.ensureDeviceRegistered(userId: _myUserId);
+        final installationId = await store.getOrCreateInstallationId();
+        final envs = await _groupApi.getEnvelopes(
+          groupId: chatId,
+          installationId: installationId,
+          epoch: epoch,
+        );
+        if (envs.isNotEmpty) {
+          key = await groupCrypto.unwrapGroupKeyEnvelope(
+            userId: _myUserId,
+            groupId: chatId,
+            epoch: epoch,
+            recipientDeviceId: deviceId,
+            envelope: envs.first,
+          );
+          _groupEpochKeys[epoch] = key;
+        }
+      }
+      if (key == null) return msg;
+      final plaintext = await groupCrypto.decryptGroupMessage(
+        groupId: chatId,
+        messageId: msg.id,
+        keyEpoch: epoch,
+        groupKey: key,
+        ciphertext: ciphertext,
+        nonce: nonce,
+        authTag: authTag,
+      );
+      return msg.copyWith(decryptedText: plaintext);
+    } catch (_) {
+      return msg;
+    }
+  }
+
+  Future<void> _connectWs() async {
+    if (_ws != null && _ws!.isConnected) return;
+    try {
+      final wsUrl = _isGroup
+          ? await _api.buildGroupWsUrl(chatId, profileId: _myProfileId)
+          : await _api.buildWsUrl(chatId, profileId: _myProfileId);
       String finalUrl = wsUrl;
       try {
         final crypto = _ref.read(chatCryptoProvider);
         final deviceId = await crypto.ensureDeviceRegistered(userId: _myUserId);
         finalUrl = '$wsUrl&deviceId=$deviceId';
       } catch (_) {}
+      await _wsSub?.cancel();
+      _ws?.dispose();
       _ws = WsService(chatId: chatId, wsUrl: finalUrl);
       _wsSub = _ws!.events.listen((event) => _handleWsEvent(event));
       _ref.read(p2pTransferProvider.notifier).registerWsSender(
@@ -499,10 +750,13 @@ class ChatNotifier extends StateNotifier<ChatState> {
     final type = event['type'] as String?;
     switch (type) {
       case 'new_message':
+      case 'group_new_message':
         unawaited(_onRemoteNewMessage(event));
       case 'message_edited':
+      case 'group_message_edited':
         unawaited(_onRemoteMessageEdited(event));
       case 'message_deleted':
+      case 'group_message_deleted':
         _onRemoteMessageDeleted(event);
       case 'typing_start':
         _onPeerTypingStart();
@@ -521,6 +775,31 @@ class ChatNotifier extends StateNotifier<ChatState> {
         _onMessagesRead(event);
       case 'message_reaction':
         _onRemoteMessageReaction(event);
+      case 'message_pinned':
+        final pinnedId = event['messageId'] as String?;
+        if (pinnedId != null && pinnedId.isNotEmpty) {
+          final updatedList = state.messages
+              .map((m) => m.copyWith(isPinned: m.id == pinnedId))
+              .toList();
+          final pinnedObj =
+              updatedList.where((m) => m.id == pinnedId).firstOrNull;
+          state = state.copyWith(
+            messages: updatedList,
+            pinnedMessage: pinnedObj,
+          );
+        }
+      case 'message_unpinned':
+        final unpinnedId = event['messageId'] as String?;
+        if (unpinnedId != null && unpinnedId.isNotEmpty) {
+          state = state.copyWith(
+            messages: state.messages
+                .map(
+                  (m) => m.id == unpinnedId ? m.copyWith(isPinned: false) : m,
+                )
+                .toList(),
+            clearPinnedMessage: state.pinnedMessage?.id == unpinnedId,
+          );
+        }
       case 'disappearing_timer_changed':
         _onDisappearingTimerChanged(event);
       case 'p2p_state':
@@ -710,6 +989,12 @@ class ChatNotifier extends StateNotifier<ChatState> {
   }
 
   Future<void> _markChatRead() async {
+    if (_isGroup) {
+      try {
+        await _groupApi.markRead(chatId);
+      } catch (_) {}
+      return;
+    }
     try {
       final result = await _api.markChatRead(chatId);
       final readAtRaw = result['readAt'];
@@ -1131,12 +1416,14 @@ class ChatNotifier extends StateNotifier<ChatState> {
     }
     if (text.isEmpty || conv == null) return;
     if (await _isRestricted()) {
-      if (mounted)
+      if (mounted) {
         state = state.copyWith(error: 'Unrestrict this chat to send messages');
+      }
       return;
     }
-    if (conv.requestStatus == 'pending' && conv.initiatedById != _myProfileId)
+    if (conv.requestStatus == 'pending' && conv.initiatedById != _myProfileId) {
       return;
+    }
     if (conv.requestStatus == 'pending' &&
         state.messages.any((message) =>
             !message.isUnsent && message.status != MessageStatus.failed)) {
@@ -1196,6 +1483,59 @@ class ChatNotifier extends StateNotifier<ChatState> {
     state = state.copyWith(isSending: true);
 
     try {
+      if (_isGroup) {
+        final chatCrypto = _ref.read(chatCryptoProvider);
+        Future<void> sendGroupAttempt() async {
+          final keyCtx = await _ensureGroupKey();
+          final groupCrypto =
+              GroupCryptoService(_ref.read(localChatKeyStoreProvider));
+          final encrypted = await groupCrypto.encryptGroupMessage(
+            groupId: chatId,
+            messageId: msgId,
+            keyEpoch: keyCtx.epoch,
+            groupKey: keyCtx.key,
+            plaintext: payloadText,
+          );
+          await _groupApi.sendMessage(
+            groupId: chatId,
+            installationId: keyCtx.installationId,
+            payload: {
+              'id': msgId,
+              ...encrypted,
+              if (effectiveReplyToId != null) 'replyToId': effectiveReplyToId,
+              if (effectId != null) 'effectId': effectId,
+              if (declaredType != null) 'messageType': declaredType,
+            },
+          );
+          final sent = optimistic.copyWith(
+            senderDeviceId: keyCtx.deviceId,
+            encryptedPayload: encrypted['ciphertext'] as String,
+            encryptionVersion: 2,
+            nonce: encrypted['nonce'] as String,
+            authTag: encrypted['authTag'] as String,
+            keyEpoch: keyCtx.epoch,
+            status: MessageStatus.sent,
+          );
+          _upsertMessage(sent);
+        }
+
+        try {
+          await sendGroupAttempt();
+        } on DioException catch (e) {
+          final code = e.response?.statusCode;
+          if (code == 403) {
+            chatCrypto.clearCachedDevice(_myUserId);
+            await sendGroupAttempt();
+          } else if (code == 409) {
+            _groupEpochKeys.clear();
+            await sendGroupAttempt();
+          } else {
+            rethrow;
+          }
+        }
+        return;
+      }
+
       final crypto = _ref.read(chatCryptoProvider);
       final encryptFuture = crypto.encryptMessage(
         chatId: chatId,
@@ -1309,8 +1649,9 @@ class ChatNotifier extends StateNotifier<ChatState> {
       (m) => m.id == messageId,
       orElse: () => throw StateError('Message not found'),
     );
-    if (msg.senderId != _myProfileId || msg.status != MessageStatus.failed)
+    if (msg.senderId != _myProfileId || msg.status != MessageStatus.failed) {
       return;
+    }
     final text = msg.decryptedText;
     if (text == null || text.isEmpty) return;
 
@@ -1427,6 +1768,169 @@ class ChatNotifier extends StateNotifier<ChatState> {
     final ids = {...state.selectedMessageIds};
     exitSelectionMode();
     await _deleteMessagesForMe(ids.toList());
+  }
+
+  Future<void> togglePinMessage(String messageId) async {
+    final target = state.messages.where((m) => m.id == messageId).firstOrNull ??
+        (state.pinnedMessage?.id == messageId ? state.pinnedMessage : null);
+    if (target == null) return;
+    final nextPinned = !target.isPinned;
+    state = state.copyWith(
+      messages: state.messages
+          .map(
+            (m) => m.copyWith(
+              isPinned: nextPinned
+                  ? m.id == messageId
+                  : (m.id == messageId ? false : m.isPinned),
+            ),
+          )
+          .toList(),
+      pinnedMessage: nextPinned ? target.copyWith(isPinned: true) : null,
+      clearPinnedMessage: !nextPinned,
+    );
+    try {
+      if (nextPinned) {
+        await _api.pinMessage(chatId, messageId);
+      } else {
+        await _api.unpinMessage(chatId, messageId);
+      }
+    } catch (_) {
+      state = state.copyWith(
+        messages: state.messages
+            .map(
+              (m) => m.id == messageId
+                  ? m.copyWith(isPinned: target.isPinned)
+                  : m,
+            )
+            .toList(),
+        pinnedMessage: target.isPinned ? target : null,
+        clearPinnedMessage: !target.isPinned,
+      );
+    }
+  }
+
+  Future<bool> loadAroundMessage(String messageId) async {
+    try {
+      final data = await _api.getMessagesAround(chatId, messageId);
+      final rawList = data['messages'] as List<dynamic>? ?? const [];
+      final hasMoreBefore = data['hasMoreBefore'] == true;
+      final hasMoreAfter = data['hasMoreAfter'] == true;
+      final parsed = rawList
+          .whereType<Map<String, dynamic>>()
+          .map(Message.fromJson)
+          .toList();
+      final crypto = _ref.read(chatCryptoProvider);
+      final cachedById = {for (final m in state.messages) m.id: m};
+      final decrypted = await Future.wait(
+        parsed.map((m) => _hydrateFromServer(m, crypto, cachedById)),
+      );
+      state = state.copyWith(
+        messages: decrypted,
+        hasMoreMessages: hasMoreBefore,
+        hasMoreNewerMessages: hasMoreAfter,
+      );
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> loadNewerMessages({int limit = 20}) async {
+    if (state.isLoadingNewerMessages ||
+        !state.hasMoreNewerMessages ||
+        state.messages.isEmpty) {
+      return;
+    }
+    state = state.copyWith(isLoadingNewerMessages: true);
+    try {
+      final newest = state.messages.last;
+      final fetched = await _api.getMessages(
+        chatId,
+        limit: limit,
+        afterId: newest.id,
+      );
+      if (fetched.isEmpty) {
+        state = state.copyWith(
+          hasMoreNewerMessages: false,
+          isLoadingNewerMessages: false,
+        );
+        return;
+      }
+      final crypto = _ref.read(chatCryptoProvider);
+      final cachedById = {for (final m in state.messages) m.id: m};
+      final decrypted = await Future.wait(
+        fetched.map((m) => _hydrateFromServer(m, crypto, cachedById)),
+      );
+      final existingIds = state.messages.map((m) => m.id).toSet();
+      final additions = decrypted.where((m) => !existingIds.contains(m.id));
+      state = state.copyWith(
+        messages: [...state.messages, ...additions],
+        hasMoreNewerMessages: fetched.length >= limit,
+        isLoadingNewerMessages: false,
+      );
+    } catch (_) {
+      state = state.copyWith(isLoadingNewerMessages: false);
+    }
+  }
+
+  Future<void> forwardMessageTo({
+    required String targetChatId,
+    required String recipientId,
+    required String text,
+  }) async {
+    String payloadToSend = text;
+    final mediaService = _ref.read(mediaServiceProvider);
+
+    final mediaGroup = MediaGroupRef.parse(text);
+    if (mediaGroup != null) {
+      final reuploaded = <MediaRef>[];
+      for (final item in mediaGroup.items) {
+        final bytes = await mediaService.fetchAndDecrypt(item);
+        final uploaded = await mediaService.encryptAndUpload(
+          bytes: bytes,
+          chatId: targetChatId,
+          kind: item.kind,
+          policy: ViewPolicy.unlimited,
+          durationMs: item.durationMs,
+          mimeType: item.mimeType,
+        );
+        reuploaded.add(uploaded);
+      }
+      payloadToSend = MediaGroupRef(items: reuploaded).toEnvelopeString();
+    } else {
+      final media = MediaRef.parse(text);
+      if (media != null) {
+        final bytes = await mediaService.fetchAndDecrypt(media);
+        final uploaded = await mediaService.encryptAndUpload(
+          bytes: bytes,
+          chatId: targetChatId,
+          kind: media.kind,
+          policy: ViewPolicy.unlimited,
+          durationMs: media.durationMs,
+          mimeType: media.mimeType,
+        );
+        payloadToSend = uploaded.toEnvelopeString();
+      }
+    }
+
+    final crypto = _ref.read(chatCryptoProvider);
+    final messageId = const Uuid().v4();
+    final envelope = await crypto.encryptMessage(
+      chatId: targetChatId,
+      messageId: messageId,
+      myUserId: _myUserId,
+      peerUserId: recipientId,
+      plaintext: payloadToSend,
+    );
+    await _api.forwardMessageV2(
+      targetChatId,
+      id: messageId,
+      recipientId: recipientId,
+      ciphertext: envelope['ciphertext'] as String,
+      nonce: envelope['nonce'] as String,
+      authTag: envelope['authTag'] as String,
+      keyEpoch: (envelope['keyEpoch'] as num).toInt(),
+    );
   }
 
   Future<void> reactToMessage(String messageId, String emoji) async {

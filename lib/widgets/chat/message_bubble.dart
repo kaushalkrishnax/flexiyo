@@ -166,15 +166,13 @@ class MessageBubble extends StatelessWidget {
     final quotedIsMine =
         replied.senderId == message.senderId ? isMine : !isMine;
 
+    final cs = Theme.of(context).colorScheme;
     final quoteBg = quotedIsMine
-        ? const Color(0xFF1572DB).withValues(alpha: 0.38)
-        : (isDark
-            ? Colors.white.withValues(alpha: 0.08)
-            : const Color(0xFFEDEEF1));
+        ? cs.primary.withValues(alpha: 0.38)
+        : cs.surfaceContainer;
     final quoteTextColor = quotedIsMine
-        ? Colors.white.withValues(alpha: 0.85)
-        : (isDark ? Colors.white : const Color(0xFF000B13))
-            .withValues(alpha: 0.65);
+        ? cs.onPrimary.withValues(alpha: 0.85)
+        : cs.onSurface.withValues(alpha: 0.7);
 
     return Container(
       constraints: BoxConstraints(maxWidth: maxWidth),
@@ -224,15 +222,20 @@ class MessageBubble extends StatelessWidget {
   }
 
   Widget _replyPipe(bool isDark, {required bool quotedIsMine}) {
-    return Container(
-      key: const ValueKey('replyPipe'),
-      width: 3,
-      decoration: BoxDecoration(
-        color: quotedIsMine
-            ? const Color(0xFF1572DB).withValues(alpha: 0.68)
-            : (isDark ? Colors.white30 : Colors.black26),
-        borderRadius: BorderRadius.circular(2),
-      ),
+    return Builder(
+      builder: (context) {
+        final cs = Theme.of(context).colorScheme;
+        return Container(
+          key: const ValueKey('replyPipe'),
+          width: 3,
+          decoration: BoxDecoration(
+            color: quotedIsMine
+                ? cs.primary.withValues(alpha: 0.68)
+                : cs.outlineVariant,
+            borderRadius: BorderRadius.circular(2),
+          ),
+        );
+      },
     );
   }
 
@@ -242,8 +245,8 @@ class MessageBubble extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final screenWidth = MediaQuery.sizeOf(context).width;
 
-    final effectiveTopPad =
-        (topPad ?? (isFirst ? 5.5 : 1.0)) + (replyToMessage == null ? 0 : 6);
+    final effectiveTopPad = (topPad ?? (isFirst ? 5.5 : 1.0)) +
+        ((replyToMessage == null && message.privateFeedReply == null) ? 0 : 6);
     final effectiveBottomPad = bottomPad ?? (isLast ? 5.5 : 1.0);
 
     final isMediaMessage = message.isMedia;
@@ -260,7 +263,8 @@ class MessageBubble extends StatelessWidget {
         isGifMessage ||
         isStickerMessage ||
         isMusicMessage;
-    final bodyText = linkRef?.text ??
+    final bodyText = privateFeedReply?.replyText ??
+        linkRef?.text ??
         message.decryptedText ??
         (!isMine && message.encryptedPayload != null
             ? 'Message could not be decrypted'
@@ -275,19 +279,17 @@ class MessageBubble extends StatelessWidget {
       );
     } else if (isMine) {
       bubbleDecoration = BoxDecoration(
-        color: const Color(0xFF1572DB),
+        color: cs.primary,
         borderRadius: _bubbleRadius(),
       );
     } else {
       bubbleDecoration = BoxDecoration(
-        color: isDark ? const Color(0xFF191D28) : const Color(0xFFF1F2F4),
+        color: cs.surfaceContainerHigh,
         borderRadius: _bubbleRadius(),
       );
     }
 
-    final textColor = isMine
-        ? Colors.white
-        : (isDark ? Colors.white : const Color(0xFF000B13));
+    final textColor = isMine ? cs.onPrimary : cs.onSurface;
 
     // Per message times and delivery ticks are intentionally not shown in the bubble; times surface via the slide to reveal gesture instead.
     final showFailed =
@@ -334,12 +336,6 @@ class MessageBubble extends StatelessWidget {
                   children: [
                     if (customContent != null)
                       customContent!
-                    else if (privateFeedReply != null)
-                      PrivateFeedReplyBubble(
-                        payload: privateFeedReply,
-                        isMine: isMine,
-                        textColor: textColor,
-                      )
                     else if (isMediaMessage)
                       message.isVoiceMedia
                           ? MediaVoiceBubble(
@@ -593,9 +589,8 @@ class MessageBubble extends StatelessWidget {
         : _BubbleLongPressScale(child: bubbleCore);
 
     // Reply header renders caption, faded parent quote, and reply body.
-    final bubble = replyToMessage == null
-        ? bubbleWithPreview
-        : Column(
+    final bubble = replyToMessage != null
+        ? Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment:
                 isMine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
@@ -650,7 +645,96 @@ class MessageBubble extends StatelessWidget {
               const SizedBox(height: 6),
               bubbleWithPreview,
             ],
-          );
+          )
+        : privateFeedReply != null
+            ? Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment:
+                    isMine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+                children: [
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: maxBubbleWidth),
+                    child: Text(
+                      privateFeedReply.isNote
+                          ? (isMine
+                              ? 'You replied to a note'
+                              : '$otherUsername replied to your note')
+                          : (isMine
+                              ? 'You replied to a flick'
+                              : '$otherUsername replied to your flick'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11,
+                        height: 1.2,
+                        fontWeight: FontWeight.w500,
+                        color: Colors.grey[500],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      Padding(
+                        padding: EdgeInsets.only(
+                          right: isMine ? 10 : 0,
+                          left: isMine ? 0 : 10,
+                        ),
+                        child: PrivateFeedReplyParent(
+                          payload: privateFeedReply,
+                          isMine: isMine,
+                          maxWidth: maxBubbleWidth,
+                        ),
+                      ),
+                      Positioned(
+                        top: 3,
+                        bottom: 3,
+                        right: isMine ? 0 : null,
+                        left: isMine ? null : 0,
+                        child: _replyPipe(isDark, quotedIsMine: !isMine),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  if (privateFeedReply.replyText.isNotEmpty) bubbleWithPreview,
+                ],
+              )
+            : bubbleWithPreview;
+
+    final bubbleWithForwardTag = message.isForwarded
+        ? Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment:
+                isMine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(bottom: 3),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    HugeIcon(
+                      icon: HugeIcons.strokeRoundedSent,
+                      size: 11,
+                      color: cs.onSurfaceVariant.withValues(alpha: 0.72),
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      'Forwarded',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontStyle: FontStyle.italic,
+                        fontWeight: FontWeight.w500,
+                        color: cs.onSurfaceVariant.withValues(alpha: 0.72),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              bubble,
+            ],
+          )
+        : bubble;
 
     final showSendingIcon = isMine && message.status == MessageStatus.sending;
     final showSeenLabel =
@@ -661,7 +745,7 @@ class MessageBubble extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              bubble,
+              bubbleWithForwardTag,
               const SizedBox(width: 5),
               Padding(
                 padding: const EdgeInsets.only(bottom: 2),
@@ -673,7 +757,7 @@ class MessageBubble extends StatelessWidget {
               ),
             ],
           )
-        : bubble;
+        : bubbleWithForwardTag;
 
     final rowChild = showSeenLabel
         ? Column(

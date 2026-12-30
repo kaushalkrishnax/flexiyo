@@ -35,6 +35,7 @@ class EmojiReactionsDrawer extends StatefulWidget {
     return showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
       builder: (_) => EmojiReactionsDrawer(selectedEmoji: selectedEmoji),
     );

@@ -17,6 +17,7 @@ import {
 } from './modules/data-export/index.js';
 import { createDevicesRouter } from './modules/devices/index.js';
 import { createFlicksRouter } from './modules/flicks/index.js';
+import { createGroupsRouter } from './modules/groups/index.js';
 import { createHealthRouter } from './modules/health/index.js';
 import { createInboxRouter } from './modules/inbox/index.js';
 import { createKeyVaultRouter } from './modules/key-vault/index.js';
@@ -37,6 +38,7 @@ import { createUpdateRouter } from './modules/update/index.js';
 import { createUsersRouter } from './modules/users/index.js';
 import { verifyJWT } from './ports/crypto.port.js';
 import { ChatRoom } from './realtime/chat-room.js';
+import { GroupRoom } from './realtime/group-room.js';
 import type { Env } from './types.js';
 
 const router = createHealthRouter();
@@ -50,6 +52,7 @@ const routers = [
   createReportsRouter((req, env) => getRequestContainer(req, env).reportsService),
   createRequestsRouter((req, env) => getRequestContainer(req, env).requestsService),
   createChatsRouter((req, env) => getRequestContainer(req, env).chatsService),
+  createGroupsRouter((req, env) => getRequestContainer(req, env).groupsService),
   createMessagesRouter((req, env) => getRequestContainer(req, env).messagesService),
   createKeysRouter((req, env) => getRequestContainer(req, env).keysService),
   createKeyVaultRouter((req, env) => getRequestContainer(req, env).keyVaultService),
@@ -82,8 +85,9 @@ export default {
 
     const url = new URL(request.url);
     const inboxMatch = url.pathname === '/api/ws/inbox';
-    const wsMatch = url.pathname.match(/^\/api\/ws\/([^/]+)$/);
-    if ((inboxMatch || wsMatch) && request.headers.get('Upgrade')?.toLowerCase() === 'websocket') {
+    const groupWsMatch = url.pathname.match(/^\/api\/ws\/groups\/([^/]+)$/);
+    const wsMatch = !groupWsMatch ? url.pathname.match(/^\/api\/ws\/([^/]+)$/) : null;
+    if ((inboxMatch || groupWsMatch || wsMatch) && request.headers.get('Upgrade')?.toLowerCase() === 'websocket') {
       const token = url.searchParams.get('token');
 
       if (!token) {
@@ -116,6 +120,41 @@ export default {
         const stub = env.CHAT_ROOM.get(doId);
         return stub.fetch(
           new Request(`https://internal/ws?token=${encodeURIComponent(token)}`, {
+            headers: request.headers,
+            method: request.method,
+          }),
+        );
+      }
+
+      if (groupWsMatch) {
+        const groupId = groupWsMatch[1];
+        const requestedProfileId =
+          url.searchParams.get('profileId') ?? request.headers.get('X-Profile-Id');
+        const profileRow = requestedProfileId
+          ? await db
+              .prepare('SELECT id FROM user_profiles WHERE id = ? AND user_id = ? LIMIT 1')
+              .bind(requestedProfileId, userId)
+              .first<{ id: string }>()
+          : await db
+              .prepare('SELECT id FROM user_profiles WHERE user_id = ? ORDER BY profile_number ASC LIMIT 1')
+              .bind(userId)
+              .first<{ id: string }>();
+        if (!profileRow) {
+          return new Response(JSON.stringify({ error: 'Profile not found' }), {
+            status: 403,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        const doId = env.GROUP_ROOM.idFromName(groupId);
+        const stub = env.GROUP_ROOM.get(doId);
+        const doUrl = new URL('https://internal/ws');
+        doUrl.searchParams.set('token', token);
+        doUrl.searchParams.set('groupId', groupId);
+        doUrl.searchParams.set('profileId', profileRow.id);
+        const deviceIdParam = url.searchParams.get('deviceId');
+        if (deviceIdParam) doUrl.searchParams.set('deviceId', deviceIdParam);
+        return stub.fetch(
+          new Request(doUrl.toString(), {
             headers: request.headers,
             method: request.method,
           }),
@@ -244,5 +283,5 @@ export default {
   },
 };
 
-export { ChatRoom };
+export { ChatRoom, GroupRoom };
 export { router };

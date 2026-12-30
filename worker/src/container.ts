@@ -18,6 +18,7 @@ import { ChatsService, ChatsTursoRepository } from './modules/chats/index.js';
 import { DataExportService, DataExportTursoRepository } from './modules/data-export/index.js';
 import { DevicesService, DevicesTursoRepository } from './modules/devices/index.js';
 import { FlicksService, FlicksTursoRepository } from './modules/flicks/index.js';
+import { GroupsService, GroupsTursoRepository } from './modules/groups/index.js';
 import { InboxService, InboxTursoRepository } from './modules/inbox/index.js';
 import { KeyVaultService, KeyVaultTursoRepository } from './modules/key-vault/index.js';
 import { KeysService, KeysTursoRepository } from './modules/keys/index.js';
@@ -53,6 +54,7 @@ export interface AppContainer {
   readonly reportsService: ReportsService;
   readonly requestsService: RequestsService;
   readonly chatsService: ChatsService;
+  readonly groupsService: GroupsService;
   readonly messagesService: MessagesService;
   readonly keysService: KeysService;
   readonly keyVaultService: KeyVaultService;
@@ -236,6 +238,12 @@ export function createAppContainer(env: Env, _ctx?: ExecutionContext): AppContai
     clock,
   );
   const chatsService = new ChatsService(new ChatsTursoRepository(db), realtime, pushService, clock);
+  const groupsService = new GroupsService(
+    new GroupsTursoRepository(db),
+    config,
+    env,
+    clock,
+  );
   const notificationsService = new NotificationsService(
     new NotificationsTursoRepository(db),
     clock,
@@ -333,6 +341,7 @@ export function createAppContainer(env: Env, _ctx?: ExecutionContext): AppContai
     reportsService,
     requestsService,
     chatsService,
+    groupsService,
     messagesService,
     keysService,
     keyVaultService,

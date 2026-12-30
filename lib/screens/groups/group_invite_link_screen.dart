@@ -1,11 +1,13 @@
 import 'package:flexiyo/core/theme/flexiyo_tokens.dart';
 import 'package:flexiyo/models/group.dart';
+import 'package:flexiyo/screens/groups/forward_sheet.dart';
 import 'package:flexiyo/services/group_api_service.dart';
 import 'package:flexiyo/widgets/app_popup.dart';
 import 'package:flutter/services.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:share_plus/share_plus.dart';
 
 /// Invite link screen matching ref `1000027039.jpg`.
 class GroupInviteLinkScreen extends StatefulWidget {
@@ -133,7 +135,9 @@ class _GroupInviteLinkScreenState extends State<GroupInviteLinkScreen> {
             ),
             subtitle: Text(
               _inviteUrl,
-              style: TextStyle(color: cs.primary),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: cs.primary, fontSize: 12),
             ),
           ),
           Padding(
@@ -174,55 +178,74 @@ class _GroupInviteLinkScreenState extends State<GroupInviteLinkScreen> {
           ListTile(
             leading: HugeIcon(icon: HugeIcons.strokeRoundedSent, color: cs.onSurface, size: 22),
             title: Text('Send in Flexiyo', style: TextStyle(color: cs.onSurface)),
-            onTap: () {
-              widget.onSendInFlexiyo?.call(
-                GroupInviteRef(
-                  groupId: widget.group.id,
-                  inviteCode: _inviteCode,
-                  name: widget.group.name,
-                  avatarUrl: widget.group.avatarUrl,
-                  memberCount: widget.group.memberCount,
-                  description: widget.group.description,
-                  requireApproval: widget.group.requireApproval,
-                ),
+            onTap: () async {
+              final invite = GroupInviteRef(
+                groupId: widget.group.id,
+                inviteCode: _inviteCode,
+                name: widget.group.name,
+                avatarUrl: widget.group.avatarUrl,
+                memberCount: widget.group.memberCount,
+                description: widget.group.description,
+                requireApproval: widget.group.requireApproval,
+              );
+              if (widget.onSendInFlexiyo != null) {
+                widget.onSendInFlexiyo!(invite);
+                return;
+              }
+              final recipients = await widget.groupApi.getSuggestedProfiles();
+              final groups = await widget.groupApi.listGroups();
+              if (!context.mounted) return;
+              final envelope = invite.toEnvelopeString();
+              await ForwardSheet.show(
+                context,
+                recipients: recipients,
+                groups: groups,
+                onSendSeparately: (targets, message) async {
+                  // Payload to send: invite card envelope first, then optional text message.
+                  final _ = (targets, envelope, message);
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          'Sending invite card to ${targets.length} ${targets.length == 1 ? 'chat' : 'chats'}',
+                        ),
+                      ),
+                    );
+                  }
+                },
+                onSendToNewGroup: (targets, message) async {
+                  final created = await widget.groupApi.createGroup(
+                    memberProfileIds: targets.map((t) => t.id).toList(),
+                  );
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text('Invite card ready for "${created.name}"'),
+                      ),
+                    );
+                  }
+                },
               );
             },
           ),
           ListTile(
             leading: HugeIcon(icon: HugeIcons.strokeRoundedQrCode, color: cs.onSurface, size: 22),
             title: Text('QR code', style: TextStyle(color: cs.onSurface)),
-            trailing: Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: FlexiyoSpacing.s10,
-                vertical: FlexiyoSpacing.s4,
-              ),
-              decoration: BoxDecoration(
-                color: cs.primary,
-                borderRadius: BorderRadius.circular(FlexiyoRadius.full),
-              ),
-              child: Text(
-                'New',
-                style: TextStyle(
-                  color: cs.onPrimary,
-                  fontSize: FlexiyoText.size2xs,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
             onTap: _showQrPopup,
           ),
           ListTile(
-            leading: HugeIcon(icon: HugeIcons.strokeRoundedShare01, color: cs.onSurface, size: 22),
+            leading: HugeIcon(icon: HugeIcons.strokeRoundedShare08, color: cs.onSurface, size: 22),
             title: Text('Share', style: TextStyle(color: cs.onSurface)),
             onTap: () {
-              Clipboard.setData(ClipboardData(text: _inviteUrl));
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Link copied to share')),
-              );
+              SharePlus.instance.share(ShareParams(text: _inviteUrl));
             },
           ),
           ListTile(
-            leading: HugeIcon(icon: HugeIcons.strokeRoundedRepeat, color: cs.error, size: 22),
+            leading: HugeIcon(
+              icon: HugeIcons.strokeRoundedArrowReloadHorizontal,
+              color: cs.error,
+              size: 22,
+            ),
             title: Text('Reset link', style: TextStyle(color: cs.error)),
             onTap: _resetLink,
           ),

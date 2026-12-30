@@ -3,6 +3,7 @@ import 'package:flexiyo/models/group.dart';
 import 'package:flexiyo/services/group_api_service.dart';
 import 'package:flexiyo/widgets/app_popup.dart';
 import 'package:flexiyo/widgets/chat/avatar.dart';
+import 'package:flexiyo/widgets/common/compact_profile_item.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -32,39 +33,27 @@ class _GroupNicknamesScreenState extends State<GroupNicknamesScreen> {
       context: context,
       builder: (ctx) => AppPopup(
         title: 'Who can change your nickname',
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              title: Text('Only you', style: TextStyle(color: cs.onSurface)),
-              trailing: HugeIcon(
-                icon: !_group.myNicknameEditOpen
-                    ? HugeIcons.strokeRoundedCheckmarkCircle02
-                    : HugeIcons.strokeRoundedCircle,
-                color: !_group.myNicknameEditOpen
-                    ? cs.primary
-                    : cs.onSurfaceVariant,
-                size: 22,
+        child: RadioGroup<bool>(
+          groupValue: _group.myNicknameEditOpen,
+          onChanged: (v) {
+            if (v != null) Navigator.of(ctx).pop(v);
+          },
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              RadioListTile<bool>(
+                value: false,
+                title: Text('Only you', style: TextStyle(color: cs.onSurface)),
               ),
-              onTap: () => Navigator.of(ctx).pop(false),
-            ),
-            ListTile(
-              title: Text(
-                'Everyone in this group',
-                style: TextStyle(color: cs.onSurface),
+              RadioListTile<bool>(
+                value: true,
+                title: Text(
+                  'Everyone in this group',
+                  style: TextStyle(color: cs.onSurface),
+                ),
               ),
-              trailing: HugeIcon(
-                icon: _group.myNicknameEditOpen
-                    ? HugeIcons.strokeRoundedCheckmarkCircle02
-                    : HugeIcons.strokeRoundedCircle,
-                color: _group.myNicknameEditOpen
-                    ? cs.primary
-                    : cs.onSurfaceVariant,
-                size: 22,
-              ),
-              onTap: () => Navigator.of(ctx).pop(true),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -249,32 +238,23 @@ class _GroupNicknamesScreenState extends State<GroupNicknamesScreen> {
                 final canEdit = m.profileId == widget.myProfileId ||
                     m.nicknameEditOpen ||
                     _group.myRole == GroupRole.admin;
-                return ListTile(
-                  leading: UserAvatar(
-                    username: m.username,
-                    avatarUrl: m.avatarUrl,
-                    radius: 23,
-                  ),
-                  title: Text(
-                    m.displayName,
-                    style: TextStyle(
-                      color: cs.onSurface,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  subtitle: Text(
-                    m.role == GroupRole.admin
-                        ? 'Admin • ${m.username}'
-                        : m.username,
-                    style: TextStyle(color: cs.onSurfaceVariant),
-                  ),
-                  trailing: canEdit
-                      ? HugeIcon(
-                          icon: HugeIcons.strokeRoundedArrowRight01,
-                          color: cs.onSurfaceVariant,
-                          size: 20,
-                        )
-                      : null,
+                return CompactProfileItem(
+                  username: m.username,
+                  displayName: m.displayName,
+                  subtitle: m.role == GroupRole.admin
+                      ? 'Admin • ${m.username}'
+                      : m.username,
+                  avatarUrl: m.avatarUrl,
+                  avatarRadius: 23,
+                  actions: canEdit
+                      ? [
+                          HugeIcon(
+                            icon: HugeIcons.strokeRoundedArrowRight01,
+                            color: cs.onSurfaceVariant,
+                            size: 20,
+                          ),
+                        ]
+                      : const [],
                   onTap: canEdit ? () => _openEditSheet(m) : null,
                 );
               },

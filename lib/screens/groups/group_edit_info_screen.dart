@@ -4,7 +4,8 @@ import 'package:flexiyo/core/emoji_reactions.dart';
 import 'package:flexiyo/core/theme/flexiyo_tokens.dart';
 import 'package:flexiyo/models/group.dart';
 import 'package:flexiyo/services/group_api_service.dart';
-import 'package:flexiyo/widgets/chat/avatar.dart';
+import 'package:flexiyo/widgets/auth/auth_text_field.dart';
+import 'package:flexiyo/widgets/groups/group_avatar.dart';
 import 'package:flexiyo/widgets/media/compact_search_bar.dart';
 import 'package:flexiyo/widgets/profile/image_cropper_dialog.dart';
 import 'package:hugeicons/hugeicons.dart';
@@ -125,9 +126,15 @@ class _GroupEditInfoScreenState extends State<GroupEditInfoScreen> {
     });
   }
 
+  bool get _hasChanges =>
+      _nameCtrl.text.trim() != widget.group.name.trim() ||
+      _selectedEmoji != null ||
+      _croppedImageBytes != null ||
+      _clearedAvatar;
+
   Future<void> _save() async {
     final name = _nameCtrl.text.trim();
-    if (name.isEmpty || _saving) return;
+    if (name.isEmpty || _saving || !_hasChanges) return;
     setState(() => _saving = true);
     try {
       String? avatarUrl = _clearedAvatar ? '' : widget.group.avatarUrl;
@@ -179,10 +186,12 @@ class _GroupEditInfoScreenState extends State<GroupEditInfoScreen> {
         child: Text(_selectedEmoji!, style: const TextStyle(fontSize: 44)),
       );
     }
-    return UserAvatar(
-      username: widget.group.name,
+    return GroupAvatar(
+      groupName: widget.group.name,
       avatarUrl: _clearedAvatar ? null : widget.group.avatarUrl,
-      radius: 48,
+      members: widget.group.members,
+      ownerProfileId: widget.group.ownerProfileId,
+      size: 96,
     );
   }
 
@@ -209,20 +218,23 @@ class _GroupEditInfoScreenState extends State<GroupEditInfoScreen> {
         actions: [
           Padding(
             padding: const EdgeInsets.only(right: FlexiyoSpacing.s12),
-            child: GestureDetector(
-              onTap: _saving ? null : _save,
-              child: Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: cs.primary,
-                  shape: BoxShape.circle,
-                ),
-                alignment: Alignment.center,
-                child: HugeIcon(
-                  icon: HugeIcons.strokeRoundedTick02,
-                  color: cs.onPrimary,
-                  size: 22,
+            child: Opacity(
+              opacity: _hasChanges && !_saving ? 1.0 : 0.4,
+              child: GestureDetector(
+                onTap: (_saving || !_hasChanges) ? null : _save,
+                child: Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: cs.primary,
+                    shape: BoxShape.circle,
+                  ),
+                  alignment: Alignment.center,
+                  child: HugeIcon(
+                    icon: HugeIcons.strokeRoundedTick02,
+                    color: cs.onPrimary,
+                    size: 22,
+                  ),
                 ),
               ),
             ),
@@ -269,56 +281,19 @@ class _GroupEditInfoScreenState extends State<GroupEditInfoScreen> {
             ),
           ),
           const SizedBox(height: FlexiyoSpacing.s24),
-          Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: FlexiyoSpacing.s16,
-              vertical: FlexiyoSpacing.s10,
-            ),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(FlexiyoRadius.base),
-              border: Border.all(color: cs.outlineVariant),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Text(
-                      'Group name',
-                      style: TextStyle(
-                        fontSize: FlexiyoText.size2xs,
-                        color: cs.onSurfaceVariant,
-                      ),
-                    ),
-                    const Spacer(),
-                    Text(
-                      '${_nameCtrl.text.length}/100',
-                      style: TextStyle(
-                        fontSize: FlexiyoText.size2xs,
-                        color: cs.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
+          AuthTextField(
+            controller: _nameCtrl,
+            label: 'Group name',
+            onChanged: (_) => setState(() {}),
+            trailing: Padding(
+              padding: const EdgeInsets.only(right: FlexiyoSpacing.s12),
+              child: Text(
+                '${_nameCtrl.text.length}/100',
+                style: TextStyle(
+                  fontSize: FlexiyoText.size2xs,
+                  color: cs.onSurfaceVariant,
                 ),
-                TextField(
-                  controller: _nameCtrl,
-                  maxLength: 100,
-                  onChanged: (_) => setState(() {}),
-                  style: TextStyle(
-                    fontSize: FlexiyoText.sizeSm,
-                    fontWeight: FontWeight.w500,
-                    color: cs.onSurface,
-                  ),
-                  decoration: const InputDecoration(
-                    counterText: '',
-                    border: InputBorder.none,
-                    enabledBorder: InputBorder.none,
-                    focusedBorder: InputBorder.none,
-                    isDense: true,
-                    contentPadding: EdgeInsets.only(top: 6),
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
           const SizedBox(height: FlexiyoSpacing.s24),

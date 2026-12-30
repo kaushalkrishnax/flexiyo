@@ -254,11 +254,21 @@ class AppTheme {
         ),
       ),
       snackBarTheme: SnackBarThemeData(
-        backgroundColor: snackBg,
-        contentTextStyle: TextStyle(color: snackFg),
+        backgroundColor:
+            colorScheme.surfaceContainerHighest.withValues(alpha: 0.92),
+        contentTextStyle: TextStyle(
+          color: colorScheme.onSurface,
+          fontSize: 15.5,
+          fontWeight: FontWeight.w600,
+        ),
         behavior: SnackBarBehavior.floating,
+        elevation: 6,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(FlexiyoRadius.base),
+          borderRadius: BorderRadius.circular(FlexiyoRadius.md),
+          side: BorderSide(
+            color: colorScheme.outlineVariant.withValues(alpha: 0.5),
+            width: 0.8,
+          ),
         ),
       ),
       dividerTheme: DividerThemeData(

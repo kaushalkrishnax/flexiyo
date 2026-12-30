@@ -138,6 +138,13 @@ class GroupApiService {
     );
   }
 
+  Future<void> updateMemberRole(String groupId, String profileId, String role) async {
+    final dio = await _dio();
+    await dio.patch('/api/groups/$groupId/members/$profileId/role', data: {
+      'role': role,
+    });
+  }
+
   Future<void> updateNickname(String groupId, String profileId, String? nickname) async {
     final dio = await _dio();
     await dio.patch('/api/groups/$groupId/members/$profileId/nickname', data: {
@@ -170,5 +177,86 @@ class GroupApiService {
       if (isBlocked != null) 'isBlocked': isBlocked,
     });
     return GroupUserState.fromJson(res.data as Map<String, dynamic>);
+  }
+
+  Future<Dio> _deviceDio(String installationId) async {
+    final dio = await _dio();
+    dio.options.headers['X-Installation-Id'] = installationId;
+    return dio;
+  }
+
+  Future<List<Map<String, dynamic>>> getDeviceKeys(String groupId) async {
+    final dio = await _dio();
+    final res = await dio.get('/api/groups/$groupId/keys/devices');
+    return ((res.data['devices'] as List<dynamic>?) ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .toList();
+  }
+
+  Future<Map<String, dynamic>> getKeyEpochs(String groupId) async {
+    final dio = await _dio();
+    final res = await dio.get('/api/groups/$groupId/keys/epochs');
+    return res.data as Map<String, dynamic>;
+  }
+
+  Future<void> publishEpoch({
+    required String groupId,
+    required String installationId,
+    required int epoch,
+    required List<Map<String, dynamic>> envelopes,
+  }) async {
+    final dio = await _deviceDio(installationId);
+    await dio.post('/api/groups/$groupId/keys/epochs', data: {
+      'epoch': epoch,
+      'envelopes': envelopes,
+    });
+  }
+
+  Future<List<Map<String, dynamic>>> getEnvelopes({
+    required String groupId,
+    required String installationId,
+    int? epoch,
+  }) async {
+    final dio = await _deviceDio(installationId);
+    final res = await dio.get(
+      '/api/groups/$groupId/keys/envelopes',
+      queryParameters: epoch == null ? null : {'epoch': epoch},
+    );
+    return ((res.data['envelopes'] as List<dynamic>?) ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .toList();
+  }
+
+  Future<List<Map<String, dynamic>>> listMessages(
+    String groupId, {
+    int limit = 50,
+    String? before,
+  }) async {
+    final dio = await _dio();
+    final res = await dio.get(
+      '/api/groups/$groupId/messages',
+      queryParameters: {
+        'limit': limit,
+        if (before != null) 'before': before,
+      },
+    );
+    return ((res.data['messages'] as List<dynamic>?) ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .toList();
+  }
+
+  Future<Map<String, dynamic>> sendMessage({
+    required String groupId,
+    required String installationId,
+    required Map<String, dynamic> payload,
+  }) async {
+    final dio = await _deviceDio(installationId);
+    final res = await dio.post('/api/groups/$groupId/messages', data: payload);
+    return res.data as Map<String, dynamic>;
+  }
+
+  Future<void> markRead(String groupId) async {
+    final dio = await _dio();
+    await dio.post('/api/groups/$groupId/read');
   }
 }

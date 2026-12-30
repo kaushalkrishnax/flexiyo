@@ -9,7 +9,7 @@ import 'package:flexiyo/providers/chat/chat_provider.dart';
 import 'package:flexiyo/providers/chat_crypto_provider.dart';
 import 'package:flexiyo/providers/notes_provider.dart';
 import 'package:flexiyo/core/image_picker/platform_image_picker.dart';
-import 'package:flexiyo/screens/groups/group_info_screen.dart';
+import 'package:flexiyo/screens/groups/group_chat_screen.dart';
 import 'package:flexiyo/screens/groups/new_message_sheet.dart';
 import 'package:flexiyo/screens/media/camera_screen.dart';
 import 'package:flexiyo/services/api_service.dart';
@@ -18,11 +18,12 @@ import 'package:flexiyo/storage/secure_keys.dart';
 import 'package:flexiyo/services/profile_media_cache.dart';
 import 'package:flexiyo/services/push_service.dart';
 import 'package:flexiyo/widgets/chat/app_popup_menu.dart';
-import 'package:flexiyo/widgets/chat/avatar.dart';
+import 'package:flexiyo/widgets/common/compact_profile_item.dart';
 import 'package:flexiyo/widgets/confirm_popup.dart';
 import 'package:flexiyo/widgets/chats/inbox_tiles.dart';
 import 'package:flexiyo/widgets/chat/skeleton.dart';
 import 'package:flexiyo/widgets/common/flexiyo_spinner.dart';
+import 'package:flexiyo/widgets/groups/group_avatar.dart';
 import 'package:flexiyo/widgets/media/compact_search_bar.dart';
 import 'package:flexiyo/widgets/notes/add_note_screen.dart';
 import 'package:flexiyo/widgets/notes/notes_tray.dart';
@@ -77,12 +78,19 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
     } catch (_) {}
   }
 
+  void _clearSearch() {
+    if (_searchQuery.isEmpty && _searchController.text.isEmpty) return;
+    _searchController.clear();
+    _onSearchChanged('');
+  }
+
   void _openGroup(GroupDetail group) {
+    _clearSearch();
     final groupApi = GroupApiService(ref.read(secureKeysProvider));
     final myProfileId = ref.read(authProvider).activeProfile?.id ?? '';
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => GroupInfoScreen(
+        builder: (_) => GroupChatScreen(
           group: group,
           myProfileId: myProfileId,
           groupApi: groupApi,
@@ -93,7 +101,6 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
               _groups = _groups.where((g) => g.id != group.id).toList();
             });
           },
-          onReportGroup: () {},
           onGroupCreated: (created) {
             setState(() => _newlyCreatedGroups.insert(0, created));
             _openGroup(created);
@@ -326,6 +333,7 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
                           ),
                           IconButton(
                             onPressed: () {
+                              _clearSearch();
                               final groupApi = GroupApiService(
                                 ref.read(secureKeysProvider),
                               );
@@ -368,7 +376,7 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
                 ),
                 SliverToBoxAdapter(
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                    padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
                     child: CompactSearchBar(
                       controller: _searchController,
                       focusNode: _searchFocus,
@@ -486,24 +494,14 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
                                 ),
                               ),
                               for (final g in matchingGroups)
-                                ListTile(
-                                  leading: UserAvatar(
-                                    username: g.name,
+                                CompactProfileItem(
+                                  username: g.name,
+                                  displayName: g.name,
+                                  subtitle: '${g.memberCount} members',
+                                  leadingOverride: GroupAvatar(
+                                    groupName: g.name,
                                     avatarUrl: g.avatarUrl,
-                                    radius: 23,
-                                  ),
-                                  title: Text(
-                                    g.name,
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.w600,
-                                      color: colorScheme.onSurface,
-                                    ),
-                                  ),
-                                  subtitle: Text(
-                                    '${g.memberCount} members',
-                                    style: TextStyle(
-                                      color: colorScheme.onSurfaceVariant,
-                                    ),
+                                    size: 46,
                                   ),
                                   onTap: () async {
                                     try {
@@ -525,37 +523,26 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
                       child: Column(
                         children: [
                           for (final g in _newlyCreatedGroups)
-                            ListTile(
-                              leading: UserAvatar(
-                                username: g.name,
-                                avatarUrl: g.avatarUrl,
-                                radius: 24,
-                              ),
-                              title: Text(
-                                g.name,
-                                style: TextStyle(
-                                  fontWeight: FontWeight.w600,
-                                  color: colorScheme.onSurface,
+                            CompactProfileItem(
+                              username: g.name,
+                              displayName: g.name,
+                              subtitle: '${g.memberCount} members',
+                              leadingOverride:
+                                  GroupAvatar.fromDetail(g, size: 48),
+                              actions: [
+                                IconButton(
+                                  tooltip: 'Dismiss',
+                                  onPressed: () => setState(() {
+                                    _newlyCreatedGroups
+                                        .removeWhere((item) => item.id == g.id);
+                                  }),
+                                  icon: HugeIcon(
+                                    icon: HugeIcons.strokeRoundedCancel01,
+                                    size: 18,
+                                    color: colorScheme.onSurfaceVariant,
+                                  ),
                                 ),
-                              ),
-                              subtitle: Text(
-                                '${g.memberCount} members',
-                                style: TextStyle(
-                                  color: colorScheme.onSurfaceVariant,
-                                ),
-                              ),
-                              trailing: IconButton(
-                                tooltip: 'Dismiss',
-                                onPressed: () => setState(() {
-                                  _newlyCreatedGroups
-                                      .removeWhere((item) => item.id == g.id);
-                                }),
-                                icon: HugeIcon(
-                                  icon: HugeIcons.strokeRoundedCancel01,
-                                  size: 18,
-                                  color: colorScheme.onSurfaceVariant,
-                                ),
-                              ),
+                              ],
                               onTap: () => _openGroup(g),
                             ),
                         ],

@@ -5,8 +5,8 @@ import 'package:flexiyo/core/layout/breakpoints.dart';
 import 'package:flexiyo/models/user_profile.dart';
 import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/widgets/chat/skeleton.dart';
+import 'package:flexiyo/widgets/common/compact_profile_item.dart';
 import 'package:flexiyo/widgets/media/compact_search_bar.dart';
-import 'package:flexiyo/widgets/profile/cached_profile_media.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -231,26 +231,22 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                                 (name != null && name.trim().isNotEmpty)
                                     ? name.trim()
                                     : username;
-                            return ListTile(
-                              leading: CachedAvatar(
-                                url: avatarUrl,
-                                size: 44,
-                                fallbackText: username,
-                              ),
-                              title: Text(
-                                displayName,
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.w600),
-                              ),
-                              subtitle: Text('@$username'),
-                              trailing: IconButton(
-                                icon: Icon(
-                                  Icons.close_rounded,
-                                  size: 20,
-                                  color: cs.onSurfaceVariant,
+                            return CompactProfileItem(
+                              username: username,
+                              displayName: displayName,
+                              subtitle: '@$username',
+                              avatarUrl: avatarUrl,
+                              avatarRadius: 22,
+                              actions: [
+                                IconButton(
+                                  icon: HugeIcon(
+                                    icon: HugeIcons.strokeRoundedCancel01,
+                                    size: 18,
+                                    color: cs.onSurfaceVariant,
+                                  ),
+                                  onPressed: () => _removeHistoryItem(id),
                                 ),
-                                onPressed: () => _removeHistoryItem(id),
-                              ),
+                              ],
                               onTap: () => context.push('/$username'),
                             );
                           },
@@ -278,18 +274,12 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                                     (profile.name?.trim().isNotEmpty ?? false)
                                         ? profile.name!.trim()
                                         : profile.username;
-                                return ListTile(
-                                  leading: CachedAvatar(
-                                    url: profile.avatarUrl,
-                                    size: 44,
-                                    fallbackText: profile.username,
-                                  ),
-                                  title: Text(
-                                    displayName,
-                                    style: const TextStyle(
-                                        fontWeight: FontWeight.w600),
-                                  ),
-                                  subtitle: Text('@${profile.username}'),
+                                return CompactProfileItem(
+                                  username: profile.username,
+                                  displayName: displayName,
+                                  subtitle: '@${profile.username}',
+                                  avatarUrl: profile.avatarUrl,
+                                  avatarRadius: 22,
                                   onTap: () async {
                                     await _recordVisitedProfile(profile);
                                     if (!context.mounted) return;

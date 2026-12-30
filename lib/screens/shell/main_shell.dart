@@ -8,6 +8,7 @@ import 'package:flexiyo/screens/profile/profile_screen.dart';
 import 'package:flexiyo/screens/search/search_screen.dart';
 import 'package:flexiyo/widgets/navigation/flexiyo_bottom_nav_bar.dart';
 import 'package:flexiyo/widgets/navigation/flexiyo_side_nav_bar.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -35,6 +36,7 @@ class MainShell extends ConsumerStatefulWidget {
 class _MainShellState extends ConsumerState<MainShell> {
   late int _currentIndex;
   final List<int> _tabHistory = [];
+  DateTime? _lastBackPressedAt;
 
   @override
   void initState() {
@@ -154,7 +156,24 @@ class _MainShellState extends ConsumerState<MainShell> {
           setState(() => _currentIndex = 0);
           _syncWebTabUrl(0);
           ref.read(chatsProvider.notifier).refreshIfStale();
+          return;
         }
+        final now = DateTime.now();
+        if (_lastBackPressedAt != null &&
+            now.difference(_lastBackPressedAt!) <=
+                const Duration(seconds: 2)) {
+          SystemNavigator.pop();
+          return;
+        }
+        _lastBackPressedAt = now;
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            const SnackBar(
+              content: Text('Tap back again to exit'),
+              duration: Duration(seconds: 2),
+            ),
+          );
       },
       child: Scaffold(
         extendBody: !isWideScreen,

@@ -4,6 +4,7 @@ import 'package:flexiyo/core/screen_security.dart';
 import 'package:flexiyo/features/key_vault/bip39_service.dart';
 import 'package:flexiyo/features/key_vault/key_vault_crypto.dart';
 import 'package:flexiyo/features/key_vault/key_vault_service.dart';
+import 'package:flexiyo/providers/accounts_provider.dart';
 import 'package:flexiyo/providers/app_lock_provider.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/services/app_lock_service.dart';
@@ -1063,13 +1064,18 @@ class _KeyVaultPassphraseScreenState
     final user = ref.read(authProvider).user;
     if (user == null || user.id.isEmpty) return;
     final vaultService = KeyVaultService(ref.read(secureKeysProvider));
+    final account = ref.read(accountsProvider).account;
+    final primaryEmail = (account['email'] as String?)?.trim().isNotEmpty == true
+        ? (account['email'] as String).trim()
+        : (user.email?.trim() ?? '');
+    final recoveryEmail = (account['recovery_email'] as String?)?.trim() ?? '';
+    final recoveryVerified = account['recovery_email_verified'] == 1 ||
+        account['recovery_email_verified'] == true;
     final emailOptions = <({String target, String label})>[
-      if (user.email != null && user.email!.trim().isNotEmpty)
-        (target: 'primary', label: 'Primary: ${user.email!.trim()}'),
-      if (user.recoveryEmail != null &&
-          user.recoveryEmail!.trim().isNotEmpty &&
-          user.recoveryEmailVerified)
-        (target: 'recovery', label: 'Recovery: ${user.recoveryEmail!.trim()}'),
+      if (primaryEmail.isNotEmpty)
+        (target: 'primary', label: 'Primary: $primaryEmail'),
+      if (recoveryVerified && recoveryEmail.isNotEmpty)
+        (target: 'recovery', label: 'Recovery: $recoveryEmail'),
     ];
     var selectedTarget =
         emailOptions.isNotEmpty ? emailOptions.first.target : 'primary';

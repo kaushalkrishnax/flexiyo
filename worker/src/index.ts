@@ -84,6 +84,71 @@ export default {
     ctx.waitUntil(ensureTursoIndexes(db));
 
     const url = new URL(request.url);
+    const groupInvitePageMatch = url.pathname.match(/^\/j\/([0-9A-Za-z]{22})$/);
+    if (groupInvitePageMatch && request.method === 'GET') {
+      const code = groupInvitePageMatch[1];
+      const escapeHtml = (value: string) =>
+        value
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      try {
+        const preview = await container.groupsService.getInvitePreview(code, null);
+        const title = escapeHtml(`${preview.name} • Flexiyo Group`);
+        const rawDesc =
+          preview.description?.trim() ||
+          `Join ${preview.name} on Flexiyo (${preview.memberCount} members).`;
+        const desc = escapeHtml(rawDesc);
+        const inviteUrl = escapeHtml(preview.inviteUrl);
+        const image = preview.avatarUrl && /^https?:\/\//i.test(preview.avatarUrl)
+          ? escapeHtml(preview.avatarUrl)
+          : `${escapeHtml(container.config.appBaseUrl)}/icons/Icon-512.png`;
+        const html = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>${title}</title>
+  <meta name="description" content="${desc}" />
+  <meta name="robots" content="index,follow" />
+  <link rel="canonical" href="${inviteUrl}" />
+  <meta property="og:site_name" content="Flexiyo" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="${title}" />
+  <meta property="og:description" content="${desc}" />
+  <meta property="og:url" content="${inviteUrl}" />
+  <meta property="og:image" content="${image}" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="${title}" />
+  <meta name="twitter:description" content="${desc}" />
+  <meta name="twitter:image" content="${image}" />
+</head>
+<body>
+  <main>
+    <h1>${escapeHtml(preview.name)}</h1>
+    <p>${desc}</p>
+    <p>${preview.memberCount} members</p>
+    <a href="flexiyo://j/${escapeHtml(preview.inviteCode)}">Open in Flexiyo</a>
+  </main>
+</body>
+</html>`;
+        return new Response(html, {
+          status: 200,
+          headers: {
+            'Content-Type': 'text/html; charset=utf-8',
+            'Cache-Control': 'public, max-age=300',
+          },
+        });
+      } catch {
+        return new Response('Group invite not found', {
+          status: 404,
+          headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+        });
+      }
+    }
+
     const inboxMatch = url.pathname === '/api/ws/inbox';
     const groupWsMatch = url.pathname.match(/^\/api\/ws\/groups\/([^/]+)$/);
     const wsMatch = !groupWsMatch ? url.pathname.match(/^\/api\/ws\/([^/]+)$/) : null;

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flexiyo/core/theme/flexiyo_tokens.dart';
 import 'package:flexiyo/models/group.dart';
 import 'package:flexiyo/services/group_api_service.dart';
+import 'package:flexiyo/widgets/auth/auth_text_field.dart';
 import 'package:flexiyo/widgets/chat/avatar.dart';
 import 'package:flexiyo/widgets/common/flexiyo_spinner.dart';
 import 'package:flexiyo/widgets/media/compact_search_bar.dart';
@@ -125,21 +126,9 @@ class _NewGroupChatScreenState extends State<NewGroupChatScreen> {
               FlexiyoSpacing.s16,
               FlexiyoSpacing.s10,
             ),
-            child: TextField(
+            child: AuthTextField(
               controller: _nameController,
-              style: TextStyle(color: cs.onSurface),
-              decoration: InputDecoration(
-                hintText: 'Group name (optional)',
-                hintStyle: TextStyle(color: cs.onSurfaceVariant),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(FlexiyoRadius.base),
-                  borderSide: BorderSide(color: cs.outlineVariant),
-                ),
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: FlexiyoSpacing.s14,
-                  vertical: FlexiyoSpacing.s12,
-                ),
-              ),
+              label: 'Group name (optional)',
             ),
           ),
           Padding(

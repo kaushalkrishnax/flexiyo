@@ -1,22 +1,27 @@
 import 'package:flexiyo/core/theme/flexiyo_tokens.dart';
 import 'package:flexiyo/models/group.dart';
 import 'package:flexiyo/widgets/chat/avatar.dart';
+import 'package:flexiyo/widgets/groups/group_avatar.dart';
+import 'package:flexiyo/widgets/media/compact_search_bar.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Forward sheet matching ref `1000027042.jpg`:
-/// - Input placeholder: `Send a message...`
-/// - 1 selected: only primary `Send`
-/// - >1 selected: primary `Send separately` + secondary outlined `Send to new group chat (N)` with overlapping avatars.
+/// Forward sheet:
+/// - Opens at strictly 60% height, draggable/expandable up to 100%.
+/// - Reuses `CompactSearchBar` from Inbox.
+/// - Inline borderless, background-free `Send a message...` input.
+/// - 1 selected: primary `Send`; >1 selected: `Send separately` + `Send to new group chat (N)`.
 class ForwardSheet extends StatefulWidget {
   const ForwardSheet({
     super.key,
     required this.recipients,
+    this.groups = const [],
     required this.onSendSeparately,
     required this.onSendToNewGroup,
   });
 
   final List<SuggestedProfile> recipients;
+  final List<GroupSummary> groups;
   final Future<void> Function(List<SuggestedProfile> targets, String message)
       onSendSeparately;
   final Future<void> Function(List<SuggestedProfile> targets, String message)
@@ -25,6 +30,7 @@ class ForwardSheet extends StatefulWidget {
   static Future<void> show(
     BuildContext context, {
     required List<SuggestedProfile> recipients,
+    List<GroupSummary> groups = const [],
     required Future<void> Function(List<SuggestedProfile> targets, String message)
         onSendSeparately,
     required Future<void> Function(List<SuggestedProfile> targets, String message)
@@ -33,9 +39,11 @@ class ForwardSheet extends StatefulWidget {
     return showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      enableDrag: false,
       backgroundColor: Colors.transparent,
       builder: (_) => ForwardSheet(
         recipients: recipients,
+        groups: groups,
         onSendSeparately: onSendSeparately,
         onSendToNewGroup: onSendToNewGroup,
       ),
@@ -80,215 +88,267 @@ class _ForwardSheetState extends State<ForwardSheet> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final query = _searchCtrl.text.trim().toLowerCase();
-    final filtered = widget.recipients.where((p) {
+    final filteredUsers = widget.recipients.where((p) {
       if (query.isEmpty) return true;
       return p.username.toLowerCase().contains(query) ||
           p.displayName.toLowerCase().contains(query);
     }).toList();
+    final filteredGroups = widget.groups.where((g) {
+      if (query.isEmpty) return true;
+      return g.name.toLowerCase().contains(query);
+    }).toList();
+    final combined = <({SuggestedProfile item, GroupSummary? group})>[
+      for (final g in filteredGroups)
+        (
+          item: SuggestedProfile(
+            id: g.id,
+            username: g.name,
+            name: g.name,
+            avatarUrl: g.avatarUrl,
+          ),
+          group: g,
+        ),
+      for (final p in filteredUsers) (item: p, group: null),
+    ];
     final selectedList = _selected.values.toList();
 
-    return Container(
-      height: MediaQuery.sizeOf(context).height * 0.78,
-      decoration: BoxDecoration(
-        color: cs.surface,
-        borderRadius: const BorderRadius.vertical(
-          top: Radius.circular(FlexiyoRadius.xl),
+    return DraggableScrollableSheet(
+      initialChildSize: 0.60,
+      minChildSize: 0.60,
+      maxChildSize: 1.0,
+      snap: true,
+      snapSizes: const [0.60, 1.0],
+      expand: false,
+      builder: (context, scrollController) => Container(
+        decoration: BoxDecoration(
+          color: cs.surface,
+          borderRadius: const BorderRadius.vertical(
+            top: Radius.circular(FlexiyoRadius.xl),
+          ),
         ),
-      ),
-      child: SafeArea(
-        top: false,
-        child: Column(
-          children: [
-            const SizedBox(height: FlexiyoSpacing.s10),
-            Container(
-              width: 36,
-              height: 4,
-              decoration: BoxDecoration(
-                color: cs.outlineVariant,
-                borderRadius: BorderRadius.circular(FlexiyoRadius.full),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            children: [
+              const SizedBox(height: FlexiyoSpacing.s10),
+              Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: cs.outlineVariant,
+                  borderRadius: BorderRadius.circular(FlexiyoRadius.full),
+                ),
               ),
-            ),
-            Padding(
-              padding: const EdgeInsets.all(FlexiyoSpacing.s14),
-              child: TextField(
-                controller: _searchCtrl,
-                onChanged: (_) => setState(() {}),
-                style: TextStyle(color: cs.onSurface),
-                decoration: InputDecoration(
-                  prefixIcon: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: HugeIcon(
-                      icon: HugeIcons.strokeRoundedSearch01,
-                      color: cs.onSurfaceVariant,
-                      size: 20,
-                    ),
-                  ),
+              Padding(
+                padding: const EdgeInsets.all(FlexiyoSpacing.s14),
+                child: CompactSearchBar(
+                  controller: _searchCtrl,
                   hintText: 'Search',
-                  filled: true,
-                  fillColor: cs.surfaceContainerHighest,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(FlexiyoRadius.full),
-                    borderSide: BorderSide.none,
-                  ),
+                  onChanged: (_) => setState(() {}),
                 ),
               ),
-            ),
-            Expanded(
-              child: GridView.builder(
-                padding: const EdgeInsets.symmetric(horizontal: FlexiyoSpacing.s16),
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 3,
-                  mainAxisSpacing: FlexiyoSpacing.s14,
-                  crossAxisSpacing: FlexiyoSpacing.s10,
-                  childAspectRatio: 0.85,
-                ),
-                itemCount: filtered.length,
-                itemBuilder: (context, index) {
-                  final p = filtered[index];
-                  final isSelected = _selected.containsKey(p.id);
-                  return GestureDetector(
-                    onTap: () {
-                      setState(() {
-                        if (isSelected) {
-                          _selected.remove(p.id);
-                        } else {
-                          _selected[p.id] = p;
-                        }
-                      });
-                    },
-                    child: Column(
-                      children: [
-                        Stack(
-                          children: [
-                            UserAvatar(
-                              username: p.username,
-                              avatarUrl: p.avatarUrl,
-                              radius: 31,
-                            ),
-                            if (isSelected)
-                              Positioned(
-                                right: 0,
-                                bottom: 0,
-                                child: CircleAvatar(
-                                  radius: 11,
-                                  backgroundColor: cs.primary,
-                                  child: HugeIcon(
-                                    icon: HugeIcons.strokeRoundedTick02,
-                                    size: 14,
-                                    color: cs.onPrimary,
+              Expanded(
+                child: GridView.builder(
+                  controller: scrollController,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: FlexiyoSpacing.s16,
+                  ),
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 3,
+                    mainAxisSpacing: FlexiyoSpacing.s4,
+                    crossAxisSpacing: FlexiyoSpacing.s8,
+                    childAspectRatio: 1.05,
+                  ),
+                  itemCount: combined.length,
+                  itemBuilder: (context, index) {
+                    final entry = combined[index];
+                    final p = entry.item;
+                    final g = entry.group;
+                    final isSelected = _selected.containsKey(p.id);
+                    return GestureDetector(
+                      onTap: () {
+                        setState(() {
+                          if (isSelected) {
+                            _selected.remove(p.id);
+                          } else {
+                            _selected[p.id] = p;
+                          }
+                        });
+                      },
+                      child: Column(
+                        children: [
+                          Stack(
+                            children: [
+                              if (g != null)
+                                GroupAvatar(
+                                  groupName: g.name,
+                                  avatarUrl: g.avatarUrl,
+                                  size: 62,
+                                )
+                              else
+                                UserAvatar(
+                                  username: p.username,
+                                  avatarUrl: p.avatarUrl,
+                                  radius: 31,
+                                ),
+                              if (isSelected)
+                                Positioned(
+                                  right: 0,
+                                  bottom: 0,
+                                  child: Container(
+                                    width: 24,
+                                    height: 24,
+                                    decoration: BoxDecoration(
+                                      color: cs.primary,
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                        color: cs.surface,
+                                        width: 2,
+                                      ),
+                                    ),
+                                    alignment: Alignment.center,
+                                    child: HugeIcon(
+                                      icon: HugeIcons.strokeRoundedTick02,
+                                      size: 13,
+                                      color: cs.onPrimary,
+                                    ),
                                   ),
                                 ),
-                              ),
-                          ],
+                            ],
+                          ),
+                          const SizedBox(height: FlexiyoSpacing.s6),
+                          Text(
+                            p.displayName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: FlexiyoText.size2xs,
+                              color: cs.onSurface,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+              if (selectedList.isNotEmpty) ...[
+                Divider(color: cs.outlineVariant, height: 1),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    FlexiyoSpacing.s16,
+                    FlexiyoSpacing.s10,
+                    FlexiyoSpacing.s16,
+                    FlexiyoSpacing.s10,
+                  ),
+                  child: Theme(
+                    data: Theme.of(context).copyWith(
+                      inputDecorationTheme: const InputDecorationTheme(
+                        filled: false,
+                        fillColor: Colors.transparent,
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        disabledBorder: InputBorder.none,
+                      ),
+                    ),
+                    child: TextField(
+                      controller: _msgCtrl,
+                      style: TextStyle(color: cs.onSurface),
+                      decoration: InputDecoration(
+                        hintText: 'Send a message...',
+                        hintStyle: TextStyle(color: cs.onSurfaceVariant),
+                        filled: false,
+                        fillColor: Colors.transparent,
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        disabledBorder: InputBorder.none,
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    FlexiyoSpacing.s16,
+                    0,
+                    FlexiyoSpacing.s16,
+                    FlexiyoSpacing.s14,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      FilledButton(
+                        onPressed: _sending ? null : () => _send(false),
+                        style: FilledButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            vertical: FlexiyoSpacing.s14,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius:
+                                BorderRadius.circular(FlexiyoRadius.base),
+                          ),
                         ),
-                        const SizedBox(height: FlexiyoSpacing.s6),
-                        Text(
-                          p.displayName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: FlexiyoText.size2xs,
-                            color: cs.onSurface,
-                            fontWeight: FontWeight.w500,
+                        child: Text(
+                          selectedList.length == 1 ? 'Send' : 'Send separately',
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                      if (selectedList.length > 1) ...[
+                        const SizedBox(height: FlexiyoSpacing.s10),
+                        OutlinedButton(
+                          onPressed: _sending ? null : () => _send(true),
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(
+                              vertical: FlexiyoSpacing.s12,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius:
+                                  BorderRadius.circular(FlexiyoRadius.base),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              SizedBox(
+                                width:
+                                    24 + (selectedList.take(3).length - 1) * 14.0,
+                                height: 24,
+                                child: Stack(
+                                  children: [
+                                    for (var i = 0;
+                                        i < selectedList.take(3).length;
+                                        i++)
+                                      Positioned(
+                                        left: i * 14.0,
+                                        child: UserAvatar(
+                                          username: selectedList[i].username,
+                                          avatarUrl: selectedList[i].avatarUrl,
+                                          radius: 12,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: FlexiyoSpacing.s8),
+                              Text(
+                                'Send to new group chat (${selectedList.length})',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],
-                    ),
-                  );
-                },
-              ),
-            ),
-            if (selectedList.isNotEmpty) ...[
-              Divider(color: cs.outlineVariant, height: 1),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  FlexiyoSpacing.s16,
-                  FlexiyoSpacing.s10,
-                  FlexiyoSpacing.s16,
-                  FlexiyoSpacing.s10,
-                ),
-                child: TextField(
-                  controller: _msgCtrl,
-                  style: TextStyle(color: cs.onSurface),
-                  decoration: InputDecoration(
-                    hintText: 'Send a message...',
-                    hintStyle: TextStyle(color: cs.onSurfaceVariant),
-                    border: InputBorder.none,
-                    isDense: true,
+                    ],
                   ),
                 ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  FlexiyoSpacing.s16,
-                  0,
-                  FlexiyoSpacing.s16,
-                  FlexiyoSpacing.s14,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    FilledButton(
-                      onPressed: _sending ? null : () => _send(false),
-                      style: FilledButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(
-                          vertical: FlexiyoSpacing.s14,
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(FlexiyoRadius.base),
-                        ),
-                      ),
-                      child: Text(
-                        selectedList.length == 1 ? 'Send' : 'Send separately',
-                        style: const TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                    ),
-                    if (selectedList.length > 1) ...[
-                      const SizedBox(height: FlexiyoSpacing.s10),
-                      OutlinedButton(
-                        onPressed: _sending ? null : () => _send(true),
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(
-                            vertical: FlexiyoSpacing.s12,
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(FlexiyoRadius.base),
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            SizedBox(
-                              width: 24 + (selectedList.take(3).length - 1) * 14.0,
-                              height: 24,
-                              child: Stack(
-                                children: [
-                                  for (var i = 0; i < selectedList.take(3).length; i++)
-                                    Positioned(
-                                      left: i * 14.0,
-                                      child: UserAvatar(
-                                        username: selectedList[i].username,
-                                        avatarUrl: selectedList[i].avatarUrl,
-                                        radius: 12,
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: FlexiyoSpacing.s8),
-                            Text(
-                              'Send to new group chat (${selectedList.length})',
-                              style: const TextStyle(fontWeight: FontWeight.w700),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );

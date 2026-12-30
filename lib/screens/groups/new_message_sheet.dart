@@ -4,7 +4,7 @@ import 'package:flexiyo/core/theme/flexiyo_tokens.dart';
 import 'package:flexiyo/models/group.dart';
 import 'package:flexiyo/screens/groups/new_group_chat_screen.dart';
 import 'package:flexiyo/services/group_api_service.dart';
-import 'package:flexiyo/widgets/chat/avatar.dart';
+import 'package:flexiyo/widgets/common/compact_profile_item.dart';
 import 'package:flexiyo/widgets/common/flexiyo_spinner.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
@@ -114,9 +114,11 @@ class _NewMessageSheetState extends State<NewMessageSheet> {
       body: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: FlexiyoSpacing.s16,
-              vertical: FlexiyoSpacing.s6,
+            padding: const EdgeInsets.fromLTRB(
+              FlexiyoSpacing.s16,
+              FlexiyoSpacing.s6,
+              FlexiyoSpacing.s16,
+              FlexiyoSpacing.s12,
             ),
             child: Row(
               children: [
@@ -241,23 +243,12 @@ class _NewMessageSheetState extends State<NewMessageSheet> {
                   )
                 else
                   for (final p in _profiles)
-                    ListTile(
-                      leading: UserAvatar(
-                        username: p.username,
-                        avatarUrl: p.avatarUrl,
-                        radius: 22,
-                      ),
-                      title: Text(
-                        p.displayName,
-                        style: TextStyle(
-                          fontWeight: FontWeight.w600,
-                          color: cs.onSurface,
-                        ),
-                      ),
-                      subtitle: Text(
-                        p.username,
-                        style: TextStyle(color: cs.onSurfaceVariant),
-                      ),
+                    CompactProfileItem(
+                      username: p.username,
+                      displayName: p.displayName,
+                      subtitle: p.username,
+                      avatarUrl: p.avatarUrl,
+                      avatarRadius: 22,
                       onTap: () {
                         Navigator.of(context).pop();
                         widget.onSelectProfile(p);

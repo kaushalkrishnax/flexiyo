@@ -113,6 +113,44 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
             child: AppPopup(
               title: 'Verify your email',
               showCloseButton: !widget.isForgotFlow,
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(null),
+                  child: const Text('Cancel'),
+                ),
+                FilledButton(
+                  onPressed: busy || !otpSent
+                      ? null
+                      : () async {
+                          setModalState(() {
+                            busy = true;
+                            modalError = null;
+                          });
+                          try {
+                            final res = widget.isForgotFlow || options.isEmpty
+                                ? await api.verifyForgotPasswordOtp(
+                                    identifier: identifierCtrl.text.trim(),
+                                    code: otpCtrl.text.trim(),
+                                  )
+                                : await api.verifyPasswordOtp(otpCtrl.text.trim());
+                            final token =
+                                res['emailVerificationProof'] as String? ?? '';
+                            if (token.isEmpty) {
+                              throw Exception('Verification failed');
+                            }
+                            if (ctx.mounted) Navigator.of(ctx).pop(token);
+                          } catch (e) {
+                            setModalState(() {
+                              modalError =
+                                  e.toString().replaceFirst('Exception: ', '');
+                            });
+                          } finally {
+                            setModalState(() => busy = false);
+                          }
+                        },
+                  child: const Text('Verify'),
+                ),
+              ],
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 20),
                 child: Column(
@@ -232,44 +270,6 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
             ],
           ),
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(null),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: busy || !otpSent
-                  ? null
-                  : () async {
-                      setModalState(() {
-                        busy = true;
-                        modalError = null;
-                      });
-                      try {
-                        final res = widget.isForgotFlow || options.isEmpty
-                            ? await api.verifyForgotPasswordOtp(
-                                identifier: identifierCtrl.text.trim(),
-                                code: otpCtrl.text.trim(),
-                              )
-                            : await api.verifyPasswordOtp(otpCtrl.text.trim());
-                        final token =
-                            res['emailVerificationProof'] as String? ?? '';
-                        if (token.isEmpty) {
-                          throw Exception('Verification failed');
-                        }
-                        if (ctx.mounted) Navigator.of(ctx).pop(token);
-                      } catch (e) {
-                        setModalState(() {
-                          modalError =
-                              e.toString().replaceFirst('Exception: ', '');
-                        });
-                      } finally {
-                        setModalState(() => busy = false);
-                      }
-                    },
-              child: const Text('Verify'),
-            ),
-          ],
             ),
           ),
         ),

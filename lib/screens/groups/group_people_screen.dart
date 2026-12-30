@@ -2,7 +2,8 @@ import 'package:flexiyo/core/theme/flexiyo_tokens.dart';
 import 'package:flexiyo/models/group.dart';
 import 'package:flexiyo/screens/groups/group_add_people_screen.dart';
 import 'package:flexiyo/services/group_api_service.dart';
-import 'package:flexiyo/widgets/chat/avatar.dart';
+import 'package:flexiyo/widgets/common/compact_profile_item.dart';
+import 'package:flexiyo/widgets/common/flexiyo_action_button.dart';
 import 'package:flexiyo/widgets/context_menu.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
@@ -39,33 +40,85 @@ class _GroupPeopleScreenState extends State<GroupPeopleScreen> {
   }
 
   Future<void> _showMemberActions(BuildContext anchorCtx, GroupMember member) async {
+    final isAdmin = member.role == GroupRole.admin;
+    final cs = Theme.of(context).colorScheme;
     final action = await showFlexiyoContextMenu(
       context: context,
       anchor: FlexiyoContextMenuAnchor.fromContext(anchorCtx),
       align: FlexiyoContextMenuAlign.right,
+      header: Text(
+        member.displayName,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          color: cs.onSurfaceVariant,
+          fontSize: FlexiyoText.sizeXs,
+          fontWeight: FontWeight.w600,
+          decoration: TextDecoration.none,
+        ),
+      ),
       items: [
         const FlexiyoContextMenuItem(
           id: 'remove',
-          label: 'Remove from group',
-          icon: HugeIcons.strokeRoundedUserRemove01,
-          destructive: true,
+          label: 'Remove user',
+          icon: HugeIcons.strokeRoundedUserMinus01,
+        ),
+        FlexiyoContextMenuItem(
+          id: isAdmin ? 'remove_admin' : 'make_admin',
+          label: isAdmin ? 'Remove as admin' : 'Make admin',
+          icon: HugeIcons.strokeRoundedSecurityCheck,
         ),
         const FlexiyoContextMenuItem(
-          id: 'ban',
-          label: 'Ban from group',
-          icon: HugeIcons.strokeRoundedCancelCircle,
-          destructive: true,
+          id: 'restrict',
+          label: 'Restrict',
+          icon: HugeIcons.strokeRoundedUserBlock01,
+        ),
+        const FlexiyoContextMenuItem(
+          id: 'block',
+          label: 'Block',
+          icon: HugeIcons.strokeRoundedCircleSlash2,
         ),
       ],
     );
     if (!mounted || action == null) return;
-    await widget.groupApi.removeOrLeaveMember(
-      _group.id,
-      member.profileId,
-      ban: action == 'ban',
-    );
-    final updated = await widget.groupApi.getGroup(_group.id);
-    if (mounted) setState(() => _group = updated);
+    try {
+      if (action == 'remove') {
+        await widget.groupApi.removeOrLeaveMember(_group.id, member.profileId);
+      } else if (action == 'make_admin') {
+        await widget.groupApi.updateMemberRole(_group.id, member.profileId, 'admin');
+      } else if (action == 'remove_admin') {
+        await widget.groupApi.updateMemberRole(_group.id, member.profileId, 'rookie');
+      } else if (action == 'restrict') {
+        await widget.groupApi.updateUserState(
+          _group.id,
+          isRestricted: !_group.state.isRestricted,
+        );
+      } else if (action == 'block') {
+        await widget.groupApi.updateUserState(
+          _group.id,
+          isBlocked: !_group.state.isBlocked,
+        );
+      }
+      final updated = await widget.groupApi.getGroup(_group.id);
+      if (mounted) {
+        setState(() => _group = updated);
+        final label = switch (action) {
+          'remove' => 'Removed @${member.username}',
+          'make_admin' => '@${member.username} is now an admin',
+          'remove_admin' => 'Removed @${member.username} as admin',
+          'restrict' => 'Updated restrict setting',
+          'block' => 'Updated block setting',
+          _ => 'Updated',
+        };
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(label)));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Action failed: $e')),
+        );
+      }
+    }
   }
 
   @override
@@ -139,17 +192,20 @@ class _GroupPeopleScreenState extends State<GroupPeopleScreen> {
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    IconButton(
-                      onPressed: () => _showMemberActions(ctx, m),
-                      icon: HugeIcon(
-                        icon: HugeIcons.strokeRoundedMoreVertical,
-                        color: cs.onSurfaceVariant,
-                        size: 20,
+                    Builder(
+                      builder: (btnCtx) => IconButton(
+                        onPressed: () => _showMemberActions(btnCtx, m),
+                        icon: HugeIcon(
+                          icon: HugeIcons.strokeRoundedMoreVertical,
+                          color: cs.onSurfaceVariant,
+                          size: 20,
+                        ),
                       ),
                     ),
-                    OutlinedButton(
+                    FlexiyoActionButton.secondary(
+                      label: 'Message',
                       onPressed: () {},
-                      child: const Text('Message'),
+                      minWidth: 82,
                     ),
                   ],
                 ),
@@ -168,17 +224,20 @@ class _GroupPeopleScreenState extends State<GroupPeopleScreen> {
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    IconButton(
-                      onPressed: () => _showMemberActions(ctx, m),
-                      icon: HugeIcon(
-                        icon: HugeIcons.strokeRoundedMoreVertical,
-                        color: cs.onSurfaceVariant,
-                        size: 20,
+                    Builder(
+                      builder: (btnCtx) => IconButton(
+                        onPressed: () => _showMemberActions(btnCtx, m),
+                        icon: HugeIcon(
+                          icon: HugeIcons.strokeRoundedMoreVertical,
+                          color: cs.onSurfaceVariant,
+                          size: 20,
+                        ),
                       ),
                     ),
-                    FilledButton(
+                    FlexiyoActionButton.primary(
+                      label: 'Follow',
                       onPressed: () {},
-                      child: const Text('Follow'),
+                      minWidth: 82,
                     ),
                   ],
                 ),
@@ -223,19 +282,13 @@ class _GroupPeopleScreenState extends State<GroupPeopleScreen> {
   }
 
   Widget _memberTile(ColorScheme cs, GroupMember m, {required Widget trailing}) {
-    return ListTile(
-      leading: UserAvatar(username: m.username, avatarUrl: m.avatarUrl, radius: 23),
-      title: Text(
-        m.displayName,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(color: cs.onSurface, fontWeight: FontWeight.w600),
-      ),
-      subtitle: Text(
-        m.role == GroupRole.admin ? 'Admin • ${m.username}' : m.username,
-        style: TextStyle(color: cs.onSurfaceVariant),
-      ),
-      trailing: trailing,
+    return CompactProfileItem(
+      username: m.username,
+      displayName: m.displayName,
+      subtitle: m.role == GroupRole.admin ? 'Admin • ${m.username}' : m.username,
+      avatarUrl: m.avatarUrl,
+      avatarRadius: 23,
+      actions: [trailing],
     );
   }
 }

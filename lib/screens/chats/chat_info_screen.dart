@@ -2,17 +2,28 @@ import 'dart:typed_data';
 
 import 'package:flexiyo/core/theme.dart';
 import 'package:flexiyo/models/chat.dart';
+import 'package:flexiyo/models/group.dart';
 import 'package:flexiyo/models/message.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/providers/chat/chat_provider.dart';
+import 'package:flexiyo/screens/groups/group_add_people_screen.dart';
+import 'package:flexiyo/screens/groups/group_edit_info_screen.dart';
+import 'package:flexiyo/screens/groups/group_invite_link_screen.dart';
+import 'package:flexiyo/screens/groups/group_nicknames_screen.dart';
+import 'package:flexiyo/screens/groups/group_people_screen.dart';
+import 'package:flexiyo/screens/groups/group_privacy_safety_screen.dart';
+import 'package:flexiyo/screens/groups/new_group_chat_screen.dart';
 import 'package:flexiyo/screens/media/media_viewer_screen.dart';
+import 'package:flexiyo/services/group_api_service.dart';
 import 'package:flexiyo/services/link_preview_service.dart';
 import 'package:flexiyo/services/media/media_service.dart';
 import 'package:flexiyo/storage/local_db.dart';
+import 'package:flexiyo/storage/secure_keys.dart';
 import 'package:flexiyo/widgets/context_menu.dart';
 import 'package:flexiyo/widgets/chat/app_popup_menu.dart';
 import 'package:flexiyo/widgets/chat/avatar.dart';
 import 'package:flexiyo/widgets/external_link_dialog.dart';
+import 'package:flexiyo/widgets/groups/group_avatar.dart';
 import 'package:flexiyo/widgets/media/cached_network_image.dart';
 import 'package:flexiyo/widgets/safety/report_sheet.dart';
 import 'package:material_ui/material_ui.dart';
@@ -21,9 +32,40 @@ import 'package:go_router/go_router.dart';
 import 'package:hugeicons/hugeicons.dart';
 
 class ChatInfoScreen extends ConsumerStatefulWidget {
-  const ChatInfoScreen({super.key, required this.chatId});
+  const ChatInfoScreen({
+    super.key,
+    required this.chatId,
+    this.group,
+    this.myProfileId,
+    this.groupApi,
+    this.onLeftGroup,
+    this.onGroupCreated,
+  });
+
+  factory ChatInfoScreen.forGroup({
+    Key? key,
+    required GroupDetail group,
+    required String myProfileId,
+    required GroupApiService groupApi,
+    VoidCallback? onLeftGroup,
+    void Function(GroupDetail group)? onGroupCreated,
+  }) =>
+      ChatInfoScreen(
+        key: key,
+        chatId: group.id,
+        group: group,
+        myProfileId: myProfileId,
+        groupApi: groupApi,
+        onLeftGroup: onLeftGroup,
+        onGroupCreated: onGroupCreated,
+      );
 
   final String chatId;
+  final GroupDetail? group;
+  final String? myProfileId;
+  final GroupApiService? groupApi;
+  final VoidCallback? onLeftGroup;
+  final void Function(GroupDetail group)? onGroupCreated;
 
   @override
   ConsumerState<ChatInfoScreen> createState() => _ChatInfoScreenState();
@@ -34,6 +76,9 @@ class _ChatInfoScreenState extends ConsumerState<ChatInfoScreen> {
   List<Message> _messages = const [];
   bool _loadingMessages = true;
   final GlobalKey _optionsKey = GlobalKey();
+  late GroupDetail? _group = widget.group;
+
+  bool get _isGroup => _group != null && widget.groupApi != null;
 
   @override
   void initState() {
@@ -147,8 +192,399 @@ class _ChatInfoScreenState extends ConsumerState<ChatInfoScreen> {
     }
   }
 
+  Future<void> _openGroupOptionsMenu(GroupDetail g) async {
+    final anchorCtx = _optionsKey.currentContext ?? context;
+    final anchor = FlexiyoContextMenuAnchor.fromContext(anchorCtx);
+    final selected = await showFlexiyoContextMenu(
+      context: context,
+      anchor: anchor,
+      align: FlexiyoContextMenuAlign.right,
+      items: [
+        const FlexiyoContextMenuItem(
+          id: 'leave',
+          label: 'Leave',
+          icon: HugeIcons.strokeRoundedLogout02,
+          destructive: true,
+        ),
+        FlexiyoContextMenuItem(
+          id: 'restrict',
+          label: g.state.isRestricted ? 'Unrestrict' : 'Restrict',
+          icon: HugeIcons.strokeRoundedUserBlock01,
+        ),
+        FlexiyoContextMenuItem(
+          id: 'block',
+          label: g.state.isBlocked ? 'Unblock' : 'Block',
+          icon: HugeIcons.strokeRoundedCircleSlash2,
+        ),
+        const FlexiyoContextMenuItem(
+          id: 'report',
+          label: 'Report',
+          icon: HugeIcons.strokeRoundedMessageSquareWarning,
+          destructive: true,
+        ),
+      ],
+    );
+    if (!mounted || selected == null) return;
+    final api = widget.groupApi!;
+    final myPid = widget.myProfileId ?? '';
+    switch (selected) {
+      case 'leave':
+        await api.removeOrLeaveMember(g.id, myPid);
+        if (mounted) widget.onLeftGroup?.call();
+      case 'restrict':
+        final state = await api.updateUserState(
+          g.id,
+          isRestricted: !g.state.isRestricted,
+        );
+        if (mounted) setState(() => _group = g.copyWith(state: state));
+      case 'block':
+        final state = await api.updateUserState(
+          g.id,
+          isBlocked: !g.state.isBlocked,
+        );
+        if (mounted) setState(() => _group = g.copyWith(state: state));
+      case 'report':
+        await showReportSheet(
+          context,
+          ref: ref,
+          targetType: ReportTargetType.chat,
+          targetId: g.id,
+          targetLabel: g.name,
+        );
+    }
+  }
+
+  Widget _buildGroupBody(BuildContext context) {
+    final g = _group!;
+    final api = widget.groupApi!;
+    final myPid = widget.myProfileId ?? '';
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final cs = Theme.of(context).colorScheme;
+    final fgColor = cs.onSurface;
+    final mutedColor = cs.onSurfaceVariant;
+    final handles = g.members
+        .where((m) => m.status == 'active')
+        .take(2)
+        .map((m) => m.username)
+        .toList();
+    final rem = (g.memberCount - handles.length).clamp(0, 999);
+    final peopleSub =
+        rem == 0 ? handles.join(', ') : '${handles.join(', ')} and $rem others';
+
+    return Scaffold(
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        leading: IconButton(
+          icon: HugeIcon(
+            icon: HugeIcons.strokeRoundedArrowLeft01,
+            color: fgColor,
+            size: 24,
+          ),
+          onPressed: () => Navigator.of(context).pop(_group),
+        ),
+      ),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 680),
+          child: ListView(
+            children: [
+              const SizedBox(height: 6),
+              Center(
+                child: GroupAvatar.fromDetail(g, size: 88),
+              ),
+              const SizedBox(height: 12),
+              Center(
+                child: Text(
+                  g.name,
+                  style: TextStyle(
+                    color: fgColor,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 4),
+              Center(
+                child: GestureDetector(
+                  onTap: () async {
+                    final updated = await Navigator.of(context).push<GroupDetail>(
+                      MaterialPageRoute<GroupDetail>(
+                        builder: (_) => GroupEditInfoScreen(
+                          group: g,
+                          groupApi: api,
+                        ),
+                      ),
+                    );
+                    if (updated != null && mounted) {
+                      setState(() => _group = updated);
+                    }
+                  },
+                  child: Text(
+                    'Change name and image',
+                    style: TextStyle(
+                      color: cs.primary,
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 20),
+              Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 300),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      _QuickAction(
+                        icon: HugeIcons.strokeRoundedUserAdd01,
+                        label: 'Add',
+                        color: fgColor,
+                        onTap: () async {
+                          await Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => GroupAddPeopleScreen(
+                                group: g,
+                                groupApi: api,
+                              ),
+                            ),
+                          );
+                          final refreshed = await api.getGroup(g.id);
+                          if (mounted) setState(() => _group = refreshed);
+                        },
+                      ),
+                      _QuickAction(
+                        icon: HugeIcons.strokeRoundedSearch01,
+                        label: 'Search',
+                        color: mutedColor,
+                        disabled: true,
+                        onTap: null,
+                      ),
+                      _QuickAction(
+                        icon: g.state.isMuted
+                            ? HugeIcons.strokeRoundedBellOff
+                            : HugeIcons.strokeRoundedBell,
+                        label: g.state.isMuted ? 'Unmute' : 'Mute',
+                        color: fgColor,
+                        onTap: () async {
+                          final state = await api.updateUserState(
+                            g.id,
+                            isMuted: !g.state.isMuted,
+                          );
+                          if (mounted) setState(() => _group = g.copyWith(state: state));
+                        },
+                      ),
+                      _QuickAction(
+                        key: _optionsKey,
+                        icon: HugeIcons.strokeRoundedEllipsis,
+                        label: 'Options',
+                        color: fgColor,
+                        onTap: () => _openGroupOptionsMenu(g),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 22),
+              ListTile(
+                enabled: false,
+                leading: Container(
+                  width: 24,
+                  height: 24,
+                  decoration: const BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [AppTheme.primary, AppTheme.cyan],
+                    ),
+                  ),
+                ),
+                title: Text(
+                  'Customize',
+                  style: TextStyle(
+                    color: fgColor.withValues(alpha: 0.45),
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                subtitle: Text(
+                  'Theme and font',
+                  style: TextStyle(color: mutedColor.withValues(alpha: 0.6)),
+                ),
+              ),
+              ListTile(
+                leading: HugeIcon(
+                  icon: HugeIcons.strokeRoundedLink04,
+                  color: fgColor,
+                  size: 24,
+                ),
+                title: Text(
+                  'Invite link',
+                  style: TextStyle(color: fgColor, fontWeight: FontWeight.w600),
+                ),
+                subtitle: Text(
+                  g.inviteUrl,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: mutedColor),
+                ),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => GroupInviteLinkScreen(
+                      group: g,
+                      groupApi: api,
+                    ),
+                  ),
+                ),
+              ),
+              ListTile(
+                leading: HugeIcon(
+                  icon: HugeIcons.strokeRoundedUserGroup,
+                  color: fgColor,
+                  size: 24,
+                ),
+                title: Text(
+                  'People',
+                  style: TextStyle(color: fgColor, fontWeight: FontWeight.w600),
+                ),
+                subtitle: Text(
+                  peopleSub,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: mutedColor),
+                ),
+                onTap: () async {
+                  await Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => GroupPeopleScreen(
+                        group: g,
+                        myProfileId: myPid,
+                        groupApi: api,
+                      ),
+                    ),
+                  );
+                  final refreshed = await api.getGroup(g.id);
+                  if (mounted) setState(() => _group = refreshed);
+                },
+              ),
+              ListTile(
+                leading: HugeIcon(
+                  icon: HugeIcons.strokeRoundedLockKeyhole,
+                  color: fgColor,
+                  size: 24,
+                ),
+                title: Text(
+                  'Privacy & safety',
+                  style: TextStyle(color: fgColor, fontWeight: FontWeight.w600),
+                ),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => GroupPrivacySafetyScreen(
+                      group: g,
+                      groupApi: api,
+                      onReport: () => showReportSheet(
+                        context,
+                        ref: ref,
+                        targetType: ReportTargetType.chat,
+                        targetId: g.id,
+                        targetLabel: g.name,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              ListTile(
+                leading: HugeIcon(
+                  icon: HugeIcons.strokeRoundedUserEdit01,
+                  color: fgColor,
+                  size: 24,
+                ),
+                title: Text(
+                  'Nicknames',
+                  style: TextStyle(color: fgColor, fontWeight: FontWeight.w600),
+                ),
+                onTap: () async {
+                  await Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => GroupNicknamesScreen(
+                        group: g,
+                        myProfileId: myPid,
+                        groupApi: api,
+                      ),
+                    ),
+                  );
+                  final refreshed = await api.getGroup(g.id);
+                  if (mounted) setState(() => _group = refreshed);
+                },
+              ),
+              ListTile(
+                leading: HugeIcon(
+                  icon: HugeIcons.strokeRoundedAddTeam,
+                  color: fgColor,
+                  size: 24,
+                ),
+                title: Text(
+                  'Create a new group chat',
+                  style: TextStyle(color: fgColor, fontWeight: FontWeight.w600),
+                ),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => NewGroupChatScreen(
+                      groupApi: api,
+                      onGroupCreated: widget.onGroupCreated ?? (_) {},
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  Expanded(
+                    child: _TabButton(
+                      icon: HugeIcons.strokeRoundedImageToVideo,
+                      tooltip: 'Shared Media',
+                      selected: _activeTab == 0,
+                      activeColor: fgColor,
+                      inactiveColor: mutedColor,
+                      onTap: () => setState(() => _activeTab = 0),
+                    ),
+                  ),
+                  Expanded(
+                    child: _TabButton(
+                      icon: HugeIcons.strokeRoundedLink04,
+                      tooltip: 'Shared Links',
+                      selected: _activeTab == 1,
+                      activeColor: fgColor,
+                      inactiveColor: mutedColor,
+                      onTap: () => setState(() => _activeTab = 1),
+                    ),
+                  ),
+                ],
+              ),
+              Divider(height: 1, color: isDark ? Colors.white12 : Colors.black12),
+              Padding(
+                padding: const EdgeInsets.all(32),
+                child: Center(
+                  child: Text(
+                    _activeTab == 0
+                        ? 'Shared media will appear here'
+                        : 'Shared links will appear here',
+                    style: TextStyle(color: mutedColor),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (_isGroup) return _buildGroupBody(context);
     final chatsState = ref.watch(chatsProvider);
     final conv = chatsState.chats
             .where((c) => c.id == widget.chatId)
@@ -368,19 +804,31 @@ class _ChatInfoScreenState extends ConsumerState<ChatInfoScreen> {
                       ),
                     ),
                     ListTile(
-                      enabled: false,
                       leading: HugeIcon(
                         icon: HugeIcons.strokeRoundedAddTeam,
-                        color: fgColor.withValues(alpha: 0.45),
+                        color: fgColor,
                         size: 24,
                       ),
                       title: Text(
                         'Create a group chat',
                         style: TextStyle(
-                          color: fgColor.withValues(alpha: 0.45),
+                          color: fgColor,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
+                      onTap: () {
+                        final groupApi = GroupApiService(
+                          ref.read(secureKeysProvider),
+                        );
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => NewGroupChatScreen(
+                              groupApi: groupApi,
+                              onGroupCreated: (_) {},
+                            ),
+                          ),
+                        );
+                      },
                     ),
                     const SizedBox(height: 12),
                     Row(

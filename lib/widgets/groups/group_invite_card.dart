@@ -1,6 +1,6 @@
 import 'package:flexiyo/core/theme/flexiyo_tokens.dart';
 import 'package:flexiyo/models/group.dart';
-import 'package:flexiyo/widgets/chat/avatar.dart';
+import 'package:flexiyo/widgets/groups/group_avatar.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Group invite card in chat (`FYGROUPINVITE:`) matching ref `1000027043.jpg`.
@@ -43,10 +43,10 @@ class GroupInviteCard extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            UserAvatar(
-              username: invite.name,
+            GroupAvatar(
+              groupName: invite.name,
               avatarUrl: invite.avatarUrl,
-              radius: 36,
+              size: 72,
             ),
             const SizedBox(height: FlexiyoSpacing.s12),
             Text(
@@ -117,10 +117,10 @@ class GroupInviteCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              UserAvatar(
-                username: invite.name,
+              GroupAvatar(
+                groupName: invite.name,
                 avatarUrl: invite.avatarUrl,
-                radius: 23,
+                size: 46,
               ),
               const SizedBox(width: FlexiyoSpacing.s12),
               Expanded(

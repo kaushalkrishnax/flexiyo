@@ -2,10 +2,10 @@ import 'dart:async';
 
 import 'package:flexiyo/core/theme/flexiyo_tokens.dart';
 import 'package:flexiyo/models/group.dart';
-import 'package:flexiyo/screens/groups/new_group_chat_screen.dart';
 import 'package:flexiyo/services/group_api_service.dart';
 import 'package:flexiyo/widgets/common/compact_profile_item.dart';
 import 'package:flexiyo/widgets/common/flexiyo_spinner.dart';
+import 'package:go_router/go_router.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -94,10 +94,11 @@ class _NewMessageScreenState extends State<NewMessageScreen> {
       appBar: AppBar(
         backgroundColor: cs.surface,
         elevation: 0,
+        titleSpacing: 0,
         leading: IconButton(
           onPressed: () => Navigator.of(context).maybePop(),
           icon: HugeIcon(
-            icon: HugeIcons.strokeRoundedArrowLeft01,
+            icon: HugeIcons.strokeRoundedArrowLeft02,
             color: cs.onSurface,
             size: 24,
           ),
@@ -184,16 +185,7 @@ class _NewMessageScreenState extends State<NewMessageScreen> {
                       color: cs.onSurface,
                     ),
                   ),
-                  onTap: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => NewGroupChatScreen(
-                          groupApi: widget.groupApi,
-                          onGroupCreated: widget.onGroupCreated,
-                        ),
-                      ),
-                    );
-                  },
+                  onTap: () => context.push('/chats/new/group'),
                 ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(

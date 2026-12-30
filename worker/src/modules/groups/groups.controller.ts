@@ -487,5 +487,29 @@ export function createGroupsRouter(getGroupsService: GetGroupsService) {
     }
   });
 
+  router.post('/:id/avatar', requireAuth, async (req: IRequest, env: Env) => {
+    try {
+      const authReq = req as unknown as AuthenticatedRequest;
+      const rawGroupId = req.params?.id ?? '';
+      const bytes = new Uint8Array(await (req as unknown as Request).arrayBuffer());
+      if (bytes.byteLength === 0 || bytes.byteLength > 2 * 1024 * 1024) {
+        return jsonResponse({ error: 'Invalid image size' }, 400);
+      }
+      const service = getGroupsService(req, env);
+      const group = await service.getGroupDetail(rawGroupId, authReq.profileId);
+      const ts = Date.now();
+      const contentType = (req as unknown as Request).headers.get('Content-Type') || 'image/webp';
+      const ext = contentType.includes('png') ? 'png' : contentType.includes('jpeg') ? 'jpg' : 'webp';
+      const r2Key = `avatars/group-${group.id}/${ts}.${ext}`;
+      await env.MEDIA.put(r2Key, bytes, { httpMetadata: { contentType } });
+      const origin = new URL(req.url).origin;
+      const avatarUrl = `${origin}/api/profiles/media/${r2Key}?v=${ts}`;
+      const updated = await service.updateGroup(rawGroupId, authReq.profileId, { avatarUrl });
+      return jsonResponse(updated);
+    } catch (error) {
+      return handleErr(error);
+    }
+  });
+
   return router;
 }

@@ -5,6 +5,7 @@ import 'package:flexiyo/models/user_profile.dart';
 import 'package:flexiyo/storage/local_db.dart';
 import 'package:flexiyo/widgets/chat/avatar.dart';
 import 'package:flexiyo/widgets/common/compact_profile_item.dart';
+import 'package:flexiyo/widgets/groups/group_avatar.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:hugeicons/hugeicons.dart';
 
@@ -226,6 +227,7 @@ class InboxChatTileState extends State<InboxChatTile> {
   }
 
   Future<void> _loadProfile() async {
+    if (widget.chat.isGroup) return;
     final uid = widget.chat.otherProfileId;
     final cached = _profileCache[uid];
     if (cached != null) {
@@ -309,6 +311,11 @@ class InboxChatTileState extends State<InboxChatTile> {
       rawSubtitle = preview;
     } else if (chat.lastMessageAt != null) {
       rawSubtitle = 'Sent a message';
+    } else if (chat.isGroup) {
+      rawSubtitle = chat.memberCount > 0
+          ? '${chat.memberCount} members'
+          : 'Group chat';
+      appendTimestamp = false;
     } else {
       rawSubtitle = 'New chat';
       appendTimestamp = false;
@@ -331,11 +338,18 @@ class InboxChatTileState extends State<InboxChatTile> {
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         child: Row(
           children: [
-            UserAvatar(
-              username: chat.otherUsername,
-              avatarUrl: _avatarUrl ?? chat.otherAvatarUrl,
-              radius: 25,
-            ),
+            if (chat.isGroup)
+              GroupAvatar(
+                groupName: chat.otherName ?? chat.otherUsername,
+                avatarUrl: chat.otherAvatarUrl,
+                size: 50,
+              )
+            else
+              UserAvatar(
+                username: chat.otherUsername,
+                avatarUrl: _avatarUrl ?? chat.otherAvatarUrl,
+                radius: 25,
+              ),
             const SizedBox(width: 13),
             Expanded(
               child: Column(
@@ -343,7 +357,9 @@ class InboxChatTileState extends State<InboxChatTile> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(
-                    _displayName ?? chat.otherUsername,
+                    chat.isGroup
+                        ? (chat.otherName ?? chat.otherUsername)
+                        : (_displayName ?? chat.otherUsername),
                     style: TextStyle(
                       fontSize: 14.5,
                       height: 1.2,

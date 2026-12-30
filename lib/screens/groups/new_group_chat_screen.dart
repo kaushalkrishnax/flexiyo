@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:dio/dio.dart';
 import 'package:flexiyo/core/theme/flexiyo_tokens.dart';
 import 'package:flexiyo/models/group.dart';
 import 'package:flexiyo/services/group_api_service.dart';
@@ -77,12 +78,25 @@ class _NewGroupChatScreenState extends State<NewGroupChatScreen> {
         memberProfileIds: _selected.keys.toList(),
       );
       if (!mounted) return;
-      Navigator.of(context).pop();
       widget.onGroupCreated(group);
-    } catch (e) {
+    } catch (e, st) {
+      debugPrint('Failed to create group: $e\n$st');
       if (!mounted) return;
+      var message = 'Could not create group';
+      if (e is DioException) {
+        final data = e.response?.data;
+        if (data is Map && data['error'] is String) {
+          message = data['error'] as String;
+        } else if (data is Map && data['message'] is String) {
+          message = data['message'] as String;
+        } else if (e.response?.statusCode != null) {
+          message = 'Could not create group (HTTP ${e.response!.statusCode})';
+        } else if (e.message != null && e.message!.isNotEmpty) {
+          message = e.message!;
+        }
+      }
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not create group: $e')),
+        SnackBar(content: Text(message)),
       );
     } finally {
       if (mounted) setState(() => _creating = false);
@@ -99,10 +113,11 @@ class _NewGroupChatScreenState extends State<NewGroupChatScreen> {
       appBar: AppBar(
         backgroundColor: cs.surface,
         elevation: 0,
+        titleSpacing: 0,
         leading: IconButton(
           onPressed: () => Navigator.of(context).maybePop(),
           icon: HugeIcon(
-            icon: HugeIcons.strokeRoundedArrowLeft01,
+            icon: HugeIcons.strokeRoundedArrowLeft02,
             color: cs.onSurface,
             size: 24,
           ),

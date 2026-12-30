@@ -93,6 +93,10 @@ class ChatCryptoService {
     return encoded;
   }
 
+  void clearCachedDevice(String userId) {
+    _registeredDeviceIds.remove(userId);
+  }
+
   Future<int> ensureDeviceRegistered({required String userId}) {
     final cached = _registeredDeviceIds[userId];
     if (cached != null) return Future.value(cached);

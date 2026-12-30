@@ -9,7 +9,6 @@ import 'package:flexiyo/providers/chat/chat_provider.dart';
 import 'package:flexiyo/providers/chat_crypto_provider.dart';
 import 'package:flexiyo/providers/notes_provider.dart';
 import 'package:flexiyo/core/image_picker/platform_image_picker.dart';
-import 'package:flexiyo/screens/groups/new_message_screen.dart';
 import 'package:flexiyo/screens/media/camera_screen.dart';
 import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/services/group_api_service.dart';
@@ -57,7 +56,6 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
   final Map<String, List<UserProfile>> _userSearchCache = {};
   bool _webPushBannerDismissed = false;
   List<GroupSummary> _groups = const [];
-  final List<GroupDetail> _newlyCreatedGroups = [];
 
   @override
   void initState() {
@@ -83,9 +81,10 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
     _onSearchChanged('');
   }
 
-  void _openGroup(GroupDetail group) {
+  Future<void> _openGroup(GroupDetail group) async {
     _clearSearch();
-    context.push('/chats/${group.id}', extra: group);
+    await context.push('/chats/${group.id}', extra: group);
+    if (mounted) unawaited(_loadGroups());
   }
 
   @override
@@ -190,12 +189,15 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
     final isSearching = _searchQuery.trim().isNotEmpty;
     final chats = chatsState.chats.where((conv) {
       if (isSearching) {
+        if (conv.isGroup) return false;
         return conv.otherUsername
             .toLowerCase()
             .contains(_searchQuery.toLowerCase());
       }
-      // Initiated chats without messages live in the top avatar rail only.
-      return conv.lastMessageAt != null || conv.lastMessagePreview != null;
+      // Initiated 1:1 chats without messages live in the top avatar rail only.
+      return conv.isGroup ||
+          conv.lastMessageAt != null ||
+          conv.lastMessagePreview != null;
     }).toList();
 
     // Inbox search is restricted to initiated chats only (no global non-chatted users).
@@ -217,7 +219,10 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
             onRefresh: () async {
               final urls = chats.map((c) => c.otherAvatarUrl).toList();
               unawaited(ProfileMediaCacheManager.evictUrls(urls));
-              await ref.read(chatsProvider.notifier).load(forceRefresh: true);
+              await Future.wait([
+                ref.read(chatsProvider.notifier).load(forceRefresh: true),
+                _loadGroups(),
+              ]);
             },
             child: CustomScrollView(
               slivers: [
@@ -312,33 +317,7 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
                           IconButton(
                             onPressed: () {
                               _clearSearch();
-                              final groupApi = GroupApiService(
-                                ref.read(secureKeysProvider),
-                              );
-                              NewMessageScreen.show(
-                                context,
-                                groupApi: groupApi,
-                                onSelectProfile: (p) async {
-                                  await _startChatWithProfile(
-                                    UserProfile(
-                                      id: p.id,
-                                      userId: '',
-                                      username: p.username,
-                                      name: p.name,
-                                      avatarUrl: p.avatarUrl,
-                                    ),
-                                  );
-                                },
-                                onGroupCreated: (group) {
-                                  setState(() {
-                                    _newlyCreatedGroups.removeWhere(
-                                      (g) => g.id == group.id,
-                                    );
-                                    _newlyCreatedGroups.insert(0, group);
-                                  });
-                                  _openGroup(group);
-                                },
-                              );
+                              context.push('/chats/new');
                             },
                             tooltip: 'New message',
                             icon: HugeIcon(
@@ -496,36 +475,6 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
                         );
                       },
                     ),
-                  if (!isSearching && _newlyCreatedGroups.isNotEmpty)
-                    SliverToBoxAdapter(
-                      child: Column(
-                        children: [
-                          for (final g in _newlyCreatedGroups)
-                            CompactProfileItem(
-                              username: g.name,
-                              displayName: g.name,
-                              subtitle: '${g.memberCount} members',
-                              leadingOverride:
-                                  GroupAvatar.fromDetail(g, size: 48),
-                              actions: [
-                                IconButton(
-                                  tooltip: 'Dismiss',
-                                  onPressed: () => setState(() {
-                                    _newlyCreatedGroups
-                                        .removeWhere((item) => item.id == g.id);
-                                  }),
-                                  icon: HugeIcon(
-                                    icon: HugeIcons.strokeRoundedCancel01,
-                                    size: 18,
-                                    color: colorScheme.onSurfaceVariant,
-                                  ),
-                                ),
-                              ],
-                              onTap: () => _openGroup(g),
-                            ),
-                        ],
-                      ),
-                    ),
                   if (PushService.shouldPromptWebPermission &&
                       !_webPushBannerDismissed)
                     SliverToBoxAdapter(
@@ -659,6 +608,21 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
     required String? userId,
     required bool isDark,
   }) {
+    if (conv.isGroup) {
+      return InboxChatTile(
+        chat: conv,
+        currentUserId: userId,
+        isDark: isDark,
+        isSelected: widget.selectedChatId == conv.id,
+        onTap: () async {
+          try {
+            final api = GroupApiService(ref.read(secureKeysProvider));
+            final detail = await api.getGroup(conv.id);
+            if (mounted) _openGroup(detail);
+          } catch (_) {}
+        },
+      );
+    }
     return InboxChatTile(
       chat: conv,
       currentUserId: userId,

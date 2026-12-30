@@ -141,10 +141,17 @@ class _GroupEditInfoScreenState extends State<GroupEditInfoScreen> {
       if (_selectedEmoji != null) {
         avatarUrl = 'emoji:$_selectedGradientIndex:$_selectedEmoji';
       }
+      if (_croppedImageBytes != null) {
+        final uploaded = await widget.groupApi.uploadGroupAvatar(
+          widget.group.id,
+          _croppedImageBytes!,
+        );
+        avatarUrl = uploaded.avatarUrl;
+      }
       final updated = await widget.groupApi.updateGroup(
         widget.group.id,
         name: name,
-        avatarUrl: _croppedImageBytes != null ? avatarUrl : avatarUrl,
+        avatarUrl: avatarUrl,
       );
       if (mounted) Navigator.of(context).pop(updated);
     } catch (e) {

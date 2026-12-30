@@ -474,6 +474,281 @@ class _SetupKeyVaultScreenState extends ConsumerState<SetupKeyVaultScreen> {
     }
   }
 
+  Future<void> _confirmAndResetVaultKey() async {
+    final confirmed = await showAppPopup<bool>(
+      context: context,
+      maxWidth: 400,
+      builder: (ctx) => AppPopup(
+        title: 'Reset Vault Key?',
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Continue'),
+          ),
+        ],
+        child: const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 20),
+          child: Text(
+            'A new Key Vault will be created with a fresh passphrase. '
+            'If you already have 3 Key Vaults, the earliest Key Vault will '
+            'be removed to make room. Do you want to continue?',
+            style: TextStyle(height: 1.45),
+          ),
+        ),
+      ),
+    );
+    if (confirmed == true && mounted) {
+      await _openResetPassphrasePopup();
+    }
+  }
+
+  Future<void> _promptScreenLockThenReset() async {
+    final lockSupported = await AppLockService.instance.isSystemLockAvailable();
+    if (lockSupported) {
+      final ok = await AppLockService.instance.authenticateWithSystem(
+        reason: 'Unlock to reset your Key Vault passphrase',
+      );
+      if (!ok || !mounted) return;
+    }
+    if (mounted) await _openResetPassphrasePopup();
+  }
+
+  Future<void> _openResetPassphrasePopup() async {
+    final user = ref.read(authProvider).user;
+    if (user == null || user.id.isEmpty) return;
+    final vaultService = KeyVaultService(ref.read(secureKeysProvider));
+    final account = ref.read(accountsProvider).account;
+    final primaryEmail = (account['email'] as String?)?.trim().isNotEmpty == true
+        ? (account['email'] as String).trim()
+        : (user.email?.trim() ?? '');
+    final recoveryEmail = (account['recovery_email'] as String?)?.trim() ?? '';
+    final recoveryVerified = account['recovery_email_verified'] == 1 ||
+        account['recovery_email_verified'] == true;
+    final emailOptions = <({String target, String label})>[
+      if (primaryEmail.isNotEmpty) (target: 'primary', label: primaryEmail),
+      if (recoveryVerified && recoveryEmail.isNotEmpty)
+        (target: 'recovery', label: recoveryEmail),
+    ];
+    var selectedTarget =
+        emailOptions.isNotEmpty ? emailOptions.first.target : 'primary';
+    final otpCtrl = TextEditingController();
+    final otpFocus = FocusNode();
+    var otpSent = false;
+    var busy = false;
+    String? modalError;
+    String? createdMnemonic;
+    String? createdVaultId;
+
+    final resetDone = await showAppPopup<bool>(
+      context: context,
+      barrierDismissible: false,
+      maxWidth: 420,
+      builder: (ctx) => StatefulBuilder(
+        builder: (context, setModalState) => AppPopup(
+          title: 'Reset Passphrase',
+          showCloseButton: false,
+          actions: [
+            TextButton(
+              onPressed: busy ? null : () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: busy || !otpSent || emailOptions.isEmpty
+                  ? null
+                  : () async {
+                      final code = otpCtrl.text.trim();
+                      if (code.length != 6) {
+                        setModalState(
+                          () => modalError =
+                              'Enter the 6-digit code from your email.',
+                        );
+                        return;
+                      }
+                      setModalState(() {
+                        busy = true;
+                        modalError = null;
+                      });
+                      final newMk = KeyVaultCrypto.generateMasterKey();
+                      try {
+                        final token = await vaultService.verifyVaultOtp(
+                          purpose: 'reset',
+                          code: code,
+                        );
+                        final bip39 = await Bip39Service.loadFromAsset();
+                        final newPhrase = bip39.generateMnemonic();
+                        final blob = await KeyVaultCrypto.wrapMasterKey(
+                          userId: user.id,
+                          masterKey: newMk,
+                          mnemonic: newPhrase,
+                        );
+                        final updated = await vaultService.resetVault(
+                          vaultOtpToken: token,
+                          blob: blob,
+                        );
+                        final newVaultId = updated['vaultId'] as String?;
+                        await vaultService.storeMasterKey(
+                          newMk,
+                          userId: user.id,
+                          vaultId: newVaultId,
+                        );
+                        await vaultService.storePassphraseCache(
+                          userId: user.id,
+                          mnemonic: newPhrase,
+                          vaultVersion:
+                              (updated['version'] as num?)?.toInt() ?? 1,
+                          vaultId: newVaultId,
+                        );
+                        createdMnemonic = newPhrase;
+                        createdVaultId = newVaultId;
+                        if (ctx.mounted) Navigator.of(ctx).pop(true);
+                      } catch (_) {
+                        setModalState(
+                          () => modalError =
+                              'Could not reset your passphrase. Try again.',
+                        );
+                      } finally {
+                        KeyVaultCrypto.zeroBytes(newMk);
+                        if (ctx.mounted) setModalState(() => busy = false);
+                      }
+                    },
+              child: busy
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('Reset Passphrase'),
+            ),
+          ],
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'We\'ll send a 6-digit code to your email to verify and reset your Key Vault passphrase.',
+                  style: TextStyle(height: 1.4),
+                ),
+                const SizedBox(height: 12),
+                if (emailOptions.isNotEmpty)
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          initialValue: selectedTarget,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Email',
+                            border: OutlineInputBorder(),
+                          ),
+                          items: emailOptions
+                              .map(
+                                (opt) => DropdownMenuItem<String>(
+                                  value: opt.target,
+                                  child: Text(
+                                    opt.label,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: busy
+                              ? null
+                              : (val) {
+                                  if (val != null) {
+                                    setModalState(() => selectedTarget = val);
+                                  }
+                                },
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      TextButton(
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                        ),
+                        onPressed: busy
+                            ? null
+                            : () async {
+                                setModalState(() {
+                                  busy = true;
+                                  modalError = null;
+                                });
+                                try {
+                                  await vaultService.sendVaultOtp('reset');
+                                  setModalState(() => otpSent = true);
+                                  WidgetsBinding.instance
+                                      .addPostFrameCallback((_) {
+                                    otpFocus.requestFocus();
+                                  });
+                                } catch (_) {
+                                  setModalState(
+                                    () => modalError =
+                                        'Could not send a verification code.',
+                                  );
+                                } finally {
+                                  if (ctx.mounted) {
+                                    setModalState(() => busy = false);
+                                  }
+                                }
+                              },
+                        child: Text(otpSent ? 'Resend' : 'Send OTP'),
+                      ),
+                    ],
+                  )
+                else
+                  const Text('Add an email address in Flexiyo Accounts first.'),
+                if (otpSent) ...[
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: otpCtrl,
+                    focusNode: otpFocus,
+                    keyboardType: TextInputType.number,
+                    maxLength: 6,
+                    decoration: const InputDecoration(
+                      labelText: '6-digit email code',
+                      counterText: '',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ],
+                if (modalError != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    modalError!,
+                    style:
+                        TextStyle(color: Theme.of(context).colorScheme.error),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    otpCtrl.dispose();
+    otpFocus.dispose();
+
+    if (resetDone == true && createdMnemonic != null && mounted) {
+      ref
+          .read(authProvider.notifier)
+          .clearVaultUnlockRequired(primaryVaultId: createdVaultId);
+      await showNewPassphraseModal(context, mnemonic: createdMnemonic!);
+      if (mounted) {
+        if (Navigator.of(context).canPop()) {
+          Navigator.of(context).pop(true);
+        } else {
+          context.go('/chats');
+        }
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -525,20 +800,33 @@ class _SetupKeyVaultScreenState extends ConsumerState<SetupKeyVaultScreen> {
             ),
           ],
           const SizedBox(height: 16),
-          FilledButton(
-            onPressed: _busy ? null : _unlock,
-            child: _busy
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Text('Unlock Key Vault'),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: _busy ? null : _confirmAndResetVaultKey,
+                  child: const Text('Reset Vault Key'),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: FilledButton(
+                  onPressed: _busy ? null : _unlock,
+                  child: _busy
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text('Unlock Key Vault'),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 8),
           Center(
             child: TextButton(
-              onPressed: () => context.push('/settings/vault/recover'),
+              onPressed: _busy ? null : _promptScreenLockThenReset,
               child: const Text('Forgot Passphrase?'),
             ),
           ),
@@ -1105,7 +1393,7 @@ class _KeyVaultPassphraseScreenState
       maxWidth: 420,
       builder: (ctx) => StatefulBuilder(
         builder: (context, setModalState) => AppPopup(
-          title: 'Change passphrase',
+          title: 'Reset Passphrase',
           showCloseButton: false,
           actions: [
             TextButton(
@@ -1204,7 +1492,7 @@ class _KeyVaultPassphraseScreenState
                       height: 18,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
-                  : const Text('Update passphrase'),
+                  : const Text('Reset Passphrase'),
             ),
           ],
           child: Padding(
@@ -1766,7 +2054,7 @@ class _KeyVaultPassphraseScreenState
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: const Text(
-                  'Your passphrase is not saved on this device. Use Change passphrase to set a new one.',
+                  'Your passphrase is not saved on this device. Use Reset Passphrase to set a new one.',
                   style: TextStyle(fontSize: 13, height: 1.4),
                 ),
               ),
@@ -1787,7 +2075,7 @@ class _KeyVaultPassphraseScreenState
                 alignment: Alignment.centerRight,
                 child: FilledButton(
                   onPressed: _showChangePassphraseModal,
-                  child: const Text('Change passphrase'),
+                  child: const Text('Reset Passphrase'),
                 ),
               )
             else
@@ -2056,7 +2344,7 @@ class _ChangePassphraseScreenState
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: const FlexiyoAppBar(
-        title: 'Change Key Vault Passphrase',
+        title: 'Reset Key Vault Passphrase',
         fallbackRoute: '/settings/vault/passphrase',
       ),
       body: ListView(
@@ -2143,9 +2431,9 @@ class RecoverOrResetVaultScreen extends ConsumerStatefulWidget {
 
 class _RecoverOrResetVaultScreenState
     extends ConsumerState<RecoverOrResetVaultScreen> {
-  final _passCtrl = TextEditingController();
   final _recoverOtpCtrl = TextEditingController();
   final _resetOtpCtrl = TextEditingController();
+  String _selectedEmailTarget = 'primary';
   bool _loading = true;
   String? _loadError;
   List<Map<String, dynamic>> _devices = const [];
@@ -2155,7 +2443,6 @@ class _RecoverOrResetVaultScreenState
   bool _resetOtpSent = false;
   bool _resetAcknowledged = false;
   bool _busy = false;
-  bool _obscurePass = true;
   String? _error;
 
   @override
@@ -2166,7 +2453,6 @@ class _RecoverOrResetVaultScreenState
 
   @override
   void dispose() {
-    _passCtrl.dispose();
     _recoverOtpCtrl.dispose();
     _resetOtpCtrl.dispose();
     super.dispose();
@@ -2198,52 +2484,59 @@ class _RecoverOrResetVaultScreenState
     }
   }
 
-  Future<void> _recoverWithPasswordAndOtp() async {
+  Future<void> _recoverWithEmailOtp() async {
     final userId = ref.read(authProvider).user?.id;
     if (userId == null || userId.isEmpty) return;
+    final code = _recoverOtpCtrl.text.trim();
+    if (code.length != 6) {
+      setState(() => _error = 'Enter the 6-digit code from your email.');
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;
     });
+    final mk = KeyVaultCrypto.generateMasterKey();
     try {
+      final bip39 = await Bip39Service.loadFromAsset();
+      final newMnemonic = bip39.generateMnemonic();
       final vaultService = KeyVaultService(ref.read(secureKeysProvider));
       final otpToken = await vaultService.verifyVaultOtp(
-        purpose: 'recover',
-        code: _recoverOtpCtrl.text,
+        purpose: 'reset',
+        code: code,
       );
-      final data = await vaultService.unlockRecovery(
-        vaultOtpToken: otpToken,
-        password: _passCtrl.text,
-      );
-      final pepper =
-          KeyVaultCrypto.decodeBase64Url(data['perUserPepper'] as String);
-      final mk = await KeyVaultCrypto.unwrapMasterKeyFromRecovery(
+      final blob = await KeyVaultCrypto.wrapMasterKey(
         userId: userId,
-        password: _passCtrl.text,
-        perUserPepper: pepper,
-        recoveryBlob: data['recoveryBlob'] as String,
-        recoverySalt: data['recoverySalt'] as String,
-        recoveryKdfAlgo: data['recoveryKdfAlgo'] as String,
-        recoveryKdfParams:
-            (data['recoveryKdfParams'] as Map<String, dynamic>?) ?? const {},
+        masterKey: mk,
+        mnemonic: newMnemonic,
       );
-      KeyVaultCrypto.zeroBytes(pepper);
-      await vaultService.storeMasterKey(mk, userId: userId);
-      await vaultService.markPassphraseCacheStale(userId);
-      KeyVaultCrypto.zeroBytes(mk);
+      final updated = await vaultService.resetVault(
+        vaultOtpToken: otpToken,
+        blob: blob,
+      );
+      final newVaultId = updated['vaultId'] as String?;
+      await vaultService.storeMasterKey(
+        mk,
+        userId: userId,
+        vaultId: newVaultId,
+      );
+      await vaultService.storePassphraseCache(
+        userId: userId,
+        mnemonic: newMnemonic,
+        vaultVersion: (updated['version'] as num?)?.toInt() ?? 1,
+        vaultId: newVaultId,
+      );
+      ref
+          .read(authProvider.notifier)
+          .clearVaultUnlockRequired(primaryVaultId: newVaultId);
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Key Vault recovered. Update your passphrase in Flexiyo Accounts -> Key Vault.',
-            ),
-          ),
-        );
-        context.go('/chats');
+        await showNewPassphraseModal(context, mnemonic: newMnemonic);
+        if (mounted) context.go('/chats');
       }
     } catch (e) {
-      if (mounted) setState(() => _error = 'Recovery failed: $e');
+      if (mounted) setState(() => _error = 'Reset failed: $e');
     } finally {
+      KeyVaultCrypto.zeroBytes(mk);
       if (mounted) setState(() => _busy = false);
     }
   }
@@ -2273,12 +2566,21 @@ class _RecoverOrResetVaultScreenState
         vaultOtpToken: otpToken,
         blob: blob,
       );
-      await vaultService.storeMasterKey(mk, userId: userId);
+      final newVaultId = updated['vaultId'] as String?;
+      await vaultService.storeMasterKey(
+        mk,
+        userId: userId,
+        vaultId: newVaultId,
+      );
       await vaultService.storePassphraseCache(
         userId: userId,
         mnemonic: newMnemonic,
         vaultVersion: (updated['version'] as num?)?.toInt() ?? 1,
+        vaultId: newVaultId,
       );
+      ref
+          .read(authProvider.notifier)
+          .clearVaultUnlockRequired(primaryVaultId: newVaultId);
       if (mounted) {
         await showNewPassphraseModal(context, mnemonic: newMnemonic);
         if (mounted) context.go('/chats');
@@ -2362,92 +2664,153 @@ class _RecoverOrResetVaultScreenState
                       const SizedBox(height: 12),
                     ],
                     if (_serverRecoveryEnabled) ...[
-                      Card(
-                        child: Padding(
-                          padding: const EdgeInsets.all(14),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                'Recover using your login password + Email OTP',
-                                style: TextStyle(fontWeight: FontWeight.w700),
-                              ),
-                              const SizedBox(height: 6),
-                              const Text(
-                                'Unlocks all your encrypted chats with zero data loss.',
-                              ),
-                              const SizedBox(height: 10),
-                              TextField(
-                                controller: _passCtrl,
-                                obscureText: _obscurePass,
-                                decoration: InputDecoration(
-                                  labelText: 'Login password',
-                                  border: const OutlineInputBorder(),
-                                  suffixIcon: PasswordVisibilityToggle(
-                                    obscure: _obscurePass,
-                                    onPressed: () => setState(
-                                      () => _obscurePass = !_obscurePass,
-                                    ),
+                      Builder(
+                        builder: (context) {
+                          final user = ref.read(authProvider).user;
+                          final account = ref.read(accountsProvider).account;
+                          final primaryEmail =
+                              (account['email'] as String?)?.trim().isNotEmpty ==
+                                      true
+                                  ? (account['email'] as String).trim()
+                                  : (user?.email?.trim() ?? '');
+                          final recoveryEmail =
+                              (account['recovery_email'] as String?)?.trim() ??
+                                  '';
+                          final recoveryVerified =
+                              account['recovery_email_verified'] == 1 ||
+                                  account['recovery_email_verified'] == true;
+                          final emailOptions =
+                              <({String target, String label})>[
+                            if (primaryEmail.isNotEmpty)
+                              (target: 'primary', label: primaryEmail),
+                            if (recoveryVerified && recoveryEmail.isNotEmpty)
+                              (target: 'recovery', label: recoveryEmail),
+                          ];
+                          if (emailOptions.isNotEmpty &&
+                              !emailOptions.any(
+                                (o) => o.target == _selectedEmailTarget,
+                              )) {
+                            _selectedEmailTarget = emailOptions.first.target;
+                          }
+                          return Card(
+                            child: Padding(
+                              padding: const EdgeInsets.all(14),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  const Text(
+                                    'Reset Passphrase via Email OTP',
+                                    style:
+                                        TextStyle(fontWeight: FontWeight.w700),
                                   ),
-                                ),
+                                  const SizedBox(height: 6),
+                                  const Text(
+                                    'Verify your email to automatically reset your Key Vault passphrase on this device.',
+                                  ),
+                                  const SizedBox(height: 10),
+                                  if (emailOptions.isNotEmpty) ...[
+                                    DropdownButtonFormField<String>(
+                                      initialValue: _selectedEmailTarget,
+                                      isExpanded: true,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Email',
+                                        border: OutlineInputBorder(),
+                                      ),
+                                      items: emailOptions
+                                          .map(
+                                            (opt) => DropdownMenuItem<String>(
+                                              value: opt.target,
+                                              child: Text(
+                                                opt.label,
+                                                overflow: TextOverflow.ellipsis,
+                                              ),
+                                            ),
+                                          )
+                                          .toList(),
+                                      onChanged: _busy
+                                          ? null
+                                          : (val) {
+                                              if (val != null) {
+                                                setState(
+                                                  () => _selectedEmailTarget =
+                                                      val,
+                                                );
+                                              }
+                                            },
+                                    ),
+                                    Align(
+                                      alignment: Alignment.centerRight,
+                                      child: TextButton(
+                                        onPressed: _busy
+                                            ? null
+                                            : () async {
+                                                setState(() {
+                                                  _busy = true;
+                                                  _error = null;
+                                                });
+                                                try {
+                                                  await KeyVaultService(
+                                                    ref.read(
+                                                      secureKeysProvider,
+                                                    ),
+                                                  ).sendVaultOtp('reset');
+                                                  if (mounted) {
+                                                    setState(
+                                                      () => _recoverOtpSent =
+                                                          true,
+                                                    );
+                                                  }
+                                                } catch (e) {
+                                                  if (mounted) {
+                                                    setState(
+                                                      () => _error =
+                                                          'Failed to send code: $e',
+                                                    );
+                                                  }
+                                                } finally {
+                                                  if (mounted) {
+                                                    setState(
+                                                      () => _busy = false,
+                                                    );
+                                                  }
+                                                }
+                                              },
+                                        child: Text(
+                                          _recoverOtpSent
+                                              ? 'Resend recovery code'
+                                              : 'Send recovery code',
+                                        ),
+                                      ),
+                                    ),
+                                  ] else
+                                    const Text(
+                                      'Add an email address in Flexiyo Accounts first.',
+                                    ),
+                                  if (_recoverOtpSent) ...[
+                                    const SizedBox(height: 8),
+                                    TextField(
+                                      controller: _recoverOtpCtrl,
+                                      keyboardType: TextInputType.number,
+                                      maxLength: 6,
+                                      decoration: const InputDecoration(
+                                        labelText: '6-digit Email OTP',
+                                        counterText: '',
+                                        border: OutlineInputBorder(),
+                                      ),
+                                    ),
+                                  ],
+                                  const SizedBox(height: 10),
+                                  FilledButton(
+                                    onPressed: _busy || !_recoverOtpSent
+                                        ? null
+                                        : _recoverWithEmailOtp,
+                                    child: const Text('Verify & Reset'),
+                                  ),
+                                ],
                               ),
-                              const SizedBox(height: 8),
-                              OutlinedButton(
-                                onPressed: _busy
-                                    ? null
-                                    : () async {
-                                        setState(() {
-                                          _busy = true;
-                                          _error = null;
-                                        });
-                                        try {
-                                          await KeyVaultService(
-                                            ref.read(secureKeysProvider),
-                                          ).sendVaultOtp('recover');
-                                          if (mounted) {
-                                            setState(
-                                              () => _recoverOtpSent = true,
-                                            );
-                                          }
-                                        } catch (e) {
-                                          if (mounted) {
-                                            setState(
-                                              () => _error =
-                                                  'Failed to send code: $e',
-                                            );
-                                          }
-                                        } finally {
-                                          if (mounted) {
-                                            setState(() => _busy = false);
-                                          }
-                                        }
-                                      },
-                                child: Text(
-                                  _recoverOtpSent
-                                      ? 'Resend Recovery Code'
-                                      : 'Send Recovery Code',
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              TextField(
-                                controller: _recoverOtpCtrl,
-                                enabled: _recoverOtpSent,
-                                keyboardType: TextInputType.number,
-                                decoration: const InputDecoration(
-                                  labelText: '6-digit Email OTP',
-                                  border: OutlineInputBorder(),
-                                ),
-                              ),
-                              const SizedBox(height: 10),
-                              FilledButton(
-                                onPressed: _busy || !_recoverOtpSent
-                                    ? null
-                                    : _recoverWithPasswordAndOtp,
-                                child: const Text('Verify & Unlock Chats'),
-                              ),
-                            ],
-                          ),
-                        ),
+                            ),
+                          );
+                        },
                       ),
                       const SizedBox(height: 12),
                     ],

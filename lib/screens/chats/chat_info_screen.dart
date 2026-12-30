@@ -20,6 +20,7 @@ import 'package:flexiyo/services/media/media_service.dart';
 import 'package:flexiyo/storage/local_db.dart';
 import 'package:flexiyo/storage/secure_keys.dart';
 import 'package:flexiyo/widgets/context_menu.dart';
+import 'package:flexiyo/widgets/app_popup.dart';
 import 'package:flexiyo/widgets/chat/app_popup_menu.dart';
 import 'package:flexiyo/widgets/chat/avatar.dart';
 import 'package:flexiyo/widgets/external_link_dialog.dart';
@@ -249,6 +250,35 @@ class _ChatInfoScreenState extends ConsumerState<ChatInfoScreen> {
     final myPid = widget.myProfileId ?? '';
     switch (selected) {
       case 'leave':
+        final confirmed = await showAppPopup<bool>(
+          context: context,
+          maxWidth: 380,
+          builder: (ctx) => AppPopup(
+            title: 'Leave group chat?',
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                style: FilledButton.styleFrom(
+                  backgroundColor: Theme.of(ctx).colorScheme.error,
+                  foregroundColor: Theme.of(ctx).colorScheme.onError,
+                ),
+                onPressed: () => Navigator.of(ctx).pop(true),
+                child: const Text('Leave'),
+              ),
+            ],
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Text(
+                'You won\'t receive new messages from ${g.name} unless someone adds you back.',
+                style: const TextStyle(height: 1.45),
+              ),
+            ),
+          ),
+        );
+        if (confirmed != true || !mounted) return;
         await api.removeOrLeaveMember(g.id, myPid);
         if (mounted) widget.onLeftGroup?.call();
       case 'restrict':
@@ -298,7 +328,7 @@ class _ChatInfoScreenState extends ConsumerState<ChatInfoScreen> {
         elevation: 0,
         leading: IconButton(
           icon: HugeIcon(
-            icon: HugeIcons.strokeRoundedArrowLeft01,
+            icon: HugeIcons.strokeRoundedArrowLeft02,
             color: fgColor,
             size: 24,
           ),
@@ -563,10 +593,17 @@ class _ChatInfoScreenState extends ConsumerState<ChatInfoScreen> {
                       .toList();
                   Navigator.of(context).push(
                     MaterialPageRoute<void>(
-                      builder: (_) => NewGroupChatScreen(
+                      builder: (routeContext) => NewGroupChatScreen(
                         groupApi: api,
                         initialSelected: preselected,
-                        onGroupCreated: widget.onGroupCreated ?? (_) {},
+                        onGroupCreated: (group) {
+                          Navigator.of(routeContext).pop();
+                          if (widget.onGroupCreated != null) {
+                            widget.onGroupCreated!(group);
+                          } else if (mounted) {
+                            context.push('/chats/${group.id}', extra: group);
+                          }
+                        },
                       ),
                     ),
                   );
@@ -856,7 +893,7 @@ class _ChatInfoScreenState extends ConsumerState<ChatInfoScreen> {
                         );
                         Navigator.of(context).push(
                           MaterialPageRoute<void>(
-                            builder: (_) => NewGroupChatScreen(
+                            builder: (routeContext) => NewGroupChatScreen(
                               groupApi: groupApi,
                               initialSelected: [
                                 SuggestedProfile(
@@ -868,7 +905,15 @@ class _ChatInfoScreenState extends ConsumerState<ChatInfoScreen> {
                                   ),
                                 ),
                               ],
-                              onGroupCreated: (_) {},
+                              onGroupCreated: (group) {
+                                Navigator.of(routeContext).pop();
+                                if (mounted) {
+                                  context.push(
+                                    '/chats/${group.id}',
+                                    extra: group,
+                                  );
+                                }
+                              },
                             ),
                           ),
                         );

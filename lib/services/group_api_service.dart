@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:dio/dio.dart';
 import 'package:flexiyo/core/constants.dart';
 import 'package:flexiyo/models/group.dart';
@@ -253,6 +255,24 @@ class GroupApiService {
     final dio = await _deviceDio(installationId);
     final res = await dio.post('/api/groups/$groupId/messages', data: payload);
     return res.data as Map<String, dynamic>;
+  }
+
+  Future<GroupDetail> uploadGroupAvatar(
+    String groupId,
+    Uint8List imageBytes,
+  ) async {
+    final dio = await _dio();
+    final res = await dio.post(
+      '/api/groups/$groupId/avatar',
+      data: Stream.fromIterable([imageBytes]),
+      options: Options(
+        headers: {
+          'Content-Type': 'image/webp',
+          'Content-Length': imageBytes.length.toString(),
+        },
+      ),
+    );
+    return GroupDetail.fromJson(res.data as Map<String, dynamic>);
   }
 
   Future<void> markRead(String groupId) async {

@@ -115,12 +115,16 @@ class _ImageCropperDialogState extends State<ImageCropperDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     final source = _decoded;
     return AlertDialog(
-      backgroundColor: const Color(0xFF151B24),
-      title: Text(widget.title),
+      backgroundColor: cs.surfaceContainerHigh,
+      title: Text(widget.title, style: TextStyle(color: cs.onSurface)),
       content: source == null
-          ? const Text('Unsupported image format.')
+          ? Text(
+              'Unsupported image format.',
+              style: TextStyle(color: cs.onSurfaceVariant),
+            )
           : SizedBox(
               width: 340,
               child: Column(
@@ -134,7 +138,7 @@ class _ImageCropperDialogState extends State<ImageCropperDialog> {
                         return ClipRRect(
                           borderRadius: BorderRadius.circular(14),
                           child: Container(
-                            color: Colors.black,
+                            color: cs.surfaceContainerHighest,
                             child: InteractiveViewer(
                               transformationController: _transformController,
                               minScale: 1.0,
@@ -156,7 +160,7 @@ class _ImageCropperDialogState extends State<ImageCropperDialog> {
                     style: Theme.of(context)
                         .textTheme
                         .bodySmall
-                        ?.copyWith(color: Colors.white60),
+                        ?.copyWith(color: cs.onSurfaceVariant),
                   ),
                 ],
               ),

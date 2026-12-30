@@ -1,15 +1,58 @@
 import type { Clock } from '../../core/clock.js';
 import type { ChatsService } from '../chats/chats.service.js';
+import type { GroupsService } from '../groups/groups.service.js';
 import type { NotesService } from '../notes/notes.service.js';
 import type { InboxRepository } from './inbox.repository.interface.js';
 import type { InboxQuery, InboxSnapshot } from './inbox.types.js';
 
 const FLICK_TTL_SECONDS = 24 * 60 * 60;
 
+type GroupSummaryItem = Awaited<ReturnType<GroupsService['listGroups']>>[number];
+
+function mapGroupToInboxItem(g: GroupSummaryItem, profileId: string): Record<string, unknown> {
+  return {
+    id: g.id,
+    shortId: g.shortId,
+    isGroup: true,
+    type: 'group',
+    group: g,
+    conversant: {
+      id: g.id,
+      profile_id: g.id,
+      username: g.name,
+      name: g.name,
+      avatar_url: g.avatarUrl,
+      is_available: true,
+    },
+    isBlockedByMe: g.isBlocked,
+    disappearingTimer: g.disappearingTimer,
+    initiatedById: g.ownerProfileId,
+    lastMessageAt: g.lastMessageAt,
+    lastMessagePreview: null,
+    unreadCount: g.isRestricted ? 0 : g.unreadCount,
+    peerSeenAt: null,
+    lastMessageIsMine: g.lastMessageSenderProfileId === profileId,
+    isMuted: g.isMuted,
+    isRestricted: g.isRestricted,
+    isAvailable: true,
+    memberCount: g.memberCount,
+    createdAt: g.createdAt,
+  };
+}
+
+function inboxItemSortTime(row: Record<string, unknown>): number {
+  const last = row['lastMessageAt'];
+  if (typeof last === 'number' && Number.isFinite(last)) return last;
+  const created = row['createdAt'];
+  if (typeof created === 'number' && Number.isFinite(created)) return created;
+  return 0;
+}
+
 export class InboxService {
   constructor(
     private readonly inboxRepo: InboxRepository,
     private readonly chatsService: ChatsService,
+    private readonly groupsService: GroupsService,
     private readonly notesService: NotesService,
     private readonly clock: Clock,
   ) {}
@@ -20,9 +63,13 @@ export class InboxService {
     query: InboxQuery,
   ): Promise<InboxSnapshot> {
     const flickCutoff = this.clock.nowSeconds() - FLICK_TTL_SECONDS;
+    const includeGroups =
+      (query.includeChats || query.includeRequests || query.includeBlocked) &&
+      query.chatsOffset === 0;
 
     const [
       chatsResult,
+      groupsResult,
       blockedRows,
       notesPage,
       rawFlickList,
@@ -37,6 +84,9 @@ export class InboxService {
               includeMessages: query.includeMessages,
             })
           : Promise.resolve(null),
+        includeGroups
+          ? this.groupsService.listGroups(profileId).catch(() => [])
+          : Promise.resolve<GroupSummaryItem[]>([]),
         query.includeBlocked
           ? this.chatsService.listChats(profileId, userId, 'blocked')
           : Promise.resolve(null),
@@ -56,15 +106,34 @@ export class InboxService {
         this.inboxRepo.findPrimaryVaultId(userId),
       ]);
 
+    const groupChats = groupsResult
+      .filter((g) => !g.isRestricted && !g.isBlocked)
+      .map((g) => mapGroupToInboxItem(g, profileId));
+    const groupRequests = groupsResult
+      .filter((g) => g.isRestricted && !g.isBlocked)
+      .map((g) => mapGroupToInboxItem(g, profileId));
+    const groupBlocked = groupsResult
+      .filter((g) => g.isBlocked)
+      .map((g) => mapGroupToInboxItem(g, profileId));
+
     const mappedChats = chatsResult
-      ? chatsResult.chats.map((r) => this.chatsService.formatChatRow(r))
-      : [];
+      ? [
+          ...chatsResult.chats.map((r) => this.chatsService.formatChatRow(r)),
+          ...groupChats,
+        ].sort((a, b) => inboxItemSortTime(b) - inboxItemSortTime(a))
+      : groupChats;
     const mappedRequests = chatsResult
-      ? chatsResult.requests.map((r) => this.chatsService.formatChatRow(r))
-      : [];
+      ? [
+          ...chatsResult.requests.map((r) => this.chatsService.formatChatRow(r)),
+          ...groupRequests,
+        ].sort((a, b) => inboxItemSortTime(b) - inboxItemSortTime(a))
+      : groupRequests;
     const mappedBlocked = blockedRows
-      ? blockedRows.map((r) => this.chatsService.formatChatRow(r))
-      : [];
+      ? [
+          ...blockedRows.map((r) => this.chatsService.formatChatRow(r)),
+          ...groupBlocked,
+        ].sort((a, b) => inboxItemSortTime(b) - inboxItemSortTime(a))
+      : groupBlocked;
 
     const flickList = rawFlickList ?? [];
     const flicksHasMore = flickList.length > query.flicksLimit;
@@ -92,6 +161,7 @@ export class InboxService {
 
     const profileIds = new Set<string>([profileId]);
     for (const row of [...mappedChats, ...mappedRequests, ...mappedBlocked]) {
+      if (row['isGroup'] === true) continue;
       const conv = row['conversant'] as { id?: string } | undefined;
       if (typeof conv?.id === 'string' && conv.id.length > 0) profileIds.add(conv.id);
     }
@@ -124,7 +194,7 @@ export class InboxService {
       snapshot.chats = {
         items: mappedChats,
         hasMore: chatsResult.hasMore,
-        nextOffset: query.chatsOffset + mappedChats.length,
+        nextOffset: query.chatsOffset + chatsResult.chats.length,
       };
     }
     if (query.includeRequests && chatsResult) {

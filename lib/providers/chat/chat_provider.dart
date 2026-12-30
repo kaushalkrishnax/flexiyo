@@ -95,8 +95,10 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
       if (a.isPinned != b.isPinned) {
         return a.isPinned ? -1 : 1;
       }
-      final aTime = a.lastMessageAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-      final bTime = b.lastMessageAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+      final aTime =
+          a.lastMessageAt ?? a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+      final bTime =
+          b.lastMessageAt ?? b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
       return bTime.compareTo(aTime);
     });
     return list;
@@ -109,9 +111,15 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
       final row = states[conv.id];
       if (row != null && (row['is_deleted'] as int? ?? 0) == 1) continue;
       result.add(conv.copyWith(
-        isPinned: row != null && (row['is_pinned'] as int? ?? 0) == 1,
-        isMuted: row != null && (row['is_muted'] as int? ?? 0) == 1,
-        isRestricted: row != null && (row['is_restricted'] as int? ?? 0) == 1,
+        isPinned: row != null
+            ? (row['is_pinned'] as int? ?? 0) == 1
+            : conv.isPinned,
+        isMuted: row != null
+            ? (row['is_muted'] as int? ?? 0) == 1
+            : conv.isMuted,
+        isRestricted: row != null
+            ? (row['is_restricted'] as int? ?? 0) == 1
+            : conv.isRestricted,
       ));
     }
     return result;
@@ -316,6 +324,7 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
       }
       final profileRows = <Map<String, dynamic>>[];
       for (final conv in deduped) {
+        if (conv.isGroup) continue;
         AvatarUrlResolver.seed(conv.otherUsername, conv.otherAvatarUrl);
         await LocalDb.instance.upsertChat(_chatToDbRow(conv));
         await LocalDb.instance.applyChatState(

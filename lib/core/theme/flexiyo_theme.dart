@@ -265,10 +265,6 @@ class AppTheme {
         elevation: 6,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(FlexiyoRadius.md),
-          side: BorderSide(
-            color: colorScheme.outlineVariant.withValues(alpha: 0.5),
-            width: 0.8,
-          ),
         ),
       ),
       dividerTheme: DividerThemeData(

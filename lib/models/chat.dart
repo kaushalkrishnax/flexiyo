@@ -23,6 +23,9 @@ class Chat {
     this.peerSeenAt,
     this.lastMessageIsMine = false,
     this.pinnedMessage,
+    this.isGroup = false,
+    this.memberCount = 0,
+    this.createdAt,
   });
 
   final String id;
@@ -47,6 +50,9 @@ class Chat {
   final DateTime? peerSeenAt;
   final bool lastMessageIsMine;
   final Message? pinnedMessage;
+  final bool isGroup;
+  final int memberCount;
+  final DateTime? createdAt;
 
   factory Chat.fromJson(Map<String, dynamic> json) {
     final otherUser =
@@ -76,6 +82,13 @@ class Chat {
       parsedLastMessageAt = DateTime.fromMillisecondsSinceEpoch(ts.toInt());
     }
 
+    final isGroup = json['isGroup'] == true || json['type'] == 'group';
+    final groupMap =
+        json['group'] is Map ? json['group'] as Map : null;
+    final memberCount = (groupMap?['memberCount'] as num?)?.toInt() ??
+        (json['memberCount'] as num?)?.toInt() ??
+        0;
+
     return Chat(
       id: json['id'] as String,
       otherProfileId: otherProfileId,
@@ -98,6 +111,11 @@ class Chat {
       lastMessageIsMine: json['lastMessageIsMine'] == true,
       pinnedMessage: json['pinnedMessage'] is Map<String, dynamic>
           ? Message.fromJson(json['pinnedMessage'] as Map<String, dynamic>)
+          : null,
+      isGroup: isGroup,
+      memberCount: memberCount,
+      createdAt: json['createdAt'] != null
+          ? _parseTimestamp(json['createdAt'])
           : null,
     );
   }
@@ -166,6 +184,9 @@ class Chat {
     bool? isBlocked,
     DateTime? peerSeenAt,
     bool? lastMessageIsMine,
+    bool? isGroup,
+    int? memberCount,
+    DateTime? createdAt,
   }) {
     return Chat(
       id: id ?? this.id,
@@ -185,6 +206,10 @@ class Chat {
       isAvailable: isAvailable ?? this.isAvailable,
       peerSeenAt: peerSeenAt ?? this.peerSeenAt,
       lastMessageIsMine: lastMessageIsMine ?? this.lastMessageIsMine,
+      pinnedMessage: pinnedMessage,
+      isGroup: isGroup ?? this.isGroup,
+      memberCount: memberCount ?? this.memberCount,
+      createdAt: createdAt ?? this.createdAt,
     );
   }
 

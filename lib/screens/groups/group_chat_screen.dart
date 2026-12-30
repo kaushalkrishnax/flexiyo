@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:dio/dio.dart';
 import 'package:flexiyo/core/theme/flexiyo_tokens.dart';
 import 'package:flexiyo/models/chat_update_caption.dart';
 import 'package:flexiyo/models/group.dart';
@@ -69,7 +70,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
   final Map<int, Uint8List> _epochKeys = {};
   bool _sending = false;
   bool _loading = true;
-  bool _dismissNamePrompt = false;
+  bool _sentCreatedCaption = false;
 
   @override
   void initState() {
@@ -230,6 +231,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
         _loading = false;
       });
       unawaited(widget.groupApi.markRead(_group.id));
+      unawaited(_sendCreatedCaptionIfEmpty());
     } catch (_) {
       if (mounted) setState(() => _loading = false);
     }
@@ -238,10 +240,19 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
   Future<void> _sendMessage() async {
     final text = _composerCtrl.text.trim();
     if (text.isEmpty || _sending) return;
-    setState(() => _sending = true);
-    try {
+    await _sendEncryptedText(text, clearComposer: true);
+  }
+
+  Future<void> _sendEncryptedText(
+    String text, {
+    bool clearComposer = false,
+  }) async {
+    final userId = ref.read(authProvider).user?.id ?? '';
+    final chatCrypto = ref.read(chatCryptoProvider);
+    Future<void> attempt() async {
       final keyCtx = await _ensureGroupKey();
-      final groupCrypto = GroupCryptoService(ref.read(localChatKeyStoreProvider));
+      final groupCrypto =
+          GroupCryptoService(ref.read(localChatKeyStoreProvider));
       final msgId = _uuid.v4();
       final enc = await groupCrypto.encryptGroupMessage(
         groupId: _group.id,
@@ -258,7 +269,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
           ...enc,
         },
       );
-      _composerCtrl.clear();
+      if (clearComposer) _composerCtrl.clear();
       if (!mounted) return;
       setState(() {
         _messages.add(_GroupMsgVm(
@@ -270,14 +281,43 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
           isMine: true,
         ));
       });
+    }
+
+    setState(() => _sending = true);
+    try {
+      try {
+        await attempt();
+      } on DioException catch (e) {
+        if (e.response?.statusCode == 403) {
+          chatCrypto.clearCachedDevice(userId);
+          await attempt();
+        } else {
+          rethrow;
+        }
+      }
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not send message: $e')),
-      );
+      if (clearComposer) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not send message: $e')),
+        );
+      }
     } finally {
       if (mounted) setState(() => _sending = false);
     }
+  }
+
+  Future<void> _sendCreatedCaptionIfEmpty() async {
+    if (_sentCreatedCaption ||
+        _messages.isNotEmpty ||
+        _group.myRole != GroupRole.admin) {
+      return;
+    }
+    _sentCreatedCaption = true;
+    final actor = ref.read(authProvider).activeProfile?.username ?? 'You';
+    final payload = ChatUpdateCaption(kind: 'created', actor: actor)
+        .toEnvelopeString();
+    await _sendEncryptedText(payload);
   }
 
   Future<void> _openOverview() async {
@@ -336,7 +376,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
         leading: IconButton(
           onPressed: () => Navigator.of(context).maybePop(),
           icon: HugeIcon(
-            icon: HugeIcons.strokeRoundedArrowLeft01,
+            icon: HugeIcons.strokeRoundedArrowLeft02,
             color: cs.onSurface,
             size: 24,
           ),
@@ -385,50 +425,6 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
       ),
       body: Column(
         children: [
-          if (!_dismissNamePrompt && _messages.isEmpty)
-            Container(
-              margin: const EdgeInsets.fromLTRB(
-                FlexiyoSpacing.s12,
-                FlexiyoSpacing.s8,
-                FlexiyoSpacing.s12,
-                FlexiyoSpacing.s6,
-              ),
-              padding: const EdgeInsets.symmetric(
-                horizontal: FlexiyoSpacing.s14,
-                vertical: FlexiyoSpacing.s10,
-              ),
-              decoration: BoxDecoration(
-                color: cs.surfaceContainerHigh,
-                borderRadius: BorderRadius.circular(FlexiyoRadius.base),
-                border: Border.all(
-                  color: cs.outlineVariant.withValues(alpha: 0.6),
-                ),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: GestureDetector(
-                      onTap: _openEditInfo,
-                      child: Text(
-                        'Name this group...',
-                        style: TextStyle(
-                          color: cs.onSurfaceVariant,
-                          fontSize: FlexiyoText.sizeSm,
-                        ),
-                      ),
-                    ),
-                  ),
-                  GestureDetector(
-                    onTap: () => setState(() => _dismissNamePrompt = true),
-                    child: HugeIcon(
-                      icon: HugeIcons.strokeRoundedCancel01,
-                      color: cs.onSurfaceVariant.withValues(alpha: 0.7),
-                      size: 18,
-                    ),
-                  ),
-                ],
-              ),
-            ),
           Expanded(
             child: _loading
                 ? const Center(child: FlexiyoSpinner(size: 28))

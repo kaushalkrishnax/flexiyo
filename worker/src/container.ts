@@ -253,6 +253,7 @@ export function createAppContainer(env: Env, _ctx?: ExecutionContext): AppContai
   const inboxService = new InboxService(
     new InboxTursoRepository(db),
     chatsService,
+    groupsService,
     notesService,
     clock,
   );

@@ -22,7 +22,7 @@ export const createGroupSchema = z.object({
     })
     .optional(),
   avatarUrl: z.string().trim().max(512).nullable().optional(),
-  memberProfileIds: z.array(z.string().uuid()).min(2).max(249),
+  memberProfileIds: z.array(z.string().trim().min(1).max(128)).min(2).max(249),
   requireApproval: z.boolean().optional(),
 });
 
@@ -49,7 +49,7 @@ export const updateGroupSettingsSchema = z.object({
 });
 
 export const addGroupMembersSchema = z.object({
-  profileIds: z.array(z.string().uuid()).min(1).max(50),
+  profileIds: z.array(z.string().trim().min(1).max(128)).min(1).max(50),
 });
 
 export const updateMemberRoleSchema = z.object({

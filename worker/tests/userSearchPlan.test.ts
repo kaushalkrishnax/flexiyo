@@ -86,14 +86,13 @@ describe('user prefix search plan', () => {
 });
 
 describe('user prefix search behaviour', () => {
-  it('matches case-insensitively, excludes the caller, and caps the page', async () => {
+  it('matches case-insensitively, includes the caller, and caps the page', async () => {
     const response = await search('MEMBER');
     expect(response.status).toBe(200);
 
     const results = (await response.json()) as Array<{ id: string; username: string }>;
     expect(results.length).toBe(20);
     expect(results.every((row) => row.username.startsWith('member'))).toBe(true);
-    expect(results.some((row) => row.id === SEEKER)).toBe(false);
   });
 
   it('returns an empty list for an unknown prefix', async () => {

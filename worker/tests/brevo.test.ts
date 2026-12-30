@@ -1,11 +1,40 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { BrevoMailAdapter } from '../src/adapters/brevo-mail.adapter.js';
+import { SystemClock } from '../src/core/clock.js';
+import { buildConfig } from '../src/core/config.js';
+import { createSqlDatabase } from '../src/core/db.js';
 import {
+  AuthService,
+  AuthTursoRepository,
   DAILY_EMAIL_LIMIT,
-  issueEmailVerificationCode,
-  verifyEmailCode,
-} from '../src/services/brevo.js';
+} from '../src/modules/auth/index.js';
 import type { Env } from '../src/types.js';
 import { db, resetDatabase, seedUser, testEnv } from './support.js';
+
+function makeAuthService(env: Env): AuthService {
+  const config = buildConfig(env);
+  return new AuthService(
+    new AuthTursoRepository(createSqlDatabase(env)),
+    {
+      createSession: async () => {},
+      enforceSingleSessionOnLogin: async () => {},
+      revokeAllSessionsForUser: async () => {},
+    },
+    new BrevoMailAdapter({
+      apiKey: config.brevoApiKey,
+      senderEmail: config.brevoSenderEmail,
+      senderName: config.brevoSenderName,
+    }),
+    config,
+    new SystemClock(),
+  );
+}
+
+const issueEmailVerificationCode = (env: Env, userId: string, email: string) =>
+  makeAuthService(env).issueEmailVerificationCode(userId, email);
+
+const verifyEmailCode = async (env: Env, userId: string, code: string) =>
+  (await makeAuthService(env).verifyEmailCodeWithEmail(userId, code)).ok;
 
 const ALICE = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const EMAIL = 'alice@example.com';

@@ -1,6 +1,34 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { sendMessagePush, sendPushToUser } from '../src/services/push.js';
+import { FcmWebPushAdapter } from '../src/adapters/fcm-web-push.adapter.js';
+import { SystemClock } from '../src/core/clock.js';
+import { buildConfig } from '../src/core/config.js';
+import { createSqlDatabase } from '../src/core/db.js';
+import { PushService, PushTursoRepository } from '../src/modules/push/index.js';
+import type { PushNotification } from '../src/ports/push.port.js';
 import type { Env } from '../src/types.js';
+
+function makePushService(env: Env): PushService {
+  const config = buildConfig(env);
+  return new PushService(
+    new PushTursoRepository(createSqlDatabase(env)),
+    new FcmWebPushAdapter({
+      fcmServiceAccount: config.fcmServiceAccount,
+      vapidPublicKey: config.vapidPublicKey,
+      vapidPrivateKey: config.vapidPrivateKey,
+      vapidSubject: config.vapidSubject,
+    }),
+    config,
+    new SystemClock(),
+  );
+}
+
+const sendPushToUser = (env: Env, userId: string, notification: PushNotification) =>
+  makePushService(env).sendPushToUser(userId, notification);
+
+const sendMessagePush = (
+  env: Env,
+  params: Parameters<PushService['sendMessagePush']>[0],
+) => makePushService(env).sendMessagePush(params);
 
 type Execution = { sql: string; args: unknown[] };
 

@@ -8,7 +8,9 @@ import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 
 class P2pAutoAcceptSettingsSection extends ConsumerStatefulWidget {
-  const P2pAutoAcceptSettingsSection({super.key});
+  const P2pAutoAcceptSettingsSection({super.key, this.showHeader = true});
+
+  final bool showHeader;
 
   @override
   ConsumerState<P2pAutoAcceptSettingsSection> createState() =>
@@ -84,16 +86,17 @@ class _P2pAutoAcceptSettingsSectionState
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-          child: Text(
-            'Storage & P2P',
-            style: theme.textTheme.labelMedium?.copyWith(
-              color: theme.colorScheme.primary,
-              fontWeight: FontWeight.w700,
+        if (widget.showHeader)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+            child: Text(
+              'Peer-to-Peer',
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: theme.colorScheme.primary,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
-        ),
         ListTile(
           leading: const HugeIcon(icon: HugeIcons.strokeRoundedPeerToPeer02),
           title: const Text('Auto-accept P2P files'),
@@ -114,15 +117,6 @@ class _P2pAutoAcceptSettingsSectionState
             title: const Text('Max file size'),
             subtitle: Text(_formatSizeLimit(settings.maxFileSizeBytes)),
             onTap: () => _pickMaxSize(context, settings, notifier),
-          ),
-          ListTile(
-            title: const Text('Max files per window'),
-            subtitle: Text(
-              settings.maxFilesPerWindow == null
-                  ? 'Unlimited'
-                  : '${settings.maxFilesPerWindow} per ${settings.rateWindow.name}',
-            ),
-            onTap: () => _pickMaxCount(context, settings, notifier),
           ),
           SwitchListTile(
             title: const Text('Auto-accept on Wi-Fi only'),
@@ -225,61 +219,6 @@ class _P2pAutoAcceptSettingsSectionState
       }
     } else {
       await notifier.update(settings.copyWith(maxFileSizeBytes: choice));
-    }
-  }
-
-  Future<void> _pickMaxCount(
-    BuildContext context,
-    P2pAutoAcceptSettings settings,
-    P2pAutoAcceptController notifier,
-  ) async {
-    final choice = await showModalBottomSheet<int?>(
-      context: context,
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final count in const <int>[3, 5, 10, 20])
-              ListTile(
-                title: Text('$count per ${settings.rateWindow.name}'),
-                onTap: () => Navigator.of(ctx).pop(count),
-              ),
-            ListTile(
-              title: const Text('Switch window (hour / day)'),
-              onTap: () => Navigator.of(ctx).pop(-3),
-            ),
-            ListTile(
-              title: const Text('Custom count'),
-              onTap: () => Navigator.of(ctx).pop(-2),
-            ),
-            ListTile(
-              title: const Text('Unlimited'),
-              onTap: () => Navigator.of(ctx).pop(-1),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (choice == null || !context.mounted) return;
-    if (choice == -1) {
-      await notifier.update(settings.copyWith(clearMaxFiles: true));
-    } else if (choice == -3) {
-      final nextWindow = settings.rateWindow == P2pRateWindow.hour
-          ? P2pRateWindow.day
-          : P2pRateWindow.hour;
-      await notifier.update(settings.copyWith(rateWindow: nextWindow));
-    } else if (choice == -2) {
-      final count = await _promptCustomNumber(
-        context,
-        title: 'Custom max files',
-        suffix: 'files',
-      );
-      if (count != null) {
-        await notifier.update(settings.copyWith(maxFilesPerWindow: count));
-      }
-    } else {
-      await notifier.update(settings.copyWith(maxFilesPerWindow: choice));
     }
   }
 }

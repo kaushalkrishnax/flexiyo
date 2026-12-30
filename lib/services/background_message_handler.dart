@@ -24,6 +24,7 @@ String formatNotificationPreview(String plaintext) {
   final trimmed = plaintext.trim();
   if (trimmed.isEmpty) return 'New message';
   if (trimmed.startsWith('FYMEDIA_GROUP:')) return 'Sent photos';
+  if (trimmed.startsWith('FYGROUPINVITE:')) return 'Sent a group invite';
   if (trimmed.startsWith('FY_P2P_FILE:')) return 'Sent a file';
   if (trimmed.startsWith(kCallMessagePrefix)) {
     final call = CallSignalMessage.tryParse(trimmed);

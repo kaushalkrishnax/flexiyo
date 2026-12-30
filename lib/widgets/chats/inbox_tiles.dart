@@ -4,6 +4,7 @@ import 'package:flexiyo/models/message.dart';
 import 'package:flexiyo/models/user_profile.dart';
 import 'package:flexiyo/storage/local_db.dart';
 import 'package:flexiyo/widgets/chat/avatar.dart';
+import 'package:flexiyo/widgets/common/compact_profile_item.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:hugeicons/hugeicons.dart';
 
@@ -44,56 +45,16 @@ class InboxUserTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    return InkWell(
+    final displayName = (user.name?.trim().isNotEmpty ?? false)
+        ? user.name!.trim()
+        : user.username;
+    return CompactProfileItem(
+      username: user.username,
+      displayName: displayName,
+      subtitle: '@${user.username}',
+      avatarUrl: user.avatarUrl,
+      avatarRadius: 24,
       onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
-        child: Row(
-          children: [
-            UserAvatar(
-              username: user.username,
-              avatarUrl: user.avatarUrl,
-              radius: 24,
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    (user.name?.trim().isNotEmpty ?? false)
-                        ? user.name!.trim()
-                        : user.username,
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                      color: isDark ? Colors.white : Colors.black,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    '@${user.username}',
-                    style: TextStyle(fontSize: 13, color: Colors.grey[500]),
-                  ),
-                ],
-              ),
-            ),
-            IconButton(
-              onPressed: onStartChat,
-              tooltip: 'Message',
-              icon: HugeIcon(
-                icon: HugeIcons.strokeRoundedPencilEdit02,
-                size: 24,
-                color: Colors.grey[500],
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }
@@ -457,7 +418,7 @@ class InboxChatTileState extends State<InboxChatTile> {
                 padding: EdgeInsets.zero,
                 icon: HugeIcon(
                   icon: HugeIcons.strokeRoundedCamera01,
-                  size: 20,
+                  size: 22,
                   color: hasUnread
                       ? (isDark ? Colors.white : Colors.black87)
                       : (isDark ? Colors.white60 : Colors.black54),

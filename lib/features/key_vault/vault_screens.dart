@@ -454,11 +454,18 @@ class _SetupKeyVaultScreenState extends ConsumerState<SetupKeyVaultScreen> {
         vaultId: vaultId,
       );
       KeyVaultCrypto.zeroBytes(mk);
+      ref
+          .read(authProvider.notifier)
+          .clearVaultUnlockRequired(primaryVaultId: vaultId);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Key Vault unlocked on this device.')),
         );
-        Navigator.of(context).maybePop(true);
+        if (Navigator.of(context).canPop()) {
+          Navigator.of(context).pop(true);
+        } else {
+          context.go('/chats');
+        }
       }
     } catch (_) {
       setState(() => _error = 'Unable to unlock Key Vault with that passphrase.');
@@ -1072,10 +1079,9 @@ class _KeyVaultPassphraseScreenState
     final recoveryVerified = account['recovery_email_verified'] == 1 ||
         account['recovery_email_verified'] == true;
     final emailOptions = <({String target, String label})>[
-      if (primaryEmail.isNotEmpty)
-        (target: 'primary', label: 'Primary: $primaryEmail'),
+      if (primaryEmail.isNotEmpty) (target: 'primary', label: primaryEmail),
       if (recoveryVerified && recoveryEmail.isNotEmpty)
-        (target: 'recovery', label: 'Recovery: $recoveryEmail'),
+        (target: 'recovery', label: recoveryEmail),
     ];
     var selectedTarget =
         emailOptions.isNotEmpty ? emailOptions.first.target : 'primary';
@@ -1213,59 +1219,70 @@ class _KeyVaultPassphraseScreenState
                 ),
                 const SizedBox(height: 12),
                 if (emailOptions.isNotEmpty) ...[
-                  DropdownButtonFormField<String>(
-                    initialValue: selectedTarget,
-                    isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Email',
-                      border: OutlineInputBorder(),
-                    ),
-                    items: emailOptions
-                        .map(
-                          (opt) => DropdownMenuItem<String>(
-                            value: opt.target,
-                            child: Text(
-                              opt.label,
-                              overflow: TextOverflow.ellipsis,
-                            ),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          initialValue: selectedTarget,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Email',
+                            border: OutlineInputBorder(),
                           ),
-                        )
-                        .toList(),
-                    onChanged: busy
-                        ? null
-                        : (val) {
-                            if (val != null) {
-                              setModalState(() => selectedTarget = val);
-                            }
-                          },
-                  ),
-                  const SizedBox(height: 10),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: OutlinedButton(
-                      onPressed: busy
-                          ? null
-                          : () async {
-                              setModalState(() {
-                                busy = true;
-                                modalError = null;
-                              });
-                              try {
-                                await vaultService.sendVaultOtp('key_vault');
-                                setModalState(() => otpSent = true);
-                                WidgetsBinding.instance.addPostFrameCallback((_) {
-                                  otpFocus.requestFocus();
+                          items: emailOptions
+                              .map(
+                                (opt) => DropdownMenuItem<String>(
+                                  value: opt.target,
+                                  child: Text(
+                                    opt.label,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: busy
+                              ? null
+                              : (val) {
+                                  if (val != null) {
+                                    setModalState(() => selectedTarget = val);
+                                  }
+                                },
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      TextButton(
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                        ),
+                        onPressed: busy
+                            ? null
+                            : () async {
+                                setModalState(() {
+                                  busy = true;
+                                  modalError = null;
                                 });
-                              } catch (_) {
-                                setModalState(
-                                  () => modalError = 'Could not send a verification code.',
-                                );
-                              } finally {
-                                if (ctx.mounted) setModalState(() => busy = false);
-                              }
-                            },
-                      child: Text(otpSent ? 'Resend code' : 'Send code'),
-                    ),
+                                try {
+                                  await vaultService.sendVaultOtp('key_vault');
+                                  setModalState(() => otpSent = true);
+                                  WidgetsBinding.instance
+                                      .addPostFrameCallback((_) {
+                                    otpFocus.requestFocus();
+                                  });
+                                } catch (_) {
+                                  setModalState(
+                                    () => modalError =
+                                        'Could not send a verification code.',
+                                  );
+                                } finally {
+                                  if (ctx.mounted) {
+                                    setModalState(() => busy = false);
+                                  }
+                                }
+                              },
+                        child: Text(otpSent ? 'Resend' : 'Send OTP'),
+                      ),
+                    ],
                   ),
                 ]
                 else

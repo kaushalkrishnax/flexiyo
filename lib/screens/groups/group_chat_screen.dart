@@ -14,6 +14,7 @@ import 'package:flexiyo/services/group_api_service.dart';
 import 'package:flexiyo/services/group_crypto_service.dart';
 import 'package:flexiyo/widgets/chat/chat_composer_bar.dart';
 import 'package:flexiyo/widgets/common/compact_profile_item.dart';
+import 'package:flexiyo/widgets/common/flexiyo_spinner.dart';
 import 'package:flexiyo/widgets/groups/group_avatar.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons/hugeicons.dart';
@@ -351,10 +352,31 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
         ),
         actions: [
           IconButton(
-            tooltip: 'Group info',
-            onPressed: _openOverview,
+            tooltip: 'Voice call',
+            onPressed: () {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Group voice calls (up to 8 people) coming soon'),
+                ),
+              );
+            },
             icon: HugeIcon(
-              icon: HugeIcons.strokeRoundedMoreHorizontal,
+              icon: HugeIcons.strokeRoundedCall02,
+              color: cs.onSurface,
+              size: 22,
+            ),
+          ),
+          IconButton(
+            tooltip: 'Video call',
+            onPressed: () {
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Group video calls (up to 8 people) coming soon'),
+                ),
+              );
+            },
+            icon: HugeIcon(
+              icon: HugeIcons.strokeRoundedVideo01,
               color: cs.onSurface,
               size: 22,
             ),
@@ -409,7 +431,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
             ),
           Expanded(
             child: _loading
-                ? const Center(child: CircularProgressIndicator())
+                ? const Center(child: FlexiyoSpinner(size: 28))
                 : _messages.isEmpty
                     ? Column(
                         children: [

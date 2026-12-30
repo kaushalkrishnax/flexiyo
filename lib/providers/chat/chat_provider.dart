@@ -746,83 +746,111 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
     await LocalDb.instance.upsertChat(_chatToDbRow(updated));
   }
 
-  Future<void> toggleRestrict(String chatId) async {
-    final idx = state.chats.indexWhere((c) => c.id == chatId);
-    if (idx == -1) return;
-    final conv = state.chats[idx];
-    final newRestricted = !conv.isRestricted;
-    final updated = conv.copyWith(isRestricted: newRestricted);
-    final chats = state.chats.where((c) => c.id != chatId).toList();
-    final restricted =
-        state.restrictedChats.where((c) => c.id != chatId).toList();
-    if (newRestricted) {
-      restricted.insert(0, updated);
-    } else {
-      chats.add(updated);
+  Chat? _findAnyChat(String chatId) {
+    for (final list in [state.chats, state.restrictedChats, state.blockedChats]) {
+      for (final c in list) {
+        if (c.id == chatId) return c;
+      }
     }
-    state = state.copyWith(
-      chats: _sort(chats),
-      restrictedChats: _sort(restricted),
-    );
-    await LocalDb.instance.applyChatState(
-      chatId,
-      isRestricted: newRestricted,
-    );
+    return null;
+  }
+
+  Future<void> setRestricted(String chatId, bool restricted, {Chat? fallback}) async {
+    final conv = _findAnyChat(chatId) ?? fallback;
+    final prevState = state;
+    if (conv != null) {
+      final updated = conv.copyWith(isRestricted: restricted);
+      final chats = state.chats.where((c) => c.id != chatId).toList();
+      final restrictedList =
+          state.restrictedChats.where((c) => c.id != chatId).toList();
+      final blocked = state.blockedChats.where((c) => c.id != chatId).toList();
+      if (restricted) {
+        restrictedList.insert(0, updated);
+      } else if (state.blockedChats.any((c) => c.id == chatId)) {
+        blocked.insert(0, updated);
+      } else {
+        chats.add(updated);
+      }
+      state = state.copyWith(
+        chats: _sort(chats),
+        restrictedChats: _sort(restrictedList),
+        blockedChats: _sort(blocked),
+      );
+    }
+    await LocalDb.instance.applyChatState(chatId, isRestricted: restricted);
     try {
-      if (newRestricted) {
+      if (restricted) {
         await _api.restrictChat(chatId);
       } else {
         await _api.unrestrictChat(chatId);
       }
-    } catch (_) {}
+      if (conv == null) {
+        unawaited(load(forceRefresh: true, includeMessages: false));
+      }
+    } catch (_) {
+      state = prevState;
+      await LocalDb.instance.applyChatState(chatId, isRestricted: !restricted);
+      rethrow;
+    }
+  }
+
+  Future<void> setBlocked(String chatId, bool blocked, {Chat? fallback}) async {
+    final conv = _findAnyChat(chatId) ?? fallback;
+    final prevState = state;
+    if (conv != null) {
+      final chats = state.chats.where((c) => c.id != chatId).toList();
+      final restricted =
+          state.restrictedChats.where((c) => c.id != chatId).toList();
+      final blockedList =
+          state.blockedChats.where((c) => c.id != chatId).toList();
+      if (blocked) {
+        blockedList.insert(0, conv);
+      } else if (conv.isRestricted) {
+        restricted.insert(0, conv);
+      } else {
+        chats.add(conv);
+      }
+      state = state.copyWith(
+        chats: _sort(chats),
+        restrictedChats: _sort(restricted),
+        blockedChats: _sort(blockedList),
+      );
+    }
+    try {
+      if (blocked) {
+        await _api.blockChat(chatId);
+      } else {
+        await _api.unblockChat(chatId);
+      }
+      if (conv == null) {
+        unawaited(load(forceRefresh: true, includeMessages: false));
+      }
+    } catch (_) {
+      state = prevState;
+      rethrow;
+    }
+  }
+
+  Future<void> toggleRestrict(String chatId) async {
+    final conv = _findAnyChat(chatId);
+    final isCurrentlyRestricted =
+        state.restrictedChats.any((c) => c.id == chatId) ||
+            (conv?.isRestricted ?? false);
+    await setRestricted(chatId, !isCurrentlyRestricted, fallback: conv);
   }
 
   Future<void> toggleBlock(String chatId) async {
-    final idx = state.chats.indexWhere((c) => c.id == chatId);
-    if (idx == -1) return;
-    final conv = state.chats[idx];
-    final chats = state.chats.where((c) => c.id != chatId).toList();
-    final blocked = [...state.blockedChats.where((c) => c.id != chatId), conv];
-    state = state.copyWith(
-      chats: _sort(chats),
-      blockedChats: _sort(blocked),
-    );
-    try {
-      await _api.blockChat(chatId);
-    } catch (_) {}
+    final conv = _findAnyChat(chatId);
+    final isCurrentlyBlocked = state.blockedChats.any((c) => c.id == chatId);
+    await setBlocked(chatId, !isCurrentlyBlocked, fallback: conv);
   }
 
   Future<void> unblock(String chatId) async {
-    final idx = state.blockedChats.indexWhere((c) => c.id == chatId);
-    if (idx == -1) return;
-    final conv = state.blockedChats[idx];
-    final blocked = state.blockedChats.where((c) => c.id != chatId).toList();
-    final chats = [...state.chats.where((c) => c.id != chatId), conv];
-    state = state.copyWith(
-      chats: _sort(chats),
-      blockedChats: _sort(blocked),
-    );
-    try {
-      await _api.unblockChat(chatId);
-    } catch (_) {}
+    await setBlocked(chatId, false);
   }
 
   Future<void> unrestrict(String chatId) async {
-    final idx = state.restrictedChats.indexWhere((c) => c.id == chatId);
-    if (idx == -1) return;
-    final conv = state.restrictedChats[idx];
-    final restricted =
-        state.restrictedChats.where((c) => c.id != chatId).toList();
-    final updated = conv.copyWith(isRestricted: false);
-    final chats = [...state.chats.where((c) => c.id != chatId), updated];
-    state = state.copyWith(
-      chats: _sort(chats),
-      restrictedChats: _sort(restricted),
-    );
-    await LocalDb.instance.applyChatState(chatId, isRestricted: false);
-    try {
-      await _api.unrestrictChat(chatId);
-    } catch (_) {}
+    await setRestricted(chatId, false);
   }
 
   void onNewMessage({

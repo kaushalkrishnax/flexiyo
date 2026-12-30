@@ -501,6 +501,16 @@ class KlipyMediaDrawerState extends State<KlipyMediaDrawer>
     widget.onExpandedChanged?.call(expanded);
   }
 
+  bool clearSearchForBack() {
+    if (_searchController.text.isEmpty) return false;
+    _searchController.clear();
+    _onQueryChanged('');
+    _searchFocus.unfocus();
+    setState(() {});
+    _loadTrending();
+    return true;
+  }
+
   void collapseForBack() {
     if (!_expandedFull) return;
     _searchFocus.unfocus();

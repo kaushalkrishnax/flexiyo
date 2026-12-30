@@ -353,23 +353,30 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
                   ),
             ),
             const SizedBox(height: 18),
-            if (_showCurrentField) ...[
-              TextField(
-                controller: _currentCtrl,
-                obscureText: _obscureCurrent,
-                enabled: !_submitting,
-                decoration: InputDecoration(
-                  labelText: 'Current Password',
-                  border: const OutlineInputBorder(),
-                  suffixIcon: PasswordVisibilityToggle(
-                    obscure: _obscureCurrent,
-                    onPressed: () =>
-                        setState(() => _obscureCurrent = !_obscureCurrent),
-                  ),
+            TextField(
+              controller: _currentCtrl,
+              obscureText: _obscureCurrent,
+              enabled: _showCurrentField && !_submitting,
+              decoration: InputDecoration(
+                labelText: 'Current Password',
+                border: const OutlineInputBorder(),
+                suffixIcon: PasswordVisibilityToggle(
+                  obscure: _obscureCurrent,
+                  onPressed: () =>
+                      setState(() => _obscureCurrent = !_obscureCurrent),
                 ),
               ),
-              const SizedBox(height: 12),
-            ],
+            ),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: _showCurrentField && !_submitting
+                    ? _openVerifyEmailModal
+                    : null,
+                child: const Text('Forgotten password?'),
+              ),
+            ),
+            const SizedBox(height: 4),
             TextField(
               controller: _newCtrl,
               obscureText: _obscureNew,
@@ -418,15 +425,6 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
                     : const Text('Change Password'),
               ),
             ),
-            if (!widget.isForgotFlow && !_hasProof) ...[
-              const SizedBox(height: 16),
-              Center(
-                child: TextButton(
-                  onPressed: _submitting ? null : _openVerifyEmailModal,
-                  child: const Text('Forgot password?'),
-                ),
-              ),
-            ],
           ],
         ),
         ),

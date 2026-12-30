@@ -13,8 +13,8 @@ import 'package:material_ui/material_ui.dart';
 /// - Transparent, borderless `To: Search` input
 /// - Single scrollable list containing `Group chat`, `Suggested` header,
 ///   muted/disabled `Kritha AI`, and suggested profiles (mutuals + public backfill capped at 10).
-class NewMessageSheet extends StatefulWidget {
-  const NewMessageSheet({
+class NewMessageScreen extends StatefulWidget {
+  const NewMessageScreen({
     super.key,
     required this.groupApi,
     required this.onSelectProfile,
@@ -33,7 +33,7 @@ class NewMessageSheet extends StatefulWidget {
   }) {
     return Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
-        builder: (_) => NewMessageSheet(
+        builder: (_) => NewMessageScreen(
           groupApi: groupApi,
           onSelectProfile: onSelectProfile,
           onGroupCreated: onGroupCreated,
@@ -43,10 +43,10 @@ class NewMessageSheet extends StatefulWidget {
   }
 
   @override
-  State<NewMessageSheet> createState() => _NewMessageSheetState();
+  State<NewMessageScreen> createState() => _NewMessageScreenState();
 }
 
-class _NewMessageSheetState extends State<NewMessageSheet> {
+class _NewMessageScreenState extends State<NewMessageScreen> {
   final TextEditingController _searchController = TextEditingController();
   Timer? _debounce;
   List<SuggestedProfile> _profiles = const [];
@@ -164,17 +164,17 @@ class _NewMessageSheetState extends State<NewMessageSheet> {
               ],
             ),
           ),
-          Divider(color: cs.outlineVariant.withValues(alpha: 0.4), height: 1),
           Expanded(
             child: ListView(
               children: [
                 ListTile(
                   leading: CircleAvatar(
+                    radius: 24,
                     backgroundColor: cs.surfaceContainerHighest,
                     child: HugeIcon(
                       icon: HugeIcons.strokeRoundedUserGroup,
                       color: cs.onSurface,
-                      size: 20,
+                      size: 24,
                     ),
                   ),
                   title: Text(
@@ -185,7 +185,7 @@ class _NewMessageSheetState extends State<NewMessageSheet> {
                     ),
                   ),
                   onTap: () {
-                    Navigator.of(context).pushReplacement(
+                    Navigator.of(context).push(
                       MaterialPageRoute<void>(
                         builder: (_) => NewGroupChatScreen(
                           groupApi: widget.groupApi,

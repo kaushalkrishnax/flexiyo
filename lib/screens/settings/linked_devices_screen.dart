@@ -180,7 +180,6 @@ class _LinkedDevicesScreenState extends ConsumerState<LinkedDevicesScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final username = ref.watch(authProvider).activeProfile?.username;
 
     return Scaffold(
       appBar: AppBar(
@@ -202,21 +201,7 @@ class _LinkedDevicesScreenState extends ConsumerState<LinkedDevicesScreen> {
             padding: const EdgeInsets.symmetric(vertical: 8),
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-                child: Text(
-                  username == null
-                      ? 'Each linked device holds its own copy of your '
-                          'chat keys.'
-                      : 'Devices linked to $username each hold their own copy '
-                          'of your chat keys.',
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                    height: 1.4,
-                  ),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
                 child: Text(
                   'THIS ACCOUNT',
                   style: theme.textTheme.labelSmall?.copyWith(
@@ -291,9 +276,9 @@ class _LinkedDevicesScreenState extends ConsumerState<LinkedDevicesScreen> {
                     SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'Pairing is approved on a device you already trust. '
-                        'Flexiyo never sends plaintext chat keys to '
-                        'the server.',
+                        'Your chat keys are protected by your Key Vault passphrase '
+                        'and unwrapped locally on each device. Flexiyo never sees '
+                        'your plaintext keys.',
                         style: TextStyle(fontSize: 12, height: 1.4),
                       ),
                     ),

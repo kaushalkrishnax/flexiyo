@@ -164,9 +164,29 @@ class _ChatInfoScreenState extends ConsumerState<ChatInfoScreen> {
 
     switch (selected) {
       case 'restrict':
-        await ref.read(chatsProvider.notifier).toggleRestrict(conv.id);
+        try {
+          await ref
+              .read(chatsProvider.notifier)
+              .setRestricted(conv.id, !conv.isRestricted, fallback: conv);
+        } catch (e) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text('Failed to update restriction: $e')),
+            );
+          }
+        }
       case 'block':
-        await ref.read(chatsProvider.notifier).toggleBlock(conv.id);
+        try {
+          await ref
+              .read(chatsProvider.notifier)
+              .setBlocked(conv.id, !isBlocked, fallback: conv);
+        } catch (e) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text('Failed to update block status: $e')),
+            );
+          }
+        }
       case 'report':
         final recentMessages = _messages
             .where((m) => !m.isUnsent && !m.isLocallyDeleted)
@@ -529,14 +549,28 @@ class _ChatInfoScreenState extends ConsumerState<ChatInfoScreen> {
                   'Create a new group chat',
                   style: TextStyle(color: fgColor, fontWeight: FontWeight.w600),
                 ),
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => NewGroupChatScreen(
-                      groupApi: api,
-                      onGroupCreated: widget.onGroupCreated ?? (_) {},
+                onTap: () {
+                  final preselected = g.members
+                      .where((m) => m.status == 'active' && m.profileId != myPid)
+                      .map(
+                        (m) => SuggestedProfile(
+                          id: m.profileId,
+                          username: m.username,
+                          name: m.name,
+                          avatarUrl: m.avatarUrl,
+                        ),
+                      )
+                      .toList();
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => NewGroupChatScreen(
+                        groupApi: api,
+                        initialSelected: preselected,
+                        onGroupCreated: widget.onGroupCreated ?? (_) {},
+                      ),
                     ),
-                  ),
-                ),
+                  );
+                },
               ),
               const SizedBox(height: 12),
               Row(
@@ -824,6 +858,16 @@ class _ChatInfoScreenState extends ConsumerState<ChatInfoScreen> {
                           MaterialPageRoute<void>(
                             builder: (_) => NewGroupChatScreen(
                               groupApi: groupApi,
+                              initialSelected: [
+                                SuggestedProfile(
+                                  id: conv.otherProfileId,
+                                  username: conv.otherUsername,
+                                  name: conv.otherName,
+                                  avatarUrl: AvatarUrlResolver.getCached(
+                                    conv.otherUsername,
+                                  ),
+                                ),
+                              ],
                               onGroupCreated: (_) {},
                             ),
                           ),

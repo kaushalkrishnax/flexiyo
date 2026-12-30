@@ -192,7 +192,6 @@ class _GroupAddPeopleScreenState extends State<GroupAddPeopleScreen> {
               ],
             ),
           ),
-          Divider(color: cs.outlineVariant, height: 1),
           Expanded(
             child: _loading
                 ? const Center(child: FlexiyoSpinner())

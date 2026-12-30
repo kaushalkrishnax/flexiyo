@@ -106,7 +106,7 @@ class _GroupPrivacySafetyScreenState extends State<GroupPrivacySafetyScreen> {
           ),
           ListTile(
             leading: HugeIcon(
-              icon: HugeIcons.strokeRoundedCancelCircle,
+              icon: HugeIcons.strokeRoundedCircleSlash2,
               color: cs.onSurface,
               size: 22,
             ),

@@ -3,7 +3,15 @@ import 'package:flexiyo/features/time_machine/time_machine_screen.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/screens/auth/login_screen.dart';
 import 'package:flexiyo/screens/auth/register_screen.dart';
+import 'package:flexiyo/models/group.dart';
+import 'package:flexiyo/providers/chat/chat_provider.dart';
 import 'package:flexiyo/screens/chats/chat_info_screen.dart';
+import 'package:flexiyo/screens/groups/group_chat_screen.dart';
+import 'package:flexiyo/screens/groups/new_group_chat_screen.dart';
+import 'package:flexiyo/screens/groups/new_message_screen.dart';
+import 'package:flexiyo/services/api_service.dart';
+import 'package:flexiyo/services/group_api_service.dart';
+import 'package:flexiyo/storage/secure_keys.dart';
 import 'package:flexiyo/screens/chats/chat_state_lists_screen.dart';
 import 'package:flexiyo/screens/chats/message_requests_screen.dart';
 import 'package:flexiyo/screens/notifications/notifications_screen.dart';
@@ -31,7 +39,8 @@ class AppRouterNotifier extends ChangeNotifier {
       authProvider,
       (previous, next) {
         if (previous?.isAuthenticated != next.isAuthenticated ||
-            previous?.isInitialized != next.isInitialized) {
+            previous?.isInitialized != next.isInitialized ||
+            previous?.requiresVaultUnlock != next.requiresVaultUnlock) {
           notifyListeners();
         }
       },
@@ -149,6 +158,13 @@ class AppRouterNotifier extends ChangeNotifier {
       }
       return '/chats';
     }
+    if (auth.isAuthenticated &&
+        auth.requiresVaultUnlock &&
+        !auth.isOnboarding &&
+        location != '/settings/vault/unlock' &&
+        location != '/settings/vault/recover') {
+      return '/settings/vault/unlock';
+    }
     return null;
   }
 }
@@ -241,10 +257,82 @@ final routerProvider = Provider<GoRouter>((ref) {
             ],
           ),
           GoRoute(
+            path: 'new',
+            name: 'new-chat',
+            pageBuilder: (context, state) {
+              final groupApi = GroupApiService(ref.read(secureKeysProvider));
+              return _subPage(
+                context,
+                state,
+                NewMessageScreen(
+                  groupApi: groupApi,
+                  onSelectProfile: (p) async {
+                    final conv = await ref
+                        .read(apiServiceProvider)
+                        .createChatWithProfile(p.id);
+                    await ref.read(chatsProvider.notifier).upsertChat(conv);
+                    if (context.mounted) {
+                      context.pushReplacement('/chats/${conv.id}');
+                    }
+                  },
+                  onGroupCreated: (group) {
+                    context.pushReplacement(
+                      '/chats/${group.id}',
+                      extra: group,
+                    );
+                  },
+                ),
+              );
+            },
+            routes: [
+              GoRoute(
+                path: 'group',
+                name: 'new-group-chat',
+                pageBuilder: (context, state) {
+                  final groupApi =
+                      GroupApiService(ref.read(secureKeysProvider));
+                  return _subPage(
+                    context,
+                    state,
+                    NewGroupChatScreen(
+                      groupApi: groupApi,
+                      onGroupCreated: (group) {
+                        context.pushReplacement(
+                          '/chats/${group.id}',
+                          extra: group,
+                        );
+                      },
+                    ),
+                  );
+                },
+              ),
+            ],
+          ),
+          GoRoute(
             path: ':chatId',
             name: 'chat',
             pageBuilder: (context, state) {
               final chatId = state.pathParameters['chatId']!;
+              final extraGroup =
+                  state.extra is GroupDetail ? state.extra as GroupDetail : null;
+              if (extraGroup != null) {
+                final auth = ref.read(authProvider);
+                final groupApi = GroupApiService(ref.read(secureKeysProvider));
+                return _subPage(
+                  context,
+                  state,
+                  GroupChatScreen(
+                    group: extraGroup,
+                    myProfileId: auth.activeProfile?.id ?? '',
+                    groupApi: groupApi,
+                    onLeftGroup: () => context.go('/chats'),
+                    onGroupCreated: (created) => context.go(
+                      '/chats/${created.id}',
+                      extra: created,
+                    ),
+                  ),
+                );
+              }
               return _subPage(
                 context,
                 state,
@@ -261,9 +349,22 @@ final routerProvider = Provider<GoRouter>((ref) {
               GoRoute(
                 path: 'info',
                 name: 'chat-info',
-                builder: (context, state) => ChatInfoScreen(
-                  chatId: state.pathParameters['chatId']!,
-                ),
+                builder: (context, state) {
+                  final chatId = state.pathParameters['chatId']!;
+                  final extraGroup = state.extra is GroupDetail
+                      ? state.extra as GroupDetail
+                      : null;
+                  if (extraGroup != null) {
+                    final auth = ref.read(authProvider);
+                    return ChatInfoScreen.forGroup(
+                      group: extraGroup,
+                      myProfileId: auth.activeProfile?.id ?? '',
+                      groupApi: GroupApiService(ref.read(secureKeysProvider)),
+                      onLeftGroup: () => context.go('/chats'),
+                    );
+                  }
+                  return ChatInfoScreen(chatId: chatId);
+                },
               ),
             ],
           ),

@@ -113,14 +113,8 @@ class _MainShellState extends ConsumerState<MainShell> {
         !keyboardOpen &&
         widget.chatId == null &&
         widget.viewingProfileId == null;
-    final canPopApp = !BackDismissRegistry.instance.hasActive &&
-        widget.chatId == null &&
-        widget.viewingProfileId == null &&
-        _tabHistory.isEmpty &&
-        _currentIndex == 0;
-
     return PopScope(
-      canPop: canPopApp,
+      canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
         if (BackDismissRegistry.instance.tryDismissTop()) {

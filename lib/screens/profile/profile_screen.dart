@@ -433,16 +433,18 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
       final existing = [
         ...chatsState.chats,
         ...chatsState.restrictedChats,
+        ...chatsState.blockedChats,
       ].where((c) => c.otherProfileId == profile.id).firstOrNull;
-      final chatId = existing?.id ??
-          (await ref.read(apiServiceProvider).createChatWithProfile(profile.id))
-              .id;
-      if (wasRestricted) {
-        await ref.read(chatsProvider.notifier).unrestrict(chatId);
-      } else {
-        await ref.read(chatsProvider.notifier).toggleRestrict(chatId);
+      final conv = existing ??
+          await ref.read(apiServiceProvider).createChatWithProfile(profile.id);
+      if (existing == null) {
+        await ref.read(chatsProvider.notifier).upsertChat(conv);
       }
+      await ref
+          .read(chatsProvider.notifier)
+          .setRestricted(conv.id, !wasRestricted, fallback: conv);
       if (!mounted) return;
+      setState(() => _localRestrictedOverride = null);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -454,7 +456,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
       );
     } catch (e) {
       if (!mounted) return;
-      setState(() => _localRestrictedOverride = wasRestricted);
+      setState(() => _localRestrictedOverride = null);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Failed to update restriction: $e')),
       );
@@ -471,15 +473,16 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
         ...chatsState.blockedChats,
         ...chatsState.restrictedChats,
       ].where((c) => c.otherProfileId == profile.id).firstOrNull;
-      final chatId = existing?.id ??
-          (await ref.read(apiServiceProvider).createChatWithProfile(profile.id))
-              .id;
-      if (wasBlocked) {
-        await ref.read(chatsProvider.notifier).unblock(chatId);
-      } else {
-        await ref.read(chatsProvider.notifier).toggleBlock(chatId);
+      final conv = existing ??
+          await ref.read(apiServiceProvider).createChatWithProfile(profile.id);
+      if (existing == null) {
+        await ref.read(chatsProvider.notifier).upsertChat(conv);
       }
+      await ref
+          .read(chatsProvider.notifier)
+          .setBlocked(conv.id, !wasBlocked, fallback: conv);
       if (!mounted) return;
+      setState(() => _localBlockedOverride = null);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -491,7 +494,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
       );
     } catch (e) {
       if (!mounted) return;
-      setState(() => _localBlockedOverride = wasBlocked);
+      setState(() => _localBlockedOverride = null);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Failed to update block status: $e')),
       );
@@ -651,6 +654,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
   @override
   Widget build(BuildContext context) {
     final auth = ref.watch(authProvider);
+    ref.watch(chatsProvider);
     final profile = _profile;
     if (widget.isVisible && profile != null) {
       syncBrowserProfilePath(profile.username);

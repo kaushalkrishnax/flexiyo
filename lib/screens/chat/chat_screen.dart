@@ -1025,6 +1025,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       BackDismissRegistry.instance.register(this, () {
         if (!mounted) return;
         if (_showMediaDrawer) {
+          if (_mediaDrawerKey.currentState?.clearSearchForBack() ?? false) {
+            return;
+          }
           if (_mediaDrawerExpanded) {
             _mediaDrawerKey.currentState?.collapseForBack();
             FocusManager.instance.primaryFocus?.unfocus();

@@ -9,8 +9,7 @@ import 'package:flexiyo/providers/chat/chat_provider.dart';
 import 'package:flexiyo/providers/chat_crypto_provider.dart';
 import 'package:flexiyo/providers/notes_provider.dart';
 import 'package:flexiyo/core/image_picker/platform_image_picker.dart';
-import 'package:flexiyo/screens/groups/group_chat_screen.dart';
-import 'package:flexiyo/screens/groups/new_message_sheet.dart';
+import 'package:flexiyo/screens/groups/new_message_screen.dart';
 import 'package:flexiyo/screens/media/camera_screen.dart';
 import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/services/group_api_service.dart';
@@ -86,28 +85,7 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
 
   void _openGroup(GroupDetail group) {
     _clearSearch();
-    final groupApi = GroupApiService(ref.read(secureKeysProvider));
-    final myProfileId = ref.read(authProvider).activeProfile?.id ?? '';
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => GroupChatScreen(
-          group: group,
-          myProfileId: myProfileId,
-          groupApi: groupApi,
-          onLeftGroup: () {
-            Navigator.of(context).maybePop();
-            setState(() {
-              _newlyCreatedGroups.removeWhere((g) => g.id == group.id);
-              _groups = _groups.where((g) => g.id != group.id).toList();
-            });
-          },
-          onGroupCreated: (created) {
-            setState(() => _newlyCreatedGroups.insert(0, created));
-            _openGroup(created);
-          },
-        ),
-      ),
-    );
+    context.push('/chats/${group.id}', extra: group);
   }
 
   @override
@@ -337,7 +315,7 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
                               final groupApi = GroupApiService(
                                 ref.read(secureKeysProvider),
                               );
-                              NewMessageSheet.show(
+                              NewMessageScreen.show(
                                 context,
                                 groupApi: groupApi,
                                 onSelectProfile: (p) async {

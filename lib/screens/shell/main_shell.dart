@@ -19,12 +19,14 @@ class MainShell extends ConsumerStatefulWidget {
     this.chatId,
     this.isMessageRequest = false,
     this.browseMode,
+    this.viewingProfileId,
   });
 
   final int initialTab;
   final String? chatId;
   final bool isMessageRequest;
   final String? browseMode;
+  final String? viewingProfileId;
 
   @override
   ConsumerState<MainShell> createState() => _MainShellState();
@@ -39,11 +41,6 @@ class _MainShellState extends ConsumerState<MainShell> {
     super.initState();
     _currentIndex = widget.initialTab.clamp(0, 2);
     BackDismissRegistry.instance.addListener(_onBackRegistryChanged);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        ref.read(flicksBadgeProvider.notifier).refresh();
-      }
-    });
   }
 
   @override
@@ -56,24 +53,47 @@ class _MainShellState extends ConsumerState<MainShell> {
     if (mounted) setState(() {});
   }
 
+  void _syncWebTabUrl(int index) {
+    if (!mounted) return;
+    if (index == 0) {
+      context.go('/chats');
+    } else if (index == 1) {
+      context.go('/search');
+    } else {
+      final username = ref.read(authProvider).activeProfile?.username;
+      context.go(username != null && username.isNotEmpty ? '/$username' : '/chats');
+    }
+  }
+
   void _selectTab(int index) {
-    if (index == _currentIndex) return;
+    if (index == _currentIndex && widget.viewingProfileId == null) return;
     setState(() {
       _tabHistory.remove(index);
       _tabHistory.remove(_currentIndex);
       _tabHistory.add(_currentIndex);
       _currentIndex = index;
     });
+    _syncWebTabUrl(index);
+    if (index == 0) {
+      ref.read(chatsProvider.notifier).refreshIfStale();
+    }
   }
 
   @override
   void didUpdateWidget(covariant MainShell oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final wasInChat = oldWidget.chatId != null;
     if (widget.chatId != null && widget.chatId != oldWidget.chatId) {
       _currentIndex = 0;
     } else if (widget.initialTab != oldWidget.initialTab &&
         widget.chatId == null) {
+      final previousIndex = _currentIndex;
       _currentIndex = widget.initialTab.clamp(0, 2);
+      if (_currentIndex == 0 && (previousIndex != 0 || wasInChat)) {
+        ref.read(chatsProvider.notifier).refreshIfStale();
+      }
+    } else if (wasInChat && widget.chatId == null && _currentIndex == 0) {
+      ref.read(chatsProvider.notifier).refreshIfStale();
     }
   }
 
@@ -87,17 +107,28 @@ class _MainShellState extends ConsumerState<MainShell> {
 
     final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
     final isWideScreen = MediaQuery.sizeOf(context).width >= 740;
-    final showBottomBar = !isWideScreen && !keyboardOpen && widget.chatId == null;
+    final showBottomBar = !isWideScreen &&
+        !keyboardOpen &&
+        widget.chatId == null &&
+        widget.viewingProfileId == null;
     final canPopApp = !BackDismissRegistry.instance.hasActive &&
         widget.chatId == null &&
+        widget.viewingProfileId == null &&
         _tabHistory.isEmpty &&
         _currentIndex == 0;
-
     return PopScope(
       canPop: canPopApp,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
         if (BackDismissRegistry.instance.tryDismissTop()) {
+          return;
+        }
+        if (widget.viewingProfileId != null) {
+          if (context.canPop()) {
+            context.pop();
+          } else {
+            context.go('/chats');
+          }
           return;
         }
         if (widget.chatId != null) {
@@ -108,13 +139,21 @@ class _MainShellState extends ConsumerState<MainShell> {
           return;
         }
         if (_tabHistory.isNotEmpty) {
+          final next = _tabHistory.removeLast();
           setState(() {
-            _currentIndex = _tabHistory.removeLast();
+            _currentIndex = next;
           });
+          _syncWebTabUrl(next);
+          if (next == 0) {
+            ref.read(chatsProvider.notifier).refreshIfStale();
+          }
           return;
         }
         if (_currentIndex != 0) {
           setState(() => _currentIndex = 0);
+          _syncWebTabUrl(0);
+          ref.read(chatsProvider.notifier).refreshIfStale();
+          return;
         }
       },
       child: Scaffold(
@@ -139,18 +178,23 @@ class _MainShellState extends ConsumerState<MainShell> {
                 flicksHasUnseenReactions: flicksBadge.hasUnseenReactions,
               ),
             Expanded(
-              child: IndexedStack(
-                index: _currentIndex,
-                children: [
-                  ResponsiveChatsShell(
-                    chatId: widget.chatId,
-                    isMessageRequest: widget.isMessageRequest,
-                    browseMode: widget.browseMode,
-                  ),
-                  const SearchScreen(),
-                  const ProfileScreen(),
-                ],
-              ),
+              child: widget.viewingProfileId != null
+                  ? ProfileScreen(
+                      key: ValueKey('viewing_profile_${widget.viewingProfileId}'),
+                      profileId: widget.viewingProfileId,
+                    )
+                  : IndexedStack(
+                      index: _currentIndex,
+                      children: [
+                        ResponsiveChatsShell(
+                          chatId: widget.chatId,
+                          isMessageRequest: widget.isMessageRequest,
+                          browseMode: widget.browseMode,
+                        ),
+                        const SearchScreen(),
+                        ProfileScreen(isVisible: _currentIndex == 2),
+                      ],
+                    ),
             ),
           ],
         ),

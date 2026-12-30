@@ -263,7 +263,7 @@ class _EmailVerificationFormState extends ConsumerState<EmailVerificationForm> {
                   iconColor: const Color(0xFF38BDF8),
                   title: 'Account Recovery',
                   desc:
-                      'Flexiyo is end-to-end encrypted. An email is the only way to recover your account if you forget your password.',
+                      'An email lets you recover your account, verify Key Vault changes, and use Server-Assisted Recovery if enabled.',
                   isDark: isDark,
                 ),
                 const SizedBox(height: 12),

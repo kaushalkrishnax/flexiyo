@@ -7,6 +7,7 @@ import 'package:flexiyo/services/cutout/cutout_model_manager.dart';
 import 'package:flexiyo/services/cutout/edge_sam_service.dart';
 import 'package:flexiyo/services/cutout/mask_postprocess.dart';
 import 'package:flexiyo/services/cutout/prompt_geometry.dart';
+import 'package:flexiyo/services/cutout/ai_pack_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:hugeicons/hugeicons.dart';
@@ -97,7 +98,11 @@ class _CutoutCreatorSheetState extends State<CutoutCreatorSheet> {
   @override
   void initState() {
     super.initState();
-    _modelManager.initialize();
+    if (AiPackService.isSupported) {
+      AiPackService.instance.initialize();
+    } else {
+      _modelManager.initialize();
+    }
     final initial = widget.initialImageBytes;
     if (initial != null && initial.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -527,15 +532,36 @@ class _CutoutCreatorSheetState extends State<CutoutCreatorSheet> {
     final cs = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-      child: ValueListenableBuilder<CutoutPackState>(
-        valueListenable: _modelManager.state,
-        builder: (context, packState, _) {
-          if (packState is! CutoutPackReady) {
-            return _buildPackDownloadCard(context, cs, packState);
-          }
-          return _buildStudio(context, cs);
-        },
-      ),
+      child: AiPackService.isSupported
+          ? ValueListenableBuilder<AiPackState>(
+              valueListenable: AiPackService.instance.state,
+              builder: (context, aiState, _) {
+                if (aiState is! AiPackInstalled) {
+                  return Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Text(
+                        'Install AI Pack from Settings -> Storage & P2P to use cutouts.',
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                              color: cs.onSurfaceVariant,
+                            ),
+                      ),
+                    ),
+                  );
+                }
+                return _buildStudio(context, cs);
+              },
+            )
+          : ValueListenableBuilder<CutoutPackState>(
+              valueListenable: _modelManager.state,
+              builder: (context, packState, _) {
+                if (packState is! CutoutPackReady) {
+                  return _buildPackDownloadCard(context, cs, packState);
+                }
+                return _buildStudio(context, cs);
+              },
+            ),
     );
   }
 

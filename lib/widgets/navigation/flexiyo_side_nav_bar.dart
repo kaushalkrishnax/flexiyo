@@ -35,9 +35,10 @@ class FlexiyoSideNavBar extends StatelessWidget {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
-    final bgColor = isDark ? const Color(0xFF111419) : const Color(0xFFF8FAFC);
-    final borderColor =
-        isDark ? const Color(0xFF262B32) : const Color(0xFFDDE3EA);
+    final bgColor = cs.surface;
+    final borderColor = isDark
+        ? Colors.white.withValues(alpha: 0.12)
+        : Colors.black.withValues(alpha: 0.10);
     final activePillColor = isDark
         ? Colors.white.withValues(alpha: 0.12)
         : Colors.black.withValues(alpha: 0.07);

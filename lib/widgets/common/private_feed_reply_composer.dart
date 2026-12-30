@@ -73,7 +73,14 @@ class PrivateFeedReplyComposer extends StatelessWidget {
                         decoration: InputDecoration(
                           hintText: hintText,
                           hintStyle: TextStyle(color: hint, fontSize: 15),
+                          filled: false,
+                          fillColor: Colors.transparent,
                           border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
+                          disabledBorder: InputBorder.none,
+                          errorBorder: InputBorder.none,
+                          focusedErrorBorder: InputBorder.none,
                           isDense: true,
                           contentPadding: const EdgeInsets.symmetric(
                             horizontal: 18,
@@ -89,7 +96,9 @@ class PrivateFeedReplyComposer extends StatelessWidget {
                       )
                     else
                       ComposerSendPillButton(
-                        color: canSend ? Colors.white : Colors.white54,
+                        color: canSend
+                            ? colorScheme.onPrimary
+                            : colorScheme.onPrimary.withValues(alpha: 0.55),
                         backgroundColor: canSend
                             ? accentPink
                             : accentPink.withValues(alpha: 0.35),

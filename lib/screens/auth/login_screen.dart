@@ -1,15 +1,25 @@
+import 'package:dio/dio.dart';
 import 'package:flexiyo/core/exceptions.dart';
 import 'package:flexiyo/core/theme.dart';
+import 'package:flexiyo/features/key_vault/bip39_service.dart';
+import 'package:flexiyo/features/key_vault/key_vault_crypto.dart';
+import 'package:flexiyo/features/key_vault/key_vault_service.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
+import 'package:flexiyo/providers/chat_crypto_provider.dart';
+import 'package:flexiyo/providers/update_provider.dart';
 import 'package:flexiyo/services/google_auth_service.dart';
+import 'package:flexiyo/storage/secure_keys.dart';
 import 'package:flexiyo/widgets/app_popup.dart';
+import 'package:flexiyo/widgets/context_menu.dart';
 import 'package:flexiyo/widgets/auth/auth_background.dart';
 import 'package:flexiyo/widgets/auth/auth_text_field.dart';
+import 'package:flexiyo/widgets/auth/password_visibility_toggle.dart';
 import 'package:flexiyo/widgets/google_sign_in/google_sign_in_button.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons/hugeicons.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -101,11 +111,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     });
 
     try {
-      await ref.read(authProvider.notifier).login(
+      final needsRecoveryUnlock = await ref.read(authProvider.notifier).login(
             username: username,
             password: password,
           );
       if (!mounted) return;
+      if (needsRecoveryUnlock) {
+        final proceed = await _promptPassphraseAndRegisterDevice();
+        if (!mounted || !proceed) return;
+      }
       context.go('/chats');
     } catch (error) {
       if (!mounted) return;
@@ -131,11 +145,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     });
 
     try {
-      await ref.read(authProvider.notifier).loginWithGoogle(
-            idToken: idToken,
-          );
+      final needsRecoveryUnlock =
+          await ref.read(authProvider.notifier).loginWithGoogle(
+                idToken: idToken,
+              );
 
       if (!mounted) return;
+      if (needsRecoveryUnlock) {
+        final proceed = await _promptPassphraseAndRegisterDevice();
+        if (!mounted || !proceed) return;
+      }
       context.go('/chats');
     } catch (e) {
       if (!mounted) return;
@@ -147,45 +166,280 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     }
   }
 
+  Future<bool> _confirmCreateNewVault({required bool willRemoveOldest}) async {
+    final confirmed = await showAppPopup<bool>(
+      context: context,
+      barrierDismissible: false,
+      maxWidth: 420,
+      builder: (ctx) => AppPopup(
+        title: willRemoveOldest
+            ? 'Replace oldest Key Vault?'
+            : 'Start a new Key Vault?',
+        showCloseButton: false,
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: willRemoveOldest
+                ? FilledButton.styleFrom(
+                    backgroundColor: Theme.of(ctx).colorScheme.error,
+                    foregroundColor: Theme.of(ctx).colorScheme.onError,
+                  )
+                : null,
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(willRemoveOldest ? 'Remove oldest & continue' : 'Create new'),
+          ),
+        ],
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: Text(
+            willRemoveOldest
+                ? 'You already have 3 saved Key Vaults. Creating a new one will permanently remove your oldest saved vault.'
+                : 'A new Key Vault will protect your future chats. You can keep up to 2 older vaults in Settings to unlock past messages later.',
+            style: const TextStyle(height: 1.45),
+          ),
+        ),
+      ),
+    );
+    return confirmed == true;
+  }
+
+  Future<bool> _skipAndCreateNewVault(String userId) async {
+    final confirmed = await _confirmCreateNewVault(willRemoveOldest: false);
+    if (!confirmed || !mounted) return false;
+
+    final vaultService = KeyVaultService(ref.read(secureKeysProvider));
+    final mk = KeyVaultCrypto.generateMasterKey();
+    try {
+      final bip39 = await Bip39Service.loadFromAsset();
+      final mnemonic = bip39.generateMnemonic();
+      final blob = await KeyVaultCrypto.wrapMasterKey(
+        userId: userId,
+        masterKey: mk,
+        mnemonic: mnemonic,
+      );
+      Map<String, dynamic> created;
+      try {
+        created = await vaultService.renewVault(blob: blob);
+      } on DioException catch (e) {
+        final data = e.response?.data;
+        final code = data is Map<String, dynamic> ? data['code'] : null;
+        if (e.response?.statusCode == 409 && code == 'VAULT_LIMIT_REACHED') {
+          if (!mounted) return false;
+          final confirmDelete =
+              await _confirmCreateNewVault(willRemoveOldest: true);
+          if (!confirmDelete) return false;
+          created = await vaultService.renewVault(
+            blob: blob,
+            confirmDeleteOldest: true,
+          );
+        } else {
+          rethrow;
+        }
+      }
+      final vaultId = created['vaultId'] as String?;
+      final version = (created['version'] as num?)?.toInt() ?? 1;
+      await vaultService.storeMasterKey(mk, userId: userId, vaultId: vaultId);
+      await vaultService.storePassphraseCache(
+        userId: userId,
+        mnemonic: mnemonic,
+        vaultVersion: version,
+        vaultId: vaultId,
+      );
+      await ref.read(chatCryptoProvider).ensureDeviceRegistered(userId: userId);
+      ref
+          .read(authProvider.notifier)
+          .clearVaultUnlockRequired(primaryVaultId: vaultId);
+      return true;
+    } finally {
+      KeyVaultCrypto.zeroBytes(mk);
+    }
+  }
+
+  Future<bool> _promptPassphraseAndRegisterDevice() async {
+    final authState = ref.read(authProvider);
+    final userId = authState.user?.id;
+    if (userId == null || userId.isEmpty) return true;
+    final recoveryEnabled = authState.isServerRecoveryEnabled;
+
+    final phraseCtrl = TextEditingController();
+    var busy = false;
+    var obscure = true;
+    String? dialogError;
+
+    try {
+      final recovered = await showAppPopup<bool>(
+        context: context,
+        barrierDismissible: false,
+        maxWidth: 420,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            Future<void> submit() async {
+              final phrase = phraseCtrl.text.trim();
+              if (phrase.isEmpty) {
+                setDialogState(
+                  () => dialogError = 'Enter your Key Vault passphrase.',
+                );
+                return;
+              }
+              setDialogState(() {
+                busy = true;
+                dialogError = null;
+              });
+              try {
+                final vaultService =
+                    KeyVaultService(ref.read(secureKeysProvider));
+                final vault = await vaultService.getVault();
+                if (vault == null) {
+                  throw StateError('No Key Vault found for this account.');
+                }
+                final blob = EncryptedVaultBlob.fromJson(vault);
+                final mk = await KeyVaultCrypto.unwrapMasterKey(
+                  userId: userId,
+                  mnemonic: phrase,
+                  blob: blob,
+                );
+                final vaultId = vault['vaultId'] as String?;
+                try {
+                  await vaultService.storeMasterKey(
+                    mk,
+                    userId: userId,
+                    vaultId: vaultId,
+                  );
+                  final version = (vault['version'] as num?)?.toInt() ?? 1;
+                  await vaultService.storePassphraseCache(
+                    userId: userId,
+                    mnemonic: phrase,
+                    vaultVersion: version,
+                    vaultId: vaultId,
+                  );
+                } finally {
+                  KeyVaultCrypto.zeroBytes(mk);
+                }
+                await ref
+                    .read(chatCryptoProvider)
+                    .ensureDeviceRegistered(userId: userId);
+                ref
+                    .read(authProvider.notifier)
+                    .clearVaultUnlockRequired(primaryVaultId: vaultId);
+                if (ctx.mounted) Navigator.of(ctx).pop(true);
+              } catch (e) {
+                setDialogState(() {
+                  busy = false;
+                  dialogError = _formatError(e);
+                });
+              }
+            }
+
+            return AppPopup(
+              title: 'Unlock your chats',
+              showCloseButton: false,
+              actions: [
+                TextButton(
+                  onPressed: busy || !recoveryEnabled
+                      ? null
+                      : () {
+                          Navigator.of(ctx).pop(false);
+                          context.go('/settings/vault/recover');
+                        },
+                  child: const Text('Forgot passphrase'),
+                ),
+                FilledButton(
+                  onPressed: busy ? null : submit,
+                  child: busy
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text('Unlock'),
+                ),
+              ],
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Text(
+                      'Enter your Key Vault passphrase to unlock your past messages on this device.',
+                      style: TextStyle(height: 1.4),
+                    ),
+                    const SizedBox(height: 14),
+                    TextField(
+                      controller: phraseCtrl,
+                      obscureText: obscure,
+                      enabled: !busy,
+                      decoration: InputDecoration(
+                        labelText: 'Key Vault passphrase',
+                        border: const OutlineInputBorder(),
+                        errorText: dialogError,
+                        suffixIcon: PasswordVisibilityToggle(
+                          obscure: obscure,
+                          onPressed: () =>
+                              setDialogState(() => obscure = !obscure),
+                        ),
+                      ),
+                      onSubmitted: (_) => submit(),
+                    ),
+                    if (!recoveryEnabled) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        'Recovery is turned off for this account.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton(
+                        onPressed: busy
+                            ? null
+                            : () async {
+                                setDialogState(() {
+                                  busy = true;
+                                  dialogError = null;
+                                });
+                                try {
+                                  final created =
+                                      await _skipAndCreateNewVault(userId);
+                                  if (created && ctx.mounted) {
+                                    Navigator.of(ctx).pop(true);
+                                  }
+                                } catch (e) {
+                                  setDialogState(
+                                    () => dialogError = _formatError(e),
+                                  );
+                                } finally {
+                                  if (ctx.mounted) {
+                                    setDialogState(() => busy = false);
+                                  }
+                                }
+                              },
+                        child: const Text('Skip & create new Key Vault'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      );
+      return recovered ?? false;
+    } finally {
+      phraseCtrl.dispose();
+    }
+  }
+
   void _handleGoogleError(Object error) {
     if (!mounted) return;
     setState(() => _error = _formatError(error));
-  }
-
-  void _showForgotPasswordDialog() {
-    showAppPopup<void>(
-      context: context,
-      maxWidth: 420,
-      builder: (ctx) {
-        final cs = Theme.of(ctx).colorScheme;
-        return AppPopup(
-          title: 'Account Recovery',
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text(
-                'OK',
-                style: TextStyle(
-                  color: AppTheme.primary,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ),
-          ],
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: FlexiyoSpacing.s20),
-            child: Text(
-              'Flexiyo uses zero-knowledge encryption. If you previously linked an email address during signup, you can recover your account via your email.\n\nOtherwise, for security reasons, end-to-end encrypted accounts cannot be recovered without your password or device keys.',
-              style: TextStyle(
-                color: cs.onSurfaceVariant,
-                fontSize: 14,
-                height: 1.4,
-              ),
-            ),
-          ),
-        );
-      },
-    );
   }
 
   @override
@@ -239,7 +493,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           const SizedBox(height: 6),
                           Center(
                             child: Text(
-                              'End-to-End Encrypted Messaging',
+                              'Encrypted Messaging · Optional Strict E2EE',
                               style: TextStyle(
                                 fontSize: 13,
                                 color: isDark ? Colors.white60 : Colors.black54,
@@ -264,14 +518,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                             obscureText: _obscurePassword,
                             textInputAction: TextInputAction.done,
                             onSubmitted: (_) => _submit(),
-                            trailing: IconButton(
-                              icon: HugeIcon(
-                                icon: _obscurePassword
-                                    ? HugeIcons.strokeRoundedViewOff
-                                    : HugeIcons.strokeRoundedView,
-                                size: 20,
-                                color: isDark ? Colors.white54 : Colors.black54,
-                              ),
+                            trailing: PasswordVisibilityToggle(
+                              obscure: _obscurePassword,
                               onPressed: () => setState(
                                   () => _obscurePassword = !_obscurePassword),
                             ),
@@ -375,7 +623,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           // Forgot Password Link
                           Center(
                             child: TextButton(
-                              onPressed: _showForgotPasswordDialog,
+                              onPressed: () => context.push('/forgot-password'),
                               child: Text(
                                 'Forgotten password?',
                                 style: TextStyle(
@@ -451,13 +699,65 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             top: 8,
             right: 8,
             child: SafeArea(
-              child: IconButton(
-                icon: HugeIcon(
-                  icon: HugeIcons.strokeRoundedSettings02,
-                  color: isDark ? Colors.white70 : Colors.black54,
-                ),
-                tooltip: 'Settings',
-                onPressed: () => context.push('/settings'),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    icon: HugeIcon(
+                      icon: HugeIcons.strokeRoundedDownload04,
+                      color: isDark ? Colors.white70 : Colors.black54,
+                    ),
+                    tooltip: 'Download / Update',
+                    onPressed: () => ref
+                        .read(updateControllerProvider.notifier)
+                        .openUnifiedDialog(),
+                  ),
+                  Builder(
+                    builder: (menuContext) => IconButton(
+                      tooltip: 'Legal & Safety',
+                      icon: Icon(
+                        Icons.more_vert_rounded,
+                        color: isDark ? Colors.white70 : Colors.black54,
+                      ),
+                      onPressed: () async {
+                        final selected = await showFlexiyoContextMenu(
+                          context: context,
+                          anchor: FlexiyoContextMenuAnchor.fromContext(menuContext),
+                          align: FlexiyoContextMenuAlign.right,
+                          items: const [
+                            FlexiyoContextMenuItem(
+                              id: 'https://flexiyo.kkrx.dev/child-safety',
+                              label: 'Child Safety Standards',
+                              icon: HugeIcons.strokeRoundedShield01,
+                            ),
+                            FlexiyoContextMenuItem(
+                              id: 'https://flexiyo.kkrx.dev/terms',
+                              label: 'Terms of Use',
+                              icon: HugeIcons.strokeRoundedFile01,
+                            ),
+                            FlexiyoContextMenuItem(
+                              id: 'https://flexiyo.kkrx.dev/privacy',
+                              label: 'Privacy Policy',
+                              icon: HugeIcons.strokeRoundedLockPassword,
+                            ),
+                            FlexiyoContextMenuItem(
+                              id: 'https://flexiyo.kkrx.dev/delete-account',
+                              label: 'Delete Account',
+                              icon: HugeIcons.strokeRoundedDelete02,
+                              destructive: true,
+                            ),
+                          ],
+                        );
+                        if (selected != null) {
+                          await launchUrl(
+                            Uri.parse(selected),
+                            mode: LaunchMode.externalApplication,
+                          );
+                        }
+                      },
+                    ),
+                  ),
+                ],
               ),
             ),
           ),

@@ -250,7 +250,7 @@ class NoteSheetHandle extends StatelessWidget {
       width: 38,
       height: 4,
       decoration: BoxDecoration(
-        color: Colors.white24,
+        color: Theme.of(context).colorScheme.outlineVariant,
         borderRadius: BorderRadius.circular(2),
       ),
     );

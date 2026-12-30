@@ -6,7 +6,6 @@ import 'package:flexiyo/widgets/chat/avatar.dart';
 import 'package:flexiyo/widgets/common/private_feed_reply_composer.dart';
 import 'package:flexiyo/widgets/notes/note_media_widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 
 class ViewNoteSheet extends ConsumerStatefulWidget {
@@ -21,7 +20,7 @@ class ViewNoteSheet extends ConsumerStatefulWidget {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: kNoteSheetBackground,
+      backgroundColor: Theme.of(context).colorScheme.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -100,6 +99,7 @@ class _ViewNoteSheetState extends ConsumerState<ViewNoteSheet>
         createdAt: widget.note.createdAt,
         expiresAt: widget.note.expiresAt,
         replyText: text,
+        note: widget.note,
       );
       if (!mounted) return;
       Navigator.of(context).pop();
@@ -117,8 +117,10 @@ class _ViewNoteSheetState extends ConsumerState<ViewNoteSheet>
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final note = widget.note;
-    final bubbleBg = resolveNoteColor(note.color, isDark: true);
+    final bubbleBg = resolveNoteColor(note.color, isDark: isDark);
     final bubbleFg = resolveNoteTextColor(bubbleBg);
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
 
@@ -131,8 +133,8 @@ class _ViewNoteSheetState extends ConsumerState<ViewNoteSheet>
           const SizedBox(height: 14),
           Text(
             '${note.username} · ${formatRelativeNoteTime(note.createdAt)}',
-            style: const TextStyle(
-              color: Colors.white,
+            style: TextStyle(
+              color: cs.onSurface,
               fontSize: 14,
               fontWeight: FontWeight.w600,
             ),
@@ -193,6 +195,7 @@ class _ViewNoteSheetState extends ConsumerState<ViewNoteSheet>
             controller: _replyController,
             hintText: 'Reply to ${note.username}',
             isSending: _sending,
+            autofocus: true,
             onSend: () => _sendReply(_replyController.text),
             emptyTrailing: Row(
               mainAxisSize: MainAxisSize.min,
@@ -210,9 +213,11 @@ class _ViewNoteSheetState extends ConsumerState<ViewNoteSheet>
             outsideTrailing: IconButton(
               onPressed: _toggleLike,
               tooltip: _likedByMe ? 'Unlike note' : 'Like note',
-              icon: HugeIcon(
-                icon: HugeIcons.strokeRoundedFavourite,
-                color: _likedByMe ? const Color(0xFFFF375F) : Colors.white,
+              icon: Icon(
+                _likedByMe
+                    ? Icons.favorite_rounded
+                    : Icons.favorite_border_rounded,
+                color: _likedByMe ? const Color(0xFFFF1E6E) : cs.onSurface,
                 size: 26,
               ),
             ),

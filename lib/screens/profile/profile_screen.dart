@@ -11,14 +11,15 @@ import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/services/profile_media_cache.dart';
 import 'package:flexiyo/services/suggested_profiles_cache.dart';
 import 'package:flexiyo/storage/local_db.dart';
+import 'package:flexiyo/core/web_url/web_url_sync.dart';
 import 'package:flexiyo/widgets/app_popup.dart';
+import 'package:flexiyo/widgets/safety/report_sheet.dart';
 import 'package:flexiyo/widgets/context_menu.dart';
 import 'package:flexiyo/widgets/chat/skeleton.dart';
 import 'package:flexiyo/widgets/external_link_dialog.dart';
 import 'package:flexiyo/widgets/profile/cached_profile_media.dart';
 import 'package:flexiyo/widgets/profile/banner_network_painter.dart';
 import 'package:flexiyo/widgets/profile/follow_list_sheet.dart';
-import 'package:flexiyo/widgets/profile/image_cropper_dialog.dart';
 import 'package:flexiyo/widgets/profile/profile_avatar_overlay.dart';
 import 'package:flexiyo/widgets/profile/profile_switcher_sheet.dart';
 import 'package:material_ui/material_ui.dart';
@@ -26,24 +27,30 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons/hugeicons.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:share_plus/share_plus.dart';
 
 class ProfileScreen extends ConsumerStatefulWidget {
-  const ProfileScreen({super.key, this.profileId});
+  const ProfileScreen({super.key, this.profileId, this.isVisible = true});
 
   final String? profileId;
+  final bool isVisible;
 
   @override
   ConsumerState<ProfileScreen> createState() => _ProfileScreenState();
 }
 
-class _ProfileScreenState extends ConsumerState<ProfileScreen> {
+class _ProfileScreenState extends ConsumerState<ProfileScreen>
+    with WidgetsBindingObserver {
+  Future<void>? _loadInFlight;
+  DateTime? _lastLoadedAt;
+  String? _lastLoadedProfileId;
   UserProfile? _profile;
   bool _loading = true;
   bool _followBusy = false;
   bool _messageBusy = false;
   bool _canViewFollowLists = true;
+  bool? _localBlockedOverride;
+  bool? _localRestrictedOverride;
   List<UserProfile> _initialFollowers = const [];
   List<UserProfile> _initialFollowing = const [];
   List<SuggestedProfile> _suggestedProfiles = const [];
@@ -53,11 +60,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   String? _error;
 
   final GlobalKey _menuButtonKey = GlobalKey();
-
-  static const Color _darkBg = Color(0xFF0A1017);
-  static const Color _lightBg = Color(0xFFF8FAFC);
-  static const Color _mutedColor = Color(0xFF8B98A5);
-  static const Color _followBlue = Color(0xFF1D9BF0);
 
   String? get _resolvedProfileId =>
       widget.profileId ?? ref.read(authProvider).activeProfile?.id;
@@ -74,18 +76,53 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   @override
   void initState() {
     super.initState();
-    _loadProfile();
+    WidgetsBinding.instance.addObserver(this);
+    if (widget.isVisible) {
+      _loadProfile();
+    }
   }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  bool _isStale(String? targetId) {
+    final last = _lastLoadedAt;
+    if (last == null || _lastLoadedProfileId != targetId) return true;
+    return DateTime.now().difference(last) > const Duration(seconds: 60);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState lifecycle) {}
 
   @override
   void didUpdateWidget(covariant ProfileScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.profileId != widget.profileId) {
+      _loadProfile(force: true);
+    } else if (!oldWidget.isVisible &&
+        widget.isVisible &&
+        _isStale(_resolvedProfileId)) {
       _loadProfile();
     }
   }
 
-  Future<void> _loadProfile() async {
+  Future<void> _loadProfile({bool force = false}) {
+    final existing = _loadInFlight;
+    if (existing != null) return existing;
+    if (!force && !_isStale(_resolvedProfileId) && _profile != null) {
+      return Future.value();
+    }
+    final future = _runLoadProfile().whenComplete(() {
+      _loadInFlight = null;
+    });
+    _loadInFlight = future;
+    return future;
+  }
+
+  Future<void> _runLoadProfile() async {
     final id = _resolvedProfileId;
     if (id == null) {
       try {
@@ -153,6 +190,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       }
 
       if (!mounted) return;
+      _lastLoadedAt = DateTime.now();
+      _lastLoadedProfileId = _resolvedProfileId ?? withOwnership.id;
       setState(() {
         _profile = withOwnership;
         _canViewFollowLists = payload.canViewFollowLists;
@@ -354,44 +393,110 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     }
   }
 
-  Future<void> _openEdit() async {
+  Future<void> _openEdit({bool autoPickAvatar = false}) async {
     final p = _profile;
     if (p == null) return;
     final updated = await Navigator.of(context).push<UserProfile>(
-      MaterialPageRoute(builder: (_) => EditProfileScreen(profile: p)),
+      MaterialPageRoute(
+        builder: (_) => EditProfileScreen(
+          profile: p,
+          autoPickAvatar: autoPickAvatar,
+        ),
+      ),
     );
     if (updated != null && mounted) {
       setState(() => _profile = updated);
     }
   }
 
-  Future<void> _pickAndUploadAvatar(UserProfile p) async {
-    final picked = await ImagePicker().pickImage(source: ImageSource.gallery);
-    if (picked == null || !mounted) return;
-    final rawBytes = await picked.readAsBytes();
-    if (!mounted) return;
-    final croppedWebp = await ImageCropperDialog.show(
-      context,
-      imageBytes: rawBytes,
-      aspectRatio: 1.0,
-      title: 'Crop Avatar (1:1)',
-      maxOutputWidth: 512,
-    );
-    if (croppedWebp == null || !mounted) return;
+  bool _isProfileBlocked(UserProfile profile) {
+    if (_localBlockedOverride != null) return _localBlockedOverride!;
+    return ref
+        .read(chatsProvider)
+        .blockedChats
+        .any((c) => c.otherProfileId == profile.id);
+  }
+
+  bool _isProfileRestricted(UserProfile profile) {
+    if (_localRestrictedOverride != null) return _localRestrictedOverride!;
+    return ref
+        .read(chatsProvider)
+        .restrictedChats
+        .any((c) => c.otherProfileId == profile.id);
+  }
+
+  Future<void> _toggleRestrictProfile(UserProfile profile) async {
+    final wasRestricted = _isProfileRestricted(profile);
+    setState(() => _localRestrictedOverride = !wasRestricted);
     try {
-      final updated = await ref
-          .read(apiServiceProvider)
-          .uploadProfileAvatar(p.id, croppedWebp);
+      final chatsState = ref.read(chatsProvider);
+      final existing = [
+        ...chatsState.chats,
+        ...chatsState.restrictedChats,
+        ...chatsState.blockedChats,
+      ].where((c) => c.otherProfileId == profile.id).firstOrNull;
+      final conv = existing ??
+          await ref.read(apiServiceProvider).createChatWithProfile(profile.id);
+      if (existing == null) {
+        await ref.read(chatsProvider.notifier).upsertChat(conv);
+      }
+      await ref
+          .read(chatsProvider.notifier)
+          .setRestricted(conv.id, !wasRestricted, fallback: conv);
       if (!mounted) return;
-      setState(() => _profile = updated);
-      ref.read(authProvider.notifier).updateCachedProfile(updated);
+      setState(() => _localRestrictedOverride = null);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Avatar updated')),
+        SnackBar(
+          content: Text(
+            wasRestricted
+                ? 'Unrestricted @${profile.username}'
+                : 'Restricted @${profile.username}',
+          ),
+        ),
       );
     } catch (e) {
       if (!mounted) return;
+      setState(() => _localRestrictedOverride = null);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Upload failed: $e')),
+        SnackBar(content: Text('Failed to update restriction: $e')),
+      );
+    }
+  }
+
+  Future<void> _toggleBlockProfile(UserProfile profile) async {
+    final wasBlocked = _isProfileBlocked(profile);
+    setState(() => _localBlockedOverride = !wasBlocked);
+    try {
+      final chatsState = ref.read(chatsProvider);
+      final existing = [
+        ...chatsState.chats,
+        ...chatsState.blockedChats,
+        ...chatsState.restrictedChats,
+      ].where((c) => c.otherProfileId == profile.id).firstOrNull;
+      final conv = existing ??
+          await ref.read(apiServiceProvider).createChatWithProfile(profile.id);
+      if (existing == null) {
+        await ref.read(chatsProvider.notifier).upsertChat(conv);
+      }
+      await ref
+          .read(chatsProvider.notifier)
+          .setBlocked(conv.id, !wasBlocked, fallback: conv);
+      if (!mounted) return;
+      setState(() => _localBlockedOverride = null);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            wasBlocked
+                ? 'Unblocked @${profile.username}'
+                : 'Blocked @${profile.username}',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _localBlockedOverride = null);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to update block status: $e')),
       );
     }
   }
@@ -438,14 +543,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         icon: HugeIcons.strokeRoundedShare08,
       ),
       if (!isOwn) ...[
-        const FlexiyoContextMenuItem(
+        FlexiyoContextMenuItem(
           id: 'restrict',
-          label: 'Restrict',
+          label: _isProfileRestricted(profile) ? 'Unrestrict' : 'Restrict',
           icon: HugeIcons.strokeRoundedUserBlock01,
         ),
-        const FlexiyoContextMenuItem(
+        FlexiyoContextMenuItem(
           id: 'block',
-          label: 'Block',
+          label: _isProfileBlocked(profile) ? 'Unblock' : 'Block',
           icon: HugeIcons.strokeRoundedCircleSlash2,
         ),
         const FlexiyoContextMenuItem(
@@ -475,16 +580,16 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
       case 'share':
         _shareProfile(profile);
       case 'restrict':
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Restricted @${profile.username}')),
-        );
+        await _toggleRestrictProfile(profile);
       case 'block':
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Blocked @${profile.username}')),
-        );
+        await _toggleBlockProfile(profile);
       case 'report':
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Reported @${profile.username}')),
+        await showReportSheet(
+          context,
+          ref: ref,
+          targetType: ReportTargetType.profile,
+          targetId: profile.id,
+          targetLabel: '@${profile.username}',
         );
     }
   }
@@ -549,9 +654,13 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   @override
   Widget build(BuildContext context) {
     final auth = ref.watch(authProvider);
+    ref.watch(chatsProvider);
     final profile = _profile;
+    if (widget.isVisible && profile != null) {
+      syncBrowserProfilePath(profile.username);
+    }
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bgColor = isDark ? _darkBg : _lightBg;
+    final bgColor = Theme.of(context).scaffoldBackgroundColor;
 
     return Scaffold(
       backgroundColor: bgColor,
@@ -622,7 +731,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   ) {
     final displayUsername = profile?.username;
     final isOwn = _isOwnProfile;
-    final fgColor = isDark ? Colors.white : const Color(0xFF0F172A);
+    final fgColor = Theme.of(context).colorScheme.onSurface;
 
     final usernameTitle = displayUsername != null
         ? InkWell(
@@ -729,7 +838,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     bool isDark,
   ) {
     final isOwn = _isOwnProfile;
-    final primaryText = isDark ? Colors.white : const Color(0xFF0F172A);
+    final cs = Theme.of(context).colorScheme;
+    final primaryText = cs.onSurface;
     const double bannerHeight = 164;
     const double avatarRadius = 52;
     const double cardVerticalPadding = 16;
@@ -775,8 +885,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                         context,
                         profile: profile,
                         isOwnProfile: isOwn,
-                        onEditAvatar:
-                            isOwn ? () => _pickAndUploadAvatar(profile) : null,
+                        onEditAvatar: isOwn
+                            ? () => _openEdit(autoPickAvatar: true)
+                            : null,
                         onToggleFollow: isOwn ? null : _toggleFollow,
                       ),
                       child: ProfileAvatarImage(
@@ -845,19 +956,27 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                 : [
                                     Expanded(
                                       child: _ActionPill(
-                                        label: followLabel,
-                                        backgroundColor: isFollowOutlined
-                                            ? Colors.transparent
-                                            : _followBlue,
-                                        textColor: isFollowOutlined
-                                            ? primaryText
-                                            : Colors.white,
-                                        borderColor: isFollowOutlined
-                                            ? (isDark
-                                                ? Colors.white30
-                                                : Colors.black26)
-                                            : null,
-                                        onTap: _toggleFollow,
+                                        label: _isProfileBlocked(profile)
+                                            ? 'Unblock'
+                                            : followLabel,
+                                        backgroundColor:
+                                            !_isProfileBlocked(profile) &&
+                                                    isFollowOutlined
+                                                ? Colors.transparent
+                                                : cs.primary,
+                                        textColor:
+                                            !_isProfileBlocked(profile) &&
+                                                    isFollowOutlined
+                                                ? primaryText
+                                                : cs.onPrimary,
+                                        borderColor:
+                                            !_isProfileBlocked(profile) &&
+                                                    isFollowOutlined
+                                                ? cs.outlineVariant
+                                                : null,
+                                        onTap: _isProfileBlocked(profile)
+                                            ? () => _toggleBlockProfile(profile)
+                                            : _toggleFollow,
                                       ),
                                     ),
                                     const SizedBox(width: 10),
@@ -870,7 +989,11 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                             : Colors.black
                                                 .withValues(alpha: 0.08),
                                         textColor: primaryText,
-                                        onTap: _openMessage,
+                                        onTap: (_isProfileBlocked(profile) ||
+                                                (profile.isPrivate &&
+                                                    !profile.isFollowing))
+                                            ? null
+                                            : _openMessage,
                                       ),
                                     ),
                                   ],
@@ -906,8 +1029,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     if (profile.pronouns?.isNotEmpty ?? false)
                       TextSpan(
                         text: ' ${profile.pronouns!.join('/')}',
-                        style: const TextStyle(
-                          color: _mutedColor,
+                        style: TextStyle(
+                          color: cs.onSurfaceVariant,
                           fontSize: 15,
                           fontWeight: FontWeight.w500,
                         ),
@@ -918,8 +1041,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               const SizedBox(height: 2),
               Text(
                 '@${profile.username}',
-                style: const TextStyle(
-                  color: _mutedColor,
+                style: TextStyle(
+                  color: cs.onSurfaceVariant,
                   fontSize: 13.5,
                 ),
               ),
@@ -939,17 +1062,17 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const HugeIcon(
+                    HugeIcon(
                       icon: HugeIcons.strokeRoundedWork,
                       size: 15,
-                      color: _mutedColor,
+                      color: cs.onSurfaceVariant,
                     ),
                     const SizedBox(width: 6),
                     Flexible(
                       child: Text(
                         profile.bioWork!,
-                        style: const TextStyle(
-                          color: _mutedColor,
+                        style: TextStyle(
+                          color: cs.onSurfaceVariant,
                           fontSize: 13.5,
                         ),
                       ),
@@ -969,16 +1092,16 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const Icon(
+                          Icon(
                             Icons.link,
                             size: 14,
-                            color: _followBlue,
+                            color: cs.primary,
                           ),
                           const SizedBox(width: 4),
                           Text(
                             link.label,
-                            style: const TextStyle(
-                              color: _followBlue,
+                            style: TextStyle(
+                              color: cs.primary,
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
                             ),
@@ -1019,8 +1142,8 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                   const SizedBox(height: 6),
                   Text(
                     'Follow @${profile.username} and explore suggested profiles on Flexiyo.',
-                    style: const TextStyle(
-                      color: _mutedColor,
+                    style: TextStyle(
+                      color: cs.onSurfaceVariant,
                       fontSize: 13,
                     ),
                     textAlign: TextAlign.center,
@@ -1042,6 +1165,42 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                         ),
                       ),
                     ],
+                  ),
+                ],
+              ),
+            ),
+          )
+        else if (!isOwn && _isProfileBlocked(profile))
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 24),
+            child: SizedBox(
+              width: double.infinity,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  HugeIcon(
+                    icon: HugeIcons.strokeRoundedCircleSlash2,
+                    size: 52,
+                    color: primaryText.withValues(alpha: 0.6),
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    'You have blocked this profile',
+                    style: TextStyle(
+                      color: primaryText,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Unblock to message or see suggestions.',
+                    style: TextStyle(
+                      color: cs.onSurfaceVariant,
+                      fontSize: 13,
+                    ),
+                    textAlign: TextAlign.center,
                   ),
                 ],
               ),
@@ -1071,10 +1230,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     textAlign: TextAlign.center,
                   ),
                   const SizedBox(height: 4),
-                  const Text(
+                  Text(
                     'Follow this account to see their followers, following, and suggestions.',
                     style: TextStyle(
-                      color: _mutedColor,
+                      color: cs.onSurfaceVariant,
                       fontSize: 13,
                     ),
                     textAlign: TextAlign.center,
@@ -1107,10 +1266,10 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     minimumSize: Size.zero,
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
-                  child: const Text(
+                  child: Text(
                     'See more',
                     style: TextStyle(
-                      color: _followBlue,
+                      color: cs.primary,
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
                     ),
@@ -1204,13 +1363,9 @@ class _SuggestedProfileCard extends StatelessWidget {
     return Container(
       width: 164,
       decoration: BoxDecoration(
-        color: isDark ? const Color(0xFF151C24) : cs.surface,
+        color: cs.surface,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: isDark
-              ? Colors.white.withValues(alpha: 0.1)
-              : Colors.black.withValues(alpha: 0.08),
-        ),
+        border: Border.all(color: cs.outlineVariant),
       ),
       child: Stack(
         children: [
@@ -1243,8 +1398,8 @@ class _SuggestedProfileCard extends StatelessWidget {
                     '@${profile.username}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Color(0xFF8B98A5),
+                    style: TextStyle(
+                      color: cs.onSurfaceVariant,
                       fontSize: 12,
                     ),
                     textAlign: TextAlign.center,
@@ -1255,8 +1410,8 @@ class _SuggestedProfileCard extends StatelessWidget {
                       mutualSubtitle,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Color(0xFF8B98A5),
+                      style: TextStyle(
+                        color: cs.onSurfaceVariant,
                         fontSize: 11,
                       ),
                       textAlign: TextAlign.center,
@@ -1269,15 +1424,12 @@ class _SuggestedProfileCard extends StatelessWidget {
                     child: OutlinedButton(
                       onPressed: onFollowTap,
                       style: OutlinedButton.styleFrom(
-                        backgroundColor: isOutlined
-                            ? Colors.transparent
-                            : const Color(0xFF1D9BF0),
+                        backgroundColor:
+                            isOutlined ? Colors.transparent : cs.primary,
                         foregroundColor:
-                            isOutlined ? primaryText : Colors.white,
+                            isOutlined ? primaryText : cs.onPrimary,
                         side: BorderSide(
-                          color: isOutlined
-                              ? (isDark ? Colors.white24 : Colors.black26)
-                              : const Color(0xFF1D9BF0),
+                          color: isOutlined ? cs.outlineVariant : cs.primary,
                         ),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(8),
@@ -1340,13 +1492,9 @@ class _SeeMoreSuggestionsCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(14),
         child: Container(
           decoration: BoxDecoration(
-            color: isDark ? const Color(0xFF151C24) : cs.surface,
+            color: cs.surface,
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: isDark
-                  ? Colors.white.withValues(alpha: 0.1)
-                  : Colors.black.withValues(alpha: 0.08),
-            ),
+            border: Border.all(color: cs.outlineVariant),
           ),
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
@@ -1396,12 +1544,11 @@ class _GlassProfileCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tint = isDark
-        ? const Color(0xFF141B24).withValues(alpha: 0.64)
-        : Colors.white.withValues(alpha: 0.72);
+    final cs = Theme.of(context).colorScheme;
+    final tint = cs.surface.withValues(alpha: isDark ? 0.68 : 0.76);
     final borderColor = isDark
-        ? Colors.white.withValues(alpha: 0.16)
-        : Colors.white.withValues(alpha: 0.85);
+        ? Colors.white.withValues(alpha: 0.14)
+        : Colors.black.withValues(alpha: 0.10);
     final shadowColor = isDark
         ? Colors.black.withValues(alpha: 0.40)
         : Colors.black.withValues(alpha: 0.10);
@@ -1470,8 +1617,8 @@ class _StatColumn extends StatelessWidget {
               const SizedBox(height: 2),
               Text(
                 label,
-                style: const TextStyle(
-                  color: Color(0xFF8B98A5),
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
                   fontSize: 12,
                 ),
               ),
@@ -1496,31 +1643,34 @@ class _ActionPill extends StatelessWidget {
   final Color backgroundColor;
   final Color textColor;
   final Color? borderColor;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: backgroundColor,
-      borderRadius: BorderRadius.circular(999),
-      child: InkWell(
+    return Opacity(
+      opacity: onTap == null ? 0.45 : 1.0,
+      child: Material(
+        color: backgroundColor,
         borderRadius: BorderRadius.circular(999),
-        onTap: onTap,
-        child: Container(
-          height: 36,
-          alignment: Alignment.center,
-          decoration: borderColor != null
-              ? BoxDecoration(
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(color: borderColor!),
-                )
-              : null,
-          child: Text(
-            label,
-            style: TextStyle(
-              color: textColor,
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(999),
+          onTap: onTap,
+          child: Container(
+            height: 36,
+            alignment: Alignment.center,
+            decoration: borderColor != null
+                ? BoxDecoration(
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: borderColor!),
+                  )
+                : null,
+            child: Text(
+              label,
+              style: TextStyle(
+                color: textColor,
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ),
         ),

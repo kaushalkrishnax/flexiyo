@@ -28,7 +28,6 @@ class MediaVoiceBubble extends ConsumerStatefulWidget {
 }
 
 class _MediaVoiceBubbleState extends ConsumerState<MediaVoiceBubble> {
-  static const Color _outgoingPurple = Color(0xFF7C3AED);
   static const int _barCount = 44;
 
   final _controller = VoiceNotePlaybackController.instance;
@@ -101,8 +100,10 @@ class _MediaVoiceBubbleState extends ConsumerState<MediaVoiceBubble> {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     final bubbleColor =
-        widget.isMine ? _outgoingPurple : const Color(0xFF26282F);
+        widget.isMine ? cs.primary : cs.surfaceContainerHigh;
+    final fgColor = widget.isMine ? cs.onPrimary : cs.onSurface;
     final bars = _bars();
     final fallbackDuration = Duration(milliseconds: _ref.durationMs ?? 0);
 
@@ -138,7 +139,7 @@ class _MediaVoiceBubbleState extends ConsumerState<MediaVoiceBubble> {
           onTap: _toggle,
           child: Container(
             width: 296,
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+            padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
               color: bubbleColor,
               borderRadius: BorderRadius.circular(22),
@@ -154,63 +155,72 @@ class _MediaVoiceBubbleState extends ConsumerState<MediaVoiceBubble> {
                       dimension: 32,
                       child: Center(
                         child: isPreparing
-                            ? const FlexiyoSpinner(
+                            ? FlexiyoSpinner(
                                 size: 18,
                                 strokeWidth: 2,
-                                color: Colors.white,
+                                color: fgColor,
                               )
                             : _expired
-                                ? const HugeIcon(
+                                ? HugeIcon(
                                     icon: HugeIcons.strokeRoundedEyeOff,
-                                    color: Colors.white,
+                                    color: fgColor,
                                     size: 20,
                                   )
                                 : Icon(
                                     isPlaying
                                         ? Icons.pause_rounded
                                         : Icons.play_arrow_rounded,
-                                    color: Colors.white,
+                                    color: fgColor,
                                     size: 30,
                                   ),
                       ),
                     ),
                     const SizedBox(width: 8),
-                    SizedBox(
-                      width: 162,
-                      height: 46,
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onLongPress: () {},
-                        onLongPressStart: (_) {},
-                        onHorizontalDragStart: canSeek
-                            ? (d) => _updateDrag(d.localPosition, 162)
-                            : (_) {},
-                        onHorizontalDragUpdate: canSeek
-                            ? (d) => _updateDrag(d.localPosition, 162)
-                            : (_) {},
-                        onHorizontalDragEnd:
-                            canSeek ? (_) => _finishDrag(duration) : (_) {},
-                        onHorizontalDragCancel: canSeek
-                            ? () => setState(() => _dragFraction = null)
-                            : () {},
-                        child: Stack(
-                          alignment: Alignment.centerLeft,
-                          children: [
-                            _waveform(
-                              bars,
-                              Colors.white.withValues(alpha: 0.42),
-                            ),
-                            ClipRect(
-                              clipper: _FractionClipper(visualProgress),
-                              child: _waveform(bars, Colors.white),
-                            ),
-                          ],
+                    Expanded(
+                      child: SizedBox(
+                        height: 46,
+                        child: LayoutBuilder(
+                          builder: (context, constraints) {
+                            final waveWidth = constraints.maxWidth;
+                            return GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onLongPress: () {},
+                              onLongPressStart: (_) {},
+                              onHorizontalDragStart: canSeek
+                                  ? (d) =>
+                                      _updateDrag(d.localPosition, waveWidth)
+                                  : (_) {},
+                              onHorizontalDragUpdate: canSeek
+                                  ? (d) =>
+                                      _updateDrag(d.localPosition, waveWidth)
+                                  : (_) {},
+                              onHorizontalDragEnd: canSeek
+                                  ? (_) => _finishDrag(duration)
+                                  : (_) {},
+                              onHorizontalDragCancel: canSeek
+                                  ? () => setState(() => _dragFraction = null)
+                                  : () {},
+                              child: Stack(
+                                alignment: Alignment.centerLeft,
+                                children: [
+                                  _waveform(
+                                    bars,
+                                    fgColor.withValues(alpha: 0.42),
+                                  ),
+                                  ClipRect(
+                                    clipper: _FractionClipper(visualProgress),
+                                    child: _waveform(bars, fgColor),
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 6),
                     SizedBox(
-                      width: 54,
+                      width: 40,
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.center,
@@ -218,40 +228,42 @@ class _MediaVoiceBubbleState extends ConsumerState<MediaVoiceBubble> {
                           Text(
                             _expired ? '—' : label,
                             textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              color: Colors.white,
+                            style: TextStyle(
+                              color: fgColor,
                               fontSize: 12,
                               fontWeight: FontWeight.w500,
-                              fontFeatures: [FontFeature.tabularFigures()],
+                              fontFeatures: const [
+                                FontFeature.tabularFigures()
+                              ],
                             ),
                           ),
                           const SizedBox(height: 4),
                           SizedBox(
-                            height: 24,
+                            height: 22,
+                            width: 40,
                             child: isPlaying
                                 ? GestureDetector(
                                     behavior: HitTestBehavior.opaque,
                                     onTap: () =>
                                         unawaited(_controller.cycleSpeed()),
                                     child: Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 6,
-                                        vertical: 2,
-                                      ),
+                                      width: 40,
+                                      height: 22,
+                                      alignment: Alignment.center,
                                       decoration: BoxDecoration(
-                                        color: Colors.white
-                                            .withValues(alpha: 0.22),
+                                        color: fgColor.withValues(alpha: 0.22),
                                         borderRadius:
-                                            BorderRadius.circular(999),
+                                            BorderRadius.circular(11),
                                       ),
                                       child: Text(
                                         _speedLabel(pb.speed),
-                                        style: const TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 12.5,
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(
+                                          color: fgColor,
+                                          fontSize: 11.5,
                                           fontWeight: FontWeight.w700,
-                                          height: 1.1,
-                                          fontFeatures: [
+                                          height: 1.0,
+                                          fontFeatures: const [
                                             FontFeature.tabularFigures()
                                           ],
                                         ),
@@ -269,7 +281,7 @@ class _MediaVoiceBubbleState extends ConsumerState<MediaVoiceBubble> {
                 Text(
                   'View transcription',
                   style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.65),
+                    color: fgColor.withValues(alpha: 0.65),
                     fontSize: 12.5,
                     fontWeight: FontWeight.w500,
                   ),
@@ -280,7 +292,7 @@ class _MediaVoiceBubbleState extends ConsumerState<MediaVoiceBubble> {
                     child: Text(
                       pb.error!,
                       style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.72),
+                        color: fgColor.withValues(alpha: 0.72),
                         fontSize: 11,
                       ),
                     ),

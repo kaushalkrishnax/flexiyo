@@ -165,15 +165,12 @@ class _SuggestedForYouScreenState extends ConsumerState<SuggestedForYouScreen> {
                       trailing: OutlinedButton(
                         onPressed: () => _onFollowTap(p),
                         style: OutlinedButton.styleFrom(
-                          backgroundColor: isOutlined
-                              ? Colors.transparent
-                              : const Color(0xFF1D9BF0),
+                          backgroundColor:
+                              isOutlined ? Colors.transparent : cs.primary,
                           foregroundColor:
-                              isOutlined ? cs.onSurface : Colors.white,
+                              isOutlined ? cs.onSurface : cs.onPrimary,
                           side: BorderSide(
-                            color: isOutlined
-                                ? cs.outlineVariant
-                                : const Color(0xFF1D9BF0),
+                            color: isOutlined ? cs.outlineVariant : cs.primary,
                           ),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(10),

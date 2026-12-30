@@ -1,3 +1,4 @@
+import 'package:flexiyo/core/layout/breakpoints.dart';
 import 'package:flexiyo/providers/accounts_provider.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/widgets/common/flexiyo_top_bar.dart';
@@ -5,6 +6,7 @@ import 'package:flexiyo/widgets/context_menu.dart';
 import 'package:flexiyo/widgets/profile/cached_profile_media.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:hugeicons/hugeicons.dart';
 
 class ManageProfilesScreen extends ConsumerStatefulWidget {
@@ -201,13 +203,41 @@ class _ManageProfilesScreenState extends ConsumerState<ManageProfilesScreen> {
       await _transferProfileDialog(id, username);
       return;
     }
+    if (action == 'deactivate') {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Deactivate profile?'),
+          content: Text(
+            'Your profile @$username will be hidden and logged out on all devices. Log back in anytime to reactivate it.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Deactivate'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+    }
     try {
       await ref.read(accountsProvider.notifier).runProfileAction(id, action);
+      if (!mounted) return;
       if (action == 'switch') {
         _showSnack('Switched to @$username');
+      } else if (action == 'deactivate') {
+        final activeId = ref.read(authProvider).activeProfile?.id;
+        if (activeId == null) {
+          context.go('/login');
+        }
       }
     } catch (e) {
-      _showSnack(e.toString(), isError: true);
+      if (mounted) _showSnack(e.toString(), isError: true);
     }
   }
 
@@ -226,9 +256,11 @@ class _ManageProfilesScreenState extends ConsumerState<ManageProfilesScreen> {
         title: 'Manage Profiles',
         fallbackRoute: '/settings/accounts',
       ),
-      body: RefreshIndicator(
-        onRefresh: () => ref.read(accountsProvider.notifier).load(),
-        child: ListView(
+      body: ResponsiveCenter(
+        maxWidth: 720,
+        child: RefreshIndicator(
+          onRefresh: () => ref.read(accountsProvider.notifier).load(),
+          child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 36),
           children: [
             Row(
@@ -245,7 +277,7 @@ class _ManageProfilesScreenState extends ConsumerState<ManageProfilesScreen> {
                 ),
                 if (state.profiles.length < quota)
                   FilledButton.tonalIcon(
-                    onPressed: state.isBusy ? null : _createNewProfileDialog,
+                    onPressed: _createNewProfileDialog,
                     icon: const HugeIcon(
                       icon: HugeIcons.strokeRoundedPlusSign,
                       size: 18,
@@ -312,6 +344,7 @@ class _ManageProfilesScreenState extends ConsumerState<ManageProfilesScreen> {
               );
             }),
           ],
+        ),
         ),
       ),
     );

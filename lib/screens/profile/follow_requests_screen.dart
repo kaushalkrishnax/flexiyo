@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flexiyo/core/theme.dart';
+import 'package:flexiyo/core/layout/breakpoints.dart';
 import 'package:flexiyo/models/pending_request.dart';
 import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/widgets/chat/avatar.dart';
@@ -134,41 +135,44 @@ class _FollowRequestsScreenState extends ConsumerState<FollowRequestsScreen> {
                         style: TextStyle(color: cs.onSurfaceVariant),
                       ),
                     )
-                  : RefreshIndicator(
-                      onRefresh: _load,
-                      child: ListView(
-                        padding: const EdgeInsets.symmetric(
-                          vertical: FlexiyoSpacing.s8,
-                        ),
-                        children: [
-                          for (final section in sections) ...[
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(
-                                FlexiyoSpacing.s16,
-                                FlexiyoSpacing.s12,
-                                FlexiyoSpacing.s16,
-                                FlexiyoSpacing.s6,
+                  : ResponsiveCenter(
+                      maxWidth: 720,
+                      child: RefreshIndicator(
+                        onRefresh: _load,
+                        child: ListView(
+                          padding: const EdgeInsets.symmetric(
+                            vertical: FlexiyoSpacing.s8,
+                          ),
+                          children: [
+                            for (final section in sections) ...[
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  FlexiyoSpacing.s16,
+                                  FlexiyoSpacing.s12,
+                                  FlexiyoSpacing.s16,
+                                  FlexiyoSpacing.s6,
+                                ),
+                                child: Text(
+                                  section.title,
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .titleSmall
+                                      ?.copyWith(fontWeight: FontWeight.w700),
+                                ),
                               ),
-                              child: Text(
-                                section.title,
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .titleSmall
-                                    ?.copyWith(fontWeight: FontWeight.w700),
-                              ),
-                            ),
-                            for (final req in section.items)
-                              _FollowRequestRow(
-                                request: req,
-                                timeText: _relativeTime(req.createdAt),
-                                busy: _busyIds.contains(req.id),
-                                onTapProfile: () =>
-                                    context.push('/${req.sender.username}'),
-                                onAccept: () => _respond(req, true),
-                                onDecline: () => _respond(req, false),
-                              ),
+                              for (final req in section.items)
+                                _FollowRequestRow(
+                                  request: req,
+                                  timeText: _relativeTime(req.createdAt),
+                                  busy: _busyIds.contains(req.id),
+                                  onTapProfile: () =>
+                                      context.push('/${req.sender.username}'),
+                                  onAccept: () => _respond(req, true),
+                                  onDecline: () => _respond(req, false),
+                                ),
+                            ],
                           ],
-                        ],
+                        ),
                       ),
                     ),
     );
@@ -202,9 +206,7 @@ class _FollowRequestRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final declineBg =
-        isDark ? FlexiyoColors.bgDarkElevated : FlexiyoColors.bgLightPrimary;
+    final declineBg = cs.surfaceContainerHigh;
 
     return InkWell(
       onTap: onTapProfile,
@@ -253,23 +255,6 @@ class _FollowRequestRow extends StatelessWidget {
             const SizedBox(width: FlexiyoSpacing.s8),
             SizedBox(
               height: 32,
-              child: FilledButton(
-                onPressed: busy ? null : onAccept,
-                style: FilledButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(FlexiyoRadius.sm),
-                  ),
-                ),
-                child: const Text(
-                  'Accept',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-                ),
-              ),
-            ),
-            const SizedBox(width: FlexiyoSpacing.s6),
-            SizedBox(
-              height: 32,
               child: TextButton(
                 onPressed: busy ? null : onDecline,
                 style: TextButton.styleFrom(
@@ -282,6 +267,23 @@ class _FollowRequestRow extends StatelessWidget {
                 ),
                 child: const Text(
                   'Decline',
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ),
+            const SizedBox(width: FlexiyoSpacing.s6),
+            SizedBox(
+              height: 32,
+              child: FilledButton(
+                onPressed: busy ? null : onAccept,
+                style: FilledButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(FlexiyoRadius.sm),
+                  ),
+                ),
+                child: const Text(
+                  'Accept',
                   style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
                 ),
               ),

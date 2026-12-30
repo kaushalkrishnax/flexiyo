@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flexiyo/services/cutout/ai_pack_service.dart';
 import 'package:flexiyo/services/cutout/cutout_model_manager.dart';
 import 'package:flexiyo/services/cutout/local_sticker_store.dart';
 import 'package:flexiyo/services/cutout/sticker_cutout_service.dart';
@@ -9,9 +10,9 @@ import 'package:flexiyo/services/music/itunes_music_service.dart';
 import 'package:flexiyo/widgets/chat/skeleton.dart';
 import 'package:flexiyo/widgets/media/compact_search_bar.dart';
 import 'package:flexiyo/widgets/media/cutout_creator_sheet.dart';
-import 'package:flexiyo/widgets/media/klipy_ad_view.dart';
 import 'package:flexiyo/widgets/media/music_browser_view.dart';
 import 'package:flutter/foundation.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:hugeicons/hugeicons.dart';
 
@@ -76,8 +77,8 @@ class KlipyMediaDrawerState extends State<KlipyMediaDrawer>
   final _searchFocus = FocusNode();
   Timer? _debounce;
   late KlipyDrawerTab _tab = widget.initialTab;
-  List<KlipyGridItem> _gifItems = const [];
-  List<KlipyGridItem> _stickerItems = const [];
+  List<KlipyGif> _gifItems = const [];
+  List<KlipyGif> _stickerItems = const [];
   List<StickerCutoutRef> _ownCutouts = const [];
   List<RecentStickerItem> _recentStickers = const [];
   bool _loadingKlipy = true;
@@ -96,42 +97,6 @@ class KlipyMediaDrawerState extends State<KlipyMediaDrawer>
         MediaQuery.paddingOf(context).top,
         MediaQuery.viewPaddingOf(context).top,
       );
-
-  ({int minW, int maxW, int minH, int maxH}) _tileAdBounds() {
-    final screenW = mounted ? MediaQuery.sizeOf(context).width : 390.0;
-    return (
-      minW: 50,
-      maxW: screenW.round().clamp(300, 432),
-      minH: 50,
-      maxH: 250,
-    );
-  }
-
-  KlipyDeviceMetrics _collectDeviceMetrics() {
-    if (!mounted) return const KlipyDeviceMetrics();
-    final view = View.of(context);
-    final physicalSize = view.physicalSize;
-    final pixelRatio = MediaQuery.devicePixelRatioOf(context);
-    final deviceLocale = PlatformDispatcher.instance.locale;
-    final appLocale = Localizations.localeOf(context);
-    final deviceCountry = deviceLocale.countryCode?.toLowerCase();
-    final appCountry = appLocale.countryCode?.toLowerCase();
-    final locale = (deviceCountry != null && deviceCountry.isNotEmpty)
-        ? deviceCountry
-        : (appCountry != null && appCountry.isNotEmpty)
-            ? appCountry
-            : deviceLocale.languageCode.toLowerCase();
-    final language = deviceLocale.languageCode.isNotEmpty
-        ? deviceLocale.languageCode
-        : appLocale.languageCode;
-    return KlipyDeviceMetrics(
-      locale: locale,
-      language: language,
-      deviceWidth: physicalSize.width.round(),
-      deviceHeight: physicalSize.height.round(),
-      pixelRatio: pixelRatio,
-    );
-  }
 
   @override
   void initState() {
@@ -387,16 +352,9 @@ class KlipyMediaDrawerState extends State<KlipyMediaDrawer>
       _error = null;
     });
     try {
-      final bounds = _tileAdBounds();
-      final metrics = _collectDeviceMetrics();
       if (_tab == KlipyDrawerTab.gifs) {
         final results = await _service.fetchTrending(
           userId: widget.userId,
-          adMinWidth: bounds.minW,
-          adMaxWidth: bounds.maxW,
-          adMinHeight: bounds.minH,
-          adMaxHeight: bounds.maxH,
-          deviceMetrics: metrics,
         );
         if (!mounted) return;
         setState(() {
@@ -406,11 +364,6 @@ class KlipyMediaDrawerState extends State<KlipyMediaDrawer>
       } else {
         final results = await _service.fetchTrendingStickers(
           userId: widget.userId,
-          adMinWidth: bounds.minW,
-          adMaxWidth: bounds.maxW,
-          adMinHeight: bounds.minH,
-          adMaxHeight: bounds.maxH,
-          deviceMetrics: metrics,
         );
         if (!mounted) return;
         setState(() {
@@ -447,17 +400,10 @@ class KlipyMediaDrawerState extends State<KlipyMediaDrawer>
       _error = null;
     });
     try {
-      final bounds = _tileAdBounds();
-      final metrics = _collectDeviceMetrics();
       if (_tab == KlipyDrawerTab.gifs) {
         final results = await _service.search(
           userId: widget.userId,
           query: query,
-          adMinWidth: bounds.minW,
-          adMaxWidth: bounds.maxW,
-          adMinHeight: bounds.minH,
-          adMaxHeight: bounds.maxH,
-          deviceMetrics: metrics,
         );
         if (!mounted) return;
         setState(() {
@@ -468,11 +414,6 @@ class KlipyMediaDrawerState extends State<KlipyMediaDrawer>
         final results = await _service.searchStickers(
           userId: widget.userId,
           query: query,
-          adMinWidth: bounds.minW,
-          adMaxWidth: bounds.maxW,
-          adMinHeight: bounds.minH,
-          adMaxHeight: bounds.maxH,
-          deviceMetrics: metrics,
         );
         if (!mounted) return;
         setState(() {
@@ -490,6 +431,28 @@ class KlipyMediaDrawerState extends State<KlipyMediaDrawer>
   }
 
   Future<void> _openCutoutCreator() async {
+    if (AiPackService.isSupported) {
+      await AiPackService.instance.initialize();
+      final installed = await AiPackService.instance.refreshStatus();
+      if (!installed) {
+        if (!mounted) return;
+        widget.onClose();
+        context.push('/settings?highlight=ai-pack');
+        return;
+      }
+      final initialBytes = await CutoutCreatorSheet.pickSourceImageBytes();
+      if (initialBytes == null || initialBytes.isEmpty || !mounted) return;
+      final created = await CutoutCreatorSheet.show(
+        context,
+        initialImageBytes: initialBytes,
+      );
+      if (!mounted) return;
+      if (created != null && created.isNotEmpty) {
+        _emitPicked(KlipyPickerCutoutBytesResult(pngBytes: created));
+      }
+      return;
+    }
+
     await CutoutModelManager.instance.initialize();
     Uint8List? initialBytes;
     if (CutoutModelManager.instance.state.value is CutoutPackReady) {
@@ -536,6 +499,16 @@ class KlipyMediaDrawerState extends State<KlipyMediaDrawer>
     if (_expandedFull == expanded) return;
     _expandedFull = expanded;
     widget.onExpandedChanged?.call(expanded);
+  }
+
+  bool clearSearchForBack() {
+    if (_searchController.text.isEmpty) return false;
+    _searchController.clear();
+    _onQueryChanged('');
+    _searchFocus.unfocus();
+    setState(() {});
+    _loadTrending();
+    return true;
   }
 
   void collapseForBack() {
@@ -637,6 +610,9 @@ class KlipyMediaDrawerState extends State<KlipyMediaDrawer>
                       child: _inMusicView
                           ? MusicBrowserView(
                               key: const ValueKey('music_browser'),
+                              onVerticalDragUpdate: _handleDrawerDragUpdate,
+                              onVerticalDragEnd: _handleDrawerDragEnd,
+                              onVerticalDragCancel: _handleDrawerDragCancel,
                               onSearchFocus: () {
                                 if (!_expandedFull && mounted) {
                                   _animateHeightTo(
@@ -842,28 +818,20 @@ class KlipyMediaDrawerState extends State<KlipyMediaDrawer>
           delegate: SliverChildBuilderDelegate(
             (context, index) {
               final item = _stickerItems[index];
-              return switch (item) {
-                KlipyAd() => KlipyAdView(
-                    key: ValueKey(item.cacheKey),
-                    ad: item,
-                    borderRadius: 12,
-                    fit: BoxFit.contain,
-                  ),
-                KlipyGif() => _StickerGridTile(
-                    onTap: () => _pickKlipySticker(item),
-                    child: Image.network(
-                      item.previewUrl,
-                      fit: BoxFit.contain,
-                      loadingBuilder: (ctx, child, prog) => prog == null
-                          ? child
-                          : SkeletonBox(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                      errorBuilder: (_, __, ___) =>
-                          const Icon(Icons.broken_image),
-                    ),
-                  ),
-              };
+              return _StickerGridTile(
+                onTap: () => _pickKlipySticker(item),
+                child: Image.network(
+                  item.previewUrl,
+                  fit: BoxFit.contain,
+                  loadingBuilder: (ctx, child, prog) => prog == null
+                      ? child
+                      : SkeletonBox(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                  errorBuilder: (_, __, ___) =>
+                      const Icon(Icons.broken_image),
+                ),
+              );
             },
             childCount: _stickerItems.length,
           ),
@@ -941,52 +909,119 @@ class KlipyMediaDrawerState extends State<KlipyMediaDrawer>
     }
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-      child: NotificationListener<ScrollNotification>(
-        onNotification: _handleScrollNotification,
-        child: GridView.builder(
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.manual,
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 2,
-            mainAxisSpacing: 8,
-            crossAxisSpacing: 8,
-            childAspectRatio: 1.35,
-          ),
-          itemCount: _gifItems.length,
-          itemBuilder: (context, idx) {
-            final item = _gifItems[idx];
-            return switch (item) {
-              KlipyAd() => KlipyAdView(
-                  key: ValueKey(item.cacheKey),
-                  ad: item,
-                  borderRadius: 12,
-                  fit: BoxFit.cover,
-                ),
-              KlipyGif() => InkWell(
-                  borderRadius: BorderRadius.circular(12),
-                  onTap: () => _emitPicked(
-                    KlipyPickerGifResult(
-                      gif: item,
-                      query: _searchController.text.trim(),
-                    ),
-                  ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(12),
-                    child: Image.network(
-                      item.previewUrl,
-                      fit: BoxFit.cover,
-                      loadingBuilder: (ctx, child, prog) => prog == null
-                          ? child
-                          : Container(color: cs.surfaceContainerHighest),
-                      errorBuilder: (_, __, ___) => Container(
-                        color: cs.surfaceContainerHighest,
-                        child: const Icon(Icons.broken_image),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final colCount = constraints.maxWidth >= 720
+              ? 4
+              : constraints.maxWidth >= 500
+                  ? 3
+                  : 2;
+          const gap = 8.0;
+          final colHeights = List<double>.filled(colCount, 0);
+          final columns = List.generate(colCount, (_) => <KlipyGif>[]);
+
+          for (final item in _gifItems) {
+            final ratio = (item.width != null &&
+                    item.height != null &&
+                    item.width! > 0 &&
+                    item.height! > 0)
+                ? (item.width! / item.height!).clamp(0.45, 2.5)
+                : 1.0;
+            var targetCol = 0;
+            for (var i = 1; i < colCount; i++) {
+              if (colHeights[i] < colHeights[targetCol]) {
+                targetCol = i;
+              }
+            }
+            columns[targetCol].add(item);
+            colHeights[targetCol] += (1 / ratio) + 0.08;
+          }
+
+          return NotificationListener<ScrollNotification>(
+            onNotification: _handleScrollNotification,
+            child: SingleChildScrollView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.manual,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (var c = 0; c < colCount; c++) ...[
+                    if (c > 0) const SizedBox(width: gap),
+                    Expanded(
+                      child: Column(
+                        children: [
+                          for (final item in columns[c]) ...[
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: gap),
+                              child: InkWell(
+                                borderRadius: BorderRadius.circular(12),
+                                onTap: () => _emitPicked(
+                                  KlipyPickerGifResult(
+                                    gif: item,
+                                    query: _searchController.text.trim(),
+                                  ),
+                                ),
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(12),
+                                  child: (item.width != null &&
+                                          item.height != null &&
+                                          item.width! > 0 &&
+                                          item.height! > 0)
+                                      ? AspectRatio(
+                                          aspectRatio:
+                                              item.width! / item.height!,
+                                          child: Image.network(
+                                            item.previewUrl,
+                                            fit: BoxFit.cover,
+                                            loadingBuilder: (ctx, child, prog) =>
+                                                prog == null
+                                                    ? child
+                                                    : Container(
+                                                        color: cs
+                                                            .surfaceContainerHighest,
+                                                      ),
+                                            errorBuilder: (_, __, ___) =>
+                                                Container(
+                                              color: cs.surfaceContainerHighest,
+                                              child: const Center(
+                                                child:
+                                                    Icon(Icons.broken_image),
+                                              ),
+                                            ),
+                                          ),
+                                        )
+                                      : Image.network(
+                                          item.previewUrl,
+                                          fit: BoxFit.fitWidth,
+                                          loadingBuilder: (ctx, child, prog) =>
+                                              prog == null
+                                                  ? child
+                                                  : Container(
+                                                      height: 120,
+                                                      color: cs
+                                                          .surfaceContainerHighest,
+                                                    ),
+                                          errorBuilder: (_, __, ___) =>
+                                              Container(
+                                            height: 120,
+                                            color: cs.surfaceContainerHighest,
+                                            child: const Center(
+                                              child: Icon(Icons.broken_image),
+                                            ),
+                                          ),
+                                        ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
                     ),
-                  ),
-                ),
-            };
-          },
-        ),
+                  ],
+                ],
+              ),
+            ),
+          );
+        },
       ),
     );
   }

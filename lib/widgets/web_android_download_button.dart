@@ -1,4 +1,6 @@
 import 'package:flexiyo/providers/update_provider.dart';
+import 'package:flexiyo/services/api_service.dart';
+import 'package:flexiyo/services/update_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons/hugeicons.dart';
@@ -13,6 +15,21 @@ class WebAndroidDownloadButton extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     if (!_visible) return const SizedBox.shrink();
+    if (!kIsWeb) {
+      return FutureBuilder<bool>(
+        future: UpdateService(ref.read(apiServiceProvider)).isPlayDistribution(),
+        builder: (context, snapshot) {
+          if (snapshot.data == true || !snapshot.hasData) {
+            return const SizedBox.shrink();
+          }
+          return _buildButton(context, ref);
+        },
+      );
+    }
+    return _buildButton(context, ref);
+  }
+
+  Widget _buildButton(BuildContext context, WidgetRef ref) {
     final state = ref.watch(updateControllerProvider);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final showBadge = state.hasUpdateBadge;

@@ -30,7 +30,6 @@ enum _RecPhase { recording, paused, stopped }
 
 class _VoiceRecorderBarState extends State<VoiceRecorderBar>
     with SingleTickerProviderStateMixin {
-  static const Color _indigo = Color(0xFF5E5CE6);
   static const int _maxBars = 42;
 
   final AudioRecorder _recorder = AudioRecorder();
@@ -277,14 +276,15 @@ class _VoiceRecorderBarState extends State<VoiceRecorderBar>
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     return Container(
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
+        color: cs.surface,
         border: Border(
           top: BorderSide(
-            color: Theme.of(context).colorScheme.outlineVariant.withAlpha(50),
+            color: cs.outlineVariant.withAlpha(50),
             width: 0.5,
           ),
         ),
@@ -300,7 +300,7 @@ class _VoiceRecorderBarState extends State<VoiceRecorderBar>
                 height: 54,
                 padding: const EdgeInsets.symmetric(horizontal: 10),
                 decoration: BoxDecoration(
-                  color: _indigo,
+                  color: cs.primary,
                   borderRadius: BorderRadius.circular(27),
                 ),
                 child: Row(
@@ -314,14 +314,14 @@ class _VoiceRecorderBarState extends State<VoiceRecorderBar>
                               icon: _previewing
                                   ? HugeIcons.strokeRoundedPause
                                   : HugeIcons.strokeRoundedPlay,
-                              color: Colors.white,
+                              color: cs.onPrimary,
                               size: 22,
                             )
                           : Container(
                               width: 16,
                               height: 16,
                               decoration: BoxDecoration(
-                                color: Colors.white,
+                                color: cs.onPrimary,
                                 borderRadius: BorderRadius.circular(3),
                               ),
                             ),
@@ -332,16 +332,17 @@ class _VoiceRecorderBarState extends State<VoiceRecorderBar>
                         levels: _levels,
                         paused: _phase == _RecPhase.paused,
                         pulse: _pulse,
+                        color: cs.onPrimary,
                       ),
                     ),
                     const SizedBox(width: 10),
                     Text(
                       _format(_stopwatch.elapsed),
-                      style: const TextStyle(
-                        color: Colors.white,
+                      style: TextStyle(
+                        color: cs.onPrimary,
                         fontSize: 13.5,
                         fontWeight: FontWeight.w600,
-                        fontFeatures: [FontFeature.tabularFigures()],
+                        fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
                   ],
@@ -375,7 +376,7 @@ class _VoiceRecorderBarState extends State<VoiceRecorderBar>
                               color: _phase == _RecPhase.paused
                                   ? const Color(0xFFFFD54F)
                                       .withValues(alpha: 0.18)
-                                  : _indigo.withValues(alpha: 0.16),
+                                  : cs.primary.withValues(alpha: 0.16),
                               borderRadius: BorderRadius.circular(20),
                             ),
                             child: Row(
@@ -418,24 +419,24 @@ class _VoiceRecorderBarState extends State<VoiceRecorderBar>
                     width: 46,
                     height: 46,
                     child: Material(
-                      color: _indigo,
+                      color: cs.primary,
                       shape: const CircleBorder(),
                       child: InkWell(
                         customBorder: const CircleBorder(),
                         onTap: _sending ? null : _send,
                         child: Center(
                           child: _sending
-                              ? const SizedBox(
+                              ? SizedBox(
                                   width: 20,
                                   height: 20,
                                   child: CircularProgressIndicator(
                                     strokeWidth: 2.2,
-                                    color: Colors.white,
+                                    color: cs.onPrimary,
                                   ),
                                 )
-                              : const HugeIcon(
+                              : HugeIcon(
                                   icon: HugeIcons.strokeRoundedSend,
-                                  color: Colors.white,
+                                  color: cs.onPrimary,
                                   size: 22,
                                 ),
                         ),
@@ -478,11 +479,13 @@ class _Waveform extends StatelessWidget {
     required this.levels,
     required this.paused,
     required this.pulse,
+    required this.color,
   });
 
   final List<double> levels;
   final bool paused;
   final Animation<double> pulse;
+  final Color color;
 
   @override
   Widget build(BuildContext context) {
@@ -505,7 +508,7 @@ class _Waveform extends StatelessWidget {
                 width: 2.4,
                 height: 26 * level.clamp(0.12, 1.0),
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: color,
                   borderRadius: BorderRadius.circular(1.6),
                 ),
               ),

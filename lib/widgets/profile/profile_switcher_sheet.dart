@@ -1,11 +1,10 @@
-import 'package:flexiyo/core/theme.dart';
 import 'package:flexiyo/models/user_profile.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
-import 'package:flexiyo/services/api_service.dart';
-import 'package:flexiyo/widgets/app_popup.dart';
 import 'package:flexiyo/widgets/profile/banner_network_painter.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:hugeicons/hugeicons.dart';
 
 class ProfileSwitcherSheet extends ConsumerWidget {
   const ProfileSwitcherSheet({super.key, this.onProfileSelected});
@@ -25,114 +24,6 @@ class ProfileSwitcherSheet extends ConsumerWidget {
       builder: (_) =>
           ProfileSwitcherSheet(onProfileSelected: onProfileSelected),
     );
-  }
-
-  Future<void> _showCreateProfileDialog(
-    BuildContext context,
-    WidgetRef ref,
-  ) async {
-    final usernameCtrl = TextEditingController();
-    final nameCtrl = TextEditingController();
-    String? errorText;
-    bool submitting = false;
-
-    final created = await showAppPopup<UserProfile>(
-      context: context,
-      maxWidth: 440,
-      builder: (dialogCtx) => StatefulBuilder(
-        builder: (ctx, setState) => AppPopup(
-          title: 'Create Profile',
-          showCloseButton: !submitting,
-          actions: [
-            TextButton(
-              onPressed: submitting ? null : () => Navigator.of(ctx).pop(),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: submitting
-                  ? null
-                  : () async {
-                      final handle = usernameCtrl.text.trim();
-                      if (!RegExp(r'^[a-z0-9._]{3,24}$').hasMatch(handle)) {
-                        setState(() {
-                          errorText =
-                              'Use 3-24 lowercase letters, numbers, . or _';
-                        });
-                        return;
-                      }
-                      setState(() {
-                        submitting = true;
-                        errorText = null;
-                      });
-                      try {
-                        final api = ref.read(apiServiceProvider);
-                        final avail =
-                            await api.checkProfileUsernameAvailable(handle);
-                        if (avail['available'] != true) {
-                          setState(() {
-                            submitting = false;
-                            errorText =
-                                (avail['message'] as String?) ?? 'Unavailable';
-                          });
-                          return;
-                        }
-                        final profile = await api.createMyProfile(
-                          username: handle,
-                          name: nameCtrl.text.trim().isEmpty
-                              ? null
-                              : nameCtrl.text.trim(),
-                        );
-                        if (!ctx.mounted) return;
-                        Navigator.of(ctx).pop(profile);
-                      } catch (e) {
-                        setState(() {
-                          submitting = false;
-                          errorText = e.toString();
-                        });
-                      }
-                    },
-              child: submitting
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Text('Create'),
-            ),
-          ],
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: FlexiyoSpacing.s20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: usernameCtrl,
-                  decoration: InputDecoration(
-                    labelText: 'Username',
-                    hintText: 'lowercase_handle',
-                    errorText: errorText,
-                  ),
-                ),
-                const SizedBox(height: FlexiyoSpacing.s12),
-                TextField(
-                  controller: nameCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Display name (optional)',
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-
-    if (created != null) {
-      await ref.read(authProvider.notifier).refreshOwnProfiles();
-      await ref.read(authProvider.notifier).switchProfile(created.id);
-      onProfileSelected?.call(created);
-      if (context.mounted) Navigator.of(context).pop();
-    }
   }
 
   @override
@@ -196,17 +87,31 @@ class ProfileSwitcherSheet extends ConsumerWidget {
               contentPadding: const EdgeInsets.symmetric(horizontal: 6),
               leading: CircleAvatar(
                 radius: 22,
-                backgroundColor: cs.surfaceContainerHighest,
-                child: Icon(Icons.add, color: cs.onSurface),
+                backgroundColor: cs.primaryContainer,
+                child: HugeIcon(
+                  icon: HugeIcons.strokeRoundedAdd01,
+                  size: 20,
+                  color: cs.onPrimaryContainer,
+                ),
               ),
               title: Text(
-                'Create Profile',
+                'Add another profile',
                 style: TextStyle(
                   color: cs.onSurface,
                   fontWeight: FontWeight.w600,
                 ),
               ),
-              onTap: () => _showCreateProfileDialog(context, ref),
+              subtitle: Text(
+                'Manage profiles in Flexiyo Accounts',
+                style: TextStyle(
+                  color: cs.onSurfaceVariant,
+                  fontSize: 12,
+                ),
+              ),
+              onTap: () {
+                Navigator.of(context).pop();
+                context.push('/settings/accounts/profiles');
+              },
             ),
           ],
         ),

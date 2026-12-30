@@ -5,10 +5,9 @@ import 'package:flexiyo/models/user_profile.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/services/profile_media_cache.dart';
-import 'package:flexiyo/services/media/network_media_cache.dart';
 import 'package:flexiyo/widgets/app_popup.dart';
-import 'package:flexiyo/widgets/media/cached_network_image.dart';
 import 'package:flexiyo/widgets/profile/banner_network_painter.dart';
+import 'package:flexiyo/widgets/profile/cached_profile_media.dart';
 import 'package:flexiyo/widgets/profile/image_cropper_dialog.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
@@ -16,9 +15,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
 class EditProfileScreen extends ConsumerStatefulWidget {
-  const EditProfileScreen({super.key, required this.profile});
+  const EditProfileScreen({
+    super.key,
+    required this.profile,
+    this.autoPickAvatar = false,
+  });
 
   final UserProfile profile;
+  final bool autoPickAvatar;
 
   @override
   ConsumerState<EditProfileScreen> createState() => _EditProfileScreenState();
@@ -284,6 +288,11 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
         setState(() => _showCountryDropdown = _basedInFocus.hasFocus);
       }
     });
+    if (widget.autoPickAvatar) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _pickAndUploadImage(isAvatar: true);
+      });
+    }
   }
 
   @override
@@ -313,10 +322,13 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
       });
       return;
     }
-    if (!RegExp(r'^[a-z0-9._]{3,24}$').hasMatch(handle)) {
+    if (!RegExp(r'^[a-z0-9._]{3,24}$').hasMatch(handle) ||
+        handle.startsWith('.') ||
+        handle.endsWith('.')) {
       setState(() {
         _usernameAvailable = false;
-        _usernameStatus = '3-24 lowercase letters, numbers, . or _';
+        _usernameStatus =
+            '3-24 lowercase letters, numbers, . or _ (cannot start or end with a dot)';
         _checkingUsername = false;
       });
       return;
@@ -603,9 +615,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
         if (!didPop) _confirmDiscardOrSave();
       },
       child: Scaffold(
-        backgroundColor: isDark ? const Color(0xFF0A1017) : null,
         appBar: AppBar(
-          backgroundColor: isDark ? const Color(0xFF0A1017) : null,
           title: const Text('Edit Profile'),
           actions: [
             Padding(
@@ -638,13 +648,12 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                       children: [
                         if (_profile.bannerUrl != null &&
                             _profile.bannerUrl!.isNotEmpty)
-                          CachedNetworkImageView(
-                            url: _profile.bannerUrl!,
+                          CachedBanner(
+                            url: _profile.bannerUrl,
+                            width: double.infinity,
+                            height: 130,
                             fit: BoxFit.cover,
-                            ttl: NetworkMediaCache.profileTtl,
-                            refreshOnManualReload: true,
                             placeholder: const BannerNetworkFallback(),
-                            errorWidget: const BannerNetworkFallback(),
                           )
                         else
                           const BannerNetworkFallback(),
@@ -725,8 +734,8 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                           if (_profile.avatarUrl != null &&
                               _profile.avatarUrl!.isNotEmpty)
                             Positioned(
-                              right: -2,
-                              bottom: -2,
+                              right: 2,
+                              bottom: 2,
                               child: Material(
                                 color: Theme.of(context).colorScheme.surface,
                                 shape: const CircleBorder(),
@@ -779,7 +788,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
                           : const Icon(Icons.face_retouching_natural, size: 18),
-                      label: const Text('Change Avatar (1:1)'),
+                      label: const Text('Change Profile Picture'),
                     ),
                   ],
                 ),
@@ -867,12 +876,10 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                     height: 200,
                     margin: const EdgeInsets.only(top: 6),
                     decoration: BoxDecoration(
-                      color: isDark
-                          ? const Color(0xFF171A1F)
-                          : const Color(0xFFF1F5F9),
+                      color: Theme.of(context).colorScheme.surfaceContainer,
                       borderRadius: BorderRadius.circular(14),
                       border: Border.all(
-                        color: isDark ? Colors.white12 : Colors.black12,
+                        color: Theme.of(context).colorScheme.outlineVariant,
                       ),
                     ),
                     child: ListView.builder(

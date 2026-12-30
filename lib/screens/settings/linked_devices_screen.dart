@@ -1,4 +1,5 @@
 import 'package:flexiyo/core/exceptions.dart';
+import 'package:flexiyo/core/layout/breakpoints.dart';
 import 'package:flexiyo/models/paired_device.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/providers/chat_crypto_provider.dart';
@@ -57,11 +58,13 @@ class _LinkedDevicesScreenState extends ConsumerState<LinkedDevicesScreen> {
       final currentDeviceId = await store.readDeviceId(user.id);
       final api = ref.read(apiServiceProvider);
       final rows = await api.fetchDevices();
-      final devices = rows.map(PairedDevice.fromJson).toList()
+      final devices = rows
+          .map(PairedDevice.fromJson)
+          .where((d) => d.isActive)
+          .toList()
         ..sort((a, b) {
           if (a.id == currentDeviceId) return -1;
           if (b.id == currentDeviceId) return 1;
-          if (a.isActive != b.isActive) return a.isActive ? -1 : 1;
           return a.id.compareTo(b.id);
         });
 
@@ -78,16 +81,6 @@ class _LinkedDevicesScreenState extends ConsumerState<LinkedDevicesScreen> {
         _error = _describe(error);
       });
     }
-  }
-
-  Future<void> _pairNewDevice() async {
-    final paired = await context.push<bool>('/settings/devices/pair');
-    if (paired == true) await _load();
-  }
-
-  Future<void> _linkThisDevice() async {
-    final linked = await context.push<bool>('/settings/devices/scan');
-    if (linked == true) await _load();
   }
 
   Future<void> _transferPrimary(PairedDevice device) async {
@@ -187,11 +180,10 @@ class _LinkedDevicesScreenState extends ConsumerState<LinkedDevicesScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final username = ref.watch(authProvider).activeProfile?.username;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Linked devices'),
+        title: const Text('Logged In Devices'),
         leading: IconButton(
           icon: const HugeIcon(icon: HugeIcons.strokeRoundedArrowLeft02),
           onPressed: () =>
@@ -200,50 +192,16 @@ class _LinkedDevicesScreenState extends ConsumerState<LinkedDevicesScreen> {
         ),
       ),
       body: SafeArea(
-        child: RefreshIndicator(
-          onRefresh: _load,
+        child: ResponsiveCenter(
+          maxWidth: 720,
+          child: RefreshIndicator(
+            onRefresh: _load,
           child: ListView(
             physics: const AlwaysScrollableScrollPhysics(),
             padding: const EdgeInsets.symmetric(vertical: 8),
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-                child: Text(
-                  username == null
-                      ? 'Each linked device holds its own copy of your '
-                          'chat keys.'
-                      : 'Devices linked to $username each hold their own copy '
-                          'of your chat keys.',
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                    height: 1.4,
-                  ),
-                ),
-              ),
-              ListTile(
-                leading: const Icon(Icons.qr_code_scanner),
-                title: const Text('Link a device'),
-                subtitle: const Text(
-                    'Scan the QR code or enter a pairing link from your new device'),
-                trailing: const HugeIcon(
-                  icon: HugeIcons.strokeRoundedArrowRight01,
-                  size: 20,
-                ),
-                onTap: _linkThisDevice,
-              ),
-              ListTile(
-                leading: const Icon(Icons.add_link),
-                title: const Text('Show pairing QR'),
-                subtitle: const Text('Display a QR code and pairing link'),
-                trailing: const HugeIcon(
-                  icon: HugeIcons.strokeRoundedArrowRight01,
-                  size: 20,
-                ),
-                onTap: _pairNewDevice,
-              ),
-              const Divider(height: 24),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
                 child: Text(
                   'THIS ACCOUNT',
                   style: theme.textTheme.labelSmall?.copyWith(
@@ -318,9 +276,9 @@ class _LinkedDevicesScreenState extends ConsumerState<LinkedDevicesScreen> {
                     SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'Pairing is approved on a device you already trust. '
-                        'Flexiyo never sends plaintext chat keys to '
-                        'the server.',
+                        'Your chat keys are protected by your Key Vault passphrase '
+                        'and unwrapped locally on each device. Flexiyo never sees '
+                        'your plaintext keys.',
                         style: TextStyle(fontSize: 12, height: 1.4),
                       ),
                     ),
@@ -328,6 +286,7 @@ class _LinkedDevicesScreenState extends ConsumerState<LinkedDevicesScreen> {
                 ),
               ),
             ],
+          ),
           ),
         ),
       ),

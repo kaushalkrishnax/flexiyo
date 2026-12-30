@@ -12,12 +12,12 @@ import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 
 const List<List<String>> _kBubbleColorGroups = [
-  [kNoteDefaultColorHex, '#3A3D47', '#525663', '#6E7382', '#9CA0AC', '#E5E7EB'],
   ['#B892FF', '#7B42F6', '#4C14B8', '#FF99F5', '#D904B5', '#8C0B7A'],
   ['#93C5FD', '#3B82F6', '#1D4ED8', '#67E8F9', '#06B6D4', '#0E7490'],
   ['#86EFAC', '#22C55E', '#15803D', '#BEF264', '#84CC16', '#4D7C0F'],
   ['#FDE047', '#FACC15', '#CA8A04', '#FDBA74', '#F97316', '#C2410C'],
   ['#FCA5A5', '#EF4444', '#B91C1C', '#F9A8D4', '#EC4899', '#BE185D'],
+  [kNoteDefaultColorHex, '#3A3D47', '#525663', '#6E7382', '#9CA0AC', '#E5E7EB'],
 ];
 
 class AddNoteScreen extends ConsumerStatefulWidget {
@@ -189,7 +189,7 @@ class _AddNoteScreenState extends ConsumerState<AddNoteScreen> {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      backgroundColor: kNoteSheetBackground,
+      backgroundColor: Theme.of(context).colorScheme.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -267,12 +267,14 @@ class _AddNoteScreenState extends ConsumerState<AddNoteScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final profile = ref.watch(authProvider).activeProfile;
     final activeColor = _isBubbleEditor ? _draftColor : _selectedColor;
-    final bubbleBg = resolveNoteColor(activeColor, isDark: true);
+    final bubbleBg = resolveNoteColor(activeColor, isDark: isDark);
     final bubbleFg = resolveNoteTextColor(bubbleBg);
     final artistFg = bubbleFg.withValues(alpha: 0.62);
-    final accentPink = Theme.of(context).colorScheme.primary;
+    final accentPink = cs.primary;
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
 
     return PopScope(
@@ -281,7 +283,7 @@ class _AddNoteScreenState extends ConsumerState<AddNoteScreen> {
         if (!didPop) _handleClose();
       },
       child: Scaffold(
-      backgroundColor: const Color(0xFF0C0D10),
+      backgroundColor: cs.surface,
       resizeToAvoidBottomInset: false,
       body: SafeArea(
         child: Column(
@@ -293,26 +295,26 @@ class _AddNoteScreenState extends ConsumerState<AddNoteScreen> {
                   IconButton(
                     onPressed: _handleClose,
                     icon: _isBubbleEditor
-                        ? const HugeIcon(
+                        ? HugeIcon(
                             icon: HugeIcons.strokeRoundedChevronLeft,
                             size: 28,
-                            color: Colors.white,
+                            color: cs.onSurface,
                           )
-                        : const HugeIcon(
+                        : HugeIcon(
                             icon: HugeIcons.strokeRoundedCancel01,
                             size: 26,
-                            color: Colors.white,
+                            color: cs.onSurface,
                           ),
                   ),
                   if (_isBubbleEditor)
-                    const Expanded(
+                    Expanded(
                       child: Padding(
-                        padding: EdgeInsets.only(right: 48),
+                        padding: const EdgeInsets.only(right: 48),
                         child: Text(
                           'Bubble Editor',
                           textAlign: TextAlign.center,
                           style: TextStyle(
-                            color: Colors.white,
+                            color: cs.onSurface,
                             fontSize: 17,
                             fontWeight: FontWeight.w700,
                           ),
@@ -360,10 +362,10 @@ class _AddNoteScreenState extends ConsumerState<AddNoteScreen> {
                                         width: 30,
                                         height: 30,
                                         decoration: BoxDecoration(
-                                          color: const Color(0xFF1F2229),
+                                          color: cs.surfaceContainerHighest,
                                           shape: BoxShape.circle,
                                           border: Border.all(
-                                            color: const Color(0xFF0C0D10),
+                                            color: cs.surface,
                                             width: 2.5,
                                           ),
                                         ),
@@ -616,8 +618,10 @@ class _AddNoteScreenState extends ConsumerState<AddNoteScreen> {
                         const SizedBox(height: 20),
                         Material(
                           color: _selectedMusic != null
-                              ? const Color(0xFF2A1822)
-                              : const Color(0xFF1A1C22),
+                              ? accentPink.withValues(alpha: 0.16)
+                              : Theme.of(context)
+                                  .colorScheme
+                                  .surfaceContainerHighest,
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(14),
                           ),
@@ -688,8 +692,11 @@ class _AddNoteScreenState extends ConsumerState<AddNoteScreen> {
                             height: 6,
                             decoration: BoxDecoration(
                               color: i == _colorPage
-                                  ? Colors.white
-                                  : Colors.white30,
+                                  ? Theme.of(context).colorScheme.onSurface
+                                  : Theme.of(context)
+                                      .colorScheme
+                                      .onSurface
+                                      .withValues(alpha: 0.3),
                               shape: BoxShape.circle,
                             ),
                           ),
@@ -750,22 +757,24 @@ class _AddNoteScreenState extends ConsumerState<AddNoteScreen> {
                             size: 18,
                             color: _audience == NoteAudience.closeFriends
                                 ? const Color(0xFF22C55E)
-                                : Colors.white,
+                                : Theme.of(context).colorScheme.onSurface,
                           ),
                           const SizedBox(width: 8),
                           Text(
                             'Share with ${_audience.label}',
-                            style: const TextStyle(
-                              color: Colors.white,
+                            style: TextStyle(
+                              color: Theme.of(context).colorScheme.onSurface,
                               fontSize: 14,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
                           const SizedBox(width: 4),
-                          const HugeIcon(
+                          HugeIcon(
                             icon: HugeIcons.strokeRoundedChevronRight,
                             size: 18,
-                            color: Colors.white70,
+                            color: Theme.of(context)
+                                .colorScheme
+                                .onSurfaceVariant,
                           ),
                         ],
                       ),
@@ -823,7 +832,9 @@ class _BubbleSwatch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = resolveNoteColor(hex, isDark: true);
+    final cs = Theme.of(context).colorScheme;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final color = resolveNoteColor(hex, isDark: isDark);
     return GestureDetector(
       onTap: onTap,
       child: Container(
@@ -831,10 +842,10 @@ class _BubbleSwatch extends StatelessWidget {
         height: 44,
         padding: const EdgeInsets.all(4),
         decoration: BoxDecoration(
-          color: const Color(0xFF1F2229),
+          color: cs.surfaceContainerHighest,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
-            color: selected ? Colors.white : Colors.white12,
+            color: selected ? cs.onSurface : cs.outlineVariant,
             width: selected ? 2 : 1,
           ),
         ),

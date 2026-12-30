@@ -23,7 +23,7 @@ class OwnerNoteSheet extends ConsumerStatefulWidget {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: kNoteSheetBackground,
+      backgroundColor: Theme.of(context).colorScheme.surface,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -152,8 +152,10 @@ class _OwnerNoteSheetState extends ConsumerState<OwnerNoteSheet>
 
   @override
   Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final sheetBg = cs.surface;
     final note = widget.note;
-    final accentPink = Theme.of(context).colorScheme.primary;
+    final accentPink = cs.primary;
     final maxHeight = MediaQuery.of(context).size.height * 0.78;
 
     return ConstrainedBox(
@@ -177,8 +179,8 @@ class _OwnerNoteSheetState extends ConsumerState<OwnerNoteSheet>
                 child: NoteMusicHeader(
                   title: note.music!.title,
                   artist: note.music!.artist,
-                  color: Colors.white,
-                  iconBackgroundColor: kNoteSheetBackground,
+                  color: cs.onSurface,
+                  iconBackgroundColor: sheetBg,
                   iconSize: 16,
                   titleSize: 13.5,
                   artistSize: 12.5,
@@ -193,8 +195,8 @@ class _OwnerNoteSheetState extends ConsumerState<OwnerNoteSheet>
                 child: Text(
                   note.text!,
                   textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    color: Colors.white,
+                  style: TextStyle(
+                    color: cs.onSurface,
                     fontSize: 15,
                     fontWeight: FontWeight.w500,
                   ),
@@ -203,30 +205,10 @@ class _OwnerNoteSheetState extends ConsumerState<OwnerNoteSheet>
             const SizedBox(height: 10),
             Text(
               'Shared with ${note.audience.label} · ${formatRelativeNoteTime(note.createdAt)}',
-              style: const TextStyle(color: Colors.white54, fontSize: 12.5),
+              style: TextStyle(color: cs.onSurfaceVariant, fontSize: 12.5),
             ),
             const SizedBox(height: 16),
-            if (_loadingLikes)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 28),
-                child: SizedBox(
-                  width: 22,
-                  height: 22,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: Colors.white70,
-                  ),
-                ),
-              )
-            else if (_likes.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 28),
-                child: Text(
-                  'No likes yet',
-                  style: TextStyle(color: Colors.white54, fontSize: 13.5),
-                ),
-              )
-            else
+            if (_likes.isNotEmpty)
               Flexible(
                 child: NotificationListener<ScrollNotification>(
                   onNotification: (notification) {
@@ -242,15 +224,15 @@ class _OwnerNoteSheetState extends ConsumerState<OwnerNoteSheet>
                   padding: const EdgeInsets.symmetric(vertical: 8),
                   itemBuilder: (context, index) {
                     if (index >= _likes.length) {
-                      return const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 12),
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 12),
                         child: Center(
                           child: SizedBox(
                             width: 18,
                             height: 18,
                             child: CircularProgressIndicator(
                               strokeWidth: 2,
-                              color: Colors.white54,
+                              color: cs.onSurfaceVariant,
                             ),
                           ),
                         ),
@@ -275,15 +257,15 @@ class _OwnerNoteSheetState extends ConsumerState<OwnerNoteSheet>
                                 child: Container(
                                   width: 18,
                                   height: 18,
-                                  decoration: const BoxDecoration(
-                                    color: kNoteSheetBackground,
+                                  decoration: BoxDecoration(
+                                    color: sheetBg,
                                     shape: BoxShape.circle,
                                   ),
                                   child: const Center(
-                                    child: HugeIcon(
-                                      icon: HugeIcons.strokeRoundedFavourite,
+                                    child: Icon(
+                                      Icons.favorite_rounded,
                                       size: 12,
-                                      color: Color(0xFFFF375F),
+                                      color: Color(0xFFFF1E6E),
                                     ),
                                   ),
                                 ),
@@ -298,8 +280,8 @@ class _OwnerNoteSheetState extends ConsumerState<OwnerNoteSheet>
                               children: [
                                 Text(
                                   liker.displayName,
-                                  style: const TextStyle(
-                                    color: Colors.white,
+                                  style: TextStyle(
+                                    color: cs.onSurface,
                                     fontSize: 14.5,
                                     fontWeight: FontWeight.w600,
                                   ),
@@ -308,8 +290,8 @@ class _OwnerNoteSheetState extends ConsumerState<OwnerNoteSheet>
                                 ),
                                 Text(
                                   '@${liker.username}',
-                                  style: const TextStyle(
-                                    color: Colors.white54,
+                                  style: TextStyle(
+                                    color: cs.onSurfaceVariant,
                                     fontSize: 12,
                                   ),
                                 ),
@@ -319,10 +301,10 @@ class _OwnerNoteSheetState extends ConsumerState<OwnerNoteSheet>
                           IconButton(
                             onPressed: () => _openDm(liker),
                             tooltip: 'Message',
-                            icon: const HugeIcon(
+                            icon: HugeIcon(
                               icon: HugeIcons.strokeRoundedSent,
                               size: 20,
-                              color: Colors.white70,
+                              color: cs.onSurfaceVariant,
                             ),
                           ),
                         ],
@@ -339,7 +321,7 @@ class _OwnerNoteSheetState extends ConsumerState<OwnerNoteSheet>
                 onPressed: _replaceNote,
                 style: FilledButton.styleFrom(
                   backgroundColor: accentPink,
-                  foregroundColor: Colors.white,
+                  foregroundColor: Theme.of(context).colorScheme.onPrimary,
                   padding: const EdgeInsets.symmetric(vertical: 13),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(14),
@@ -355,18 +337,18 @@ class _OwnerNoteSheetState extends ConsumerState<OwnerNoteSheet>
             TextButton(
               onPressed: _deleting ? null : _deleteNote,
               child: _deleting
-                  ? const SizedBox(
+                  ? SizedBox(
                       width: 16,
                       height: 16,
                       child: CircularProgressIndicator(
                         strokeWidth: 2,
-                        color: Colors.white54,
+                        color: cs.onSurfaceVariant,
                       ),
                     )
-                  : const Text(
+                  : Text(
                       'Delete note',
                       style: TextStyle(
-                        color: Color(0xFFFF453A),
+                        color: accentPink,
                         fontWeight: FontWeight.w600,
                       ),
                     ),

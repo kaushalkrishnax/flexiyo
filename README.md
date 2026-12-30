@@ -4,9 +4,9 @@
 
 # Flexiyo
 
-### A Privacy-First, End-to-End Encrypted Messenger
+### A Private, Encrypted Messenger with Optional Strict E2EE Mode
 
-**Your messages. Your keys. Your conversation, readable only by you and the person you send it to.**
+**Messages are encrypted in transit and at rest with Server-Assisted Recovery on by default, and opt-in Strict E2EE Mode when you want only your Key Vault Passphrase or logged-in devices to unlock chats.**
 
 <br/>
 
@@ -35,7 +35,7 @@
 ### Contents
 
 - [⬇ Download](#-download)
-- [🆕 What's New in v1.0.5](#-whats-new-in-v105)
+- [🆕 What's New in v1.0.6](#-whats-new-in-v106)
 - [✨ Highlights](#-highlights)
 - [📋 Features](#-features)
 - [🏗 Architecture](#-architecture)
@@ -47,65 +47,57 @@
 
 ## ⬇ Download
 
-**Current Version:** `v1.0.5` · Android 7.0+ · macOS, iOS, and Web
+**Current Version:** `v1.0.6` · Android 7.0+ · macOS, iOS, and Web
 
 | Build Variant | Device Compatibility         | Download                                                                                                                                                                                                                               |
 | ------------- | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **arm64-v8a** | Modern Android devices       | [![Download arm64-v8a](https://img.shields.io/badge/Download-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://github.com/kaushalkrishnax/flexiyo/releases/download/v1.0.5/Flexiyo-1.0.5-arm64-v8a-RELEASE.apk) |
-| **armeabi-v7a** | Older Android devices      | [![Download armeabi-v7a](https://img.shields.io/badge/Download-5C6BC0?style=for-the-badge&logo=android&logoColor=white)](https://github.com/kaushalkrishnax/flexiyo/releases/download/v1.0.5/Flexiyo-1.0.5-armeabi-v7a-RELEASE.apk) |
-| **x86_64**    | Emulators and x86_64 devices | [![Download x86_64](https://img.shields.io/badge/Download-0288D1?style=for-the-badge&logo=android&logoColor=white)](https://github.com/kaushalkrishnax/flexiyo/releases/download/v1.0.5/Flexiyo-1.0.5-x86_64-RELEASE.apk) |
+| **arm64-v8a** | Modern Android devices       | [![Download arm64-v8a](https://img.shields.io/badge/Download-3DDC84?style=for-the-badge&logo=android&logoColor=white)](https://github.com/kaushalkrishnax/flexiyo/releases/download/v1.0.6/Flexiyo-1.0.6-arm64-v8a-RELEASE.apk) |
+| **armeabi-v7a** | Older Android devices      | [![Download armeabi-v7a](https://img.shields.io/badge/Download-5C6BC0?style=for-the-badge&logo=android&logoColor=white)](https://github.com/kaushalkrishnax/flexiyo/releases/download/v1.0.6/Flexiyo-1.0.6-armeabi-v7a-RELEASE.apk) |
+| **x86_64**    | Emulators and x86_64 devices | [![Download x86_64](https://img.shields.io/badge/Download-0288D1?style=for-the-badge&logo=android&logoColor=white)](https://github.com/kaushalkrishnax/flexiyo/releases/download/v1.0.6/Flexiyo-1.0.6-x86_64-RELEASE.apk) |
 
 > **Quick Guide:** Not sure? Pick **arm64-v8a**, it covers virtually every phone made since 2017. Emulator users should pick **x86_64**. For building from source, self-setup, and self-hosting, see [`docs/development.md`](docs/development.md).
 
 ---
 
-## 🆕 What's New in v1.0.5
+## 🆕 What's New in v1.0.6
 
-Flexiyo v1.0.5 is a major release focused on profile identity and privacy, richer
-chat and media features, and a faster, more cohesive experience across platforms.
+Flexiyo v1.0.6 brings real-time 1-to-1 calling, direct STUN-only P2P file sharing,
+24-hour Notes and Flicks, 10 paired app themes, App Lock, Web Push, and on-demand
+AI Pack delivery.
 
-### Profiles, Accounts & Discovery
+### Voice & Video Calls
 
-- **Profile-based identity:** Manage multiple social profiles from one account,
-  with profile types, public/private visibility, profile switching, and a
-  dedicated Flexiyo Accounts screen.
-- **Follow and message requests:** Private profiles can require follow approval.
-  Review follow requests in one inbox, accept or decline requests, and discover
-  profiles with mutual-follow suggestions and paginated follower lists.
-- **Profile tools:** Edit and remove profile photos and banners, add profile
-  details and links, share a profile QR code, and manage account email addresses.
-- **Four-item navigation:** Chats, Search, Notifications, and Settings each have
-  a dedicated destination.
+- **Unified 1-to-1 calls:** Seamless voice ↔ video switching mid-call without reconnecting, camera flip, and **screen sharing** (Android `MediaProjection` + Web/Desktop `getDisplayMedia`).
+- **STUN + TURN fallback:** Uses Cloudflare Realtime TURN relay for calls while keeping P2P file sharing strictly STUN-only.
+- **Native notifications & PiP:** Android `CallStyle` incoming (`Decline` / `Answer`), ongoing (`Mute` / `End call`), and missed (`Message` / `Call back`) notifications with rounded caller avatars, plus draggable in-app & Android PiP minimization.
+- **In-chat call cards (`FY_CALL:`):** Compact, theme-aware call cards showing live `Calling...`, `Join`, `Missed`, `Declined`, and completed call states with duration.
+- **Web parity:** Browser notifications and Web Push service worker support for incoming and missed call events.
 
-### Chat & Shared Content
+### Direct P2P File Sharing
 
-- **Chat Info:** View profile details, shared photos, and shared links, including
-  link-preview cards.
-- **More reliable messaging:** Recover automatically from missing chat-key
-  provisioning and rotate keys when a device session is renewed.
-- **Conversation polish:** Improved message requests, replies, reaction details,
-  read status, chat search, media viewing, and keyboard and drawer behavior.
+- **STUN-only WebRTC transfers:** Encrypted direct device-to-device file sharing with 8-byte framing, foreground transfer service on Android, and Web support.
+- **Auto-accept controls:** Friends-only auto-accept with max file size, hourly/daily count limits, and Wi-Fi-only rules.
+- **User-accessible downloads:** Saves received files to `Downloads/Flexiyo/Transfers` (Android `MediaStore` + desktop Downloads) and opens the folder directly in the default file manager.
 
-### GIFs, Stickers & Music
+### Notes, Flicks & Music
 
-- **KLIPY GIFs and stickers:** Search, preview, and send GIFs or stickers from
-  the in-chat media drawer.
-- **Sticker creation:** Create cutouts on-device with EdgeSAM, refine them in the
-  sticker editor, and use moderated cloud cutouts stored in R2.
-- **Music cards:** Browse tracks with the in-chat music picker and share
-  interactive vinyl cards.
-- **Media loading:** Added skeleton states and caching for profile images,
-  banners, stickers, GIFs, and other shared media.
+- **Notes:** 24-hour Notes tray with Bubble Editor, `Friends` / `Close Friends` audience sheet, likes, pagination, and scheduled expiry cleanup.
+- **Flicks:** Flicks overlay, activity badge, and shared `PrivateFeedReplyComposer` (`FY_PVT_FEED_REPLY:`) for Notes and Flicks replies.
+- **Apple Top Songs chart:** Live chart seeding inside the music picker with a spinning mini-player and automatic pause on background.
 
-### Improvements & Security
+### Media, Push, Pairing & Dynamic Delivery
 
-- **Responsive UI:** Added split-pane layouts for wider screens and refined
-  navigation, inbox, profile, drawer, and scrolling behavior.
-- **Backend performance:** Improved Turso query batching, caching, and index
-  usage, and optimized media delivery through R2.
-- **Encryption and pairing:** Messaging uses conversation-key encryption
-  (XChaCha20-Poly1305). Add a device using QR or manual pairing from the login
-  flow.
+- **Multi-photo stacks (`FYMEDIA_GROUP`):** Optimistic media send, single-message stacked galleries, numbered picker, and R2 cleanup on unsend.
+- **Data-only FCM & Web Push:** On-device encrypted message decryption with inline Reply/Like actions on Android, plus VAPID Web Push and service worker support.
+- **Companion pairing:** WhatsApp-style QR scanner pairing, device roles, and history transfer APIs.
+- **On-demand AI Pack (`flexiyo-gdd`):** Dynamic feature module delivery for EdgeSAM sticker cutouts via a self-hosted Cloudflare Worker + R2 backend.
+
+### Themes, App Lock & Performance
+
+- **10 paired app themes:** Matching launcher icons, dynamic notification icons, and full Light/Dark theme token support across calls, chat, profile, and login.
+- **App Lock:** Biometric unlock and custom PIN keypad.
+- **Modular `/api/inbox` & silent focus refresh:** Single batched inbox hydration plus silent, deduplicated focus-refresh across **Inbox**, **Chat**, and **Profile** with no skeleton flashes.
+- **Infrastructure:** Migrated domain to `flexiyo.kkrx.dev`, Worker config to `cf`, and added Drizzle schema support.
 
 See [Features](#-features) for the capability overview and [Download](#-download)
 for the Android APKs.
@@ -153,7 +145,7 @@ for the Android APKs.
 
 ### Messaging
 
-- **End-to-end encrypted by design:** Every message is encrypted on the sender's device with conversation-key encryption (XChaCha20-Poly1305) and decrypted only on the recipient's. The server stores ciphertext it has no way to read.
+- **Encrypted messaging with optional Strict E2EE Mode:** Messages are encrypted with conversation-key encryption (XChaCha20-Poly1305) in transit and at rest. Server-Assisted Recovery is ON by default so your login password and an email OTP can unlock chats on a new device; enabling Strict E2EE Mode permanently deletes the server recovery wrapper so only your Key Vault Passphrase or an existing logged-in device can decrypt them.
 - **Instant, with offline catch-up:** Each conversation gets its own WebSocket hub on a Durable Object, so delivery and typing indicators are real time. Anything sent while you were away syncs the moment you reconnect.
 - **Accounts and profiles:** Sign up with a username and password, then manage multiple social profiles from one account. Session tokens live in the platform keychain.
 - **Requests and privacy:** Private profiles can require follow approval; follow and message requests have dedicated controls to accept or decline.
@@ -226,14 +218,14 @@ Messages are encrypted on the sender's device, routed through the Worker, and de
 
 ## 🔐 Privacy and Security
 
-Flexiyo is built around zero-knowledge message transport.
+Flexiyo encrypts messages in transit and at rest. With Server-Assisted Recovery ON by default, a recovery wrapper protected by your login password, email OTP, and a `ServerKEK`-encrypted per-user pepper allows account recovery; enabling **Strict E2EE Mode** removes that wrapper permanently.
 
 | Layer                  | What happens                                                                                              |
 | ---------------------- | --------------------------------------------------------------------------------------------------------- |
 | **Client cryptography** | Key generation, session negotiation, and encryption all happen on-device.                                |
-| **Key storage**         | Private identity and session keys live in hardware-backed storage (iOS Keychain, Android Keystore) and never reach the backend. |
-| **Server visibility**   | Public identity keys, ciphertexts, and operational metadata (delivery timestamps, user IDs). |
-| **Server blind spots**  | Message contents. The server cannot decrypt or inspect them.                                              |
+| **Key storage**         | Private identity and session keys live in platform secure storage (iOS Keychain, Android Keystore, browser storage on Web). |
+| **Server visibility**   | Public identity keys, ciphertexts, operational metadata, and (when Server-Assisted Recovery is ON) the recovery wrapper protected by `ServerKEK`. |
+| **Strict E2EE Mode**    | Permanently removes `recovery_blob` and `per_user_pepper_enc` so Flexiyo cannot recover lost chats. |
 
 > **⚠️ Security boundaries:** E2EE protects content in transit and at rest on the Turso/libSQL server, but security still depends on device integrity. Compromised devices, screen recordings, and external backups sit outside the protocol. Flexiyo has **not** undergone an independent third-party security audit.
 
@@ -255,9 +247,15 @@ Screenshots coming soon.
 - [x] Disappearing messages that purge after the read receipt
 - [x] Offline delivery synchronization
 - [x] Encrypted photos and voice notes with view limits
-- [x] Android push notifications (FCM, content scope configurable)
-- [ ] iOS and web push notifications
-- [ ] File attachments
+- [x] Android push notifications (FCM, on-device decryption + inline actions)
+- [x] Web push notifications (VAPID service worker + browser bridge)
+- [x] 1-to-1 Voice & Video calls with screen sharing and native CallStyle notifications
+- [x] Direct P2P file sharing (STUN-only WebRTC DataChannel)
+- [x] Notes, Flicks, and 10 paired app themes
+- [x] App Lock (biometrics + custom PIN keypad)
+- [x] On-demand AI Pack dynamic feature delivery (`flexiyo-gdd`)
+- [ ] iOS push notifications
+- [ ] Group calls and meeting UI
 - [ ] Expanded platform specific testing
 - [ ] Independent security audit
 

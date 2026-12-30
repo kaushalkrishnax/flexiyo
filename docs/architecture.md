@@ -358,6 +358,10 @@ Dropped indexes (idempotent): `idx_token_revocations_expires`, `idx_chats_profil
 | `/api/stickers/cutouts` | stickers | (post, get, get/:id) |
 | `/api/update/check` | update | post |
 | `/api/push` | push | register/unregister |
+| `/api/inbox` | inbox | batched chats/notes/requests/flicks seed |
+| `/api/notes` | notes | create, list, get, delete, like, likes |
+| `/api/p2p` | p2p | `transfers/:messageId/state` |
+| `/api/calls` | calls | `ice-servers` (STUN + TURN), `notify` |
 
 ---
 

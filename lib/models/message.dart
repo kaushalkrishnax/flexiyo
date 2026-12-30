@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flexiyo/features/calls/models/call_signal_message.dart';
 import 'package:flexiyo/features/p2p_transfer/models/p2p_signal_message.dart';
 import 'package:flexiyo/models/private_feed_reply.dart';
 import 'package:flexiyo/services/cutout/sticker_cutout_service.dart';
@@ -42,6 +43,8 @@ class Message {
     this.reaction,
     this.readAt,
     this.effectId,
+    this.isForwarded = false,
+    this.isPinned = false,
   });
 
   final String id;
@@ -72,6 +75,8 @@ class Message {
   // When the recipient read one of my messages; null until read.
   final DateTime? readAt;
   final String? effectId;
+  final bool isForwarded;
+  final bool isPinned;
 
   // Parses the inline media envelope (`FYMEDIA:...`) from the decrypted text.
   MediaRef? get mediaRef {
@@ -90,6 +95,7 @@ class Message {
   MusicTrackRef? get musicRef => MusicTrackRef.tryParsePayload(decryptedText);
   LinkMessageRef? get linkRef => LinkMessageRef.tryParsePayload(decryptedText);
   P2pSignalMessage? get p2pSignal => P2pSignalMessage.tryParse(decryptedText);
+  CallSignalMessage? get callSignal => CallSignalMessage.tryParse(decryptedText);
   PrivateFeedReplyPayload? get privateFeedReply =>
       PrivateFeedReplyPayload.tryParse(decryptedText);
 
@@ -104,6 +110,7 @@ class Message {
       isGifOrSticker ||
       linkRef != null ||
       p2pSignal != null ||
+      callSignal != null ||
       privateFeedReply != null;
 
   // Plaintext that can be copied via the context menu (only text & links).
@@ -117,6 +124,8 @@ class Message {
     if (link != null) return link.text.isNotEmpty ? link.text : link.url;
     final p2p = p2pSignal;
     if (p2p != null) return p2p.previewLabel;
+    final call = callSignal;
+    if (call != null) return call.previewLabel;
     final text = decryptedText;
     if (text == null || text.trim().isEmpty) return null;
     if (text.startsWith('FYGIF:') ||
@@ -124,14 +133,42 @@ class Message {
         text.startsWith('FYMUS:') ||
         text.startsWith('FYMEDIA:') ||
         text.startsWith(kP2pFilePrefix) ||
+        text.startsWith(kCallMessagePrefix) ||
         text.startsWith(kPrivateFeedReplyPrefix)) {
       return null;
     }
     return text;
   }
 
+  // Defines which message types can be forwarded to other chats.
+  bool get isForwardable {
+    if (isUnsent || isLocallyDeleted) return false;
+    final text = decryptedText;
+    if (text == null || text.trim().isEmpty) return false;
+    if (callSignal != null ||
+        p2pSignal != null ||
+        privateFeedReply != null ||
+        text.startsWith(kCallMessagePrefix) ||
+        text.startsWith(kP2pFilePrefix) ||
+        text.startsWith(kPrivateFeedReplyPrefix)) {
+      return false;
+    }
+    final group = mediaGroupRef;
+    if (group != null) {
+      return group.items.every((item) => item.policy == ViewPolicy.unlimited);
+    }
+    final media = mediaRef;
+    if (media != null) {
+      return media.kind == MediaKind.voice ||
+          media.policy == ViewPolicy.unlimited;
+    }
+    return true;
+  }
+
   // Human readable preview for quoted reply banners (never leaks raw payloads).
   String get replyPreviewLabel {
+    final mediaGroup = mediaGroupRef;
+    if (mediaGroup != null) return mediaGroup.label;
     final media = mediaRef;
     if (media != null) return media.label;
     final feedReply = privateFeedReply;
@@ -150,6 +187,8 @@ class Message {
     if (link != null) return link.text.isNotEmpty ? link.text : link.url;
     final p2p = p2pSignal;
     if (p2p != null) return p2p.previewLabel;
+    final call = callSignal;
+    if (call != null) return call.previewLabel;
     final text = decryptedText?.trim() ?? '';
     if (text.isEmpty ||
         text.startsWith('FYGIF:') ||
@@ -184,6 +223,11 @@ class Message {
     if (link != null) return link.text.isNotEmpty ? link.text : link.url;
     final p2p = P2pSignalMessage.tryParse(text);
     if (p2p != null) return p2p.previewLabel;
+    final call = CallSignalMessage.tryParse(text);
+    if (call != null) return call.previewLabel;
+    if (text.startsWith('FY_CALL:')) return 'Audio call';
+    if (text.startsWith('FY_P2P_FILE:')) return 'Sent a file';
+    if (text.startsWith('FY_PVT_FEED_REPLY:')) return 'Replied';
     return text;
   }
 
@@ -253,6 +297,8 @@ class Message {
       reaction: json['reaction'] as String?,
       readAt: json['readAt'] != null ? _parseTimestamp(json['readAt']) : null,
       effectId: json['effectId'] as String?,
+      isForwarded: json['isForwarded'] == true || json['is_forwarded'] == 1,
+      isPinned: json['isPinned'] == true || json['is_pinned'] == 1,
     );
   }
 
@@ -291,6 +337,8 @@ class Message {
       reaction: json['reaction'] as String?,
       readAt: json['read_at'] != null ? _parseTimestamp(json['read_at']) : null,
       effectId: json['effect_id'] as String?,
+      isForwarded: (json['is_forwarded'] as int? ?? 0) == 1,
+      isPinned: (json['is_pinned'] as int? ?? 0) == 1,
     );
   }
 
@@ -329,6 +377,8 @@ class Message {
         if (reaction != null) 'reaction': reaction,
         if (readAt != null) 'read_at': readAt!.millisecondsSinceEpoch,
         if (effectId != null) 'effect_id': effectId,
+        'is_forwarded': isForwarded ? 1 : 0,
+        'is_pinned': isPinned ? 1 : 0,
       };
 
   Message copyWith({
@@ -360,6 +410,8 @@ class Message {
     DateTime? readAt,
     String? effectId,
     bool clearEffectId = false,
+    bool? isForwarded,
+    bool? isPinned,
   }) {
     return Message(
       id: id ?? this.id,
@@ -386,6 +438,8 @@ class Message {
       reaction: clearReaction ? null : (reaction ?? this.reaction),
       readAt: readAt ?? this.readAt,
       effectId: clearEffectId ? null : (effectId ?? this.effectId),
+      isForwarded: isForwarded ?? this.isForwarded,
+      isPinned: isPinned ?? this.isPinned,
     );
   }
 

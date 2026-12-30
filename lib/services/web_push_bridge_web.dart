@@ -32,30 +32,63 @@ class WebPushBridge {
 
   static Future<web.ServiceWorkerRegistration?> _registerWorker() async {
     final sw = web.window.navigator.serviceWorker;
-    return sw.register('/push_sw.js'.toJS).toDart;
+    final reg = await sw.register('/push_sw.js'.toJS).toDart;
+    // Wait until the service worker is active before calling pushManager.subscribe.
+    if (reg.active == null) {
+      return sw.ready.toDart;
+    }
+    return reg;
+  }
+
+  static bool _keysEqual(Uint8List a, Uint8List b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
   }
 
   static List<int> _urlBase64ToBytes(String base64String) {
-    final padding = '=' * ((4 - base64String.length % 4) % 4);
+    final trimmed = base64String.trim();
+    final padding = '=' * ((4 - trimmed.length % 4) % 4);
     final normalized =
-        (base64String + padding).replaceAll('-', '+').replaceAll('_', '/');
+        (trimmed + padding).replaceAll('-', '+').replaceAll('_', '/');
     return base64Decode(normalized);
+  }
+
+  static Future<String> requestPermission() async {
+    if (!isSupported) return 'denied';
+    final current = web.Notification.permission;
+    if (current != 'default') return current;
+    final perm = await web.Notification.requestPermission().toDart;
+    return perm.toDart;
   }
 
   static Future<String?> subscribe(String vapidPublicKey) async {
     if (!isSupported) return null;
-    final perm = await web.Notification.requestPermission().toDart;
-    if (perm.toDart != 'granted') return null;
+    if (web.Notification.permission == 'default') {
+      final perm = await web.Notification.requestPermission().toDart;
+      if (perm.toDart != 'granted') return null;
+    } else if (web.Notification.permission != 'granted') {
+      return null;
+    }
 
     final reg = await _registerWorker();
     if (reg == null) return null;
 
+    final keyBytes = Uint8List.fromList(_urlBase64ToBytes(vapidPublicKey));
     final existing = await reg.pushManager.getSubscription().toDart;
     if (existing != null) {
-      return jsonEncode(existing.toJSON().dartify());
+      final existingKeyBuf = existing.options.applicationServerKey;
+      final matches = existingKeyBuf != null &&
+          _keysEqual(existingKeyBuf.toDart.asUint8List(), keyBytes);
+      if (matches) {
+        return jsonEncode(existing.toJSON().dartify());
+      }
+      // Unsubscribe stale subscription created with a previous/mismatched VAPID key.
+      await existing.unsubscribe().toDart;
     }
 
-    final keyBytes = Uint8List.fromList(_urlBase64ToBytes(vapidPublicKey));
     final options = web.PushSubscriptionOptionsInit(
       userVisibleOnly: true,
       applicationServerKey: keyBytes.toJS,

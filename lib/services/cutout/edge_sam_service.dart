@@ -2,6 +2,7 @@ import 'dart:isolate';
 import 'dart:math' as math;
 import 'dart:ui';
 
+import 'package:flexiyo/services/cutout/ai_pack_service.dart';
 import 'package:flexiyo/services/cutout/cutout_model_manager.dart';
 import 'package:flexiyo/services/cutout/prompt_geometry.dart';
 import 'package:flutter/foundation.dart';
@@ -199,6 +200,29 @@ class EdgeSamService {
   }
 
   Future<EdgeSamEncodedImage> encodeImageBytes(Uint8List rawBytes) async {
+    if (AiPackService.isSupported) {
+      await AiPackService.instance.initialize();
+      final res = await AiPackService.instance.encodeImage(rawBytes);
+      final srcRgba = res['srcRgba'] as Uint8List;
+      final origW = (res['origW'] as num).toInt();
+      final origH = (res['origH'] as num).toInt();
+      final scaledW = (res['scaledW'] as num).toInt();
+      final scaledH = (res['scaledH'] as num).toInt();
+      final scale = (res['scale'] as num).toDouble();
+      return EdgeSamEncodedImage(
+        preprocessed: EdgeSamPreprocessed(
+          nchwTensor: Float32List(0),
+          srcRgba: srcRgba,
+          origW: origW,
+          origH: origH,
+          scaledW: scaledW,
+          scaledH: scaledH,
+          scale: scale,
+        ),
+        embeddings: const {},
+      );
+    }
+
     await ensureEncoderLoaded();
     final preprocessed = kIsWeb
         ? _preprocessSync(rawBytes)
@@ -260,6 +284,20 @@ class EdgeSamService {
     SamPrompts prompts, {
     Float32List? previousLowResLogits,
   }) async {
+    if (AiPackService.isSupported) {
+      final res = await AiPackService.instance.decodePrompts(
+        coords: prompts.coords,
+        labels: prompts.labels,
+        numPoints: prompts.numPoints,
+        previousLowResLogits: previousLowResLogits,
+      );
+      return EdgeSamDecodedLogits(
+        logits: res['logits'] as Float32List,
+        maskW: (res['maskW'] as num).toInt(),
+        maskH: (res['maskH'] as num).toInt(),
+      );
+    }
+
     await ensureDecoderLoaded();
     final decoder = _decoder!;
     final hasPrevMask = previousLowResLogits != null &&
@@ -402,6 +440,10 @@ class EdgeSamService {
   }
 
   Future<void> disposeSessions() async {
+    if (AiPackService.isSupported) {
+      await AiPackService.instance.disposeEngine();
+      return;
+    }
     await _encoder?.close();
     await _decoder?.close();
     _encoder = null;

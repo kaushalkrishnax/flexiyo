@@ -1,19 +1,32 @@
+import 'package:flexiyo/features/key_vault/vault_screens.dart';
+import 'package:flexiyo/features/time_machine/time_machine_screen.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/screens/auth/login_screen.dart';
 import 'package:flexiyo/screens/auth/register_screen.dart';
+import 'package:flexiyo/models/group.dart';
+import 'package:flexiyo/providers/chat/chat_provider.dart';
 import 'package:flexiyo/screens/chats/chat_info_screen.dart';
+import 'package:flexiyo/models/chat.dart';
+import 'package:flexiyo/screens/groups/new_group_chat_screen.dart';
+import 'package:flexiyo/screens/groups/new_message_screen.dart';
+import 'package:flexiyo/services/api_service.dart';
+import 'package:flexiyo/services/group_api_service.dart';
+import 'package:flexiyo/storage/secure_keys.dart';
 import 'package:flexiyo/screens/chats/chat_state_lists_screen.dart';
 import 'package:flexiyo/screens/chats/message_requests_screen.dart';
 import 'package:flexiyo/screens/notifications/notifications_screen.dart';
 import 'package:flexiyo/screens/profile/follow_requests_screen.dart';
-import 'package:flexiyo/screens/profile/profile_screen.dart';
+import 'package:flexiyo/screens/settings/account_data_screen.dart';
+import 'package:flexiyo/screens/settings/app_theme_screen.dart';
+import 'package:flexiyo/screens/settings/change_password_screen.dart';
 import 'package:flexiyo/screens/settings/flexiyo_accounts_screen.dart';
 import 'package:flexiyo/screens/settings/linked_devices_screen.dart';
-import 'package:flexiyo/screens/settings/pair_device_screen.dart';
-import 'package:flexiyo/screens/settings/scan_pairing_screen.dart';
+import 'package:flexiyo/screens/settings/manage_emails_screen.dart';
+import 'package:flexiyo/screens/settings/manage_profiles_screen.dart';
 import 'package:flexiyo/screens/settings/settings_screen.dart';
 import 'package:flexiyo/screens/settings/verify_email_screen.dart';
 import 'package:flexiyo/screens/shell/main_shell.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -26,7 +39,8 @@ class AppRouterNotifier extends ChangeNotifier {
       authProvider,
       (previous, next) {
         if (previous?.isAuthenticated != next.isAuthenticated ||
-            previous?.isInitialized != next.isInitialized) {
+            previous?.isInitialized != next.isInitialized ||
+            previous?.requiresVaultUnlock != next.requiresVaultUnlock) {
           notifyListeners();
         }
       },
@@ -50,10 +64,12 @@ class AppRouterNotifier extends ChangeNotifier {
     final hasSession = _ref.read(initialSessionProvider);
     final location = state.matchedLocation;
     final uri = state.uri.toString();
-    final isAuthRoute = location == '/login' || location == '/register';
+    final isAuthRoute = location == '/login' ||
+        location == '/register' ||
+        location == '/signup' ||
+        location == '/forgot-password';
     final isPublicSettingsRoute = location == '/settings' ||
-        location == '/settings/devices/scan' ||
-        location == '/settings/devices/pair';
+        location == '/settings/time-machine';
     final segments = Uri.parse(location).pathSegments;
     const reservedRoots = {
       'chats',
@@ -63,6 +79,13 @@ class AppRouterNotifier extends ChangeNotifier {
       'follow-requests',
       'login',
       'register',
+      'signup',
+      'forgot-password',
+      'change-password',
+      'privacy',
+      'terms',
+      'child-safety',
+      'delete-account',
     };
     final isPublicProfileRoute =
         segments.length == 1 && !reservedRoots.contains(segments.first);
@@ -87,7 +110,10 @@ class AppRouterNotifier extends ChangeNotifier {
     }
 
     if (!auth.isInitialized) {
-      if (location != '/login' && location != '/register' && location != '/') {
+      if (location != '/login' &&
+          location != '/register' &&
+          location != '/signup' &&
+          location != '/') {
         _pendingDeepLink = uri;
       }
       return hasSession ||
@@ -117,7 +143,8 @@ class AppRouterNotifier extends ChangeNotifier {
       return '/login';
     }
     if (auth.isAuthenticated && isAuthRoute) {
-      if (auth.isOnboarding && location == '/register') {
+      if (auth.isOnboarding &&
+          (location == '/register' || location == '/signup')) {
         return null;
       }
       final target = _pendingDeepLink;
@@ -125,13 +152,35 @@ class AppRouterNotifier extends ChangeNotifier {
       if (target != null &&
           target != '/' &&
           !target.startsWith('/login') &&
-          !target.startsWith('/register')) {
+          !target.startsWith('/register') &&
+          !target.startsWith('/signup')) {
         return target;
       }
       return '/chats';
     }
+    if (auth.isAuthenticated &&
+        auth.requiresVaultUnlock &&
+        !auth.isOnboarding &&
+        location != '/settings/vault/unlock' &&
+        location != '/settings/vault/recover') {
+      return '/settings/vault/unlock';
+    }
     return null;
   }
+}
+
+Page<void> _tabPage(GoRouterState state, Widget child) =>
+    NoTransitionPage<void>(key: state.pageKey, child: child);
+
+Page<void> _subPage(
+  BuildContext context,
+  GoRouterState state,
+  Widget child,
+) {
+  if (MediaQuery.sizeOf(context).width >= 740) {
+    return NoTransitionPage<void>(key: state.pageKey, child: child);
+  }
+  return MaterialPage<void>(key: state.pageKey, child: child);
 }
 
 final routerNotifierProvider = Provider<AppRouterNotifier>((ref) {
@@ -143,9 +192,10 @@ final routerNotifierProvider = Provider<AppRouterNotifier>((ref) {
 final routerProvider = Provider<GoRouter>((ref) {
   final notifier = ref.watch(routerNotifierProvider);
   final hasSession = ref.watch(initialSessionProvider);
+  GoRouter.optionURLReflectsImperativeAPIs = true;
 
   return GoRouter(
-    initialLocation: hasSession ? '/chats' : '/login',
+    initialLocation: kIsWeb ? null : (hasSession ? '/chats' : '/login'),
     refreshListenable: notifier,
     redirect: notifier.redirect,
     routes: [
@@ -172,9 +222,22 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const RegisterScreen(),
       ),
       GoRoute(
+        path: '/signup',
+        name: 'signup',
+        builder: (context, state) => const RegisterScreen(),
+      ),
+      GoRoute(
+        path: '/change-password',
+        name: 'change-password-root',
+        builder: (context, state) => const ChangePasswordScreen(),
+      ),
+      GoRoute(
         path: '/chats',
         name: 'chats',
-        builder: (context, state) => const MainShell(initialTab: 0),
+        pageBuilder: (context, state) => _tabPage(
+          state,
+          const MainShell(initialTab: 0),
+        ),
         routes: [
           GoRoute(
             path: 'requests',
@@ -194,25 +257,100 @@ final routerProvider = Provider<GoRouter>((ref) {
             ],
           ),
           GoRoute(
+            path: 'new',
+            name: 'new-chat',
+            pageBuilder: (context, state) {
+              final groupApi = GroupApiService(ref.read(secureKeysProvider));
+              return _subPage(
+                context,
+                state,
+                NewMessageScreen(
+                  groupApi: groupApi,
+                  onSelectProfile: (p) async {
+                    final conv = await ref
+                        .read(apiServiceProvider)
+                        .createChatWithProfile(p.id);
+                    await ref.read(chatsProvider.notifier).upsertChat(conv);
+                    if (context.mounted) {
+                      context.pushReplacement('/chats/${conv.id}');
+                    }
+                  },
+                  onGroupCreated: (group) {
+                    context.pushReplacement(
+                      '/chats/${group.id}',
+                      extra: group,
+                    );
+                  },
+                ),
+              );
+            },
+            routes: [
+              GoRoute(
+                path: 'group',
+                name: 'new-group-chat',
+                pageBuilder: (context, state) {
+                  final groupApi =
+                      GroupApiService(ref.read(secureKeysProvider));
+                  return _subPage(
+                    context,
+                    state,
+                    NewGroupChatScreen(
+                      groupApi: groupApi,
+                      onGroupCreated: (group) {
+                        context.pushReplacement(
+                          '/chats/${group.id}',
+                          extra: group,
+                        );
+                      },
+                    ),
+                  );
+                },
+              ),
+            ],
+          ),
+          GoRoute(
             path: ':chatId',
             name: 'chat',
-            builder: (context, state) {
+            pageBuilder: (context, state) {
               final chatId = state.pathParameters['chatId']!;
-              return MainShell(
-                initialTab: 0,
-                chatId: chatId,
-                isMessageRequest:
-                    state.uri.queryParameters['request'] == 'true',
-                browseMode: state.uri.queryParameters['browse'],
+              if (state.extra is GroupDetail) {
+                final group = state.extra as GroupDetail;
+                ref
+                    .read(chatsProvider.notifier)
+                    .upsertChat(Chat.fromGroupDetail(group));
+              }
+              return _subPage(
+                context,
+                state,
+                MainShell(
+                  initialTab: 0,
+                  chatId: chatId,
+                  isMessageRequest:
+                      state.uri.queryParameters['request'] == 'true',
+                  browseMode: state.uri.queryParameters['browse'],
+                ),
               );
             },
             routes: [
               GoRoute(
                 path: 'info',
                 name: 'chat-info',
-                builder: (context, state) => ChatInfoScreen(
-                  chatId: state.pathParameters['chatId']!,
-                ),
+                builder: (context, state) {
+                  final chatId = state.pathParameters['chatId']!;
+                  final extraGroup = state.extra is GroupDetail
+                      ? state.extra as GroupDetail
+                      : null;
+                  if (extraGroup != null) {
+                    final auth = ref.read(authProvider);
+                    return ChatInfoScreen.forGroup(
+                      group: extraGroup,
+                      myProfileId: auth.activeProfile?.id ?? '',
+                      groupApi: GroupApiService(ref.read(secureKeysProvider)),
+                      onLeftGroup: () => context.go('/chats'),
+                    );
+                  }
+                  return ChatInfoScreen(chatId: chatId);
+                },
               ),
             ],
           ),
@@ -221,7 +359,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/search',
         name: 'search',
-        builder: (context, state) => const MainShell(initialTab: 1),
+        pageBuilder: (context, state) => _tabPage(
+          state,
+          const MainShell(initialTab: 1),
+        ),
       ),
       GoRoute(
         path: '/notifications',
@@ -231,12 +372,71 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/settings',
         name: 'settings',
-        builder: (context, state) => const SettingsScreen(),
+        builder: (context, state) => SettingsScreen(
+          highlightAiPack: state.uri.queryParameters['highlight'] == 'ai-pack',
+        ),
         routes: [
+          GoRoute(
+            path: 'app-theme',
+            name: 'app-theme',
+            builder: (context, state) => const AppThemeScreen(),
+          ),
+          GoRoute(
+            path: 'vault/setup',
+            name: 'vault-setup',
+            builder: (context, state) => const InitializeVaultScreen(),
+          ),
+          GoRoute(
+            path: 'vault/unlock',
+            name: 'vault-unlock',
+            builder: (context, state) => const UnlockVaultScreen(),
+          ),
+          GoRoute(
+            path: 'vault/passphrase',
+            name: 'vault-passphrase',
+            builder: (context, state) => const KeyVaultPassphraseScreen(),
+          ),
+          GoRoute(
+            path: 'vault/change',
+            name: 'vault-change',
+            builder: (context, state) => const ChangePassphraseScreen(),
+          ),
+          GoRoute(
+            path: 'vault/recover',
+            name: 'vault-recover',
+            builder: (context, state) => const RecoverOrResetVaultScreen(),
+          ),
+          GoRoute(
+            path: 'account-data',
+            name: 'account-data',
+            builder: (context, state) => const AccountDataScreen(),
+          ),
+          GoRoute(
+            path: 'time-machine',
+            name: 'time-machine',
+            builder: (context, state) => const TimeMachineScreen(),
+          ),
           GoRoute(
             path: 'accounts',
             name: 'flexiyo-accounts',
             builder: (context, state) => const FlexiyoAccountsScreen(),
+            routes: [
+              GoRoute(
+                path: 'emails',
+                name: 'manage-emails',
+                builder: (context, state) => const ManageEmailsScreen(),
+              ),
+              GoRoute(
+                path: 'profiles',
+                name: 'manage-profiles',
+                builder: (context, state) => const ManageProfilesScreen(),
+              ),
+            ],
+          ),
+          GoRoute(
+            path: 'change-password',
+            name: 'change-password',
+            builder: (context, state) => const ChangePasswordScreen(),
           ),
           GoRoute(
             path: 'verify-email',
@@ -247,20 +447,14 @@ final routerProvider = Provider<GoRouter>((ref) {
             path: 'devices',
             name: 'linked-devices',
             builder: (context, state) => const LinkedDevicesScreen(),
-            routes: [
-              GoRoute(
-                path: 'pair',
-                name: 'pair-device',
-                builder: (context, state) => const PairDeviceScreen(),
-              ),
-              GoRoute(
-                path: 'scan',
-                name: 'scan-pairing',
-                builder: (context, state) => const ScanPairingScreen(),
-              ),
-            ],
           ),
         ],
+      ),
+      GoRoute(
+        path: '/forgot-password',
+        name: 'forgot-password',
+        builder: (context, state) =>
+            const ChangePasswordScreen(isForgotFlow: true),
       ),
       GoRoute(
         path: '/follow-requests',
@@ -270,10 +464,24 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/:username',
         name: 'user-profile',
-        builder: (context, state) {
+        pageBuilder: (context, state) {
           final handle = state.pathParameters['username'];
-          return ProfileScreen(
-            profileId: (handle == null || handle == 'me') ? null : handle,
+          final active = ref.read(authProvider).activeProfile;
+          final isOwn = handle == null ||
+              handle == 'me' ||
+              (active != null &&
+                  (handle.toLowerCase() == active.username.toLowerCase() ||
+                      handle == active.id));
+          if (isOwn) {
+            return _tabPage(state, const MainShell(initialTab: 2));
+          }
+          return _subPage(
+            context,
+            state,
+            MainShell(
+              initialTab: 2,
+              viewingProfileId: handle,
+            ),
           );
         },
       ),

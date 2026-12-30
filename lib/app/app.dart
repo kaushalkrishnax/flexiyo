@@ -2,13 +2,22 @@ import 'dart:async';
 
 import 'package:flexiyo/app/router.dart';
 import 'package:flexiyo/core/theme.dart';
+import 'package:flexiyo/features/calls/models/call_models.dart';
+import 'package:flexiyo/features/calls/providers/call_provider.dart';
+import 'package:flexiyo/features/calls/screens/call_screen.dart';
+import 'package:flexiyo/providers/app_theme_provider.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
+import 'package:flexiyo/providers/chat/chat_provider.dart';
 import 'package:flexiyo/providers/notification_settings_provider.dart';
 import 'package:flexiyo/providers/theme_provider.dart';
 import 'package:flexiyo/providers/update_provider.dart';
+import 'package:flexiyo/services/background_message_handler.dart';
 import 'package:flexiyo/services/local_notifications_service.dart';
+import 'package:flexiyo/services/notification_router.dart';
 import 'package:flexiyo/services/push_service.dart';
 import 'package:flexiyo/widgets/app_update_dialog.dart';
+import 'package:flexiyo/widgets/chat/avatar.dart';
+import 'package:flexiyo/widgets/settings/app_lock_gate.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -20,7 +29,13 @@ class FlexiyoApp extends ConsumerStatefulWidget {
 }
 
 class _FlexiyoAppState extends ConsumerState<FlexiyoApp> {
-  ({String chatId, String title, String body})? _banner;
+  ({
+    String chatId,
+    String title,
+    String body,
+    String? username,
+    String? avatarUrl,
+  })? _banner;
   final Map<String, int> _fgUnreadByConv = {};
   Timer? _bannerTimer;
   String? _lastBannerKey;
@@ -31,14 +46,22 @@ class _FlexiyoAppState extends ConsumerState<FlexiyoApp> {
     super.initState();
     // Notification taps open the chat the message belongs to.
     PushService.onChatOpened = _openChatFromPush;
+    PushService.onSocialNotificationOpened = _openSocialFromPush;
     PushService.onForegroundMessage = _showForegroundBanner;
+    PushService.onCallDataMessage = _handleForegroundCallPush;
+    CallController.onOpenChatRequested = _openChatFromPush;
     LocalNotificationsService.onChatNotificationTap = _openChatFromPush;
+    LocalNotificationsService.onSocialNotificationTap = _openSocialFromPush;
+    LocalNotificationsService.onBackgroundActionCallback = (response) {
+      unawaited(notificationActionBackgroundHandler(response));
+    };
     LocalNotificationsService.onVoiceNoteNotificationTap = (chatId, _) {
       _openChatFromPush(chatId);
     };
     // Fire the in app update check once on launch (Android + iOS).
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.read(updateControllerProvider.notifier).checkForUpdates();
+      unawaited(LocalNotificationsService.instance.checkLaunchPayload());
     });
   }
 
@@ -85,13 +108,64 @@ class _FlexiyoAppState extends ConsumerState<FlexiyoApp> {
             ? _formatStandingCount(nextCount)
             : body;
 
+    final chatsState = ref.read(chatsProvider);
+    final senderChat = chatsState.chats
+            .where((c) => c.id == chatId)
+            .firstOrNull ??
+        chatsState.restrictedChats.where((c) => c.id == chatId).firstOrNull;
+    final senderTitle =
+        (senderChat?.otherName?.trim().isNotEmpty == true)
+            ? senderChat!.otherName!
+            : (senderChat?.otherUsername.isNotEmpty == true
+                ? senderChat!.otherUsername
+                : title);
+
     _bannerTimer?.cancel();
     setState(() {
-      _banner = (chatId: chatId, title: title, body: displayBody);
+      _banner = (
+        chatId: chatId,
+        title: senderTitle,
+        body: displayBody,
+        username: senderChat?.otherUsername,
+        avatarUrl: senderChat?.otherAvatarUrl,
+      );
     });
     _bannerTimer = Timer(const Duration(seconds: 4), () {
       if (mounted) setState(() => _banner = null);
     });
+  }
+
+  void _handleForegroundCallPush(Map<String, dynamic> data) {
+    if (!mounted) return;
+    final type = data['type']?.toString() ?? '';
+    final callId = data['callId']?.toString() ?? '';
+    final chatId = data['chatId']?.toString() ?? '';
+    if (type == 'call_invite' && callId.isNotEmpty && chatId.isNotEmpty) {
+      final callTypeRaw = data['callType']?.toString() ?? 'voice';
+      ref.read(callProvider.notifier).receiveIncomingInvite(
+            callId: callId,
+            chatId: chatId,
+            callType: callTypeRaw == 'video'
+                ? CallMediaType.video
+                : CallMediaType.voice,
+            callerProfileId: data['callerProfileId']?.toString() ?? '',
+            callerUsername: data['callerUsername']?.toString() ?? 'Someone',
+            callerDisplayName: data['callerDisplayName']?.toString(),
+            callerAvatarUrl: data['callerAvatarUrl']?.toString(),
+          );
+      return;
+    }
+    if (type == 'call_cancel' || type == 'call_end' || type == 'call_decline') {
+      final active = ref.read(callProvider);
+      if (active != null && (callId.isEmpty || active.callId == callId)) {
+        unawaited(
+          ref.read(callProvider.notifier).handleRemoteCallEnd(
+                callId: callId,
+                reason: type == 'call_decline' ? 'declined' : 'ended',
+              ),
+        );
+      }
+    }
   }
 
   void _openChatFromPush(String chatId) {
@@ -105,25 +179,51 @@ class _FlexiyoAppState extends ConsumerState<FlexiyoApp> {
     ref.read(routerProvider).go(path);
   }
 
+  void _openSocialFromPush(Map<String, dynamic> data) {
+    if (!ref.read(authProvider).isAuthenticated) {
+      final fallback = data['route']?.toString().trim();
+      final target = (fallback != null && fallback.startsWith('/'))
+          ? fallback
+          : '/notifications';
+      ref.read(routerNotifierProvider).queueDeepLink(target);
+      return;
+    }
+    final navContext =
+        ref.read(routerProvider).routerDelegate.navigatorKey.currentContext ??
+            context;
+    NotificationRouter.open(
+      context: navContext,
+      ref: ref,
+      data: data,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final router = ref.watch(routerProvider);
     final themeMode = ref.watch(themeModeProvider);
+    final isAuthenticated =
+        ref.watch(authProvider.select((s) => s.isAuthenticated));
+    final preset = isAuthenticated
+        ? ref.watch(appThemePresetProvider)
+        : AppThemePreset.defaultPreset;
 
     return MaterialApp.router(
       title: 'Flexiyo',
       debugShowCheckedModeBanner: false,
-      theme: AppTheme.lightTheme,
-      darkTheme: AppTheme.darkTheme,
+      theme: AppTheme.buildLightTheme(preset),
+      darkTheme: AppTheme.buildDarkTheme(preset),
       themeMode: themeMode,
       routerConfig: router,
       builder: (context, child) {
         final banner = _banner;
         final isDark = Theme.of(context).brightness == Brightness.dark;
-        return Stack(
-          children: [
+        return AppLockGate(
+          child: Stack(
+            children: [
             if (child != null) child,
             const AppUpdateDialog(),
+            const CallOverlayHost(),
             if (banner != null)
               Positioned(
                 top: MediaQuery.paddingOf(context).top + 8,
@@ -156,15 +256,12 @@ class _FlexiyoAppState extends ConsumerState<FlexiyoApp> {
                       ),
                       child: Row(
                         children: [
-                          Container(
-                            width: 8,
-                            height: 8,
-                            decoration: const BoxDecoration(
-                              color: AppTheme.primary,
-                              shape: BoxShape.circle,
-                            ),
+                          UserAvatar(
+                            username: banner.username ?? banner.title,
+                            avatarUrl: banner.avatarUrl,
+                            radius: 19,
                           ),
-                          const SizedBox(width: 10),
+                          const SizedBox(width: 12),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -175,12 +272,12 @@ class _FlexiyoAppState extends ConsumerState<FlexiyoApp> {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
-                                    fontSize: 13.5,
+                                    fontSize: 14,
                                     fontWeight: FontWeight.w700,
                                     color: isDark ? Colors.white : Colors.black,
                                   ),
                                 ),
-                                const SizedBox(height: 1),
+                                const SizedBox(height: 2),
                                 Text(
                                   banner.body,
                                   maxLines: 1,
@@ -202,6 +299,7 @@ class _FlexiyoAppState extends ConsumerState<FlexiyoApp> {
                 ),
               ),
           ],
+          ),
         );
       },
     );

@@ -69,7 +69,14 @@ class ApiService {
         },
         onError: (error, handler) {
           final status = error.response?.statusCode;
-          if (status == 401) {
+          final path = error.requestOptions.path;
+          final isAuthAttempt = path.contains('/auth/login') ||
+              path.contains('/auth/register') ||
+              path.contains('/auth/google') ||
+              path.contains('/verify-password') ||
+              path.contains('/account/password') ||
+              path.contains('/devices/v2/register');
+          if (status == 401 && !isAuthAttempt) {
             if (onServerRejected != null) {
               unawaited(onServerRejected!());
             }
@@ -216,6 +223,43 @@ class ApiService {
         '/api/chats/$chatId/key-envelopes',
         params: epoch == null ? null : {'epoch': epoch},
       ) as Map<String, dynamic>;
+
+  Future<Map<String, dynamic>> fetchChatKeyEnvelopesBatch(
+    List<({String chatId, int? epoch})> items,
+  ) =>
+      _post('/api/chats/key-envelopes/batch', {
+        'items': items
+            .map((item) => {
+                  'chatId': item.chatId,
+                  if (item.epoch != null) 'epoch': item.epoch,
+                })
+            .toList(),
+      });
+
+  Future<
+      ({
+        List<Map<String, dynamic>> items,
+        bool hasMore,
+        int unreadCount,
+      })> getNotifications({
+    int limit = 20,
+    int offset = 0,
+  }) async {
+    final data = await _get('/api/notifications', params: {
+      'limit': limit,
+      'offset': offset,
+    }) as Map<String, dynamic>;
+    final raw = (data['items'] as List<dynamic>?) ?? const [];
+    return (
+      items: raw.whereType<Map<String, dynamic>>().toList(),
+      hasMore: data['hasMore'] == true,
+      unreadCount: (data['unreadCount'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  Future<void> markNotificationsRead() async {
+    await _post('/api/notifications/read', const {});
+  }
 
   Future<Map<String, dynamic>> initDevicePairingToken(
     String encryptedKeyBundle,
@@ -642,24 +686,103 @@ class ApiService {
   Future<
       ({
         List<Chat> chats,
+        bool chatsHasMore,
+        int chatsNextOffset,
         List<Chat> requests,
-        bool hasMore,
-        Map<String, List<Message>> initialMessages,
+        int requestsCount,
+        List<Chat> blocked,
+        Map<String, List<Message>> messages,
         List<NoteItem> notes,
         bool notesHasMore,
         int notesNextOffset,
+        int flicksUnviewedCount,
+        int flicksLatestReactionAt,
+        List<FlickItem> flicks,
+        bool notifications,
+      })> getInbox({
+    int chatsLimit = 10,
+    int chatsOffset = 0,
+    int notesLimit = 5,
+    int notesOffset = 0,
+    int flicksLimit = 5,
+    String? include,
+  }) async {
+    final data = await _get('/api/inbox', params: {
+      'chatsLimit': chatsLimit,
+      'chatsOffset': chatsOffset,
+      'notesLimit': notesLimit,
+      'notesOffset': notesOffset,
+      'flicksLimit': flicksLimit,
+      if (include != null && include.isNotEmpty) 'include': include,
+    });
+    final map = data as Map<String, dynamic>;
+    final chatsObj = map['chats'] as Map<String, dynamic>? ?? const {};
+    final chats = ((chatsObj['items'] as List<dynamic>?) ?? const [])
+        .map((c) => Chat.fromJson(c as Map<String, dynamic>))
+        .toList();
+    final requestsObj = map['requests'] as Map<String, dynamic>? ?? const {};
+    final requests = ((requestsObj['items'] as List<dynamic>?) ?? const [])
+        .map((r) => Chat.fromJson(r as Map<String, dynamic>))
+        .toList();
+    final blockedObj = map['blocked'] as Map<String, dynamic>? ?? const {};
+    final blocked = ((blockedObj['items'] as List<dynamic>?) ?? const [])
+        .map((b) => Chat.fromJson(b as Map<String, dynamic>))
+        .toList();
+    final rawMsgs = map['messages'] as Map<String, dynamic>? ?? const {};
+    final messages = <String, List<Message>>{};
+    rawMsgs.forEach((chatId, rawList) {
+      if (rawList is List) {
+        messages[chatId] = rawList
+            .map((m) => Message.fromJson(m as Map<String, dynamic>))
+            .toList();
+      }
+    });
+    final notesObj = map['notes'] as Map<String, dynamic>? ?? const {};
+    final notes = ((notesObj['items'] as List<dynamic>?) ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(NoteItem.fromJson)
+        .toList();
+    final flicksObj = map['flicks'] as Map<String, dynamic>? ?? const {};
+    final flicks = ((flicksObj['items'] as List<dynamic>?) ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .map(FlickItem.fromJson)
+        .toList();
+    return (
+      chats: chats,
+      chatsHasMore: chatsObj['hasMore'] == true,
+      chatsNextOffset:
+          (chatsObj['nextOffset'] as num?)?.toInt() ?? (chatsOffset + chats.length),
+      requests: requests,
+      requestsCount: (requestsObj['count'] as num?)?.toInt() ?? requests.length,
+      blocked: blocked,
+      messages: messages,
+      notes: notes,
+      notesHasMore: notesObj['hasMore'] == true,
+      notesNextOffset:
+          (notesObj['nextOffset'] as num?)?.toInt() ?? (notesOffset + notes.length),
+      flicksUnviewedCount: (flicksObj['unviewedCount'] as num?)?.toInt() ?? 0,
+      flicksLatestReactionAt: (flicksObj['latestReactionAt'] as num?)?.toInt() ?? 0,
+      flicks: flicks,
+      notifications: map['notifications'] == true,
+    );
+  }
+
+  Future<
+      ({
+        List<Chat> chats,
+        List<Chat> requests,
+        bool hasMore,
+        Map<String, List<Message>> initialMessages,
       })> getChatSeed({
     int limit = 10,
     int offset = 0,
     bool includeMessages = true,
-    bool includeNotes = false,
   }) async {
     final data = await _get('/api/chats', params: {
       'scope': 'all',
       'limit': limit,
       'offset': offset,
       if (includeMessages) 'includeMessages': '1',
-      if (includeNotes) 'includeNotes': '1',
     });
     final map = data as Map<String, dynamic>;
     final chats = ((map['chats'] as List<dynamic>?) ?? const [])
@@ -679,21 +802,11 @@ class ApiService {
             .toList();
       }
     });
-    final rawNotes = (map['notes'] as List<dynamic>?) ?? const [];
-    final notes = rawNotes
-        .whereType<Map<String, dynamic>>()
-        .map(NoteItem.fromJson)
-        .toList();
-    final notesHasMore = map['notesHasMore'] == true;
-    final notesNextOffset = (map['notesNextOffset'] as num?)?.toInt() ?? notes.length;
     return (
       chats: chats,
       requests: requests,
       hasMore: hasMore,
       initialMessages: initialMessages,
-      notes: notes,
-      notesHasMore: notesHasMore,
-      notesNextOffset: notesNextOffset,
     );
   }
 
@@ -757,15 +870,64 @@ class ApiService {
     await _delete('/api/chats/$chatId/block');
   }
 
+  Future<void> restrictChat(String chatId) async {
+    await _post('/api/chats/$chatId/restrict', const {});
+  }
+
+  Future<void> unrestrictChat(String chatId) async {
+    await _delete('/api/chats/$chatId/restrict');
+  }
+
+  Future<void> pinMessage(String chatId, String messageId) async {
+    await _post('/api/chats/$chatId/messages/$messageId/pin', const {});
+  }
+
+  Future<void> unpinMessage(String chatId, String messageId) async {
+    await _delete('/api/chats/$chatId/messages/$messageId/pin');
+  }
+
+  Future<Map<String, dynamic>> getMessagesAround(
+    String chatId,
+    String messageId,
+  ) async {
+    final data = await _get('/api/chats/$chatId/messages/around/$messageId');
+    return data is Map<String, dynamic> ? data : <String, dynamic>{};
+  }
+
+  Future<Map<String, dynamic>> forwardMessageV2(
+    String chatId, {
+    required String id,
+    required String recipientId,
+    required String ciphertext,
+    required String nonce,
+    required String authTag,
+    required int keyEpoch,
+    String messageType = 'signal',
+  }) async {
+    return _post('/api/chats/$chatId/messages/forward', {
+      'id': id,
+      'encryptionVersion': 2,
+      'recipientId': recipientId,
+      'ciphertext': ciphertext,
+      'nonce': nonce,
+      'authTag': authTag,
+      'keyEpoch': keyEpoch,
+      'messageType': messageType,
+      'isForwarded': true,
+    });
+  }
+
   Future<List<Message>> getMessages(
     String chatId, {
     int limit = 10,
     int? after,
+    String? afterId,
     String? before,
     DateTime? beforeCreatedAt,
   }) async {
     final params = <String, dynamic>{'limit': limit};
     if (after != null) params['after'] = after;
+    if (afterId != null) params['afterId'] = afterId;
     if (before != null) params['before'] = before;
     if (beforeCreatedAt != null) {
       // Enables pagination even if the cursor row was deleted remotely.
@@ -808,6 +970,26 @@ class ApiService {
     String messageId,
   ) async {
     await _delete('/api/chats/$chatId/messages/$messageId');
+  }
+
+  Future<Map<String, dynamic>> sendMessageV2(
+    String chatId, {
+    required String id,
+    required String recipientId,
+    required Map<String, dynamic> envelope,
+    String? replyToId,
+    String messageType = 'signal',
+  }) async {
+    return _post(
+      '/api/chats/$chatId/messages',
+      {
+        'id': id,
+        'recipientId': recipientId,
+        'messageType': messageType,
+        if (replyToId != null && replyToId.isNotEmpty) 'replyToId': replyToId,
+        ...envelope,
+      },
+    );
   }
 
   // React to a message with an emoji (or toggles it off if same emoji is tapped).
@@ -957,6 +1139,92 @@ class ApiService {
     });
   }
 
+  Future<Map<String, dynamic>> submitReport({
+    required String targetType,
+    required String targetId,
+    required String reason,
+    String? details,
+    Map<String, dynamic>? context,
+  }) async {
+    final data = await _post('/api/v1/reports', {
+      'targetType': targetType,
+      'targetId': targetId,
+      'reason': reason,
+      if (details != null && details.isNotEmpty) 'details': details,
+      if (context != null && context.isNotEmpty) 'context': context,
+    });
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> requestPasswordOtp({String? target}) async {
+    final data = await _post('/api/account/password/request-otp', {
+      if (target != null && target.isNotEmpty) 'target': target,
+    });
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> verifyPasswordOtp(String code) async {
+    final data = await _post('/api/account/password/verify-otp', {
+      'code': code,
+    });
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> changePasswordWithCurrent({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    final data = await _post('/api/account/password/change', {
+      'currentPassword': currentPassword,
+      'newPassword': newPassword,
+    });
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> changePasswordWithProof({
+    required String emailVerificationProof,
+    required String newPassword,
+  }) async {
+    final data = await _post('/api/account/password/change', {
+      'emailVerificationProof': emailVerificationProof,
+      'newPassword': newPassword,
+    });
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> requestForgotPasswordOtp({
+    required String identifier,
+    String? target,
+  }) async {
+    final data = await _post('/api/account/password/forgot/request-otp', {
+      'identifier': identifier,
+      if (target != null && target.isNotEmpty) 'target': target,
+    });
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> verifyForgotPasswordOtp({
+    required String identifier,
+    required String code,
+  }) async {
+    final data = await _post('/api/account/password/forgot/verify-otp', {
+      'identifier': identifier,
+      'code': code,
+    });
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> changeForgotPasswordWithProof({
+    required String emailVerificationProof,
+    required String newPassword,
+  }) async {
+    final data = await _post('/api/account/password/forgot/change', {
+      'emailVerificationProof': emailVerificationProof,
+      'newPassword': newPassword,
+    });
+    return Map<String, dynamic>.from(data as Map);
+  }
+
   // Builds the WebSocket URL for a given chat, appending the JWT token.
   Future<String> buildWsUrl(String chatId, {String? profileId}) async {
     final token = await _secureKeys.getJwt();
@@ -967,6 +1235,17 @@ class ApiService {
     final encoded = Uri.encodeComponent(token ?? '');
     final profileParam = profileId != null ? '&profileId=$profileId' : '';
     return '$base/api/ws/$chatId?token=$encoded$profileParam&deviceHash=$deviceHash';
+  }
+
+  Future<String> buildGroupWsUrl(String groupId, {String? profileId}) async {
+    final token = await _secureKeys.getJwt();
+    final deviceHash = await DeviceFingerprintService.getDeviceRateLimitHash();
+    final base = AppConstants.apiBaseUrl
+        .replaceFirst('https://', 'wss://')
+        .replaceFirst('http://', 'ws://');
+    final encoded = Uri.encodeComponent(token ?? '');
+    final profileParam = profileId != null ? '&profileId=$profileId' : '';
+    return '$base/api/ws/groups/$groupId?token=$encoded$profileParam&deviceHash=$deviceHash';
   }
 
   Future<String> buildInboxWsUrl() async {
@@ -1030,10 +1309,33 @@ class ApiService {
 
   FlexiyoException _mapDioError(DioException e) {
     final status = e.response?.statusCode;
-    final data = e.response?.data;
+    dynamic data = e.response?.data;
+    if (data is String) {
+      final trimmed = data.trim();
+      if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+        try {
+          data = jsonDecode(trimmed);
+        } catch (_) {}
+      }
+    }
     final map = data is Map ? data : null;
-    final message = map?['error']?.toString() ?? e.message ?? 'Request failed';
-    final code = map?['code']?.toString();
+    final rawError = map?['error'];
+    String? extracted;
+    if (rawError is Map) {
+      extracted = rawError['message']?.toString() ?? rawError['error']?.toString();
+    } else if (rawError != null && rawError.toString().trim().isNotEmpty) {
+      extracted = rawError.toString().trim();
+    }
+    extracted ??= map?['message']?.toString().trim();
+    final fallback = (e.type == DioExceptionType.connectionTimeout ||
+            e.type == DioExceptionType.receiveTimeout)
+        ? 'Request timed out. Please try again.'
+        : e.type == DioExceptionType.connectionError
+            ? 'Network unavailable. Check your connection.'
+            : 'Something went wrong. Please try again.';
+    final message = (extracted != null && extracted.isNotEmpty) ? extracted : fallback;
+    final code = map?['code']?.toString() ??
+        (rawError is Map ? rawError['code']?.toString() : null);
 
     if (e.type == DioExceptionType.connectionTimeout ||
         e.type == DioExceptionType.receiveTimeout ||

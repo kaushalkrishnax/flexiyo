@@ -4,6 +4,7 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flexiyo/app/app.dart';
 import 'package:flexiyo/app/router.dart';
 import 'package:flexiyo/services/background_message_handler.dart';
+import 'package:flexiyo/services/cutout/ai_pack_service.dart';
 import 'package:flexiyo/services/local_notifications_service.dart';
 import 'package:flexiyo/storage/local_db.dart';
 import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform, TargetPlatform;
@@ -23,6 +24,7 @@ void main() async {
   } else {
     if (defaultTargetPlatform == TargetPlatform.android) {
       FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+      unawaited(AiPackService.instance.initialize());
       unawaited(
         LocalNotificationsService.instance.ensureInitialized(
           onBackgroundResponse: notificationActionBackgroundHandler,

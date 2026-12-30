@@ -1,9 +1,9 @@
 import 'dart:convert';
 
-import 'package:dio/dio.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
-import 'package:flexiyo/core/constants.dart';
+import 'package:flexiyo/features/calls/services/call_background_handler.dart';
+import 'package:flexiyo/features/calls/models/call_signal_message.dart';
 import 'package:flexiyo/features/p2p_transfer/services/p2p_background_handler.dart';
 import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/services/chat_crypto_service.dart';
@@ -12,6 +12,7 @@ import 'package:flexiyo/storage/local_chat_key_store.dart';
 import 'package:flexiyo/storage/local_db.dart';
 import 'package:flexiyo/storage/secure_keys.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show WidgetsFlutterBinding;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
@@ -23,7 +24,13 @@ String formatNotificationPreview(String plaintext) {
   final trimmed = plaintext.trim();
   if (trimmed.isEmpty) return 'New message';
   if (trimmed.startsWith('FYMEDIA_GROUP:')) return 'Sent photos';
+  if (trimmed.startsWith('FYGROUPINVITE:')) return 'Sent a group invite';
+  if (trimmed.startsWith('FYCHATUPD:')) return 'Chat updated';
   if (trimmed.startsWith('FY_P2P_FILE:')) return 'Sent a file';
+  if (trimmed.startsWith(kCallMessagePrefix)) {
+    final call = CallSignalMessage.tryParse(trimmed);
+    return call?.previewLabel ?? 'Audio call';
+  }
   if (trimmed.startsWith('FY_PVT_FEED_REPLY:')) {
     try {
       final parsed = jsonDecode(trimmed.substring('FY_PVT_FEED_REPLY:'.length));
@@ -84,8 +91,28 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
 
   final data = message.data;
   final type = data['type']?.toString();
+  if (kCallPushTypes.contains(type)) {
+    await callFirebaseBackgroundHandler(message);
+    return;
+  }
   if (type == 'p2p_state' || type == 'p2p_invite') {
     await p2pFirebaseBackgroundHandler(message);
+    return;
+  }
+  if (type == 'social_notification') {
+    final title = data['title']?.toString() ?? 'Flexiyo';
+    final body = data['body']?.toString() ?? 'New activity';
+    final idSeed =
+        '${data['notifType'] ?? 'social'}_${data['entityId'] ?? data['actorId'] ?? DateTime.now().millisecondsSinceEpoch}';
+    await LocalNotificationsService.instance.ensureInitialized(
+      onBackgroundResponse: notificationActionBackgroundHandler,
+    );
+    await LocalNotificationsService.instance.showSocialNotification(
+      idSeed: idSeed,
+      title: title,
+      body: body,
+      data: Map<String, dynamic>.from(data),
+    );
     return;
   }
   if (type != 'chat_message') return;
@@ -158,6 +185,7 @@ Future<void> notificationActionBackgroundHandler(
   NotificationResponse response,
 ) async {
   if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+  WidgetsFlutterBinding.ensureInitialized();
   final payloadRaw = response.payload;
   if (payloadRaw == null || payloadRaw.isEmpty) return;
 
@@ -180,40 +208,23 @@ Future<void> notificationActionBackgroundHandler(
   final userId = await _readStoredUserId(token);
   if (userId == null || userId.isEmpty) return;
 
-  final activeProfileId = await SecureKeys.instance.getActiveProfileId();
-  final dio = Dio(
-    BaseOptions(
-      baseUrl: AppConstants.apiBaseUrl,
-      connectTimeout: const Duration(seconds: 10),
-      receiveTimeout: const Duration(seconds: 15),
-      headers: {
-        'Authorization': 'Bearer $token',
-        if (activeProfileId != null && activeProfileId.isNotEmpty)
-          'X-Profile-Id': activeProfileId,
-      },
-    ),
-  );
+  final api = ApiService(SecureKeys.instance);
 
   try {
     if (response.actionId == 'like' &&
         messageId != null &&
         messageId.isNotEmpty) {
-      await dio.post<dynamic>(
-        '/api/chats/$chatId/messages/$messageId/react',
-        data: {'emoji': '❤️'},
+      await api.sendReaction(chatId, messageId, '❤️');
+      await LocalNotificationsService.instance.ensureInitialized(
+        onBackgroundResponse: notificationActionBackgroundHandler,
       );
       await LocalNotificationsService.instance.cancelChatNotification(chatId);
     } else if (response.actionId == 'reply') {
       final replyText = response.input?.trim() ?? '';
       if (replyText.isNotEmpty && senderId != null && senderId.isNotEmpty) {
         final store = LocalChatKeyStore(SecureKeys.instance);
-        final api = ApiService(SecureKeys.instance);
         final crypto = ChatCryptoService(api: api, store: store);
         final newMessageId = const Uuid().v4();
-        final myProfileId =
-            (activeProfileId != null && activeProfileId.isNotEmpty)
-                ? activeProfileId
-                : userId;
         final encrypted = await crypto.encryptMessage(
           chatId: chatId,
           messageId: newMessageId,
@@ -221,19 +232,20 @@ Future<void> notificationActionBackgroundHandler(
           peerUserId: senderId,
           plaintext: replyText,
         );
-        await dio.post<dynamic>(
-          '/api/chats/$chatId/messages',
-          data: {
-            'id': newMessageId,
-            'messageType': 'signal',
-            'recipientId': senderId,
-            if (messageId != null && messageId.isNotEmpty)
-              'replyToId': messageId,
-            'senderProfileId': myProfileId,
-            ...encrypted,
-          },
+        await api.sendMessageV2(
+          chatId,
+          id: newMessageId,
+          recipientId: senderId,
+          replyToId: messageId,
+          envelope: encrypted,
         );
+        await LocalNotificationsService.instance.ensureInitialized(
+          onBackgroundResponse: notificationActionBackgroundHandler,
+        );
+        await LocalNotificationsService.instance.cancelChatNotification(chatId);
       }
     }
-  } catch (_) {}
+  } catch (err) {
+    debugPrint('[NotifAction] ${response.actionId} failed: $err');
+  }
 }

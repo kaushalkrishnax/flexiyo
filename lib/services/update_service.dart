@@ -29,6 +29,24 @@ class UpdateService {
   UpdateService(this._api);
 
   final ApiService _api;
+  bool? _isPlayDistributionCache;
+
+  Future<bool> isPlayDistribution() async {
+    if (!_isAndroid) return false;
+    final cached = _isPlayDistributionCache;
+    if (cached != null) return cached;
+    try {
+      final result = await _appUpdateChannel.invokeMethod<bool>(
+        'isPlayDistribution',
+      );
+      _isPlayDistributionCache = result ?? false;
+      return _isPlayDistributionCache!;
+    } on PlatformException {
+      return false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
 
   Future<AppUpdateInfo?> fetchLatestRelease() async {
     try {
@@ -43,6 +61,7 @@ class UpdateService {
     if (!_isAndroid) {
       return fetchLatestRelease();
     }
+    if (await isPlayDistribution()) return null;
 
     if (!ignoreThrottle && !await _shouldCheckNow()) return null;
 
@@ -98,6 +117,9 @@ class UpdateService {
     if (!_isAndroid) {
       throw const FlexiyoException('Updates are only supported on Android');
     }
+    if (await isPlayDistribution()) {
+      throw const FlexiyoException('Updates are managed by Google Play.');
+    }
 
     final hasPermission = await canInstallPackages();
     if (!hasPermission) {
@@ -141,6 +163,7 @@ class UpdateService {
 
   Future<bool> canInstallPackages() async {
     if (!_isAndroid) return false;
+    if (await isPlayDistribution()) return false;
     try {
       return await _appUpdateChannel.invokeMethod<bool>(
             'canInstallPackages',
@@ -154,6 +177,7 @@ class UpdateService {
   }
 
   Future<void> openInstallPermissionSettings() async {
+    if (await isPlayDistribution()) return;
     try {
       await _appUpdateChannel.invokeMethod<void>('openInstallSettings');
     } on PlatformException {
@@ -174,6 +198,9 @@ class UpdateService {
   }
 
   Future<void> installApk(String path) async {
+    if (await isPlayDistribution()) {
+      throw const FlexiyoException('Updates are managed by Google Play.');
+    }
     try {
       await _appUpdateChannel.invokeMethod<void>('installApk', {'path': path});
     } on PlatformException catch (e) {

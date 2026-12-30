@@ -1,3 +1,5 @@
+import 'package:flexiyo/models/group.dart';
+import 'package:flexiyo/models/message.dart';
 import 'package:flutter/foundation.dart';
 
 // A one to one chat between the current user and another user.
@@ -18,8 +20,13 @@ class Chat {
     this.isPinned = false,
     this.isMuted = false,
     this.isRestricted = false,
+    this.isAvailable = true,
     this.peerSeenAt,
     this.lastMessageIsMine = false,
+    this.pinnedMessage,
+    this.isGroup = false,
+    this.memberCount = 0,
+    this.createdAt,
   });
 
   final String id;
@@ -38,10 +45,15 @@ class Chat {
   final bool isPinned;
   final bool isMuted;
   final bool isRestricted;
+  final bool isAvailable;
 
   // When the other user last read a message of mine; drives "Seen …".
   final DateTime? peerSeenAt;
   final bool lastMessageIsMine;
+  final Message? pinnedMessage;
+  final bool isGroup;
+  final int memberCount;
+  final DateTime? createdAt;
 
   factory Chat.fromJson(Map<String, dynamic> json) {
     final otherUser =
@@ -50,11 +62,17 @@ class Chat {
         otherUser['profile_id'] ??
         otherUser['id'] ??
         '') as String;
-    final otherUsername =
-        (json['otherUsername'] ?? otherUser['username'] ?? 'Unknown') as String;
-    final otherName = (json['otherName'] ?? otherUser['name']) as String?;
-    final otherAvatarUrl =
-        (json['otherAvatarUrl'] ?? otherUser['avatar_url']) as String?;
+    final isAvailable = json['isAvailable'] != false &&
+        otherUser['is_available'] != false;
+    final otherUsername = isAvailable
+        ? ((json['otherUsername'] ?? otherUser['username'] ?? 'Unknown')
+            as String)
+        : 'Unavailable user';
+    final otherName =
+        isAvailable ? (json['otherName'] ?? otherUser['name']) as String? : null;
+    final otherAvatarUrl = isAvailable
+        ? (json['otherAvatarUrl'] ?? otherUser['avatar_url']) as String?
+        : null;
 
     final lastMessageAtValue = json['lastMessageAt'];
     DateTime? parsedLastMessageAt;
@@ -64,6 +82,13 @@ class Chat {
           : lastMessageAtValue * 1000;
       parsedLastMessageAt = DateTime.fromMillisecondsSinceEpoch(ts.toInt());
     }
+
+    final isGroup = json['isGroup'] == true || json['type'] == 'group';
+    final groupMap =
+        json['group'] is Map ? json['group'] as Map : null;
+    final memberCount = (groupMap?['memberCount'] as num?)?.toInt() ??
+        (json['memberCount'] as num?)?.toInt() ??
+        0;
 
     return Chat(
       id: json['id'] as String,
@@ -80,10 +105,19 @@ class Chat {
       isPinned: json['isPinned'] == true,
       isMuted: json['isMuted'] == true,
       isRestricted: json['isRestricted'] == true,
+      isAvailable: isAvailable,
       peerSeenAt: json['peerSeenAt'] != null
           ? _parseTimestamp(json['peerSeenAt'])
           : null,
       lastMessageIsMine: json['lastMessageIsMine'] == true,
+      pinnedMessage: json['pinnedMessage'] is Map<String, dynamic>
+          ? Message.fromJson(json['pinnedMessage'] as Map<String, dynamic>)
+          : null,
+      isGroup: isGroup,
+      memberCount: memberCount,
+      createdAt: json['createdAt'] != null
+          ? _parseTimestamp(json['createdAt'])
+          : null,
     );
   }
 
@@ -95,6 +129,22 @@ class Chat {
     if (value is String) return DateTime.tryParse(value);
     return null;
   }
+
+  factory Chat.fromGroupDetail(GroupDetail g) => Chat(
+        id: g.id,
+        otherProfileId: g.id,
+        otherUsername: g.name,
+        otherName: g.name,
+        otherAvatarUrl: g.avatarUrl,
+        disappearingTimer: g.disappearingTimer,
+        unreadCount: g.state.unreadCount,
+        initiatedById: g.ownerProfileId,
+        isMuted: g.state.isMuted,
+        isRestricted: g.state.isRestricted,
+        isAvailable: true,
+        isGroup: true,
+        memberCount: g.memberCount,
+      );
 
   factory Chat.fromDbJson(Map<String, dynamic> row) {
     final lastMessageAt = row['last_message_at'] as int?;
@@ -147,9 +197,13 @@ class Chat {
     bool? isPinned,
     bool? isMuted,
     bool? isRestricted,
+    bool? isAvailable,
     bool? isBlocked,
     DateTime? peerSeenAt,
     bool? lastMessageIsMine,
+    bool? isGroup,
+    int? memberCount,
+    DateTime? createdAt,
   }) {
     return Chat(
       id: id ?? this.id,
@@ -166,8 +220,13 @@ class Chat {
       isPinned: isPinned ?? this.isPinned,
       isMuted: isMuted ?? this.isMuted,
       isRestricted: isRestricted ?? this.isRestricted,
+      isAvailable: isAvailable ?? this.isAvailable,
       peerSeenAt: peerSeenAt ?? this.peerSeenAt,
       lastMessageIsMine: lastMessageIsMine ?? this.lastMessageIsMine,
+      pinnedMessage: pinnedMessage,
+      isGroup: isGroup ?? this.isGroup,
+      memberCount: memberCount ?? this.memberCount,
+      createdAt: createdAt ?? this.createdAt,
     );
   }
 

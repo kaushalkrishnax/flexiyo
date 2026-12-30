@@ -30,8 +30,13 @@ export interface NotificationDto {
   emoji: string | null;
   count: number;
   message: string;
+  route: string;
   isRead: boolean;
   createdAt: number;
+}
+
+export function defaultNotificationRoute(_type: NotificationType): string {
+  return '/notifications';
 }
 
 export function formatNotificationMessage(row: NotificationRow): string {

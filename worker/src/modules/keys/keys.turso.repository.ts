@@ -39,7 +39,7 @@ export class KeysTursoRepository implements KeysRepository {
   async listEpochs(chatId: string): Promise<KeyEpochRow[]> {
     const rows = await this.db
       .prepare(
-        `SELECT epoch, created_by_device_id, created_at
+        `SELECT epoch, created_by_device_id, created_at, vault_id
          FROM chat_key_epochs WHERE chat_id = ? ORDER BY epoch ASC`,
       )
       .bind(chatId)
@@ -100,6 +100,7 @@ export class KeysTursoRepository implements KeysRepository {
     expectedEpoch: number;
     newEpoch: number;
     senderDeviceId: number;
+    vaultId?: string | null;
     envelopes: Array<KeyEnvelopeInput & { id: string }>;
     nowSec: number;
   }): Promise<boolean> {
@@ -114,8 +115,8 @@ export class KeysTursoRepository implements KeysRepository {
       this.db
         .prepare(
           `INSERT INTO chat_key_epochs
-             (chat_id, epoch, created_by_device_id, created_at)
-           SELECT ?, ?, ?, ?
+             (chat_id, epoch, created_by_device_id, created_at, vault_id)
+           SELECT ?, ?, ?, ?, ?
            WHERE EXISTS (
              SELECT 1 FROM chats WHERE id = ? AND key_epoch = ?
            )`,
@@ -125,6 +126,7 @@ export class KeysTursoRepository implements KeysRepository {
           params.newEpoch,
           params.senderDeviceId,
           params.nowSec,
+          params.vaultId ?? null,
           params.chatId,
           params.newEpoch,
         ),
@@ -133,8 +135,8 @@ export class KeysTursoRepository implements KeysRepository {
           .prepare(
             `INSERT INTO device_key_envelopes
                (id, chat_id, epoch, recipient_device_id, sender_device_id,
-                ephemeral_public_key, nonce, ciphertext, mac, created_at)
-             SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+                ephemeral_public_key, nonce, ciphertext, mac, created_at, vault_id)
+             SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
              WHERE EXISTS (
                SELECT 1 FROM chat_key_epochs
                WHERE chat_id = ? AND epoch = ?
@@ -151,6 +153,7 @@ export class KeysTursoRepository implements KeysRepository {
             envelope.ciphertext,
             envelope.mac,
             params.nowSec,
+            envelope.vaultId ?? params.vaultId ?? null,
             params.chatId,
             params.newEpoch,
           ),
@@ -185,6 +188,7 @@ export class KeysTursoRepository implements KeysRepository {
     chatId: string;
     epoch: number;
     senderDeviceId: number;
+    vaultId?: string | null;
     envelopes: Array<KeyEnvelopeInput & { id: string }>;
     nowSec: number;
   }): Promise<number> {
@@ -194,14 +198,15 @@ export class KeysTursoRepository implements KeysRepository {
           .prepare(
             `INSERT INTO device_key_envelopes
                (id, chat_id, epoch, recipient_device_id, sender_device_id,
-                ephemeral_public_key, nonce, ciphertext, mac, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ephemeral_public_key, nonce, ciphertext, mac, created_at, vault_id)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT(chat_id, epoch, recipient_device_id) DO UPDATE SET
                sender_device_id = excluded.sender_device_id,
                ephemeral_public_key = excluded.ephemeral_public_key,
                nonce = excluded.nonce,
                ciphertext = excluded.ciphertext,
                mac = excluded.mac,
+               vault_id = COALESCE(excluded.vault_id, device_key_envelopes.vault_id),
                created_at = excluded.created_at
              WHERE device_key_envelopes.ephemeral_public_key <> excluded.ephemeral_public_key
                 OR device_key_envelopes.nonce <> excluded.nonce
@@ -219,6 +224,7 @@ export class KeysTursoRepository implements KeysRepository {
             envelope.ciphertext,
             envelope.mac,
             params.nowSec,
+            envelope.vaultId ?? params.vaultId ?? null,
           ),
       ),
     );
@@ -234,7 +240,7 @@ export class KeysTursoRepository implements KeysRepository {
       epoch == null
         ? await this.db
             .prepare(
-              `SELECT chat_id, epoch, ephemeral_public_key, nonce, ciphertext, mac
+              `SELECT chat_id, epoch, ephemeral_public_key, nonce, ciphertext, mac, vault_id
                FROM device_key_envelopes
                WHERE chat_id = ? AND recipient_device_id = ?
                ORDER BY epoch ASC`,
@@ -243,7 +249,7 @@ export class KeysTursoRepository implements KeysRepository {
             .all<Record<string, unknown>>()
         : await this.db
             .prepare(
-              `SELECT chat_id, epoch, ephemeral_public_key, nonce, ciphertext, mac
+              `SELECT chat_id, epoch, ephemeral_public_key, nonce, ciphertext, mac, vault_id
                FROM device_key_envelopes
                WHERE chat_id = ? AND recipient_device_id = ? AND epoch = ?`,
             )
@@ -257,6 +263,7 @@ export class KeysTursoRepository implements KeysRepository {
       nonce: row.nonce as string,
       ciphertext: row.ciphertext as string,
       mac: row.mac as string,
+      vaultId: (row.vault_id as string | null | undefined) ?? null,
     }));
   }
 
@@ -296,7 +303,7 @@ export class KeysTursoRepository implements KeysRepository {
     const placeholders = unique.map(() => '?').join(', ');
     const rows = await this.db
       .prepare(
-        `SELECT chat_id, epoch, ephemeral_public_key, nonce, ciphertext, mac
+        `SELECT chat_id, epoch, ephemeral_public_key, nonce, ciphertext, mac, vault_id
          FROM device_key_envelopes
          WHERE recipient_device_id = ? AND chat_id IN (${placeholders})
          ORDER BY chat_id ASC, epoch ASC`,
@@ -310,6 +317,7 @@ export class KeysTursoRepository implements KeysRepository {
       nonce: row.nonce as string,
       ciphertext: row.ciphertext as string,
       mac: row.mac as string,
+      vaultId: (row.vault_id as string | null | undefined) ?? null,
     }));
   }
 }

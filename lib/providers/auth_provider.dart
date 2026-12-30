@@ -24,6 +24,9 @@ class AuthState {
     this.isLoading = false,
     this.isInitialized = false,
     this.isOnboarding = false,
+    this.requiresVaultUnlock = false,
+    this.isServerRecoveryEnabled = true,
+    this.primaryVaultId,
   });
 
   final String? token;
@@ -33,6 +36,9 @@ class AuthState {
   final bool isLoading;
   final bool isInitialized;
   final bool isOnboarding;
+  final bool requiresVaultUnlock;
+  final bool isServerRecoveryEnabled;
+  final String? primaryVaultId;
 
   bool get isAuthenticated => token != null && token!.isNotEmpty;
 
@@ -54,6 +60,9 @@ class AuthState {
     bool? isLoading,
     bool? isInitialized,
     bool? isOnboarding,
+    bool? requiresVaultUnlock,
+    bool? isServerRecoveryEnabled,
+    String? primaryVaultId,
   }) {
     return AuthState(
       token: token ?? this.token,
@@ -63,6 +72,10 @@ class AuthState {
       isLoading: isLoading ?? this.isLoading,
       isInitialized: isInitialized ?? this.isInitialized,
       isOnboarding: isOnboarding ?? this.isOnboarding,
+      requiresVaultUnlock: requiresVaultUnlock ?? this.requiresVaultUnlock,
+      isServerRecoveryEnabled:
+          isServerRecoveryEnabled ?? this.isServerRecoveryEnabled,
+      primaryVaultId: primaryVaultId ?? this.primaryVaultId,
     );
   }
 }
@@ -86,16 +99,27 @@ class AuthController extends StateNotifier<AuthState> {
           ApiService(_secureKeys, onServerRejected: invalidateSession);
       final me = await service.getMe();
       final savedProfileId = await _secureKeys.getActiveProfileId();
+      final vaultService = KeyVaultService(_secureKeys);
+      final localPrimaryId = await vaultService.readPrimaryVaultId(me.id);
+      final serverPrimaryId = me.primaryVaultId;
+      final mismatch = serverPrimaryId != null &&
+          serverPrimaryId.isNotEmpty &&
+          localPrimaryId != serverPrimaryId;
       state = state.copyWith(
         token: token,
         user: me,
         activeProfileId: savedProfileId,
         isLoading: false,
         isInitialized: true,
+        requiresVaultUnlock: mismatch,
+        primaryVaultId: serverPrimaryId ?? localPrimaryId,
+        isServerRecoveryEnabled: me.isServerRecoveryEnabled ?? true,
       );
       unawaited(_syncOwnProfiles(preferredProfileId: savedProfileId));
       unawaited(_registerForPush());
-      unawaited(_ensureVaultInBackground(userId: me.id));
+      if (me.hasKeyVault == false) {
+        unawaited(_ensureVaultInBackground(userId: me.id));
+      }
     } on UnauthorizedException {
       await invalidateSession();
     } catch (_) {
@@ -131,20 +155,40 @@ class AuthController extends StateNotifier<AuthState> {
       if (profileId != null && profileId.isNotEmpty) {
         await _secureKeys.saveActiveProfileId(profileId);
       }
+      final hasKeyVault = result['hasKeyVault'] == true;
+      final serverRecovery =
+          (result['isServerRecoveryEnabled'] ?? result['serverRecoveryEnabled']) == true;
+      final serverPrimaryId = result['primary_vault_id'] as String?;
+      final vaultService = KeyVaultService(_secureKeys);
+      final localPrimaryId = await vaultService.readPrimaryVaultId(user.id);
+      final existingMk = await vaultService.readMasterKey(
+        userId: user.id,
+        vaultId: serverPrimaryId,
+      );
+      final needsUnlock = hasKeyVault &&
+          (existingMk == null ||
+              (serverPrimaryId != null && localPrimaryId != serverPrimaryId));
+
       state = state.copyWith(
         token: token,
-        user: user,
+        user: user.copyWith(
+          primaryVaultId: serverPrimaryId,
+          hasKeyVault: hasKeyVault,
+          isServerRecoveryEnabled: serverRecovery,
+        ),
         activeProfileId: profileId,
         isLoading: false,
         isInitialized: true,
+        requiresVaultUnlock: needsUnlock,
+        primaryVaultId: serverPrimaryId,
+        isServerRecoveryEnabled: serverRecovery,
       );
       unawaited(_syncOwnProfiles(preferredProfileId: profileId));
       unawaited(_registerForPush());
-      unawaited(_ensureVaultInBackground(userId: user.id));
-      final serverRecovery = result['serverRecoveryEnabled'] == true;
-      final existingMk =
-          await KeyVaultService(_secureKeys).readMasterKey(userId: user.id);
-      return serverRecovery && existingMk == null;
+      if (!hasKeyVault) {
+        unawaited(_ensureVaultInBackground(userId: user.id));
+      }
+      return needsUnlock;
     } catch (error) {
       state = state.copyWith(isLoading: false);
       rethrow;
@@ -220,11 +264,13 @@ class AuthController extends StateNotifier<AuthState> {
         );
         final vault = await vaultService.initializeVault(blob: blob);
         final version = (vault['version'] as num?)?.toInt() ?? 1;
-        await vaultService.storeMasterKey(mk, userId: userId);
+        final vaultId = vault['vaultId'] as String?;
+        await vaultService.storeMasterKey(mk, userId: userId, vaultId: vaultId);
         await vaultService.storePassphraseCache(
           userId: userId,
           mnemonic: mnemonic,
           vaultVersion: version,
+          vaultId: vaultId,
         );
       } finally {
         KeyVaultCrypto.zeroBytes(mk);
@@ -248,11 +294,13 @@ class AuthController extends StateNotifier<AuthState> {
       );
       final vault = await vaultService.initializeVault(blob: blob);
       final version = (vault['version'] as num?)?.toInt() ?? 1;
-      await vaultService.storeMasterKey(mk, userId: userId);
+      final vaultId = vault['vaultId'] as String?;
+      await vaultService.storeMasterKey(mk, userId: userId, vaultId: vaultId);
       await vaultService.storePassphraseCache(
         userId: userId,
         mnemonic: mnemonic,
         vaultVersion: version,
+        vaultId: vaultId,
       );
       if (password.isNotEmpty) {
         final prepared = await vaultService.prepareRecovery(isFreshInit: true);
@@ -309,20 +357,40 @@ class AuthController extends StateNotifier<AuthState> {
       if (profileId != null && profileId.isNotEmpty) {
         await _secureKeys.saveActiveProfileId(profileId);
       }
+      final hasKeyVault = result['hasKeyVault'] == true;
+      final serverRecovery =
+          (result['isServerRecoveryEnabled'] ?? result['serverRecoveryEnabled']) == true;
+      final serverPrimaryId = result['primary_vault_id'] as String?;
+      final vaultService = KeyVaultService(_secureKeys);
+      final localPrimaryId = await vaultService.readPrimaryVaultId(user.id);
+      final existingMk = await vaultService.readMasterKey(
+        userId: user.id,
+        vaultId: serverPrimaryId,
+      );
+      final needsUnlock = hasKeyVault &&
+          (existingMk == null ||
+              (serverPrimaryId != null && localPrimaryId != serverPrimaryId));
+
       state = state.copyWith(
         token: token,
-        user: user,
+        user: user.copyWith(
+          primaryVaultId: serverPrimaryId,
+          hasKeyVault: hasKeyVault,
+          isServerRecoveryEnabled: serverRecovery,
+        ),
         activeProfileId: profileId,
         isLoading: false,
         isInitialized: true,
+        requiresVaultUnlock: needsUnlock,
+        primaryVaultId: serverPrimaryId,
+        isServerRecoveryEnabled: serverRecovery,
       );
       unawaited(_syncOwnProfiles(preferredProfileId: profileId));
       unawaited(_registerForPush());
-      unawaited(_ensureVaultInBackground(userId: user.id));
-      final serverRecovery = result['serverRecoveryEnabled'] == true;
-      final existingMk =
-          await KeyVaultService(_secureKeys).readMasterKey(userId: user.id);
-      return serverRecovery && existingMk == null;
+      if (!hasKeyVault) {
+        unawaited(_ensureVaultInBackground(userId: user.id));
+      }
+      return needsUnlock;
     } catch (error) {
       state = state.copyWith(isLoading: false);
       rethrow;
@@ -351,6 +419,31 @@ class AuthController extends StateNotifier<AuthState> {
 
   void completeOnboarding() {
     state = state.copyWith(isOnboarding: false);
+  }
+
+  void clearVaultUnlockRequired({String? primaryVaultId}) {
+    state = state.copyWith(
+      requiresVaultUnlock: false,
+      primaryVaultId: primaryVaultId ?? state.primaryVaultId,
+    );
+  }
+
+  Future<void> syncPrimaryVaultIdFromServer(String? serverPrimaryVaultId) async {
+    final userId = state.user?.id;
+    if (userId == null ||
+        userId.isEmpty ||
+        serverPrimaryVaultId == null ||
+        serverPrimaryVaultId.isEmpty) {
+      return;
+    }
+    final localPrimaryId =
+        await KeyVaultService(_secureKeys).readPrimaryVaultId(userId);
+    if (localPrimaryId != serverPrimaryVaultId) {
+      state = state.copyWith(
+        requiresVaultUnlock: true,
+        primaryVaultId: serverPrimaryVaultId,
+      );
+    }
   }
 
   Future<void> completePairedLogin({

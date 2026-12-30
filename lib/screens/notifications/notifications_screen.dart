@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flexiyo/core/layout/breakpoints.dart';
 import 'package:flexiyo/providers/chat/chat_provider.dart';
 import 'package:flexiyo/services/api_service.dart';
+import 'package:flexiyo/services/notification_router.dart';
 import 'package:flexiyo/widgets/chat/avatar.dart';
 import 'package:flexiyo/widgets/common/flexiyo_top_bar.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -107,9 +108,11 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
               ),
         ),
         onTap: () {
-          if (actorUsername.isNotEmpty) {
-            context.push('/$actorUsername');
-          }
+          NotificationRouter.open(
+            context: context,
+            ref: ref,
+            data: item,
+          );
         },
       ),
     );

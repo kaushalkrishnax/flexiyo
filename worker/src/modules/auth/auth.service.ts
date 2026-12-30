@@ -83,8 +83,11 @@ export class AuthService {
       user: { id: userId, username: input.username, emailVerified: false, createdAt: now },
       hasKeyVault: false,
       vaultVersion: null,
+      primary_vault_id: null,
       serverRecoveryEnabled: false,
+      isServerRecoveryEnabled: false,
       recoveryNeedsRewrap: false,
+      requiresDeviceRegistration: true,
     };
   }
 

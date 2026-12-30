@@ -396,12 +396,17 @@ export class DataExportTursoRepository implements DataExportRepository {
   async getVaultSnapshot(userId: string): Promise<VaultRecord | null> {
     const row = await this.db
       .prepare(
-        `SELECT user_id, version, encrypted_mk, salt, kdf_algo, kdf_params_json, cipher_algo, created_at, updated_at
-         FROM user_key_vault WHERE user_id = ? LIMIT 1`,
+        `SELECT vault_id, user_id, is_primary, version, encrypted_mk, salt, kdf_algo, kdf_params_json, cipher_algo, created_at, updated_at
+         FROM user_key_vault
+         WHERE user_id = ?
+         ORDER BY is_primary DESC, created_at DESC
+         LIMIT 1`,
       )
       .bind(userId)
       .first<{
+        vault_id: string;
         user_id: string;
+        is_primary?: number;
         version: number;
         encrypted_mk: string;
         salt: string;
@@ -413,7 +418,9 @@ export class DataExportTursoRepository implements DataExportRepository {
       }>();
     if (!row) return null;
     return {
+      vaultId: row.vault_id,
       userId: row.user_id,
+      isPrimary: row.is_primary !== 0,
       version: row.version,
       encryptedMk: row.encrypted_mk,
       salt: row.salt,

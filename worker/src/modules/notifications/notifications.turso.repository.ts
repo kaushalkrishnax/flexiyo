@@ -174,4 +174,51 @@ export class NotificationsTursoRepository implements NotificationsRepository {
       .bind(recipientProfileId)
       .run();
   }
+
+  async findActorSummary(
+    profileId: string,
+  ): Promise<{ username: string; name: string | null } | null> {
+    const row = await this.db
+      .prepare(`SELECT username, name FROM user_profiles WHERE id = ? LIMIT 1`)
+      .bind(profileId)
+      .first<{ username: string; name: string | null }>();
+    return row ?? null;
+  }
+
+  async findProfileUserId(profileId: string): Promise<string | null> {
+    const row = await this.db
+      .prepare(`SELECT user_id FROM user_profiles WHERE id = ? LIMIT 1`)
+      .bind(profileId)
+      .first<{ user_id: string }>();
+    return row?.user_id ?? null;
+  }
+
+  async listAudienceUserIds(
+    actorProfileId: string,
+    scope: 'friends' | 'close_friends',
+  ): Promise<string[]> {
+    const sql =
+      scope === 'close_friends'
+        ? `SELECT DISTINCT up.user_id
+           FROM close_friends cf
+           INNER JOIN user_profiles up ON up.id = cf.friend_profile_id
+           WHERE cf.profile_id = ?
+             AND cf.friend_profile_id != ?
+           LIMIT 200`
+        : `SELECT DISTINCT up.user_id
+           FROM followers f1
+           INNER JOIN followers f2
+             ON f2.follower_profile_id = f1.following_profile_id
+            AND f2.following_profile_id = ?
+           INNER JOIN user_profiles up ON up.id = f1.following_profile_id
+           WHERE f1.follower_profile_id = ?
+             AND f1.following_profile_id != ?
+           LIMIT 200`;
+    const binds =
+      scope === 'close_friends'
+        ? [actorProfileId, actorProfileId]
+        : [actorProfileId, actorProfileId, actorProfileId];
+    const { results } = await this.db.prepare(sql).bind(...binds).all<{ user_id: string }>();
+    return (results ?? []).map((r) => r.user_id).filter(Boolean);
+  }
 }

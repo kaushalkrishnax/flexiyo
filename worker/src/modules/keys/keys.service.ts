@@ -30,6 +30,7 @@ export class KeysService {
     profileId: string;
     senderDeviceId: number;
     epoch: number;
+    vaultId?: string | null;
     envelopes: KeyEnvelopeInput[];
   }) {
     const chat = await this.keysRepo.findChatForMember(params.chatId, params.profileId);
@@ -93,6 +94,7 @@ export class KeysService {
       expectedEpoch: chat.keyEpoch,
       newEpoch: params.epoch,
       senderDeviceId: params.senderDeviceId,
+      vaultId: params.vaultId ?? null,
       envelopes: parsedEnvelopes.rows.map((env) => ({ ...env, id: generateId() })),
       nowSec: this.clock.nowSeconds(),
     });
@@ -117,6 +119,7 @@ export class KeysService {
     profileId: string;
     senderDeviceId: number;
     epoch: number;
+    vaultId?: string | null;
     envelopes: KeyEnvelopeInput[];
   }) {
     const chat = await this.keysRepo.findChatForMember(params.chatId, params.profileId);
@@ -153,6 +156,7 @@ export class KeysService {
       chatId: params.chatId,
       epoch: params.epoch,
       senderDeviceId: params.senderDeviceId,
+      vaultId: params.vaultId ?? null,
       envelopes: parsedEnvelopes.rows.map((env) => ({ ...env, id: generateId() })),
       nowSec: this.clock.nowSeconds(),
     });

@@ -87,6 +87,7 @@ export function createKeysRouter(getService: (request: Request, env: Env) => Key
           profileId: authReq.profileId,
           senderDeviceId: device.id,
           epoch: parsed.data.epoch,
+          vaultId: parsed.data.vaultId ?? null,
           envelopes: parsed.data.envelopes,
         });
         return jsonResponse(result, 201);
@@ -124,6 +125,7 @@ export function createKeysRouter(getService: (request: Request, env: Env) => Key
           profileId: authReq.profileId,
           senderDeviceId: device.id,
           epoch: parsed.data.epoch,
+          vaultId: parsed.data.vaultId ?? null,
           envelopes: parsed.data.envelopes,
         });
         return jsonResponse(result, 200);

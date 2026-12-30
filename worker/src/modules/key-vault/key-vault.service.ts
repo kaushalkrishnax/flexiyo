@@ -16,9 +16,11 @@ import type { RealtimePort } from '../../ports/realtime.port.js';
 import type {
   ChangePassphraseInput,
   CommitRecoveryInput,
+  DeleteVaultInput,
   DisableRecoveryInput,
   InitializeVaultInput,
   PrepareRecoveryInput,
+  RenewVaultInput,
   ResetVaultInput,
   UnlockRecoveryInput,
   WrappedKeyItemInput,
@@ -86,16 +88,21 @@ function decodeCursor(raw?: string | null): { createdAt: number; id: string } | 
   return { createdAt: ts, id };
 }
 
+const MAX_VAULTS_PER_USER = 3;
+
 function purposeLabel(purpose: VaultOtpPurpose): string {
   switch (purpose) {
     case 'change':
-      return 'change your Key Vault Passphrase';
+    case 'key_vault':
+      return 'manage your Key Vault';
+    case 'delete':
+      return 'delete an older Key Vault';
     case 'recover':
       return 'recover your Key Vault';
     case 'reset':
-      return 'reset your Key Vault';
+      return 'replace your Key Vault';
     case 'toggle_recovery':
-      return 'update Server Assisted Recovery settings';
+      return 'update Server Recovery settings';
   }
 }
 
@@ -122,11 +129,24 @@ export class KeyVaultService {
     return this.repo.hasVault(userId);
   }
 
+  async listVaults(userId: string): Promise<{ primary_vault_id: string | null; vaults: VaultDto[] }> {
+    const records = await this.repo.listVaults(userId);
+    const primary = records.find((v) => v.isPrimary) ?? records[0] ?? null;
+    const primaryId = primary?.vaultId ?? null;
+    return {
+      primary_vault_id: primaryId,
+      vaults: records.map((record) => toVaultDto(record, primaryId)),
+    };
+  }
+
   async initializeVault(userId: string, input: InitializeVaultInput): Promise<VaultDto> {
     const kdfParamsJson = normalizeKdfParamsJson(input.kdfParams, input.kdfParamsJson);
     const nowSec = this.clock.nowSeconds();
+    const vaultId = `v_${generateId()}`;
     const vault = {
+      vaultId,
       userId,
+      isPrimary: true,
       version: 1,
       encryptedMk: input.encryptedMk,
       salt: input.salt,
@@ -164,6 +184,115 @@ export class KeyVaultService {
       });
     }
     return toVaultDto(vault);
+  }
+
+  async renewVault(userId: string, input: RenewVaultInput) {
+    const existing = await this.repo.listVaults(userId);
+    if (existing.length >= MAX_VAULTS_PER_USER && !input.confirmDeleteOldest) {
+      const oldest = [...existing].sort((a, b) => a.createdAt - b.createdAt)[0];
+      throw new AppError(
+        'VAULT_LIMIT_REACHED',
+        'You already have 3 saved vaults. Creating a new one will permanently remove your oldest vault.',
+        409,
+        {
+          legacyBody: {
+            code: 'VAULT_LIMIT_REACHED',
+            error:
+              'You already have 3 saved vaults. Creating a new one will permanently remove your oldest vault.',
+            vaultCount: existing.length,
+            oldestVaultId: oldest?.vaultId ?? null,
+            oldestVaultCreatedAt: oldest?.createdAt ?? null,
+          },
+        },
+      );
+    }
+
+    const kdfParamsJson = normalizeKdfParamsJson(input.kdfParams, input.kdfParamsJson);
+    const nowSec = this.clock.nowSeconds();
+    const vault = {
+      vaultId: `v_${generateId()}`,
+      userId,
+      isPrimary: true,
+      version: 1,
+      encryptedMk: input.encryptedMk,
+      salt: input.salt,
+      kdfAlgo: input.kdfAlgo,
+      kdfParamsJson,
+      cipherAlgo: input.cipherAlgo,
+      serverRecoveryEnabled: false,
+      recoveryBlob: null,
+      recoverySalt: null,
+      recoveryKdfAlgo: null,
+      recoveryKdfParamsJson: null,
+      recoveryCipherAlgo: null,
+      perUserPepperEnc: null,
+      serverKekVersion: null,
+      recoveryUpdatedAt: null,
+      recoveryFailedAttempts: 0,
+      recoveryLockedUntil: null,
+      recoveryNeedsRewrap: false,
+      createdAt: nowSec,
+      updatedAt: nowSec,
+    };
+
+    const result = await this.repo.renewVaultAtomic({
+      vault,
+      maxVaults: MAX_VAULTS_PER_USER,
+    });
+
+    await this.realtime
+      .notifyInboxes([userId], () => [
+        {
+          type: 'vault_version_updated',
+          primary_vault_id: result.vault.vaultId,
+          vaultVersion: result.vault.version,
+          reason: 'vault_renewed',
+        },
+      ])
+      .catch(() => {});
+
+    return {
+      ...toVaultDto(result.vault, result.vault.vaultId),
+      deletedOldestVaultId: result.deletedOldestVaultId,
+    };
+  }
+
+  async deleteOlderVault(userId: string, vaultId: string, input: DeleteVaultInput) {
+    const nowSec = this.clock.nowSeconds();
+    const target = await this.repo.getVaultById(userId, vaultId);
+    if (!target) {
+      throw new AppError('VAULT_NOT_FOUND', 'Key Vault not found', 404);
+    }
+    if (target.isPrimary) {
+      throw new AppError(
+        'CANNOT_DELETE_PRIMARY_VAULT',
+        'You cannot delete your active Key Vault.',
+        400,
+      );
+    }
+
+    const tokenHash = await sha256Hex(input.vaultOtpToken);
+    const otpValid = await this.repo.consumeOtpToken({
+      tokenHash,
+      userId,
+      purpose: 'delete',
+      allowUnifiedKeyVault: true,
+      nowSec,
+    });
+    if (!otpValid) {
+      throw new AppError('INVALID_OTP_TOKEN', 'Verification code expired or already used', 403);
+    }
+
+    const deleted = await this.repo.deleteOlderVault(userId, vaultId);
+    if (!deleted) {
+      throw new AppError('VAULT_NOT_FOUND', 'Key Vault not found', 404);
+    }
+    const primary = await this.repo.getVault(userId);
+    return {
+      deleted: true,
+      vaultId,
+      primary_vault_id: primary?.vaultId ?? null,
+    };
   }
 
   async upsertWrappedKeys(
@@ -575,7 +704,9 @@ export class KeyVaultService {
   }
 
   async changePassphrase(userId: string, input: ChangePassphraseInput): Promise<VaultDto> {
-    const existing = await this.repo.getVault(userId);
+    const existing = input.vaultId
+      ? await this.repo.getVaultById(userId, input.vaultId)
+      : await this.repo.getVault(userId);
     if (!existing) {
       throw new AppError('VAULT_NOT_FOUND', 'Key vault not found', 404, {
         legacyBody: { code: 'VAULT_NOT_FOUND', error: 'Key vault not found' },
@@ -587,6 +718,7 @@ export class KeyVaultService {
       tokenHash,
       userId,
       purpose: 'change',
+      allowUnifiedKeyVault: true,
       nowSec,
     });
     if (!otpValid) {
@@ -596,6 +728,7 @@ export class KeyVaultService {
     const kdfParamsJson = normalizeKdfParamsJson(input.kdfParams, input.kdfParamsJson);
     const updated = await this.repo.updatePassphraseOptimistic({
       userId,
+      vaultId: existing.vaultId,
       expectedVersion: input.expectedVersion,
       encryptedMk: input.encryptedMk,
       salt: input.salt,
@@ -618,13 +751,15 @@ export class KeyVaultService {
       .notifyInboxes([userId], () => [
         {
           type: 'vault_version_updated',
+          primary_vault_id: updated.isPrimary ? updated.vaultId : undefined,
           vaultVersion: updated.version,
           reason: 'passphrase_changed',
         },
       ])
       .catch(() => {});
 
-    return toVaultDto(updated);
+    const primary = existing.isPrimary ? updated : await this.repo.getVault(userId);
+    return toVaultDto(updated, primary?.vaultId ?? null);
   }
 
   async resetVault(userId: string, currentJti: string, input: ResetVaultInput): Promise<VaultDto> {

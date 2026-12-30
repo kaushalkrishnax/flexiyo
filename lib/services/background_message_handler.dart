@@ -97,6 +97,22 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
     await p2pFirebaseBackgroundHandler(message);
     return;
   }
+  if (type == 'social_notification') {
+    final title = data['title']?.toString() ?? 'Flexiyo';
+    final body = data['body']?.toString() ?? 'New activity';
+    final idSeed =
+        '${data['notifType'] ?? 'social'}_${data['entityId'] ?? data['actorId'] ?? DateTime.now().millisecondsSinceEpoch}';
+    await LocalNotificationsService.instance.ensureInitialized(
+      onBackgroundResponse: notificationActionBackgroundHandler,
+    );
+    await LocalNotificationsService.instance.showSocialNotification(
+      idSeed: idSeed,
+      title: title,
+      body: body,
+      data: Map<String, dynamic>.from(data),
+    );
+    return;
+  }
   if (type != 'chat_message') return;
 
   final chatId = data['chatId']?.toString() ?? '';

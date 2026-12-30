@@ -239,6 +239,7 @@ export function createAppContainer(env: Env, _ctx?: ExecutionContext): AppContai
   const notificationsService = new NotificationsService(
     new NotificationsTursoRepository(db),
     clock,
+    pushService,
   );
   const notesService = new NotesService(new NotesTursoRepository(db), clock, notificationsService);
   const inboxService = new InboxService(

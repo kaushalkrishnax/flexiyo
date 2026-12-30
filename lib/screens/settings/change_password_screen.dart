@@ -4,6 +4,7 @@ import 'package:flexiyo/core/layout/breakpoints.dart';
 import 'package:flexiyo/core/screen_security.dart';
 import 'package:flexiyo/providers/accounts_provider.dart';
 import 'package:flexiyo/services/api_service.dart';
+import 'package:flexiyo/widgets/app_popup.dart';
 import 'package:flexiyo/widgets/auth/password_visibility_toggle.dart';
 import 'package:flexiyo/widgets/common/flexiyo_top_bar.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -101,12 +102,23 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
       context: context,
       barrierDismissible: !widget.isForgotFlow,
       builder: (ctx) => StatefulBuilder(
-        builder: (context, setModalState) => AlertDialog(
-          title: const Text('Verify your email'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
+        builder: (context, setModalState) => Dialog(
+          insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 440, minWidth: 320),
+            child: AppPopup(
+              title: 'Verify your email',
+              showCloseButton: !widget.isForgotFlow,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
               Row(
                 crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
@@ -219,6 +231,7 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
               ],
             ],
           ),
+          ),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(null),
@@ -257,6 +270,8 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
               child: const Text('Verify'),
             ),
           ],
+            ),
+          ),
         ),
       ),
     );

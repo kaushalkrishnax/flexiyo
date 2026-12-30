@@ -9,11 +9,10 @@ import 'package:flexiyo/widgets/common/flexiyo_spinner.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// New Message sheet matching reference layout:
-/// - Header: `New message`, `To: Search`
-/// - Quick actions: `Group chat`, `AI chats`
-/// - `Suggested`: muted/disabled `Kritha AI` pinned at top, mutual friends below,
-///   search capped at 10 results with public non-friend backfill.
+/// Full-screen New Message screen:
+/// - Transparent, borderless `To: Search` input
+/// - Single scrollable list containing `Group chat`, `Suggested` header,
+///   muted/disabled `Kritha AI`, and suggested profiles (mutuals + public backfill capped at 10).
 class NewMessageSheet extends StatefulWidget {
   const NewMessageSheet({
     super.key,
@@ -32,14 +31,13 @@ class NewMessageSheet extends StatefulWidget {
     required void Function(SuggestedProfile profile) onSelectProfile,
     required void Function(GroupDetail group) onGroupCreated,
   }) {
-    return showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => NewMessageSheet(
-        groupApi: groupApi,
-        onSelectProfile: onSelectProfile,
-        onGroupCreated: onGroupCreated,
+    return Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => NewMessageSheet(
+          groupApi: groupApi,
+          onSelectProfile: onSelectProfile,
+          onGroupCreated: onGroupCreated,
+        ),
       ),
     );
   }
@@ -90,62 +88,59 @@ class _NewMessageSheetState extends State<NewMessageSheet> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final height = MediaQuery.sizeOf(context).height * 0.88;
 
-    return Container(
-      height: height,
-      decoration: BoxDecoration(
-        color: cs.surface,
-        borderRadius: const BorderRadius.vertical(
-          top: Radius.circular(FlexiyoRadius.xl),
+    return Scaffold(
+      backgroundColor: cs.surface,
+      appBar: AppBar(
+        backgroundColor: cs.surface,
+        elevation: 0,
+        leading: IconButton(
+          onPressed: () => Navigator.of(context).maybePop(),
+          icon: HugeIcon(
+            icon: HugeIcons.strokeRoundedArrowLeft01,
+            color: cs.onSurface,
+            size: 24,
+          ),
+        ),
+        title: Text(
+          'New message',
+          style: TextStyle(
+            fontSize: FlexiyoText.sizeLg,
+            fontWeight: FontWeight.w700,
+            color: cs.onSurface,
+          ),
         ),
       ),
-      child: SafeArea(
-        top: false,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const SizedBox(height: FlexiyoSpacing.s10),
-            Center(
-              child: Container(
-                width: 36,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: cs.outlineVariant,
-                  borderRadius: BorderRadius.circular(FlexiyoRadius.full),
-                ),
-              ),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: FlexiyoSpacing.s16,
+              vertical: FlexiyoSpacing.s6,
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                FlexiyoSpacing.s16,
-                FlexiyoSpacing.s14,
-                FlexiyoSpacing.s16,
-                FlexiyoSpacing.s10,
-              ),
-              child: Text(
-                'New message',
-                style: TextStyle(
-                  fontSize: FlexiyoText.sizeLg,
-                  fontWeight: FontWeight.w700,
-                  color: cs.onSurface,
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: FlexiyoSpacing.s16),
-              child: Row(
-                children: [
-                  Text(
-                    'To:',
-                    style: TextStyle(
-                      fontSize: FlexiyoText.sizeSm,
-                      color: cs.onSurfaceVariant,
-                      fontWeight: FontWeight.w600,
-                    ),
+            child: Row(
+              children: [
+                Text(
+                  'To:',
+                  style: TextStyle(
+                    fontSize: FlexiyoText.sizeSm,
+                    color: cs.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
                   ),
-                  const SizedBox(width: FlexiyoSpacing.s10),
-                  Expanded(
+                ),
+                const SizedBox(width: FlexiyoSpacing.s10),
+                Expanded(
+                  child: Theme(
+                    data: Theme.of(context).copyWith(
+                      inputDecorationTheme: const InputDecorationTheme(
+                        filled: false,
+                        fillColor: Colors.transparent,
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        disabledBorder: InputBorder.none,
+                      ),
+                    ),
                     child: TextField(
                       controller: _searchController,
                       onChanged: _onSearchChanged,
@@ -153,137 +148,125 @@ class _NewMessageSheetState extends State<NewMessageSheet> {
                       decoration: InputDecoration(
                         hintText: 'Search',
                         hintStyle: TextStyle(color: cs.onSurfaceVariant),
+                        filled: false,
+                        fillColor: Colors.transparent,
                         border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        disabledBorder: InputBorder.none,
                         isDense: true,
                       ),
                     ),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
-            Divider(color: cs.outlineVariant, height: 1),
-            ListTile(
-              leading: CircleAvatar(
-                backgroundColor: cs.surfaceContainerHighest,
-                child: HugeIcon(
-                  icon: HugeIcons.strokeRoundedUserGroup,
-                  color: cs.onSurface,
-                  size: 20,
-                ),
-              ),
-              title: Text(
-                'Group chat',
-                style: TextStyle(
-                  fontWeight: FontWeight.w600,
-                  color: cs.onSurface,
-                ),
-              ),
-              onTap: () {
-                Navigator.of(context).pop();
-                Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => NewGroupChatScreen(
-                      groupApi: widget.groupApi,
-                      onGroupCreated: widget.onGroupCreated,
+          ),
+          Divider(color: cs.outlineVariant.withValues(alpha: 0.4), height: 1),
+          Expanded(
+            child: ListView(
+              children: [
+                ListTile(
+                  leading: CircleAvatar(
+                    backgroundColor: cs.surfaceContainerHighest,
+                    child: HugeIcon(
+                      icon: HugeIcons.strokeRoundedUserGroup,
+                      color: cs.onSurface,
+                      size: 20,
                     ),
                   ),
-                );
-              },
-            ),
-            ListTile(
-              enabled: false,
-              leading: CircleAvatar(
-                backgroundColor: cs.surfaceContainerHighest,
-                child: HugeIcon(
-                  icon: HugeIcons.strokeRoundedSparkles,
-                  color: cs.onSurfaceVariant,
-                  size: 20,
+                  title: Text(
+                    'Group chat',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      color: cs.onSurface,
+                    ),
+                  ),
+                  onTap: () {
+                    Navigator.of(context).pushReplacement(
+                      MaterialPageRoute<void>(
+                        builder: (_) => NewGroupChatScreen(
+                          groupApi: widget.groupApi,
+                          onGroupCreated: widget.onGroupCreated,
+                        ),
+                      ),
+                    );
+                  },
                 ),
-              ),
-              title: Text(
-                'AI chats',
-                style: TextStyle(
-                  fontWeight: FontWeight.w600,
-                  color: cs.onSurfaceVariant,
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                FlexiyoSpacing.s16,
-                FlexiyoSpacing.s10,
-                FlexiyoSpacing.s16,
-                FlexiyoSpacing.s6,
-              ),
-              child: Text(
-                'Suggested',
-                style: TextStyle(
-                  fontSize: FlexiyoText.sizeSm,
-                  fontWeight: FontWeight.w700,
-                  color: cs.onSurface,
-                ),
-              ),
-            ),
-            // Kritha AI pinned at top in disabled/muted visual state
-            Opacity(
-              opacity: 0.45,
-              child: ListTile(
-                enabled: false,
-                leading: CircleAvatar(
-                  backgroundColor: cs.primaryContainer,
-                  child: HugeIcon(
-                    icon: HugeIcons.strokeRoundedAiChat02,
-                    color: cs.onPrimaryContainer,
-                    size: 20,
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    FlexiyoSpacing.s16,
+                    FlexiyoSpacing.s12,
+                    FlexiyoSpacing.s16,
+                    FlexiyoSpacing.s6,
+                  ),
+                  child: Text(
+                    'Suggested',
+                    style: TextStyle(
+                      fontSize: FlexiyoText.sizeSm,
+                      fontWeight: FontWeight.w700,
+                      color: cs.onSurface,
+                    ),
                   ),
                 ),
-                title: Text(
-                  'Kritha AI',
-                  style: TextStyle(
-                    fontWeight: FontWeight.w600,
-                    color: cs.onSurface,
+                Opacity(
+                  opacity: 0.45,
+                  child: ListTile(
+                    enabled: false,
+                    leading: CircleAvatar(
+                      backgroundColor: cs.primaryContainer,
+                      child: HugeIcon(
+                        icon: HugeIcons.strokeRoundedAiChat02,
+                        color: cs.onPrimaryContainer,
+                        size: 20,
+                      ),
+                    ),
+                    title: Text(
+                      'Kritha AI',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        color: cs.onSurface,
+                      ),
+                    ),
+                    subtitle: Text(
+                      'AI',
+                      style: TextStyle(color: cs.onSurfaceVariant),
+                    ),
                   ),
                 ),
-                subtitle: Text(
-                  'AI',
-                  style: TextStyle(color: cs.onSurfaceVariant),
-                ),
-              ),
-            ),
-            Expanded(
-              child: _loading
-                  ? const Center(child: FlexiyoSpinner())
-                  : ListView.builder(
-                      itemCount: _profiles.length,
-                      itemBuilder: (context, index) {
-                        final p = _profiles[index];
-                        return ListTile(
-                          leading: UserAvatar(
-                            username: p.username,
-                            avatarUrl: p.avatarUrl,
-                            radius: 22,
-                          ),
-                          title: Text(
-                            p.displayName,
-                            style: TextStyle(
-                              fontWeight: FontWeight.w600,
-                              color: cs.onSurface,
-                            ),
-                          ),
-                          subtitle: Text(
-                            p.username,
-                            style: TextStyle(color: cs.onSurfaceVariant),
-                          ),
-                          onTap: () {
-                            Navigator.of(context).pop();
-                            widget.onSelectProfile(p);
-                          },
-                        );
+                if (_loading)
+                  const Padding(
+                    padding: EdgeInsets.all(FlexiyoSpacing.s24),
+                    child: Center(child: FlexiyoSpinner()),
+                  )
+                else
+                  for (final p in _profiles)
+                    ListTile(
+                      leading: UserAvatar(
+                        username: p.username,
+                        avatarUrl: p.avatarUrl,
+                        radius: 22,
+                      ),
+                      title: Text(
+                        p.displayName,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          color: cs.onSurface,
+                        ),
+                      ),
+                      subtitle: Text(
+                        p.username,
+                        style: TextStyle(color: cs.onSurfaceVariant),
+                      ),
+                      onTap: () {
+                        Navigator.of(context).pop();
+                        widget.onSelectProfile(p);
                       },
                     ),
+              ],
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

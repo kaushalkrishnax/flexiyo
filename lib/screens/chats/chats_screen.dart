@@ -2,12 +2,14 @@ import 'dart:async';
 
 import 'package:flexiyo/core/app_version.dart';
 import 'package:flexiyo/models/chat.dart';
+import 'package:flexiyo/models/group.dart';
 import 'package:flexiyo/models/user_profile.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/providers/chat/chat_provider.dart';
 import 'package:flexiyo/providers/chat_crypto_provider.dart';
 import 'package:flexiyo/providers/notes_provider.dart';
 import 'package:flexiyo/core/image_picker/platform_image_picker.dart';
+import 'package:flexiyo/screens/groups/group_info_screen.dart';
 import 'package:flexiyo/screens/groups/new_message_sheet.dart';
 import 'package:flexiyo/screens/media/camera_screen.dart';
 import 'package:flexiyo/services/api_service.dart';
@@ -16,6 +18,7 @@ import 'package:flexiyo/storage/secure_keys.dart';
 import 'package:flexiyo/services/profile_media_cache.dart';
 import 'package:flexiyo/services/push_service.dart';
 import 'package:flexiyo/widgets/chat/app_popup_menu.dart';
+import 'package:flexiyo/widgets/chat/avatar.dart';
 import 'package:flexiyo/widgets/confirm_popup.dart';
 import 'package:flexiyo/widgets/chats/inbox_tiles.dart';
 import 'package:flexiyo/widgets/chat/skeleton.dart';
@@ -53,6 +56,8 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
   int _userSearchSeq = 0;
   final Map<String, List<UserProfile>> _userSearchCache = {};
   bool _webPushBannerDismissed = false;
+  List<GroupSummary> _groups = const [];
+  final List<GroupDetail> _newlyCreatedGroups = [];
 
   @override
   void initState() {
@@ -60,7 +65,42 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.read(chatsProvider.notifier).load();
+      unawaited(_loadGroups());
     });
+  }
+
+  Future<void> _loadGroups() async {
+    try {
+      final api = GroupApiService(ref.read(secureKeysProvider));
+      final list = await api.listGroups();
+      if (mounted) setState(() => _groups = list);
+    } catch (_) {}
+  }
+
+  void _openGroup(GroupDetail group) {
+    final groupApi = GroupApiService(ref.read(secureKeysProvider));
+    final myProfileId = ref.read(authProvider).activeProfile?.id ?? '';
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => GroupInfoScreen(
+          group: group,
+          myProfileId: myProfileId,
+          groupApi: groupApi,
+          onLeftGroup: () {
+            Navigator.of(context).maybePop();
+            setState(() {
+              _newlyCreatedGroups.removeWhere((g) => g.id == group.id);
+              _groups = _groups.where((g) => g.id != group.id).toList();
+            });
+          },
+          onReportGroup: () {},
+          onGroupCreated: (created) {
+            setState(() => _newlyCreatedGroups.insert(0, created));
+            _openGroup(created);
+          },
+        ),
+      ),
+    );
   }
 
   @override
@@ -304,11 +344,13 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
                                   );
                                 },
                                 onGroupCreated: (group) {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(
-                                      content: Text('Created "${group.name}"'),
-                                    ),
-                                  );
+                                  setState(() {
+                                    _newlyCreatedGroups.removeWhere(
+                                      (g) => g.id == group.id,
+                                    );
+                                    _newlyCreatedGroups.insert(0, group);
+                                  });
+                                  _openGroup(group);
                                 },
                               );
                             },
@@ -418,6 +460,107 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
                       ),
                     ),
                   ),
+                  if (isSearching)
+                    Builder(
+                      builder: (context) {
+                        final q = _searchQuery.trim().toLowerCase();
+                        final matchingGroups = _groups
+                            .where((g) => g.name.toLowerCase().contains(q))
+                            .toList();
+                        if (matchingGroups.isEmpty) {
+                          return const SliverToBoxAdapter(child: SizedBox.shrink());
+                        }
+                        return SliverToBoxAdapter(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
+                                child: Text(
+                                  'Group chats',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                    color: colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ),
+                              for (final g in matchingGroups)
+                                ListTile(
+                                  leading: UserAvatar(
+                                    username: g.name,
+                                    avatarUrl: g.avatarUrl,
+                                    radius: 23,
+                                  ),
+                                  title: Text(
+                                    g.name,
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w600,
+                                      color: colorScheme.onSurface,
+                                    ),
+                                  ),
+                                  subtitle: Text(
+                                    '${g.memberCount} members',
+                                    style: TextStyle(
+                                      color: colorScheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                  onTap: () async {
+                                    try {
+                                      final api = GroupApiService(
+                                        ref.read(secureKeysProvider),
+                                      );
+                                      final detail = await api.getGroup(g.id);
+                                      if (mounted) _openGroup(detail);
+                                    } catch (_) {}
+                                  },
+                                ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  if (!isSearching && _newlyCreatedGroups.isNotEmpty)
+                    SliverToBoxAdapter(
+                      child: Column(
+                        children: [
+                          for (final g in _newlyCreatedGroups)
+                            ListTile(
+                              leading: UserAvatar(
+                                username: g.name,
+                                avatarUrl: g.avatarUrl,
+                                radius: 24,
+                              ),
+                              title: Text(
+                                g.name,
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                  color: colorScheme.onSurface,
+                                ),
+                              ),
+                              subtitle: Text(
+                                '${g.memberCount} members',
+                                style: TextStyle(
+                                  color: colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                              trailing: IconButton(
+                                tooltip: 'Dismiss',
+                                onPressed: () => setState(() {
+                                  _newlyCreatedGroups
+                                      .removeWhere((item) => item.id == g.id);
+                                }),
+                                icon: HugeIcon(
+                                  icon: HugeIcons.strokeRoundedCancel01,
+                                  size: 18,
+                                  color: colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                              onTap: () => _openGroup(g),
+                            ),
+                        ],
+                      ),
+                    ),
                   if (PushService.shouldPromptWebPermission &&
                       !_webPushBannerDismissed)
                     SliverToBoxAdapter(

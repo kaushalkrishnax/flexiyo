@@ -1,13 +1,13 @@
 import 'package:flexiyo/core/theme/flexiyo_tokens.dart';
 import 'package:flexiyo/models/group.dart';
 import 'package:flexiyo/screens/groups/group_add_people_screen.dart';
+import 'package:flexiyo/screens/groups/group_edit_info_screen.dart';
 import 'package:flexiyo/screens/groups/group_invite_link_screen.dart';
 import 'package:flexiyo/screens/groups/group_nicknames_screen.dart';
 import 'package:flexiyo/screens/groups/group_people_screen.dart';
 import 'package:flexiyo/screens/groups/group_privacy_safety_screen.dart';
 import 'package:flexiyo/screens/groups/new_group_chat_screen.dart';
 import 'package:flexiyo/services/group_api_service.dart';
-import 'package:flexiyo/widgets/app_popup.dart';
 import 'package:flexiyo/widgets/chat/avatar.dart';
 import 'package:flexiyo/widgets/context_menu.dart';
 import 'package:hugeicons/hugeicons.dart';
@@ -123,63 +123,17 @@ class _GroupInfoScreenState extends State<GroupInfoScreen>
   }
 
   Future<void> _openEditNameDialog() async {
-    final nameCtrl = TextEditingController(text: _group.name);
-    final descCtrl = TextEditingController(text: _group.description ?? '');
-    final saved = await showAppPopup<bool>(
-      context: context,
-      builder: (ctx) => AppPopup(
-        title: 'Change name and image',
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Save'),
-          ),
-        ],
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: FlexiyoSpacing.s20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: nameCtrl,
-                maxLength: 64,
-                decoration: const InputDecoration(labelText: 'Group name'),
-              ),
-              const SizedBox(height: FlexiyoSpacing.s8),
-              TextField(
-                controller: descCtrl,
-                maxLines: 2,
-                decoration: const InputDecoration(
-                  labelText: 'Short description (20 words max)',
-                ),
-              ),
-            ],
-          ),
+    final updated = await Navigator.of(context).push<GroupDetail>(
+      MaterialPageRoute<GroupDetail>(
+        builder: (_) => GroupEditInfoScreen(
+          group: _group,
+          groupApi: widget.groupApi,
         ),
       ),
     );
-    if (saved == true && mounted) {
-      try {
-        final updated = await widget.groupApi.updateGroup(
-          _group.id,
-          name: nameCtrl.text.trim(),
-          description: descCtrl.text.trim(),
-        );
-        if (mounted) setState(() => _group = updated);
-      } catch (e) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Could not update group: $e')),
-          );
-        }
-      }
+    if (updated != null && mounted) {
+      setState(() => _group = updated);
     }
-    nameCtrl.dispose();
-    descCtrl.dispose();
   }
 
   String _peoplePreviewText() {

@@ -5,6 +5,7 @@ import 'package:flexiyo/models/group.dart';
 import 'package:flexiyo/services/group_api_service.dart';
 import 'package:flexiyo/widgets/chat/avatar.dart';
 import 'package:flexiyo/widgets/common/flexiyo_spinner.dart';
+import 'package:flexiyo/widgets/media/compact_search_bar.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -97,6 +98,14 @@ class _NewGroupChatScreenState extends State<NewGroupChatScreen> {
       appBar: AppBar(
         backgroundColor: cs.surface,
         elevation: 0,
+        leading: IconButton(
+          onPressed: () => Navigator.of(context).maybePop(),
+          icon: HugeIcon(
+            icon: HugeIcons.strokeRoundedArrowLeft01,
+            color: cs.onSurface,
+            size: 24,
+          ),
+        ),
         title: Text(
           'New group chat',
           style: TextStyle(
@@ -135,56 +144,44 @@ class _NewGroupChatScreenState extends State<NewGroupChatScreen> {
           ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: FlexiyoSpacing.s16),
-            child: TextField(
+            child: CompactSearchBar(
               controller: _searchController,
+              hintText: 'Search',
               onChanged: (v) {
                 _debounce?.cancel();
                 _debounce = Timer(const Duration(milliseconds: 220), () => _load(v));
               },
-              style: TextStyle(color: cs.onSurface),
-              decoration: InputDecoration(
-                prefixIcon: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: HugeIcon(
-                    icon: HugeIcons.strokeRoundedSearch01,
-                    color: cs.onSurfaceVariant,
-                    size: 20,
-                  ),
-                ),
-                hintText: 'Search',
-                hintStyle: TextStyle(color: cs.onSurfaceVariant),
-                filled: true,
-                fillColor: cs.surfaceContainerHighest,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(FlexiyoRadius.full),
-                  borderSide: BorderSide.none,
-                ),
-                contentPadding: const EdgeInsets.symmetric(vertical: FlexiyoSpacing.s10),
-              ),
             ),
           ),
           if (_selected.isNotEmpty)
             SizedBox(
-              height: 82,
+              height: 102,
               child: ListView(
                 scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: FlexiyoSpacing.s16,
-                  vertical: FlexiyoSpacing.s10,
+                padding: const EdgeInsets.fromLTRB(
+                  FlexiyoSpacing.s16,
+                  FlexiyoSpacing.s14,
+                  FlexiyoSpacing.s16,
+                  FlexiyoSpacing.s6,
                 ),
                 children: _selected.values.map((p) {
                   return Padding(
-                    padding: const EdgeInsets.only(right: FlexiyoSpacing.s12),
-                    child: Stack(
-                      clipBehavior: Clip.none,
-                      children: [
-                        Column(
-                          children: [
-                            UserAvatar(username: p.username, avatarUrl: p.avatarUrl, radius: 23),
-                            const SizedBox(height: FlexiyoSpacing.s2),
-                            SizedBox(
-                              width: 52,
-                              child: Text(
+                    padding: const EdgeInsets.only(right: FlexiyoSpacing.s14),
+                    child: SizedBox(
+                      width: 68,
+                      child: Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              UserAvatar(
+                                username: p.username,
+                                avatarUrl: p.avatarUrl,
+                                radius: 29,
+                              ),
+                              const SizedBox(height: FlexiyoSpacing.s4),
+                              Text(
                                 p.displayName,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -192,28 +189,39 @@ class _NewGroupChatScreenState extends State<NewGroupChatScreen> {
                                 style: TextStyle(
                                   fontSize: FlexiyoText.size2xs,
                                   color: cs.onSurface,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ],
+                          ),
+                          Positioned(
+                            right: 2,
+                            top: 2,
+                            child: GestureDetector(
+                              onTap: () => setState(() => _selected.remove(p.id)),
+                              child: Container(
+                                width: 22,
+                                height: 22,
+                                decoration: BoxDecoration(
+                                  color: cs.onSurface,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color: cs.surface,
+                                    width: 2,
+                                  ),
+                                ),
+                                child: Center(
+                                  child: HugeIcon(
+                                    icon: HugeIcons.strokeRoundedCancel01,
+                                    size: 11,
+                                    color: cs.surface,
+                                  ),
                                 ),
                               ),
                             ),
-                          ],
-                        ),
-                        Positioned(
-                          right: -4,
-                          top: -4,
-                          child: GestureDetector(
-                            onTap: () => setState(() => _selected.remove(p.id)),
-                            child: CircleAvatar(
-                              radius: 10,
-                              backgroundColor: cs.onSurface,
-                              child: HugeIcon(
-                                icon: HugeIcons.strokeRoundedCancel01,
-                                size: 12,
-                                color: cs.surface,
-                              ),
-                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   );
                 }).toList(),

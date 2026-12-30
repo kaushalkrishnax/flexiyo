@@ -1063,10 +1063,16 @@ class _KeyVaultPassphraseScreenState
     final user = ref.read(authProvider).user;
     if (user == null || user.id.isEmpty) return;
     final vaultService = KeyVaultService(ref.read(secureKeysProvider));
-    final emailOptions = <String>[
+    final emailOptions = <({String target, String label})>[
       if (user.email != null && user.email!.trim().isNotEmpty)
-        user.email!.trim(),
+        (target: 'primary', label: 'Primary: ${user.email!.trim()}'),
+      if (user.recoveryEmail != null &&
+          user.recoveryEmail!.trim().isNotEmpty &&
+          user.recoveryEmailVerified)
+        (target: 'recovery', label: 'Recovery: ${user.recoveryEmail!.trim()}'),
     ];
+    var selectedTarget =
+        emailOptions.isNotEmpty ? emailOptions.first.target : 'primary';
     final primaryVault = _vaults.isNotEmpty ? _vaults.first : null;
     final primaryVaultId = primaryVault?['vaultId'] as String?;
     final currentPhraseProof = await vaultService.readCachedPassphrase(
@@ -1200,7 +1206,34 @@ class _KeyVaultPassphraseScreenState
                   style: TextStyle(height: 1.4),
                 ),
                 const SizedBox(height: 12),
-                if (emailOptions.isNotEmpty)
+                if (emailOptions.isNotEmpty) ...[
+                  DropdownButtonFormField<String>(
+                    initialValue: selectedTarget,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Email',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: emailOptions
+                        .map(
+                          (opt) => DropdownMenuItem<String>(
+                            value: opt.target,
+                            child: Text(
+                              opt.label,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: busy
+                        ? null
+                        : (val) {
+                            if (val != null) {
+                              setModalState(() => selectedTarget = val);
+                            }
+                          },
+                  ),
+                  const SizedBox(height: 10),
                   Align(
                     alignment: Alignment.centerLeft,
                     child: OutlinedButton(
@@ -1225,9 +1258,10 @@ class _KeyVaultPassphraseScreenState
                                 if (ctx.mounted) setModalState(() => busy = false);
                               }
                             },
-                      child: Text(otpSent ? 'Resend code' : 'Send code to ${emailOptions.first}'),
+                      child: Text(otpSent ? 'Resend code' : 'Send code'),
                     ),
-                  )
+                  ),
+                ]
                 else
                   const Text('Add an email address in Flexiyo Accounts first.'),
                 if (otpSent) ...[

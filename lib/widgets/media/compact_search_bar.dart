@@ -1,3 +1,5 @@
+import 'package:flexiyo/core/theme/flexiyo_tokens.dart';
+import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 
 class CompactSearchBar extends StatelessWidget {
@@ -21,17 +23,14 @@ class CompactSearchBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final fill = isDark
-        ? const Color(0xFF282A2F)
-        : cs.surfaceContainerHighest.withValues(alpha: 0.75);
+    final fill = cs.surfaceContainerHighest.withValues(alpha: 0.72);
 
     return Container(
-      height: 39,
-      padding: const EdgeInsets.symmetric(horizontal: 12),
+      height: 40,
+      padding: const EdgeInsets.symmetric(horizontal: FlexiyoSpacing.s14),
       decoration: BoxDecoration(
         color: fill,
-        borderRadius: BorderRadius.circular(11),
+        borderRadius: BorderRadius.circular(FlexiyoRadius.full),
       ),
       child: Row(
         children: [
@@ -46,21 +45,21 @@ class CompactSearchBar extends StatelessWidget {
                     onClear?.call();
                     FocusManager.instance.primaryFocus?.unfocus();
                   },
-                  child: Icon(
-                    Icons.arrow_back_rounded,
+                  child: HugeIcon(
+                    icon: HugeIcons.strokeRoundedArrowLeft01,
                     size: 18,
                     color: cs.onSurfaceVariant,
                   ),
                 );
               }
-              return Icon(
-                Icons.search_rounded,
+              return HugeIcon(
+                icon: HugeIcons.strokeRoundedSearch01,
                 size: 18,
                 color: cs.onSurfaceVariant,
               );
             },
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: FlexiyoSpacing.s8),
           Expanded(
             child: Theme(
               data: Theme.of(context).copyWith(
@@ -70,6 +69,9 @@ class CompactSearchBar extends StatelessWidget {
                   border: InputBorder.none,
                   enabledBorder: InputBorder.none,
                   focusedBorder: InputBorder.none,
+                  disabledBorder: InputBorder.none,
+                  errorBorder: InputBorder.none,
+                  focusedErrorBorder: InputBorder.none,
                 ),
               ),
               child: TextField(
@@ -79,17 +81,20 @@ class CompactSearchBar extends StatelessWidget {
                 onTapOutside: (_) =>
                     FocusManager.instance.primaryFocus?.unfocus(),
                 textInputAction: TextInputAction.search,
-                style: const TextStyle(fontSize: 14.5),
+                style: TextStyle(fontSize: FlexiyoText.sizeSm, color: cs.onSurface),
                 decoration: InputDecoration(
                   hintText: hintText,
                   hintStyle: TextStyle(
-                    fontSize: 14.5,
+                    fontSize: FlexiyoText.sizeSm,
                     color: cs.onSurfaceVariant,
                   ),
                   filled: false,
                   border: InputBorder.none,
                   enabledBorder: InputBorder.none,
                   focusedBorder: InputBorder.none,
+                  disabledBorder: InputBorder.none,
+                  errorBorder: InputBorder.none,
+                  focusedErrorBorder: InputBorder.none,
                   isDense: true,
                   contentPadding: const EdgeInsets.symmetric(vertical: 8),
                 ),
@@ -108,8 +113,8 @@ class CompactSearchBar extends StatelessWidget {
                 },
                 child: Padding(
                   padding: const EdgeInsets.only(left: 6),
-                  child: Icon(
-                    Icons.close_rounded,
+                  child: HugeIcon(
+                    icon: HugeIcons.strokeRoundedCancel01,
                     size: 16,
                     color: cs.onSurfaceVariant,
                   ),

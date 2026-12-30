@@ -8,8 +8,11 @@ import 'package:flexiyo/providers/chat/chat_provider.dart';
 import 'package:flexiyo/providers/chat_crypto_provider.dart';
 import 'package:flexiyo/providers/notes_provider.dart';
 import 'package:flexiyo/core/image_picker/platform_image_picker.dart';
+import 'package:flexiyo/screens/groups/new_message_sheet.dart';
 import 'package:flexiyo/screens/media/camera_screen.dart';
 import 'package:flexiyo/services/api_service.dart';
+import 'package:flexiyo/services/group_api_service.dart';
+import 'package:flexiyo/storage/secure_keys.dart';
 import 'package:flexiyo/services/profile_media_cache.dart';
 import 'package:flexiyo/services/push_service.dart';
 import 'package:flexiyo/widgets/chat/app_popup_menu.dart';
@@ -45,7 +48,6 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
   final _searchController = TextEditingController();
   final _searchFocus = FocusNode();
 
-  List<UserProfile> _userResults = const [];
   bool _searchingUsers = false;
   Timer? _userSearchDebounce;
   int _userSearchSeq = 0;
@@ -81,7 +83,6 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
     if (query.isEmpty) {
       _userSearchSeq++;
       setState(() {
-        _userResults = const [];
         _searchingUsers = false;
       });
       return;
@@ -91,7 +92,6 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
     final cached = _userSearchCache[cacheKey];
     if (cached != null) {
       setState(() {
-        _userResults = cached;
         _searchingUsers = false;
       });
       return;
@@ -111,13 +111,11 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
       if (!mounted || seq != _userSearchSeq) return;
       _userSearchCache[query.toLowerCase()] = users;
       setState(() {
-        _userResults = users;
         _searchingUsers = false;
       });
     } catch (_) {
       if (!mounted || seq != _userSearchSeq) return;
       setState(() {
-        _userResults = const [];
         _searchingUsers = false;
       });
     }
@@ -175,9 +173,8 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
       return conv.lastMessageAt != null || conv.lastMessagePreview != null;
     }).toList();
 
-    final userResults = isSearching
-        ? _userResults.where((p) => p.userId != userId).toList()
-        : const <UserProfile>[];
+    // Inbox search is restricted to initiated chats only (no global non-chatted users).
+    const userResults = <UserProfile>[];
 
     return Scaffold(
       backgroundColor: colorScheme.surface,
@@ -263,28 +260,63 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
                               clipBehavior: Clip.none,
                               children: [
                                 HugeIcon(
-                                  icon: HugeIcons.strokeRoundedNotification01,
+                                  icon: HugeIcons.strokeRoundedHeart,
                                   size: 26,
-                                  color: isDark ? Colors.white : Colors.black,
+                                  color: colorScheme.onSurface,
                                 ),
                                 if (hasNotificationBadge)
                                   Positioned(
-                                    top: 0,
-                                    right: 0,
+                                    top: -1,
+                                    right: -1,
                                     child: Container(
-                                      width: 8,
-                                      height: 8,
+                                      width: 10,
+                                      height: 10,
                                       decoration: BoxDecoration(
                                         color: const Color(0xFFFF3040),
                                         shape: BoxShape.circle,
                                         border: Border.all(
                                           color: colorScheme.surface,
-                                          width: 1.5,
+                                          width: 2,
                                         ),
                                       ),
                                     ),
                                   ),
                               ],
+                            ),
+                          ),
+                          IconButton(
+                            onPressed: () {
+                              final groupApi = GroupApiService(
+                                ref.read(secureKeysProvider),
+                              );
+                              NewMessageSheet.show(
+                                context,
+                                groupApi: groupApi,
+                                onSelectProfile: (p) async {
+                                  await _startChatWithProfile(
+                                    UserProfile(
+                                      id: p.id,
+                                      userId: '',
+                                      username: p.username,
+                                      name: p.name,
+                                      avatarUrl: p.avatarUrl,
+                                    ),
+                                  );
+                                },
+                                onGroupCreated: (group) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text('Created "${group.name}"'),
+                                    ),
+                                  );
+                                },
+                              );
+                            },
+                            tooltip: 'New message',
+                            icon: HugeIcon(
+                              icon: HugeIcons.strokeRoundedPencilEdit02,
+                              size: 24,
+                              color: colorScheme.onSurface,
                             ),
                           ),
                         ],

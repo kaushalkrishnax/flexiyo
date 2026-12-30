@@ -94,6 +94,28 @@ export class MaintenanceTursoRepository implements MaintenanceRepository {
            WHERE deletion_scheduled_at IS NOT NULL AND deletion_scheduled_at <= ?`,
         )
         .bind(params.nowSec),
+      // Notification TTL: drop notifications older than 30 days.
+      this.db
+        .prepare(
+          `DELETE FROM notifications WHERE id IN (
+             SELECT id FROM notifications WHERE created_at <= ? LIMIT ?
+           )`,
+        )
+        .bind(params.nowSec - 30 * 86_400, params.limit),
+      // Per-user monthly cap: retain at most 100 latest notifications per recipient.
+      this.db
+        .prepare(
+          `DELETE FROM notifications WHERE id IN (
+             SELECT id FROM (
+               SELECT id,
+                 ROW_NUMBER() OVER (PARTITION BY recipient_profile_id ORDER BY created_at DESC) AS rn
+               FROM notifications
+             ) ranked
+             WHERE ranked.rn > 100
+             LIMIT ?
+           )`,
+        )
+        .bind(params.limit),
     ]);
   }
 }

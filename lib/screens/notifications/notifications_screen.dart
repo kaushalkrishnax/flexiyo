@@ -67,11 +67,99 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
   }
 
   String _relativeTime(int epochSec) {
-    final diff = DateTime.now().millisecondsSinceEpoch ~/ 1000 - epochSec;
-    if (diff < 60) return 'now';
+    final diff = (DateTime.now().millisecondsSinceEpoch ~/ 1000 - epochSec)
+        .clamp(0, 1 << 30);
+    if (diff < 60) return '${diff}s';
     if (diff < 3600) return '${diff ~/ 60}m';
     if (diff < 86400) return '${diff ~/ 3600}h';
-    return '${diff ~/ 86400}d';
+    if (diff < 604800) return '${diff ~/ 86400}d';
+    return '${diff ~/ 604800}w';
+  }
+
+  /// Merges notifications of the same type/interest (and emoji for reactions)
+  /// purely in the UI without modifying backend rows.
+  List<Map<String, dynamic>> _mergeNotifications(
+    List<Map<String, dynamic>> raw,
+  ) {
+    final grouped = <String, List<Map<String, dynamic>>>{};
+    final order = <String>[];
+    for (final item in raw) {
+      final type = item['type']?.toString() ?? 'unknown';
+      final emoji = type == 'flick_reacted' ? (item['emoji']?.toString() ?? '') : '';
+      final entityId =
+          (type == 'note_liked' || type == 'flick_reacted')
+              ? (item['entityId']?.toString() ?? '')
+              : '';
+      final key = '$type|$entityId|$emoji';
+      if (!grouped.containsKey(key)) {
+        grouped[key] = [];
+        order.add(key);
+      }
+      grouped[key]!.add(item);
+    }
+
+    final merged = <Map<String, dynamic>>[];
+    for (final key in order) {
+      final list = grouped[key]!;
+      final first = list.first;
+      if (list.length == 1) {
+        merged.add(first);
+        continue;
+      }
+      final seenActors = <String>{};
+      final actorNames = <String>[];
+      var anyUnread = false;
+      var latestCreatedAt = (first['createdAt'] as num?)?.toInt() ?? 0;
+      for (final item in list) {
+        final handle = item['actorUsername']?.toString().trim();
+        final name = item['actorName']?.toString().trim();
+        final label = (handle != null && handle.isNotEmpty)
+            ? handle
+            : ((name != null && name.isNotEmpty) ? name : 'Someone');
+        if (seenActors.add(label.toLowerCase())) {
+          actorNames.add(label);
+        }
+        if (item['isRead'] != true) anyUnread = true;
+        final ts = (item['createdAt'] as num?)?.toInt() ?? 0;
+        if (ts > latestCreatedAt) latestCreatedAt = ts;
+      }
+
+      String actorsLabel;
+      if (actorNames.length == 1) {
+        actorsLabel = actorNames.first;
+      } else if (actorNames.length == 2) {
+        actorsLabel = '${actorNames[0]} and ${actorNames[1]}';
+      } else {
+        final others = actorNames.length - 2;
+        actorsLabel = '${actorNames[0]}, ${actorNames[1]} and $others others';
+      }
+
+      final type = first['type']?.toString() ?? '';
+      final emoji = first['emoji']?.toString();
+      String message;
+      switch (type) {
+        case 'flick_shared':
+          message = '$actorsLabel shared a flick';
+        case 'note_shared':
+          message = '$actorsLabel shared a note';
+        case 'note_liked':
+          message = '$actorsLabel liked your note';
+        case 'flick_reacted':
+          message = (emoji != null && emoji.isNotEmpty)
+              ? '$actorsLabel reacted to your flick with $emoji'
+              : '$actorsLabel reacted to your flick';
+        default:
+          message = first['message']?.toString() ?? '';
+      }
+
+      merged.add({
+        ...first,
+        'message': message,
+        'isRead': !anyUnread,
+        'createdAt': latestCreatedAt,
+      });
+    }
+    return merged;
   }
 
   Widget _buildNotificationTile(
@@ -95,17 +183,26 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
           avatarUrl: actorAvatarUrl,
           radius: 21,
         ),
-        title: Text(
-          message,
-          style: TextStyle(
-            fontWeight: isRead ? FontWeight.w400 : FontWeight.w600,
-          ),
-        ),
-        trailing: Text(
-          _relativeTime(createdAt),
-          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: cs.onSurfaceVariant,
+        title: Row(
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
+          children: [
+            Expanded(
+              child: Text(
+                message,
+                style: TextStyle(
+                  fontWeight: isRead ? FontWeight.w400 : FontWeight.w600,
+                ),
               ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              _relativeTime(createdAt),
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: cs.onSurfaceVariant,
+                  ),
+            ),
+          ],
         ),
         onTap: () {
           NotificationRouter.open(
@@ -238,14 +335,19 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
                   ),
                 )
               else
-                SliverList.separated(
-                  itemCount: _items.length,
-                  itemBuilder: (context, index) =>
-                      _buildNotificationTile(context, _items[index]),
-                  separatorBuilder: (context, index) => Divider(
-                    height: 1,
-                    color: cs.outlineVariant.withValues(alpha: 0.2),
-                  ),
+                Builder(
+                  builder: (context) {
+                    final merged = _mergeNotifications(_items);
+                    return SliverList.separated(
+                      itemCount: merged.length,
+                      itemBuilder: (context, index) =>
+                          _buildNotificationTile(context, merged[index]),
+                      separatorBuilder: (context, index) => Divider(
+                        height: 1,
+                        color: cs.outlineVariant.withValues(alpha: 0.2),
+                      ),
+                    );
+                  },
                 ),
             ],
           ),

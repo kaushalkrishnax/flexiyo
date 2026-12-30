@@ -1,4 +1,5 @@
 import 'package:go_router/go_router.dart';
+import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 
 class DynamicNotificationItem {
@@ -63,7 +64,13 @@ class DynamicNotificationCard extends StatelessWidget {
                       width: 44,
                       height: 44,
                       color: cs.surfaceContainerHighest,
-                      child: const Icon(Icons.notifications_rounded, size: 20),
+                      child: Center(
+                        child: HugeIcon(
+                          icon: HugeIcons.strokeRoundedNotification01,
+                          size: 20,
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -87,7 +94,11 @@ class DynamicNotificationCard extends StatelessWidget {
                 ),
               ),
               if (route != null)
-                Icon(Icons.chevron_right_rounded, color: cs.onSurfaceVariant),
+                HugeIcon(
+                  icon: HugeIcons.strokeRoundedArrowRight01,
+                  size: 20,
+                  color: cs.onSurfaceVariant,
+                ),
             ],
           ),
         ),

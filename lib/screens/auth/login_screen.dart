@@ -1,5 +1,7 @@
+import 'package:dio/dio.dart';
 import 'package:flexiyo/core/exceptions.dart';
 import 'package:flexiyo/core/theme.dart';
+import 'package:flexiyo/features/key_vault/bip39_service.dart';
 import 'package:flexiyo/features/key_vault/key_vault_crypto.dart';
 import 'package:flexiyo/features/key_vault/key_vault_service.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
@@ -163,9 +165,103 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     }
   }
 
+  Future<bool> _confirmCreateNewVault({required bool willRemoveOldest}) async {
+    final confirmed = await showAppPopup<bool>(
+      context: context,
+      barrierDismissible: false,
+      maxWidth: 420,
+      builder: (ctx) => AppPopup(
+        title: willRemoveOldest
+            ? 'Replace oldest Key Vault?'
+            : 'Start a new Key Vault?',
+        showCloseButton: false,
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: willRemoveOldest
+                ? FilledButton.styleFrom(
+                    backgroundColor: Theme.of(ctx).colorScheme.error,
+                    foregroundColor: Theme.of(ctx).colorScheme.onError,
+                  )
+                : null,
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(willRemoveOldest ? 'Remove oldest & continue' : 'Create new'),
+          ),
+        ],
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: Text(
+            willRemoveOldest
+                ? 'You already have 3 saved Key Vaults. Creating a new one will permanently remove your oldest saved vault.'
+                : 'A new Key Vault will protect your future chats. You can keep up to 2 older vaults in Settings to unlock past messages later.',
+            style: const TextStyle(height: 1.45),
+          ),
+        ),
+      ),
+    );
+    return confirmed == true;
+  }
+
+  Future<bool> _skipAndCreateNewVault(String userId) async {
+    final confirmed = await _confirmCreateNewVault(willRemoveOldest: false);
+    if (!confirmed || !mounted) return false;
+
+    final vaultService = KeyVaultService(ref.read(secureKeysProvider));
+    final mk = KeyVaultCrypto.generateMasterKey();
+    try {
+      final bip39 = await Bip39Service.loadFromAsset();
+      final mnemonic = bip39.generateMnemonic();
+      final blob = await KeyVaultCrypto.wrapMasterKey(
+        userId: userId,
+        masterKey: mk,
+        mnemonic: mnemonic,
+      );
+      Map<String, dynamic> created;
+      try {
+        created = await vaultService.renewVault(blob: blob);
+      } on DioException catch (e) {
+        final data = e.response?.data;
+        final code = data is Map<String, dynamic> ? data['code'] : null;
+        if (e.response?.statusCode == 409 && code == 'VAULT_LIMIT_REACHED') {
+          if (!mounted) return false;
+          final confirmDelete =
+              await _confirmCreateNewVault(willRemoveOldest: true);
+          if (!confirmDelete) return false;
+          created = await vaultService.renewVault(
+            blob: blob,
+            confirmDeleteOldest: true,
+          );
+        } else {
+          rethrow;
+        }
+      }
+      final vaultId = created['vaultId'] as String?;
+      final version = (created['version'] as num?)?.toInt() ?? 1;
+      await vaultService.storeMasterKey(mk, userId: userId, vaultId: vaultId);
+      await vaultService.storePassphraseCache(
+        userId: userId,
+        mnemonic: mnemonic,
+        vaultVersion: version,
+        vaultId: vaultId,
+      );
+      await ref.read(chatCryptoProvider).ensureDeviceRegistered(userId: userId);
+      ref
+          .read(authProvider.notifier)
+          .clearVaultUnlockRequired(primaryVaultId: vaultId);
+      return true;
+    } finally {
+      KeyVaultCrypto.zeroBytes(mk);
+    }
+  }
+
   Future<bool> _promptPassphraseAndRegisterDevice() async {
-    final userId = ref.read(authProvider).user?.id;
+    final authState = ref.read(authProvider);
+    final userId = authState.user?.id;
     if (userId == null || userId.isEmpty) return true;
+    final recoveryEnabled = authState.isServerRecoveryEnabled;
 
     final phraseCtrl = TextEditingController();
     var busy = false;
@@ -204,13 +300,19 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   mnemonic: phrase,
                   blob: blob,
                 );
+                final vaultId = vault['vaultId'] as String?;
                 try {
-                  await vaultService.storeMasterKey(mk, userId: userId);
+                  await vaultService.storeMasterKey(
+                    mk,
+                    userId: userId,
+                    vaultId: vaultId,
+                  );
                   final version = (vault['version'] as num?)?.toInt() ?? 1;
                   await vaultService.storePassphraseCache(
                     userId: userId,
                     mnemonic: phrase,
                     vaultVersion: version,
+                    vaultId: vaultId,
                   );
                 } finally {
                   KeyVaultCrypto.zeroBytes(mk);
@@ -218,6 +320,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 await ref
                     .read(chatCryptoProvider)
                     .ensureDeviceRegistered(userId: userId);
+                ref
+                    .read(authProvider.notifier)
+                    .clearVaultUnlockRequired(primaryVaultId: vaultId);
                 if (ctx.mounted) Navigator.of(ctx).pop(true);
               } catch (e) {
                 setDialogState(() {
@@ -228,16 +333,17 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             }
 
             return AppPopup(
-              title: 'Unlock Your Chats',
+              title: 'Unlock your chats',
+              showCloseButton: false,
               actions: [
                 TextButton(
-                  onPressed: busy
+                  onPressed: busy || !recoveryEnabled
                       ? null
                       : () {
                           Navigator.of(ctx).pop(false);
                           context.go('/settings/vault/recover');
                         },
-                  child: const Text('Use Recovery'),
+                  child: const Text('Forgot passphrase'),
                 ),
                 FilledButton(
                   onPressed: busy ? null : submit,
@@ -250,31 +356,75 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       : const Text('Unlock'),
                 ),
               ],
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Text(
-                    'Enter your Key Vault passphrase to register this device and restore encrypted chats.',
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: phraseCtrl,
-                    obscureText: obscure,
-                    enabled: !busy,
-                    decoration: InputDecoration(
-                      labelText: 'Key Vault Passphrase',
-                      border: const OutlineInputBorder(),
-                      errorText: dialogError,
-                      suffixIcon: PasswordVisibilityToggle(
-                        obscure: obscure,
-                        onPressed: () =>
-                            setDialogState(() => obscure = !obscure),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Text(
+                      'Enter your Key Vault passphrase to unlock your past messages on this device.',
+                      style: TextStyle(height: 1.4),
+                    ),
+                    const SizedBox(height: 14),
+                    TextField(
+                      controller: phraseCtrl,
+                      obscureText: obscure,
+                      enabled: !busy,
+                      decoration: InputDecoration(
+                        labelText: 'Key Vault passphrase',
+                        border: const OutlineInputBorder(),
+                        errorText: dialogError,
+                        suffixIcon: PasswordVisibilityToggle(
+                          obscure: obscure,
+                          onPressed: () =>
+                              setDialogState(() => obscure = !obscure),
+                        ),
+                      ),
+                      onSubmitted: (_) => submit(),
+                    ),
+                    if (!recoveryEnabled) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        'Recovery is turned off for this account.',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton(
+                        onPressed: busy
+                            ? null
+                            : () async {
+                                setDialogState(() {
+                                  busy = true;
+                                  dialogError = null;
+                                });
+                                try {
+                                  final created =
+                                      await _skipAndCreateNewVault(userId);
+                                  if (created && ctx.mounted) {
+                                    Navigator.of(ctx).pop(true);
+                                  }
+                                } catch (e) {
+                                  setDialogState(
+                                    () => dialogError = _formatError(e),
+                                  );
+                                } finally {
+                                  if (ctx.mounted) {
+                                    setDialogState(() => busy = false);
+                                  }
+                                }
+                              },
+                        child: const Text('Skip & create new Key Vault'),
                       ),
                     ),
-                    onSubmitted: (_) => submit(),
-                  ),
-                ],
+                  ],
+                ),
               ),
             );
           },

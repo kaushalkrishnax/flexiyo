@@ -18,6 +18,7 @@ class LocalNotificationsService {
   static void Function(String chatId, String? messageId)?
       onVoiceNoteNotificationTap;
   static void Function(String chatId)? onChatNotificationTap;
+  static void Function(Map<String, dynamic> data)? onSocialNotificationTap;
   static void Function(NotificationResponse response)?
       onBackgroundActionCallback;
 
@@ -86,6 +87,10 @@ class LocalNotificationsService {
       final decoded = jsonDecode(payload);
       if (decoded is! Map<String, dynamic>) return;
       final type = decoded['type'] as String?;
+      if (type == 'social_notification') {
+        onSocialNotificationTap?.call(decoded);
+        return;
+      }
       final chatId = decoded['chatId'] as String?;
       final messageId = decoded['messageId'] as String?;
       if (chatId == null || chatId.isEmpty) return;
@@ -257,6 +262,38 @@ class LocalNotificationsService {
         body: body,
         notificationDetails: details,
         payload: payload,
+      );
+    } catch (_) {}
+  }
+
+  Future<void> showSocialNotification({
+    required String idSeed,
+    required String title,
+    required String body,
+    required Map<String, dynamic> data,
+  }) async {
+    try {
+      await ensureInitialized();
+      final iconName = await _resolveNotificationIcon();
+      final details = NotificationDetails(
+        android: AndroidNotificationDetails(
+          'flexiyo_social',
+          'Social Notifications',
+          channelDescription: 'Notes, flicks, and activity notifications',
+          icon: iconName,
+          importance: Importance.high,
+          priority: Priority.high,
+          autoCancel: true,
+        ),
+        iOS: const DarwinNotificationDetails(),
+        macOS: const DarwinNotificationDetails(),
+      );
+      await _plugin.show(
+        id: idSeed.hashCode & 0x7fffffff,
+        title: title,
+        body: body,
+        notificationDetails: details,
+        payload: jsonEncode(data),
       );
     } catch (_) {}
   }

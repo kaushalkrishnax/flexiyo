@@ -1,8 +1,16 @@
 export type WrappedKeyScope = 'chat_epoch' | 'flick' | 'media' | 'private_feed';
-export type VaultOtpPurpose = 'change' | 'recover' | 'reset' | 'toggle_recovery';
+export type VaultOtpPurpose =
+  | 'change'
+  | 'recover'
+  | 'reset'
+  | 'toggle_recovery'
+  | 'delete'
+  | 'key_vault';
 
 export interface VaultRecord {
+  vaultId: string;
   userId: string;
+  isPrimary: boolean;
   version: number;
   encryptedMk: string;
   salt: string;
@@ -26,7 +34,10 @@ export interface VaultRecord {
 }
 
 export interface VaultDto {
+  vaultId: string;
+  primary_vault_id: string | null;
   userId: string;
+  isPrimary: boolean;
   version: number;
   encryptedMk: string;
   salt: string;
@@ -34,6 +45,7 @@ export interface VaultDto {
   kdfParams: Record<string, unknown>;
   cipherAlgo: string;
   serverRecoveryEnabled: boolean;
+  isServerRecoveryEnabled: boolean;
   recoveryNeedsRewrap: boolean;
   recoveryUpdatedAt: number | null;
   createdAt: number;
@@ -81,9 +93,14 @@ export function parseKdfParams(raw: string): Record<string, unknown> {
   }
 }
 
-export function toVaultDto(record: VaultRecord): VaultDto {
+export function toVaultDto(record: VaultRecord, primaryVaultId?: string | null): VaultDto {
+  const resolvedPrimary =
+    primaryVaultId !== undefined ? primaryVaultId : record.isPrimary ? record.vaultId : null;
   return {
+    vaultId: record.vaultId,
+    primary_vault_id: resolvedPrimary,
     userId: record.userId,
+    isPrimary: record.isPrimary,
     version: record.version,
     encryptedMk: record.encryptedMk,
     salt: record.salt,
@@ -91,6 +108,7 @@ export function toVaultDto(record: VaultRecord): VaultDto {
     kdfParams: parseKdfParams(record.kdfParamsJson),
     cipherAlgo: record.cipherAlgo,
     serverRecoveryEnabled: record.serverRecoveryEnabled,
+    isServerRecoveryEnabled: record.serverRecoveryEnabled,
     recoveryNeedsRewrap: record.recoveryNeedsRewrap,
     recoveryUpdatedAt: record.recoveryUpdatedAt,
     createdAt: record.createdAt,

@@ -7,15 +7,18 @@ export const keyEnvelopeSchema = z.object({
   nonce: z.string().min(1).max(128),
   ciphertext: z.string().min(1).max(64 * 1024),
   mac: z.string().min(1).max(128),
+  vaultId: z.string().min(1).max(128).nullable().optional(),
 });
 
 export const publishEpochSchema = z.object({
   epoch: z.number().int().positive(),
+  vaultId: z.string().min(1).max(128).nullable().optional(),
   envelopes: z.array(keyEnvelopeSchema).min(1).max(50),
 });
 
 export const addEnvelopesSchema = z.object({
   epoch: z.number().int().positive(),
+  vaultId: z.string().min(1).max(128).nullable().optional(),
   envelopes: z.array(keyEnvelopeSchema).min(1).max(50),
 });
 

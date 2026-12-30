@@ -17,12 +17,15 @@ Future<T?> showAppPopup<T>({
     transitionDuration: FlexiyoMotion.popup,
     pageBuilder: (context, animation, secondaryAnimation) {
       final cs = Theme.of(context).colorScheme;
-      final fullScreen =
-          mobileFullScreen && MediaQuery.sizeOf(context).width < 600;
+      final size = MediaQuery.sizeOf(context);
+      final fullScreen = mobileFullScreen && size.width < 600;
+      const horizontalMargin = FlexiyoSpacing.s20;
+      final availableWidth = (size.width - horizontalMargin * 2).clamp(0.0, maxWidth);
+      final minDialogWidth = availableWidth < 320 ? availableWidth : 320.0;
       return SafeArea(
         minimum: fullScreen
             ? EdgeInsets.zero
-            : const EdgeInsets.all(FlexiyoSpacing.s20),
+            : const EdgeInsets.all(horizontalMargin),
         child: Material(
           color: Colors.transparent,
           child: Center(
@@ -33,10 +36,9 @@ Future<T?> showAppPopup<T>({
               ),
               child: ConstrainedBox(
                 constraints: BoxConstraints(
+                  minWidth: fullScreen ? double.infinity : minDialogWidth,
                   maxWidth: fullScreen ? double.infinity : maxWidth,
-                  maxHeight: fullScreen
-                      ? double.infinity
-                      : MediaQuery.sizeOf(context).height * 0.86,
+                  maxHeight: fullScreen ? double.infinity : size.height * 0.86,
                 ),
                 child: Material(
                   color: cs.surface,

@@ -15,7 +15,9 @@ import type {
 } from './key-vault.types.js';
 
 interface VaultRowRaw {
+  vault_id: string;
   user_id: string;
+  is_primary?: number;
   version: number;
   encrypted_mk: string;
   salt: string;
@@ -51,7 +53,9 @@ interface WrappedKeyRowRaw {
 
 function mapVaultRow(row: VaultRowRaw): VaultRecord {
   return {
+    vaultId: row.vault_id,
     userId: row.user_id,
+    isPrimary: row.is_primary !== 0,
     version: row.version,
     encryptedMk: row.encrypted_mk,
     salt: row.salt,
@@ -93,10 +97,39 @@ export class KeyVaultTursoRepository implements KeyVaultRepository {
 
   async getVault(userId: string): Promise<VaultRecord | null> {
     const row = await this.db
-      .prepare('SELECT * FROM user_key_vault WHERE user_id = ? LIMIT 1')
+      .prepare(
+        `SELECT * FROM user_key_vault
+         WHERE user_id = ?
+         ORDER BY is_primary DESC, created_at DESC
+         LIMIT 1`,
+      )
       .bind(userId)
       .first<VaultRowRaw>();
     return row ? mapVaultRow(row) : null;
+  }
+
+  async getVaultById(userId: string, vaultId: string): Promise<VaultRecord | null> {
+    const row = await this.db
+      .prepare(
+        `SELECT * FROM user_key_vault
+         WHERE user_id = ? AND vault_id = ?
+         LIMIT 1`,
+      )
+      .bind(userId, vaultId)
+      .first<VaultRowRaw>();
+    return row ? mapVaultRow(row) : null;
+  }
+
+  async listVaults(userId: string): Promise<VaultRecord[]> {
+    const rs = await this.db
+      .prepare(
+        `SELECT * FROM user_key_vault
+         WHERE user_id = ?
+         ORDER BY is_primary DESC, created_at DESC`,
+      )
+      .bind(userId)
+      .all<VaultRowRaw>();
+    return (rs.results ?? []).map(mapVaultRow);
   }
 
   async hasVault(userId: string): Promise<boolean> {
@@ -135,16 +168,20 @@ export class KeyVaultTursoRepository implements KeyVaultRepository {
     vault: VaultRecord;
     wrappedKeys: WrappedKeyUpsertEntry[];
   }): Promise<boolean> {
+    const existing = await this.hasVault(params.vault.userId);
+    if (existing) return false;
+
     const statements: SqlStatement[] = [
       this.db
         .prepare(
-          `INSERT OR IGNORE INTO user_key_vault (
-             user_id, version, encrypted_mk, salt, kdf_algo,
+          `INSERT INTO user_key_vault (
+             vault_id, user_id, is_primary, version, encrypted_mk, salt, kdf_algo,
              kdf_params_json, cipher_algo, server_recovery_enabled,
              recovery_needs_rewrap, created_at, updated_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)`,
+           ) VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)`,
         )
         .bind(
+          params.vault.vaultId,
           params.vault.userId,
           params.vault.version,
           params.vault.encryptedMk,
@@ -157,9 +194,13 @@ export class KeyVaultTursoRepository implements KeyVaultRepository {
         ),
     ];
 
-    const results = await this.db.batch(statements);
-    const inserted = (results[0]?.meta?.changes ?? 0) === 1;
-    if (!inserted) return false;
+    try {
+      const results = await this.db.batch(statements);
+      const inserted = (results[0]?.meta?.changes ?? 0) === 1;
+      if (!inserted) return false;
+    } catch {
+      return false;
+    }
 
     if (params.wrappedKeys.length > 0) {
       await this.upsertWrappedKeys(
@@ -169,6 +210,66 @@ export class KeyVaultTursoRepository implements KeyVaultRepository {
       );
     }
     return true;
+  }
+
+  async renewVaultAtomic(params: {
+    vault: VaultRecord;
+    maxVaults: number;
+  }): Promise<{ vault: VaultRecord; deletedOldestVaultId: string | null }> {
+    const currentVaults = await this.listVaults(params.vault.userId);
+    let deletedOldestVaultId: string | null = null;
+    const toDeleteIds: string[] = [];
+
+    if (currentVaults.length >= params.maxVaults) {
+      const sortedOldestFirst = [...currentVaults].sort((a, b) => a.createdAt - b.createdAt);
+      const excessCount = currentVaults.length - params.maxVaults + 1;
+      for (let i = 0; i < excessCount && i < sortedOldestFirst.length; i += 1) {
+        toDeleteIds.push(sortedOldestFirst[i].vaultId);
+      }
+      deletedOldestVaultId = toDeleteIds[0] ?? null;
+    }
+
+    const statements: SqlStatement[] = [
+      this.db
+        .prepare('UPDATE user_key_vault SET is_primary = 0 WHERE user_id = ? AND is_primary = 1')
+        .bind(params.vault.userId),
+      ...toDeleteIds.map((vaultId) =>
+        this.db
+          .prepare('DELETE FROM user_key_vault WHERE user_id = ? AND vault_id = ?')
+          .bind(params.vault.userId, vaultId),
+      ),
+      this.db
+        .prepare(
+          `INSERT INTO user_key_vault (
+             vault_id, user_id, is_primary, version, encrypted_mk, salt, kdf_algo,
+             kdf_params_json, cipher_algo, server_recovery_enabled,
+             recovery_needs_rewrap, created_at, updated_at
+           ) VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)`,
+        )
+        .bind(
+          params.vault.vaultId,
+          params.vault.userId,
+          params.vault.version,
+          params.vault.encryptedMk,
+          params.vault.salt,
+          params.vault.kdfAlgo,
+          params.vault.kdfParamsJson,
+          params.vault.cipherAlgo,
+          params.vault.createdAt,
+          params.vault.updatedAt,
+        ),
+    ];
+
+    await this.db.batch(statements);
+    return { vault: params.vault, deletedOldestVaultId };
+  }
+
+  async deleteOlderVault(userId: string, vaultId: string): Promise<boolean> {
+    const res = await this.db
+      .prepare('DELETE FROM user_key_vault WHERE user_id = ? AND vault_id = ? AND is_primary = 0')
+      .bind(userId, vaultId)
+      .run();
+    return (res.meta?.changes ?? 0) === 1;
   }
 
   async upsertWrappedKeys(
@@ -233,6 +334,7 @@ export class KeyVaultTursoRepository implements KeyVaultRepository {
 
   async updatePassphraseOptimistic(params: {
     userId: string;
+    vaultId: string;
     expectedVersion: number;
     encryptedMk: string;
     salt: string;
@@ -251,7 +353,7 @@ export class KeyVaultTursoRepository implements KeyVaultRepository {
              kdf_params_json = ?,
              cipher_algo = ?,
              updated_at = ?
-         WHERE user_id = ? AND version = ?
+         WHERE user_id = ? AND vault_id = ? AND version = ?
          RETURNING *`,
       )
       .bind(
@@ -262,6 +364,7 @@ export class KeyVaultTursoRepository implements KeyVaultRepository {
         params.cipherAlgo,
         params.updatedAt,
         params.userId,
+        params.vaultId,
         params.expectedVersion,
       )
       .first<VaultRowRaw>();
@@ -367,15 +470,19 @@ export class KeyVaultTursoRepository implements KeyVaultRepository {
     tokenHash: string;
     userId: string;
     purpose: VaultOtpPurpose;
+    allowUnifiedKeyVault?: boolean;
     nowSec: number;
   }): Promise<boolean> {
+    const purposeClause = params.allowUnifiedKeyVault
+      ? `(purpose = ? OR purpose = 'key_vault')`
+      : `purpose = ?`;
     const res = await this.db
       .prepare(
         `UPDATE vault_otp_tokens
          SET consumed_at = ?
          WHERE token_hash = ?
            AND user_id = ?
-           AND purpose = ?
+           AND ${purposeClause}
            AND consumed_at IS NULL
            AND expires_at >= ?`,
       )
@@ -472,7 +579,7 @@ export class KeyVaultTursoRepository implements KeyVaultRepository {
              recovery_locked_until = NULL,
              recovery_needs_rewrap = 0,
              updated_at = ?
-         WHERE user_id = ?
+         WHERE user_id = ? AND is_primary = 1
          RETURNING *`,
       )
       .bind(
@@ -508,7 +615,7 @@ export class KeyVaultTursoRepository implements KeyVaultRepository {
              recovery_locked_until = NULL,
              recovery_needs_rewrap = 0,
              updated_at = ?
-         WHERE user_id = ?
+         WHERE user_id = ? AND is_primary = 1
          RETURNING *`,
       )
       .bind(updatedAt, updatedAt, userId)
@@ -531,7 +638,7 @@ export class KeyVaultTursoRepository implements KeyVaultRepository {
                ELSE recovery_locked_until
              END,
              updated_at = ?
-         WHERE user_id = ?
+         WHERE user_id = ? AND is_primary = 1
          RETURNING recovery_failed_attempts, recovery_locked_until`,
       )
       .bind(params.maxAttempts, params.nowSec + params.lockSeconds, params.nowSec, params.userId)
@@ -548,7 +655,7 @@ export class KeyVaultTursoRepository implements KeyVaultRepository {
         `UPDATE user_key_vault
          SET recovery_failed_attempts = 0,
              recovery_locked_until = NULL
-         WHERE user_id = ?`,
+         WHERE user_id = ? AND is_primary = 1`,
       )
       .bind(userId)
       .run();
@@ -560,7 +667,7 @@ export class KeyVaultTursoRepository implements KeyVaultRepository {
         `UPDATE user_key_vault
          SET recovery_needs_rewrap = 1,
              updated_at = ?
-         WHERE user_id = ? AND server_recovery_enabled = 1`,
+         WHERE user_id = ? AND is_primary = 1 AND server_recovery_enabled = 1`,
       )
       .bind(updatedAt, userId)
       .run();
@@ -609,7 +716,7 @@ export class KeyVaultTursoRepository implements KeyVaultRepository {
              recovery_locked_until = NULL,
              recovery_needs_rewrap = 0,
              updated_at = ?
-         WHERE user_id = ?
+         WHERE user_id = ? AND is_primary = 1
          RETURNING *`,
       )
       .bind(

@@ -12,6 +12,7 @@ export interface KeyEpochRow {
   epoch: number;
   created_by_device_id: number | null;
   created_at: number;
+  vault_id?: string | null;
 }
 
 export interface DeviceKeyEnvelopeDto {
@@ -21,6 +22,7 @@ export interface DeviceKeyEnvelopeDto {
   nonce: string;
   ciphertext: string;
   mac: string;
+  vaultId?: string | null;
 }
 
 export interface KeysRepository {
@@ -37,6 +39,7 @@ export interface KeysRepository {
     expectedEpoch: number;
     newEpoch: number;
     senderDeviceId: number;
+    vaultId?: string | null;
     envelopes: Array<KeyEnvelopeInput & { id: string }>;
     nowSec: number;
   }): Promise<boolean>;
@@ -46,6 +49,7 @@ export interface KeysRepository {
     chatId: string;
     epoch: number;
     senderDeviceId: number;
+    vaultId?: string | null;
     envelopes: Array<KeyEnvelopeInput & { id: string }>;
     nowSec: number;
   }): Promise<number>;

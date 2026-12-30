@@ -3,7 +3,14 @@ import { z } from 'zod';
 const BASE64URL_SALT_RE = /^[A-Za-z0-9_-]{22,44}$/;
 
 export const wrappedKeyScopeSchema = z.enum(['chat_epoch', 'flick', 'media', 'private_feed']);
-export const vaultOtpPurposeSchema = z.enum(['change', 'recover', 'reset', 'toggle_recovery']);
+export const vaultOtpPurposeSchema = z.enum([
+  'change',
+  'recover',
+  'reset',
+  'toggle_recovery',
+  'delete',
+  'key_vault',
+]);
 
 export const kdfParamsSchema = z.union([
   z.record(z.string(), z.unknown()),
@@ -33,6 +40,7 @@ export const upsertWrappedKeysSchema = z.object({
 });
 
 export const changePassphraseSchema = z.object({
+  vaultId: z.string().min(1).max(128).optional(),
   expectedVersion: z.number().int().min(1),
   vaultOtpToken: z.string().min(16).max(256),
   encryptedMk: z.string().min(1).max(8192),
@@ -41,6 +49,20 @@ export const changePassphraseSchema = z.object({
   kdfParams: kdfParamsSchema.optional(),
   kdfParamsJson: z.string().min(2).max(2048).optional(),
   cipherAlgo: z.string().min(1).max(64),
+});
+
+export const renewVaultSchema = z.object({
+  encryptedMk: z.string().min(1).max(8192),
+  salt: z.string().regex(BASE64URL_SALT_RE, 'Salt must be base64url encoded 16 to 32 bytes'),
+  kdfAlgo: z.string().min(1).max(64),
+  kdfParams: kdfParamsSchema.optional(),
+  kdfParamsJson: z.string().min(2).max(2048).optional(),
+  cipherAlgo: z.string().min(1).max(64),
+  confirmDeleteOldest: z.boolean().optional(),
+});
+
+export const deleteVaultSchema = z.object({
+  vaultOtpToken: z.string().min(16).max(256),
 });
 
 export const vaultOtpSendSchema = z.object({
@@ -100,3 +122,5 @@ export type CommitRecoveryInput = z.infer<typeof commitRecoverySchema>;
 export type UnlockRecoveryInput = z.infer<typeof unlockRecoverySchema>;
 export type DisableRecoveryInput = z.infer<typeof disableRecoverySchema>;
 export type ResetVaultInput = z.infer<typeof resetVaultSchema>;
+export type RenewVaultInput = z.infer<typeof renewVaultSchema>;
+export type DeleteVaultInput = z.infer<typeof deleteVaultSchema>;

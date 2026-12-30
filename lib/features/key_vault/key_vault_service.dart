@@ -10,9 +10,22 @@ class KeyVaultService {
 
   static const String masterKeyStorageKey = 'flexiyo.vault.mk';
 
-  static String _mkKey(String? userId) =>
-      (userId != null && userId.isNotEmpty) ? 'flexiyo.vault.mk.$userId' : masterKeyStorageKey;
-  static String _passphraseKey(String userId) => 'flexiyo.vault.passphrase.$userId';
+  static String _mkKey(String? userId, {String? vaultId}) {
+    if (userId != null && userId.isNotEmpty) {
+      if (vaultId != null && vaultId.isNotEmpty) {
+        return 'flexiyo.vault.mk.$userId.$vaultId';
+      }
+      return 'flexiyo.vault.mk.$userId';
+    }
+    return masterKeyStorageKey;
+  }
+
+  static String _passphraseKey(String userId, {String? vaultId}) =>
+      (vaultId != null && vaultId.isNotEmpty)
+          ? 'flexiyo.vault.passphrase.$userId.$vaultId'
+          : 'flexiyo.vault.passphrase.$userId';
+
+  static String _primaryVaultIdKey(String userId) => 'flexiyo.vault.primary_id.$userId';
   static String _versionKey(String userId) => 'flexiyo.vault.version.$userId';
   static String _staleKey(String userId) => 'flexiyo.vault.stale.$userId';
 
@@ -33,14 +46,46 @@ class KeyVaultService {
     );
   }
 
-  Future<void> storeMasterKey(Uint8List masterKey, {String? userId}) async {
-    final encoded = KeyVaultCrypto.encodeBase64UrlNoPad(masterKey);
-    await _secureKeys.saveString(_mkKey(userId), encoded);
-    await _secureKeys.saveString(masterKeyStorageKey, encoded);
+  Future<void> storePrimaryVaultId(String userId, String vaultId) async {
+    await _secureKeys.saveString(_primaryVaultIdKey(userId), vaultId);
   }
 
-  Future<Uint8List?> readMasterKey({String? userId}) async {
-    final raw = await _secureKeys.readString(_mkKey(userId)) ??
+  Future<String?> readPrimaryVaultId(String userId) async {
+    return _secureKeys.readString(_primaryVaultIdKey(userId));
+  }
+
+  Future<void> storeMasterKey(
+    Uint8List masterKey, {
+    String? userId,
+    String? vaultId,
+    bool isPrimary = true,
+  }) async {
+    final encoded = KeyVaultCrypto.encodeBase64UrlNoPad(masterKey);
+    if (vaultId != null && vaultId.isNotEmpty && userId != null && userId.isNotEmpty) {
+      await _secureKeys.saveString(_mkKey(userId, vaultId: vaultId), encoded);
+    }
+    if (isPrimary) {
+      await _secureKeys.saveString(_mkKey(userId), encoded);
+      await _secureKeys.saveString(masterKeyStorageKey, encoded);
+      if (vaultId != null && vaultId.isNotEmpty && userId != null && userId.isNotEmpty) {
+        await storePrimaryVaultId(userId, vaultId);
+      }
+    }
+  }
+
+  Future<Uint8List?> readMasterKey({String? userId, String? vaultId}) async {
+    String? raw;
+    if (vaultId != null && vaultId.isNotEmpty && userId != null && userId.isNotEmpty) {
+      raw = await _secureKeys.readString(_mkKey(userId, vaultId: vaultId));
+      if (raw != null && raw.isNotEmpty) {
+        return KeyVaultCrypto.decodeBase64Url(raw);
+      }
+      final savedPrimary = await readPrimaryVaultId(userId);
+      if (savedPrimary != null && savedPrimary != vaultId) {
+        return null;
+      }
+    }
+    raw = await _secureKeys.readString(_mkKey(userId)) ??
         await _secureKeys.readString(masterKeyStorageKey);
     if (raw == null || raw.isEmpty) return null;
     return KeyVaultCrypto.decodeBase64Url(raw);
@@ -50,14 +95,37 @@ class KeyVaultService {
     required String userId,
     required String mnemonic,
     required int vaultVersion,
+    String? vaultId,
+    bool isPrimary = true,
   }) async {
-    await _secureKeys.saveString(_passphraseKey(userId), mnemonic);
-    await _secureKeys.saveString(_versionKey(userId), vaultVersion.toString());
-    await _secureKeys.saveString(_staleKey(userId), '0');
+    if (vaultId != null && vaultId.isNotEmpty) {
+      await _secureKeys.saveString(_passphraseKey(userId, vaultId: vaultId), mnemonic);
+    }
+    if (isPrimary) {
+      await _secureKeys.saveString(_passphraseKey(userId), mnemonic);
+      await _secureKeys.saveString(_versionKey(userId), vaultVersion.toString());
+      await _secureKeys.saveString(_staleKey(userId), '0');
+      if (vaultId != null && vaultId.isNotEmpty) {
+        await storePrimaryVaultId(userId, vaultId);
+      }
+    }
   }
 
-  Future<String?> readCachedPassphrase(String userId) async {
+  Future<String?> readCachedPassphrase(String userId, {String? vaultId}) async {
+    if (vaultId != null && vaultId.isNotEmpty) {
+      final byId = await _secureKeys.readString(_passphraseKey(userId, vaultId: vaultId));
+      if (byId != null && byId.isNotEmpty) return byId;
+      final savedPrimary = await readPrimaryVaultId(userId);
+      if (savedPrimary != null && savedPrimary != vaultId) {
+        return null;
+      }
+    }
     return _secureKeys.readString(_passphraseKey(userId));
+  }
+
+  Future<void> deleteVaultCache({required String userId, required String vaultId}) async {
+    await _secureKeys.deleteString(_mkKey(userId, vaultId: vaultId));
+    await _secureKeys.deleteString(_passphraseKey(userId, vaultId: vaultId));
   }
 
   Future<int?> readLocalVaultVersion(String userId) async {
@@ -80,6 +148,7 @@ class KeyVaultService {
     if (userId != null && userId.isNotEmpty) {
       await _secureKeys.deleteString(_mkKey(userId));
       await _secureKeys.deleteString(_passphraseKey(userId));
+      await _secureKeys.deleteString(_primaryVaultIdKey(userId));
       await _secureKeys.deleteString(_versionKey(userId));
       await _secureKeys.deleteString(_staleKey(userId));
     }
@@ -109,6 +178,39 @@ class KeyVaultService {
       if (e.response?.statusCode == 404) return null;
       rethrow;
     }
+  }
+
+  Future<Map<String, dynamic>> listVaults() async {
+    final dio = await _dio();
+    final res = await dio.get('/api/v1/vault/list');
+    return res.data as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> renewVault({
+    required EncryptedVaultBlob blob,
+    bool confirmDeleteOldest = false,
+  }) async {
+    final dio = await _dio();
+    final res = await dio.post(
+      '/api/v1/vault/renew',
+      data: {
+        ...blob.toJson(),
+        if (confirmDeleteOldest) 'confirmDeleteOldest': true,
+      },
+    );
+    return res.data as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> deleteOlderVault({
+    required String vaultId,
+    required String vaultOtpToken,
+  }) async {
+    final dio = await _dio();
+    final res = await dio.delete(
+      '/api/v1/vault/$vaultId',
+      data: {'vaultOtpToken': vaultOtpToken},
+    );
+    return res.data as Map<String, dynamic>;
   }
 
   Future<Map<String, dynamic>> initializeVault({
@@ -243,6 +345,7 @@ class KeyVaultService {
   }
 
   Future<Map<String, dynamic>> changePassphrase({
+    String? vaultId,
     required int expectedVersion,
     required String vaultOtpToken,
     required EncryptedVaultBlob blob,
@@ -251,6 +354,7 @@ class KeyVaultService {
     final res = await dio.put(
       '/api/v1/vault/passphrase',
       data: {
+        if (vaultId != null && vaultId.isNotEmpty) 'vaultId': vaultId,
         'expectedVersion': expectedVersion,
         'vaultOtpToken': vaultOtpToken,
         ...blob.toJson(),

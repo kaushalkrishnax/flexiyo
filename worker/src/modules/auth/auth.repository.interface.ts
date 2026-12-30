@@ -25,8 +25,11 @@ export interface AuthExistingUser {
 export interface AuthVaultSummary {
   hasKeyVault: boolean;
   vaultVersion: number | null;
+  primary_vault_id: string | null;
   serverRecoveryEnabled: boolean;
+  isServerRecoveryEnabled: boolean;
   recoveryNeedsRewrap: boolean;
+  requiresDeviceRegistration: boolean;
 }
 
 export interface EmailVerificationRecord {

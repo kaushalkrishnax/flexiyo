@@ -25,4 +25,10 @@ export interface NotificationsRepository {
   ): Promise<NotificationRow[]>;
   countUnread(recipientProfileId: string): Promise<number>;
   markAllRead(recipientProfileId: string): Promise<void>;
+  findActorSummary(profileId: string): Promise<{ username: string; name: string | null } | null>;
+  findProfileUserId(profileId: string): Promise<string | null>;
+  listAudienceUserIds(
+    actorProfileId: string,
+    scope: 'friends' | 'close_friends',
+  ): Promise<string[]>;
 }

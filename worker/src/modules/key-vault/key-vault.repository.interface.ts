@@ -42,12 +42,19 @@ export interface VaultUserAuthInfo {
 
 export interface KeyVaultRepository {
   getVault(userId: string): Promise<VaultRecord | null>;
+  getVaultById(userId: string, vaultId: string): Promise<VaultRecord | null>;
+  listVaults(userId: string): Promise<VaultRecord[]>;
   hasVault(userId: string): Promise<boolean>;
   getUserAuthInfo(userId: string): Promise<VaultUserAuthInfo | null>;
   initializeVaultAtomic(params: {
     vault: VaultRecord;
     wrappedKeys: WrappedKeyUpsertEntry[];
   }): Promise<boolean>;
+  renewVaultAtomic(params: {
+    vault: VaultRecord;
+    maxVaults: number;
+  }): Promise<{ vault: VaultRecord; deletedOldestVaultId: string | null }>;
+  deleteOlderVault(userId: string, vaultId: string): Promise<boolean>;
   upsertWrappedKeys(
     userId: string,
     entries: WrappedKeyUpsertEntry[],
@@ -62,6 +69,7 @@ export interface KeyVaultRepository {
   }): Promise<WrappedKeyRecord[]>;
   updatePassphraseOptimistic(params: {
     userId: string;
+    vaultId: string;
     expectedVersion: number;
     encryptedMk: string;
     salt: string;
@@ -85,6 +93,7 @@ export interface KeyVaultRepository {
     tokenHash: string;
     userId: string;
     purpose: VaultOtpPurpose;
+    allowUnifiedKeyVault?: boolean;
     nowSec: number;
   }): Promise<boolean>;
   storePepperTicket(params: {

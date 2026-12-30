@@ -151,13 +151,15 @@ export class AuthTursoRepository implements AuthRepository {
     try {
       const row = await this.db
         .prepare(
-          `SELECT version, server_recovery_enabled, recovery_needs_rewrap
+          `SELECT vault_id, version, server_recovery_enabled, recovery_needs_rewrap
            FROM user_key_vault
            WHERE user_id = ?
+           ORDER BY is_primary DESC, created_at DESC
            LIMIT 1`,
         )
         .bind(userId)
         .first<{
+          vault_id?: string | null;
           version: number;
           server_recovery_enabled?: number;
           recovery_needs_rewrap?: number;
@@ -166,22 +168,32 @@ export class AuthTursoRepository implements AuthRepository {
         return {
           hasKeyVault: false,
           vaultVersion: null,
+          primary_vault_id: null,
           serverRecoveryEnabled: false,
+          isServerRecoveryEnabled: false,
           recoveryNeedsRewrap: false,
+          requiresDeviceRegistration: true,
         };
       }
+      const recoveryOn = row.server_recovery_enabled === 1;
       return {
         hasKeyVault: true,
         vaultVersion: row.version,
-        serverRecoveryEnabled: row.server_recovery_enabled === 1,
+        primary_vault_id: row.vault_id ?? null,
+        serverRecoveryEnabled: recoveryOn,
+        isServerRecoveryEnabled: recoveryOn,
         recoveryNeedsRewrap: row.recovery_needs_rewrap === 1,
+        requiresDeviceRegistration: true,
       };
     } catch {
       return {
         hasKeyVault: false,
         vaultVersion: null,
+        primary_vault_id: null,
         serverRecoveryEnabled: false,
+        isServerRecoveryEnabled: false,
         recoveryNeedsRewrap: false,
+        requiresDeviceRegistration: true,
       };
     }
   }

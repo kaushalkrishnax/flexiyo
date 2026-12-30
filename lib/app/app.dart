@@ -13,6 +13,7 @@ import 'package:flexiyo/providers/theme_provider.dart';
 import 'package:flexiyo/providers/update_provider.dart';
 import 'package:flexiyo/services/background_message_handler.dart';
 import 'package:flexiyo/services/local_notifications_service.dart';
+import 'package:flexiyo/services/notification_router.dart';
 import 'package:flexiyo/services/push_service.dart';
 import 'package:flexiyo/widgets/app_update_dialog.dart';
 import 'package:flexiyo/widgets/chat/avatar.dart';
@@ -45,10 +46,12 @@ class _FlexiyoAppState extends ConsumerState<FlexiyoApp> {
     super.initState();
     // Notification taps open the chat the message belongs to.
     PushService.onChatOpened = _openChatFromPush;
+    PushService.onSocialNotificationOpened = _openSocialFromPush;
     PushService.onForegroundMessage = _showForegroundBanner;
     PushService.onCallDataMessage = _handleForegroundCallPush;
     CallController.onOpenChatRequested = _openChatFromPush;
     LocalNotificationsService.onChatNotificationTap = _openChatFromPush;
+    LocalNotificationsService.onSocialNotificationTap = _openSocialFromPush;
     LocalNotificationsService.onBackgroundActionCallback = (response) {
       unawaited(notificationActionBackgroundHandler(response));
     };
@@ -174,6 +177,25 @@ class _FlexiyoAppState extends ConsumerState<FlexiyoApp> {
       return;
     }
     ref.read(routerProvider).go(path);
+  }
+
+  void _openSocialFromPush(Map<String, dynamic> data) {
+    if (!ref.read(authProvider).isAuthenticated) {
+      final fallback = data['route']?.toString().trim();
+      final target = (fallback != null && fallback.startsWith('/'))
+          ? fallback
+          : '/notifications';
+      ref.read(routerNotifierProvider).queueDeepLink(target);
+      return;
+    }
+    final navContext =
+        ref.read(routerProvider).routerDelegate.navigatorKey.currentContext ??
+            context;
+    NotificationRouter.open(
+      context: navContext,
+      ref: ref,
+      data: data,
+    );
   }
 
   @override

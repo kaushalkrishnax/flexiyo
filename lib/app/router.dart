@@ -153,6 +153,20 @@ class AppRouterNotifier extends ChangeNotifier {
   }
 }
 
+Page<void> _tabPage(GoRouterState state, Widget child) =>
+    NoTransitionPage<void>(key: state.pageKey, child: child);
+
+Page<void> _subPage(
+  BuildContext context,
+  GoRouterState state,
+  Widget child,
+) {
+  if (MediaQuery.sizeOf(context).width >= 740) {
+    return NoTransitionPage<void>(key: state.pageKey, child: child);
+  }
+  return MaterialPage<void>(key: state.pageKey, child: child);
+}
+
 final routerNotifierProvider = Provider<AppRouterNotifier>((ref) {
   final notifier = AppRouterNotifier(ref);
   ref.onDispose(notifier.dispose);
@@ -204,7 +218,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/chats',
         name: 'chats',
-        builder: (context, state) => const MainShell(initialTab: 0),
+        pageBuilder: (context, state) => _tabPage(
+          state,
+          const MainShell(initialTab: 0),
+        ),
         routes: [
           GoRoute(
             path: 'requests',
@@ -226,14 +243,18 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: ':chatId',
             name: 'chat',
-            builder: (context, state) {
+            pageBuilder: (context, state) {
               final chatId = state.pathParameters['chatId']!;
-              return MainShell(
-                initialTab: 0,
-                chatId: chatId,
-                isMessageRequest:
-                    state.uri.queryParameters['request'] == 'true',
-                browseMode: state.uri.queryParameters['browse'],
+              return _subPage(
+                context,
+                state,
+                MainShell(
+                  initialTab: 0,
+                  chatId: chatId,
+                  isMessageRequest:
+                      state.uri.queryParameters['request'] == 'true',
+                  browseMode: state.uri.queryParameters['browse'],
+                ),
               );
             },
             routes: [
@@ -251,7 +272,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/search',
         name: 'search',
-        builder: (context, state) => const MainShell(initialTab: 1),
+        pageBuilder: (context, state) => _tabPage(
+          state,
+          const MainShell(initialTab: 1),
+        ),
       ),
       GoRoute(
         path: '/notifications',
@@ -353,7 +377,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/:username',
         name: 'user-profile',
-        builder: (context, state) {
+        pageBuilder: (context, state) {
           final handle = state.pathParameters['username'];
           final active = ref.read(authProvider).activeProfile;
           final isOwn = handle == null ||
@@ -362,11 +386,15 @@ final routerProvider = Provider<GoRouter>((ref) {
                   (handle.toLowerCase() == active.username.toLowerCase() ||
                       handle == active.id));
           if (isOwn) {
-            return const MainShell(initialTab: 2);
+            return _tabPage(state, const MainShell(initialTab: 2));
           }
-          return MainShell(
-            initialTab: 2,
-            viewingProfileId: handle,
+          return _subPage(
+            context,
+            state,
+            MainShell(
+              initialTab: 2,
+              viewingProfileId: handle,
+            ),
           );
         },
       ),

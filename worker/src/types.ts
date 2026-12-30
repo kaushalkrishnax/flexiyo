@@ -3,6 +3,7 @@ export interface Env {
   TURSO_DB_URL?: string;
   TURSO_DB_TOKEN?: string;
   CHAT_ROOM: DurableObjectNamespace;
+  GROUP_ROOM: DurableObjectNamespace;
   JWT_SECRET: string;
   CORS_ORIGIN: string;
   BREVO_API_KEY?: string;
@@ -15,6 +16,19 @@ export interface Env {
   VAPID_PRIVATE_KEY?: string;
   VAPID_SUBJECT?: string;
   MEDIA: R2Bucket;
+  EXPORT_BUCKET?: R2Bucket;
+  EXPORT_BUCKET_NAME?: string;
+  R2_ACCOUNT_ID?: string;
+  R2_ACCESS_KEY_ID?: string;
+  R2_SECRET_ACCESS_KEY?: string;
+  EXPORT_GATE_BASE_URL?: string;
+  RESET_DELETE_MONTHLY_READ_LIMIT?: string;
+  RESET_DELETE_MONTHLY_WRITE_LIMIT?: string;
+  RESET_DELETE_BATCH_SIZE?: string;
+  SERVER_KEK_CURRENT?: string;
+  SERVER_KEK_VERSION?: string;
+  SERVER_KEK_PREVIOUS?: string;
+  SERVER_KEK_PREVIOUS_VERSION?: string;
   AI?: Ai;
   USER_WORKERS_AI_PER_DAY_LIMIT?: string;
   MEDIA_TTL_DAYS?: string;
@@ -22,6 +36,10 @@ export interface Env {
   MEDIA_DAILY_DOWNLOAD_BYTES?: string;
   MEDIA_MAX_UPLOAD_BYTES?: string;
   GOOGLE_OAUTH_CLIENT_ID?: string;
+  CLOUDFLARE_TURN_KEY_ID?: string;
+  CLOUDFLARE_TURN_API_TOKEN?: string;
+  MAX_GROUP_MEMBERS?: string;
+  APP_BASE_URL?: string;
 }
 
 export type ViewPolicy = 'once' | 'twice' | 'unlimited';
@@ -106,6 +124,7 @@ export interface PublicProfileDto {
   is_following?: boolean;
   is_followed_by?: boolean;
   mates_count?: number;
+  is_available?: boolean;
 }
 
 export interface SelfProfileDto extends PublicProfileDto {
@@ -184,6 +203,8 @@ export interface ChatRow {
   last_message_sender_profile_id: string | null;
   key_epoch: number;
   key_rotation_required: number;
+  profile_a_restricted?: number;
+  profile_b_restricted?: number;
 }
 
 export interface PendingRequestRow {
@@ -223,6 +244,8 @@ export interface MessageRow {
   effect_id?: MessageEffectId | null;
   reaction?: string | null;
   is_sent_by_me?: number;
+  is_forwarded?: number;
+  is_pinned?: number;
 }
 
 export interface MessageReactionRow {

@@ -1,6 +1,6 @@
+import { createSqlDatabase } from '../core/db.js';
+import { LimitsTursoRepository } from '../modules/limits/limits.turso.repository.js';
 import type { Env } from '../types.js';
-import { getSqlDb } from '../database/turso.js';
-import { reserveLimit } from '../services/limits.js';
 
 interface RateLimitEntry {
   count: number;
@@ -87,12 +87,14 @@ export async function checkRateLimitDistributed(
   identifier: string,
   options: RateLimitOptions = {},
 ): Promise<boolean> {
-  const db = getSqlDb(env);
+  const db = createSqlDatabase(env);
+  const limitsRepo = new LimitsTursoRepository(db);
   const limit = options.limit ?? 20;
   const windowMs = options.windowMs ?? 60_000;
   const windowStart = Math.floor(Date.now() / windowMs) * windowMs;
+  const nowSec = Math.floor(Date.now() / 1000);
   return (
-    (await reserveLimit(db, 'rate_limit', identifier, String(windowStart), 1, limit)) !=
+    (await limitsRepo.reserve('rate_limit', identifier, String(windowStart), 1, limit, nowSec)) !=
     null
   );
 }

@@ -1,5 +1,6 @@
-import type { DeviceStatus, Env, DeviceRow } from '../types.js';
-import { getSqlDb } from '../database/turso.js';
+import { getRequestContainer } from '../container.js';
+import { createSqlDatabase } from '../core/db.js';
+import type { DeviceRow, DeviceStatus, Env } from '../types.js';
 
 export const INSTALLATION_HEADER = 'X-Installation-Id';
 
@@ -14,7 +15,7 @@ export async function resolveRequestDevice(
   }
   const installationId = request.headers.get(INSTALLATION_HEADER);
   if (!installationId) return null;
-  const db = getSqlDb(env, request);
+  const { db } = getRequestContainer(request, env);
   const device = await db.prepare(
     `SELECT * FROM user_sessions WHERE user_id = ? AND installation_id = ?`,
   )
@@ -37,7 +38,7 @@ export async function deviceIdsFor(
   userId: string,
   statuses: DeviceStatus[],
 ): Promise<number[]> {
-  const db = getSqlDb(env);
+  const db = createSqlDatabase(env);
   const placeholders = statuses.map(() => '?').join(', ');
   const rows = await db.prepare(
     `SELECT id FROM user_sessions WHERE user_id = ? AND status IN (${placeholders}) AND identity_public_key IS NOT NULL ORDER BY id`,

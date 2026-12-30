@@ -38,7 +38,7 @@ export default defineConfig({
 			}),
 		],
 		env: {
-			BREVO_SENDER_EMAIL: bindings.text("noreply.flexiyo@gmail.com"),
+			BREVO_SENDER_EMAIL: bindings.text("noreply@flexiyo.kkrx.dev"),
 			BREVO_SENDER_NAME: bindings.text("Flexiyo"),
 			CORS_ORIGIN: bindings.text("https://flexiyo.kkrx.dev"),
 			GOOGLE_OAUTH_CLIENT_ID: bindings.text("1053892601915-pv8md97j50fb70u72rrdkfkvlfabog25.apps.googleusercontent.com"),
@@ -48,8 +48,18 @@ export default defineConfig({
 			MEDIA_TTL_DAYS: bindings.text("14"),
 			TURSO_DB_URL: bindings.text("libsql://flexiyo-db-kaushalkrishnax.aws-ap-south-1.turso.io"),
 			USER_WORKERS_AI_PER_DAY_LIMIT: bindings.text("100"),
+			EXPORT_BUCKET_NAME: bindings.text("flexiyo-exports"),
+			EXPORT_GATE_BASE_URL: bindings.text("https://flexiyo.kkrx.dev"),
+			APP_BASE_URL: bindings.text("https://flexiyo.kkrx.dev"),
+			MAX_GROUP_MEMBERS: bindings.text("250"),
+			RESET_DELETE_MONTHLY_READ_LIMIT: bindings.text("50000000"),
+			RESET_DELETE_MONTHLY_WRITE_LIMIT: bindings.text("2000000"),
+			RESET_DELETE_BATCH_SIZE: bindings.text("200"),
 			MEDIA: bindings.r2({
 				name: "flexiyo-media",
+			}),
+			EXPORT_BUCKET: bindings.r2({
+				name: "flexiyo-exports",
 			}),
 			CHAT_ROOM: bindings.durableObject({
 				/**
@@ -59,10 +69,17 @@ export default defineConfig({
 				worker: "flexiyo",
 				exportName: "ChatRoom",
 			}),
+			GROUP_ROOM: bindings.durableObject({
+				worker: "flexiyo",
+				exportName: "GroupRoom",
+			}),
 			AI: bindings.ai({}),
 		},
 		exports: {
 			ChatRoom: exports.durableObject({
+				storage: "sqlite",
+			}),
+			GroupRoom: exports.durableObject({
 				storage: "sqlite",
 			}),
 		},

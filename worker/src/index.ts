@@ -1,57 +1,158 @@
-import { Router } from 'itty-router';
-import { authRouter } from './routes/auth.js';
-import { chatsRouter } from './routes/chats.js';
-import { devicesRouter } from './routes/devices.js';
-import { messagesRouter } from './routes/messages.js';
-import { keysRouter } from './routes/keys.js';
-import { pairingRouter } from './routes/pairing.js';
-import { mediaRouter } from './routes/media.js';
-import { stickersRouter } from './routes/stickers.js';
-import { usersRouter } from './routes/users.js';
-import { accountsRouter } from './routes/accounts.js';
-import { profilesRouter } from './routes/profiles.js';
-import { requestsRouter } from './routes/requests.js';
-import { updateRouter } from './routes/update.js';
-import { pushRouter } from './routes/push.js';
-import { flicksRouter } from './routes/flicks.js';
-import { notesRouter } from './routes/notes.js';
-import { p2pRouter } from './routes/p2p.js';
-import { handlePreflight, withCors } from './middleware/cors.js';
-import { cleanExpiredMessages, cleanExpiredNotes } from './services/expiry.js';
-import { purgeExpiredMedia } from './services/media_purge.js';
-import { pruneOperationalData } from './services/maintenance.js';
-import { ChatRoom } from './sockets/chatRoom.js';
-import type { Env } from './types.js';
-import { verifyJWT } from './utils/jwt.js';
-import { getSqlDb } from './database/turso.js';
+import { attachRequestContainer, createAppContainer, getRequestContainer } from './container.js';
 import { ensureTursoIndexes } from './database/indexes.js';
+import { handlePreflight, withCors } from './middleware/cors.js';
+import { createAccountsRouter } from './modules/accounts/index.js';
+import {
+  createAccountResetRouter,
+  runAdvanceResetsJob,
+  runBudgetedResetDeletionJob,
+} from './modules/account-reset/index.js';
+import { createAuthRouter, createAuthV1Router } from './modules/auth/index.js';
+import { createCallsRouter } from './modules/calls/index.js';
+import { createChatsRouter } from './modules/chats/index.js';
+import {
+  createDataExportRouter,
+  runBuildExportsJob,
+  runCleanupExpiredExportsJob,
+} from './modules/data-export/index.js';
+import { createDevicesRouter } from './modules/devices/index.js';
+import { createFlicksRouter } from './modules/flicks/index.js';
+import { createGroupsRouter } from './modules/groups/index.js';
+import { createHealthRouter } from './modules/health/index.js';
+import { createInboxRouter } from './modules/inbox/index.js';
+import { createKeyVaultRouter } from './modules/key-vault/index.js';
+import { createKeysRouter } from './modules/keys/index.js';
+import { runPruneOperationalDataJob } from './modules/maintenance/index.js';
+import { createMediaRouter, runPurgeExpiredMediaJob } from './modules/media/index.js';
+import { createMessagesRouter, runCleanExpiredMessagesJob } from './modules/messages/index.js';
+import { createNotesRouter, runCleanExpiredNotesJob } from './modules/notes/index.js';
+import { createNotificationsRouter } from './modules/notifications/index.js';
+import { createP2pRouter } from './modules/p2p/index.js';
+import { createPairingRouter } from './modules/pairing/index.js';
+import { createProfilesRouter } from './modules/profiles/index.js';
+import { createPushRouter } from './modules/push/index.js';
+import { createReportsRouter } from './modules/reports/index.js';
+import { createRequestsRouter } from './modules/requests/index.js';
+import { createStickersRouter } from './modules/stickers/index.js';
+import { createUpdateRouter } from './modules/update/index.js';
+import { createUsersRouter } from './modules/users/index.js';
+import { verifyJWT } from './ports/crypto.port.js';
+import { ChatRoom } from './realtime/chat-room.js';
+import { GroupRoom } from './realtime/group-room.js';
+import type { Env } from './types.js';
 
-const router = Router();
+const router = createHealthRouter();
 
-router.get('/health', () => new Response(JSON.stringify({ ok: true }), {
-  status: 200,
-  headers: { 'Content-Type': 'application/json' },
-}));
-
-router.get('/api/health', () => new Response(JSON.stringify({ ok: true }), {
-  status: 200,
-  headers: { 'Content-Type': 'application/json' },
-}));
-
-const routers = [authRouter, usersRouter, accountsRouter, profilesRouter, requestsRouter, chatsRouter, messagesRouter, keysRouter, pairingRouter, mediaRouter, stickersRouter, devicesRouter, updateRouter, pushRouter, flicksRouter, notesRouter, p2pRouter];
+const routers = [
+  createAuthRouter((req, env) => getRequestContainer(req, env).authService),
+  createAuthV1Router((req, env) => getRequestContainer(req, env).authService),
+  createUsersRouter((req, env) => getRequestContainer(req, env).usersService),
+  createAccountsRouter((req, env) => getRequestContainer(req, env).accountsService),
+  createProfilesRouter((req, env) => getRequestContainer(req, env).profilesService),
+  createReportsRouter((req, env) => getRequestContainer(req, env).reportsService),
+  createRequestsRouter((req, env) => getRequestContainer(req, env).requestsService),
+  createChatsRouter((req, env) => getRequestContainer(req, env).chatsService),
+  createGroupsRouter((req, env) => getRequestContainer(req, env).groupsService),
+  createMessagesRouter((req, env) => getRequestContainer(req, env).messagesService),
+  createKeysRouter((req, env) => getRequestContainer(req, env).keysService),
+  createKeyVaultRouter((req, env) => getRequestContainer(req, env).keyVaultService),
+  createDataExportRouter((req, env) => getRequestContainer(req, env).dataExportService),
+  createAccountResetRouter((req, env) => getRequestContainer(req, env).accountResetService),
+  createPairingRouter((req, env) => getRequestContainer(req, env).pairingService),
+  createMediaRouter((req, env) => getRequestContainer(req, env).mediaService),
+  createStickersRouter((req, env) => getRequestContainer(req, env).stickersService),
+  createDevicesRouter((req, env) => getRequestContainer(req, env).devicesService),
+  createUpdateRouter((req, env) => getRequestContainer(req, env).updateService),
+  createPushRouter((req, env) => getRequestContainer(req, env).pushService),
+  createFlicksRouter((req, env) => getRequestContainer(req, env).flicksService),
+  createInboxRouter((req, env) => getRequestContainer(req, env).inboxService),
+  createNotesRouter((req, env) => getRequestContainer(req, env).notesService),
+  createNotificationsRouter((req, env) => getRequestContainer(req, env).notificationsService),
+  createP2pRouter((req, env) => getRequestContainer(req, env).p2pService),
+  createCallsRouter((req, env) => getRequestContainer(req, env).callsService),
+];
 
 export default {
-  async fetch(request: Request, env: Env, _ctx: ExecutionContext): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     if (request.method === 'OPTIONS') {
       return handlePreflight(env, request);
     }
 
-    const db = getSqlDb(env, request);
-    _ctx.waitUntil(ensureTursoIndexes(db));
+    const container = createAppContainer(env, ctx);
+    attachRequestContainer(request, container);
+    const db = container.db;
+    ctx.waitUntil(ensureTursoIndexes(db));
+
     const url = new URL(request.url);
+    const groupInvitePageMatch = url.pathname.match(/^\/j\/([0-9A-Za-z]{22})$/);
+    if (groupInvitePageMatch && request.method === 'GET') {
+      const code = groupInvitePageMatch[1];
+      const escapeHtml = (value: string) =>
+        value
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      try {
+        const preview = await container.groupsService.getInvitePreview(code, null);
+        const title = escapeHtml(`${preview.name} • Flexiyo Group`);
+        const rawDesc =
+          preview.description?.trim() ||
+          `Join ${preview.name} on Flexiyo (${preview.memberCount} members).`;
+        const desc = escapeHtml(rawDesc);
+        const inviteUrl = escapeHtml(preview.inviteUrl);
+        const image = preview.avatarUrl && /^https?:\/\//i.test(preview.avatarUrl)
+          ? escapeHtml(preview.avatarUrl)
+          : `${escapeHtml(container.config.appBaseUrl)}/icons/Icon-512.png`;
+        const html = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>${title}</title>
+  <meta name="description" content="${desc}" />
+  <meta name="robots" content="index,follow" />
+  <link rel="canonical" href="${inviteUrl}" />
+  <meta property="og:site_name" content="Flexiyo" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="${title}" />
+  <meta property="og:description" content="${desc}" />
+  <meta property="og:url" content="${inviteUrl}" />
+  <meta property="og:image" content="${image}" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="${title}" />
+  <meta name="twitter:description" content="${desc}" />
+  <meta name="twitter:image" content="${image}" />
+</head>
+<body>
+  <main>
+    <h1>${escapeHtml(preview.name)}</h1>
+    <p>${desc}</p>
+    <p>${preview.memberCount} members</p>
+    <a href="flexiyo://j/${escapeHtml(preview.inviteCode)}">Open in Flexiyo</a>
+  </main>
+</body>
+</html>`;
+        return new Response(html, {
+          status: 200,
+          headers: {
+            'Content-Type': 'text/html; charset=utf-8',
+            'Cache-Control': 'public, max-age=300',
+          },
+        });
+      } catch {
+        return new Response('Group invite not found', {
+          status: 404,
+          headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+        });
+      }
+    }
+
     const inboxMatch = url.pathname === '/api/ws/inbox';
-    const wsMatch = url.pathname.match(/^\/api\/ws\/([^/]+)$/);
-    if ((inboxMatch || wsMatch) && request.headers.get('Upgrade')?.toLowerCase() === 'websocket') {
+    const groupWsMatch = url.pathname.match(/^\/api\/ws\/groups\/([^/]+)$/);
+    const wsMatch = !groupWsMatch ? url.pathname.match(/^\/api\/ws\/([^/]+)$/) : null;
+    if ((inboxMatch || groupWsMatch || wsMatch) && request.headers.get('Upgrade')?.toLowerCase() === 'websocket') {
       const token = url.searchParams.get('token');
 
       if (!token) {
@@ -82,10 +183,47 @@ export default {
       if (inboxMatch) {
         const doId = env.CHAT_ROOM.idFromName(`inbox:${userId}`);
         const stub = env.CHAT_ROOM.get(doId);
-        return stub.fetch(new Request(
-          `https://internal/ws?token=${encodeURIComponent(token)}`,
-          { headers: request.headers, method: request.method },
-        ));
+        return stub.fetch(
+          new Request(`https://internal/ws?token=${encodeURIComponent(token)}`, {
+            headers: request.headers,
+            method: request.method,
+          }),
+        );
+      }
+
+      if (groupWsMatch) {
+        const groupId = groupWsMatch[1];
+        const requestedProfileId =
+          url.searchParams.get('profileId') ?? request.headers.get('X-Profile-Id');
+        const profileRow = requestedProfileId
+          ? await db
+              .prepare('SELECT id FROM user_profiles WHERE id = ? AND user_id = ? LIMIT 1')
+              .bind(requestedProfileId, userId)
+              .first<{ id: string }>()
+          : await db
+              .prepare('SELECT id FROM user_profiles WHERE user_id = ? ORDER BY profile_number ASC LIMIT 1')
+              .bind(userId)
+              .first<{ id: string }>();
+        if (!profileRow) {
+          return new Response(JSON.stringify({ error: 'Profile not found' }), {
+            status: 403,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        const doId = env.GROUP_ROOM.idFromName(groupId);
+        const stub = env.GROUP_ROOM.get(doId);
+        const doUrl = new URL('https://internal/ws');
+        doUrl.searchParams.set('token', token);
+        doUrl.searchParams.set('groupId', groupId);
+        doUrl.searchParams.set('profileId', profileRow.id);
+        const deviceIdParam = url.searchParams.get('deviceId');
+        if (deviceIdParam) doUrl.searchParams.set('deviceId', deviceIdParam);
+        return stub.fetch(
+          new Request(doUrl.toString(), {
+            headers: request.headers,
+            method: request.method,
+          }),
+        );
       }
 
       const chatId = wsMatch![1];
@@ -142,25 +280,26 @@ export default {
       doUrl.searchParams.set('profileId', profileId);
       if (deviceIdParam) doUrl.searchParams.set('deviceId', deviceIdParam);
       if (deviceHashParam) doUrl.searchParams.set('deviceHash', deviceHashParam);
-      const doRequest = new Request(
-        doUrl.toString(),
-        {
+      return stub.fetch(
+        new Request(doUrl.toString(), {
           headers: request.headers,
           method: request.method,
-        },
+        }),
       );
-      return stub.fetch(doRequest);
     }
 
     try {
-      const healthResponse = await router.fetch(request, env, _ctx);
+      const healthResponse = await router.fetch(request, env, ctx);
       if (healthResponse) {
         return withCors(healthResponse, env, request);
       }
 
       for (const routeHandler of routers) {
-        const response = await routeHandler.fetch(request, env, _ctx);
+        const response = await routeHandler.fetch(request, env, ctx);
         if (response) {
+          if (url.pathname === '/download-export') {
+            return response;
+          }
           return withCors(response, env, request);
         }
       }
@@ -187,13 +326,17 @@ export default {
   },
 
   async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
-    const db = getSqlDb(env);
-    await ensureTursoIndexes(db);
+    const container = createAppContainer(env);
+    await ensureTursoIndexes(container.db);
     const tasks: Array<() => Promise<void>> = [
-      () => cleanExpiredMessages(env),
-      () => cleanExpiredNotes(env),
-      () => purgeExpiredMedia(db, env),
-      () => pruneOperationalData(env),
+      () => runCleanExpiredMessagesJob(container.messagesService),
+      () => runCleanExpiredNotesJob(container.notesService),
+      () => runPurgeExpiredMediaJob(container.mediaService),
+      () => runPruneOperationalDataJob(container.maintenanceService),
+      () => runBuildExportsJob(container.dataExportService),
+      () => runCleanupExpiredExportsJob(container.dataExportService),
+      () => runAdvanceResetsJob(container.accountResetService),
+      () => runBudgetedResetDeletionJob(container.accountResetService),
     ];
     for (const task of tasks) {
       try {
@@ -205,5 +348,5 @@ export default {
   },
 };
 
-export { ChatRoom };
+export { ChatRoom, GroupRoom };
 export { router };

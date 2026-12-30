@@ -160,6 +160,8 @@ export const chats = sqliteTable(
     }),
     keyEpoch: integer('key_epoch').notNull().default(0),
     keyRotationRequired: integer('key_rotation_required').notNull().default(0),
+    profileARestricted: integer('profile_a_restricted').notNull().default(0),
+    profileBRestricted: integer('profile_b_restricted').notNull().default(0),
   },
   (table) => [
     unique('uq_chats_profiles').on(table.profileAId, table.profileBId),
@@ -167,6 +169,8 @@ export const chats = sqliteTable(
     index('idx_chats_profile_a').on(table.profileAId),
     index('idx_chats_profile_b').on(table.profileBId),
     check('chk_chats_distinct_profiles', sql`${table.profileAId} <> ${table.profileBId}`),
+    check('chk_chats_profile_a_restricted', sql`${table.profileARestricted} IN (0, 1)`),
+    check('chk_chats_profile_b_restricted', sql`${table.profileBRestricted} IN (0, 1)`),
   ],
 );
 
@@ -195,7 +199,7 @@ export const chatKeyEpochs = sqliteTable(
   },
   (table) => [
     primaryKey({ columns: [table.chatId, table.epoch] }),
-    index('idx_key_epochs_conversation').on(table.chatId, table.epoch),
+    index('idx_key_epochs_chat').on(table.chatId, table.epoch),
     check('chk_chat_key_epochs_positive', sql`${table.epoch} > 0`),
   ],
 );
@@ -244,11 +248,17 @@ export const messages = sqliteTable(
     keyEpoch: integer('key_epoch'),
     deliveredAt: integer('delivered_at'),
     readAt: integer('read_at'),
+    isForwarded: integer('is_forwarded').notNull().default(0),
+    isPinned: integer('is_pinned').notNull().default(0),
+    reaction: text('reaction'),
   },
   (table) => [
     index('idx_messages_chat_active_latest').on(table.chatId, table.createdAt, table.id),
     index('idx_messages_chat_sender_read').on(table.chatId, table.senderProfileId, table.readAt),
+    index('idx_messages_chat_pinned').on(table.chatId, table.isPinned),
     check('chk_messages_type', sql`${table.type} IN ('signal', 'prekey', 'system')`),
+    check('chk_messages_is_forwarded', sql`${table.isForwarded} IN (0, 1)`),
+    check('chk_messages_is_pinned', sql`${table.isPinned} IN (0, 1)`),
   ],
 );
 
@@ -609,6 +619,178 @@ export const p2pTransferStates = sqliteTable(
   (table) => [
     primaryKey({ columns: [table.messageId, table.userId] }),
     index('idx_p2p_transfer_states_transfer').on(table.transferId),
+  ],
+);
+
+export const groups = sqliteTable(
+  'groups',
+  {
+    id: text('id').primaryKey(),
+    ownerProfileId: text('owner_profile_id').notNull().references(() => userProfiles.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    description: text('description'),
+    avatarUrl: text('avatar_url'),
+    inviteCode: text('invite_code').notNull().unique(),
+    requireApproval: integer('require_approval').notNull().default(0),
+    disappearingTimer: integer('disappearing_timer').notNull().default(0),
+    keyEpoch: integer('key_epoch').notNull().default(0),
+    keyRotationRequired: integer('key_rotation_required').notNull().default(0),
+    lastMessageSenderProfileId: text('last_message_sender_profile_id').references(() => userProfiles.id, {
+      onDelete: 'set null',
+    }),
+    lastMessageAt: integer('last_message_at'),
+    createdAt: integer('created_at').notNull().default(sql`(unixepoch())`),
+    updatedAt: integer('updated_at').notNull().default(sql`(unixepoch())`),
+  },
+  (table) => [
+    index('idx_groups_owner').on(table.ownerProfileId),
+    index('idx_groups_last_message').on(table.lastMessageAt),
+    check('chk_groups_require_approval', sql`${table.requireApproval} IN (0, 1)`),
+    check('chk_groups_key_rotation_required', sql`${table.keyRotationRequired} IN (0, 1)`),
+  ],
+);
+
+export const groupMembers = sqliteTable(
+  'group_members',
+  {
+    id: text('id').primaryKey(),
+    groupId: text('group_id').notNull().references(() => groups.id, { onDelete: 'cascade' }),
+    profileId: text('profile_id').notNull().references(() => userProfiles.id, { onDelete: 'cascade' }),
+    role: text('role').notNull().default('rookie'),
+    status: text('status').notNull().default('active'),
+    nickname: text('nickname'),
+    nicknameEditOpen: integer('nickname_edit_open').notNull().default(1),
+    joinedAt: integer('joined_at').notNull().default(sql`(unixepoch())`),
+  },
+  (table) => [
+    unique('uq_group_members_group_profile').on(table.groupId, table.profileId),
+    index('idx_group_members_group_status').on(table.groupId, table.status),
+    index('idx_group_members_profile_status').on(table.profileId, table.status),
+    check('chk_group_members_role', sql`${table.role} IN ('admin', 'staff', 'regular', 'rookie')`),
+    check('chk_group_members_status', sql`${table.status} IN ('pending', 'active', 'rejected', 'banned')`),
+    check('chk_group_members_nickname_edit_open', sql`${table.nicknameEditOpen} IN (0, 1)`),
+  ],
+);
+
+export const groupUserState = sqliteTable(
+  'group_user_state',
+  {
+    groupId: text('group_id').notNull().references(() => groups.id, { onDelete: 'cascade' }),
+    profileId: text('profile_id').notNull().references(() => userProfiles.id, { onDelete: 'cascade' }),
+    unreadCount: integer('unread_count').notNull().default(0),
+    readReceiptsEnabled: integer('read_receipts_enabled').notNull().default(1),
+    typingIndicatorEnabled: integer('typing_indicator_enabled').notNull().default(1),
+    isMuted: integer('is_muted').notNull().default(0),
+    isRestricted: integer('is_restricted').notNull().default(0),
+    isBlocked: integer('is_blocked').notNull().default(0),
+    lastReadAt: integer('last_read_at'),
+    peerSeenAt: integer('peer_seen_at'),
+    updatedAt: integer('updated_at').notNull().default(sql`(unixepoch())`),
+  },
+  (table) => [
+    primaryKey({ columns: [table.groupId, table.profileId] }),
+    index('idx_group_user_state_profile').on(table.profileId, table.groupId),
+    check('chk_group_user_state_read_receipts', sql`${table.readReceiptsEnabled} IN (0, 1)`),
+    check('chk_group_user_state_typing_indicator', sql`${table.typingIndicatorEnabled} IN (0, 1)`),
+    check('chk_group_user_state_muted', sql`${table.isMuted} IN (0, 1)`),
+    check('chk_group_user_state_restricted', sql`${table.isRestricted} IN (0, 1)`),
+    check('chk_group_user_state_blocked', sql`${table.isBlocked} IN (0, 1)`),
+  ],
+);
+
+export const groupMessages = sqliteTable(
+  'group_messages',
+  {
+    id: text('id').primaryKey(),
+    groupId: text('group_id').notNull().references(() => groups.id, { onDelete: 'cascade' }),
+    senderProfileId: text('sender_profile_id').notNull().references(() => userProfiles.id, { onDelete: 'cascade' }),
+    senderDeviceId: integer('sender_device_id').references(() => userSessions.id, { onDelete: 'set null' }),
+    type: text('type').notNull().default('signal'),
+    replyToId: text('reply_to_id').references((): AnySQLiteColumn => groupMessages.id, { onDelete: 'set null' }),
+    effectId: text('effect_id'),
+    ciphertext: text('ciphertext'),
+    nonce: text('nonce'),
+    authTag: text('auth_tag'),
+    keyEpoch: integer('key_epoch'),
+    isForwarded: integer('is_forwarded').notNull().default(0),
+    isPinned: integer('is_pinned').notNull().default(0),
+    reaction: text('reaction'),
+    createdAt: integer('created_at').notNull().default(sql`(unixepoch())`),
+    expiresAt: integer('expires_at'),
+  },
+  (table) => [
+    index('idx_group_messages_group_latest').on(table.groupId, table.createdAt, table.id),
+    index('idx_group_messages_group_pinned').on(table.groupId, table.isPinned),
+    check('chk_group_messages_type', sql`${table.type} IN ('signal', 'prekey', 'system')`),
+    check('chk_group_messages_is_forwarded', sql`${table.isForwarded} IN (0, 1)`),
+    check('chk_group_messages_is_pinned', sql`${table.isPinned} IN (0, 1)`),
+  ],
+);
+
+export const groupMessageReactions = sqliteTable(
+  'group_message_reactions',
+  {
+    id: text('id').primaryKey(),
+    messageId: text('message_id').notNull().references(() => groupMessages.id, { onDelete: 'cascade' }),
+    profileId: text('profile_id').notNull().references(() => userProfiles.id, { onDelete: 'cascade' }),
+    emoji: text('emoji').notNull(),
+    createdAt: integer('created_at').notNull().default(sql`(unixepoch())`),
+    updatedAt: integer('updated_at').notNull().default(sql`(unixepoch())`),
+  },
+  (table) => [
+    unique('uq_group_reactions_message_profile').on(table.messageId, table.profileId),
+    index('idx_group_reactions_message').on(table.messageId),
+    index('idx_group_reactions_profile').on(table.profileId),
+  ],
+);
+
+export const groupSettings = sqliteTable('group_settings', {
+  groupId: text('group_id').primaryKey().references(() => groups.id, { onDelete: 'cascade' }),
+  settings: text('settings').notNull().default('{}'),
+  updatedAt: integer('updated_at').notNull().default(sql`(unixepoch())`),
+});
+
+export const groupKeyEpochs = sqliteTable(
+  'group_key_epochs',
+  {
+    groupId: text('group_id').notNull().references(() => groups.id, { onDelete: 'cascade' }),
+    epoch: integer('epoch').notNull(),
+    createdByDeviceId: integer('created_by_device_id').references(() => userSessions.id, { onDelete: 'set null' }),
+    vaultId: text('vault_id'),
+    createdAt: integer('created_at').notNull().default(sql`(unixepoch())`),
+  },
+  (table) => [
+    primaryKey({ columns: [table.groupId, table.epoch] }),
+    index('idx_group_key_epochs_group').on(table.groupId, table.epoch),
+    check('chk_group_key_epochs_positive', sql`${table.epoch} > 0`),
+  ],
+);
+
+export const groupDeviceKeyEnvelopes = sqliteTable(
+  'group_device_key_envelopes',
+  {
+    id: text('id').primaryKey(),
+    groupId: text('group_id').notNull(),
+    epoch: integer('epoch').notNull(),
+    recipientDeviceId: integer('recipient_device_id')
+      .notNull()
+      .references(() => userSessions.id, { onDelete: 'cascade' }),
+    senderDeviceId: integer('sender_device_id').references(() => userSessions.id, { onDelete: 'set null' }),
+    ephemeralPublicKey: text('ephemeral_public_key').notNull(),
+    nonce: text('nonce').notNull(),
+    ciphertext: text('ciphertext').notNull(),
+    mac: text('mac').notNull(),
+    vaultId: text('vault_id'),
+    createdAt: integer('created_at').notNull().default(sql`(unixepoch())`),
+  },
+  (table) => [
+    unique('uq_group_device_key_envelopes_recipient').on(table.groupId, table.epoch, table.recipientDeviceId),
+    foreignKey({
+      columns: [table.groupId, table.epoch],
+      foreignColumns: [groupKeyEpochs.groupId, groupKeyEpochs.epoch],
+    }).onDelete('cascade'),
+    index('idx_group_key_envelopes_recipient').on(table.recipientDeviceId, table.groupId, table.epoch),
+    index('idx_group_key_envelopes_group_epoch').on(table.groupId, table.epoch, table.recipientDeviceId),
   ],
 );
 

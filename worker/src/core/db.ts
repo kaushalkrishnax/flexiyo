@@ -126,8 +126,6 @@ class LibsqlDatabaseAdapter implements SqlDatabase {
   }
 }
 
-const requestDbCache = new WeakMap<object, SqlDatabase>();
-
 export function normalizeTursoUrl(rawUrl: string): string {
   if (rawUrl.startsWith('libsql://')) {
     return `https://${rawUrl.slice('libsql://'.length)}`;
@@ -148,19 +146,21 @@ export function createTursoClient(env: Pick<Env, 'TURSO_DB_URL' | 'TURSO_DB_TOKE
   });
 }
 
-export function getSqlDb(env: Env, scopeKey?: object): SqlDatabase {
-  if (scopeKey) {
-    const cached = requestDbCache.get(scopeKey);
-    if (cached) return cached;
+export function createSqlDatabase(env: Env): SqlDatabase {
+  if (env.TURSO_DB_URL && env.TURSO_DB_TOKEN) {
+    return new LibsqlDatabaseAdapter(createTursoClient(env));
   }
+  return env.DB as unknown as SqlDatabase;
+}
 
-  const db: SqlDatabase =
-    env.TURSO_DB_URL && env.TURSO_DB_TOKEN
-      ? new LibsqlDatabaseAdapter(createTursoClient(env))
-      : (env.DB as unknown as SqlDatabase);
+const DEFAULT_BATCH_SIZE = 100;
 
-  if (scopeKey) {
-    requestDbCache.set(scopeKey, db);
+export async function runBatched(
+  db: SqlDatabase,
+  statements: SqlStatement[],
+  batchSize = DEFAULT_BATCH_SIZE,
+): Promise<void> {
+  for (let i = 0; i < statements.length; i += batchSize) {
+    await db.batch(statements.slice(i, i + batchSize));
   }
-  return db;
 }

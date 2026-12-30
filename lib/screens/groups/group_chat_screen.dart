@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:flexiyo/core/theme/flexiyo_tokens.dart';
 import 'package:flexiyo/models/chat_update_caption.dart';
 import 'package:flexiyo/models/group.dart';
+import 'package:flexiyo/models/message.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/providers/chat_crypto_provider.dart';
 import 'package:flexiyo/screens/chats/chat_info_screen.dart';
@@ -14,6 +15,7 @@ import 'package:flexiyo/screens/groups/group_invite_link_screen.dart';
 import 'package:flexiyo/services/group_api_service.dart';
 import 'package:flexiyo/services/group_crypto_service.dart';
 import 'package:flexiyo/widgets/chat/chat_composer_bar.dart';
+import 'package:flexiyo/widgets/chat/message_bubble.dart';
 import 'package:flexiyo/widgets/common/compact_profile_item.dart';
 import 'package:flexiyo/widgets/common/flexiyo_spinner.dart';
 import 'package:flexiyo/widgets/groups/group_avatar.dart';
@@ -23,24 +25,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:uuid/uuid.dart';
 
-class _GroupMsgVm {
-  const _GroupMsgVm({
-    required this.id,
-    required this.senderId,
-    required this.text,
-    required this.createdAt,
-    required this.isMine,
-  });
-
-  final String id;
-  final String senderId;
-  final String text;
-  final int createdAt;
-  final bool isMine;
-}
-
 /// Group chat room screen with real E2EE key epoch management, message send/fetch,
-/// `ChatComposerBar`, and `GroupAvatar`.
+/// `ChatComposerBar`, `MessageBubble`, and `GroupAvatar`.
 class GroupChatScreen extends ConsumerStatefulWidget {
   const GroupChatScreen({
     super.key,
@@ -66,9 +52,8 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
   late GroupDetail _group = widget.group;
   final TextEditingController _composerCtrl = TextEditingController();
   final FocusNode _composerFocus = FocusNode();
-  final List<_GroupMsgVm> _messages = [];
+  final List<Message> _messages = [];
   final Map<int, Uint8List> _epochKeys = {};
-  bool _sending = false;
   bool _loading = true;
   bool _sentCreatedCaption = false;
 
@@ -139,8 +124,10 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
     }
     final newKey = groupCrypto.generateGroupKey();
     final envelopes = <Map<String, dynamic>>[];
+    final seenDevices = <int>{};
     for (final dev in devices) {
       final devId = (dev['deviceId'] as num).toInt();
+      if (!seenDevices.add(devId)) continue;
       final pub = dev['identityPublicKey'] as String;
       envelopes.add(await groupCrypto.sealGroupKeyForDevice(
         groupId: _group.id,
@@ -175,7 +162,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
       final deviceId = await chatCrypto.ensureDeviceRegistered(userId: userId);
       final installationId = await store.getOrCreateInstallationId();
 
-      final decoded = <_GroupMsgVm>[];
+      final decoded = <Message>[];
       for (final raw in rawList.reversed) {
         final msgId = (raw['id'] as String?) ?? '';
         final epoch = (raw['keyEpoch'] as num?)?.toInt() ?? 0;
@@ -214,12 +201,20 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
             nonce: nonce,
             authTag: authTag,
           );
-          decoded.add(_GroupMsgVm(
+          final rawTs = (raw['createdAt'] as num?)?.toInt() ?? 0;
+          final tsMs = rawTs > 1000000000000 ? rawTs : rawTs * 1000;
+          final senderId = (raw['senderId'] as String?) ?? '';
+          decoded.add(Message(
             id: msgId,
-            senderId: (raw['senderId'] as String?) ?? '',
-            text: text,
-            createdAt: (raw['createdAt'] as num?)?.toInt() ?? 0,
-            isMine: raw['isSentByMe'] == true,
+            chatId: _group.id,
+            senderId: senderId,
+            messageType: MessageType.signal,
+            version: 1,
+            createdAt: DateTime.fromMillisecondsSinceEpoch(tsMs),
+            status: MessageStatus.sent,
+            decryptedText: text,
+            encryptionVersion: 2,
+            keyEpoch: epoch,
           ));
         } catch (_) {}
       }
@@ -239,21 +234,60 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
 
   Future<void> _sendMessage() async {
     final text = _composerCtrl.text.trim();
-    if (text.isEmpty || _sending) return;
-    await _sendEncryptedText(text, clearComposer: true);
+    if (text.isEmpty) return;
+    _composerCtrl.clear();
+    await _sendEncryptedText(text, showError: true);
+  }
+
+  void _updateMessageStatus(String messageId, MessageStatus status,
+      {DateTime? createdAt, int? keyEpoch}) {
+    if (!mounted) return;
+    setState(() {
+      final idx = _messages.indexWhere((m) => m.id == messageId);
+      if (idx == -1) return;
+      _messages[idx] = _messages[idx].copyWith(
+        status: status,
+        createdAt: createdAt ?? _messages[idx].createdAt,
+        keyEpoch: keyEpoch ?? _messages[idx].keyEpoch,
+      );
+    });
+  }
+
+  Future<void> _retryMessage(Message failed) async {
+    final text = failed.decryptedText;
+    if (text == null || text.isEmpty) return;
+    setState(() {
+      _messages.removeWhere((m) => m.id == failed.id);
+    });
+    await _sendEncryptedText(text, showError: true);
   }
 
   Future<void> _sendEncryptedText(
     String text, {
-    bool clearComposer = false,
+    bool showError = false,
   }) async {
+    final msgId = _uuid.v4();
+    final optimistic = Message(
+      id: msgId,
+      chatId: _group.id,
+      senderId: widget.myProfileId,
+      messageType: MessageType.signal,
+      version: 1,
+      createdAt: DateTime.now(),
+      status: MessageStatus.sending,
+      decryptedText: text,
+      encryptionVersion: 2,
+    );
+    if (mounted) {
+      setState(() => _messages.add(optimistic));
+    }
+
     final userId = ref.read(authProvider).user?.id ?? '';
     final chatCrypto = ref.read(chatCryptoProvider);
     Future<void> attempt() async {
       final keyCtx = await _ensureGroupKey();
       final groupCrypto =
           GroupCryptoService(ref.read(localChatKeyStoreProvider));
-      final msgId = _uuid.v4();
       final enc = await groupCrypto.encryptGroupMessage(
         groupId: _group.id,
         messageId: msgId,
@@ -269,41 +303,43 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
           ...enc,
         },
       );
-      if (clearComposer) _composerCtrl.clear();
-      if (!mounted) return;
-      setState(() {
-        _messages.add(_GroupMsgVm(
-          id: msgId,
-          senderId: widget.myProfileId,
-          text: text,
-          createdAt: (saved['createdAt'] as num?)?.toInt() ??
-              (DateTime.now().millisecondsSinceEpoch ~/ 1000),
-          isMine: true,
-        ));
-      });
+      final rawTs = (saved['createdAt'] as num?)?.toInt();
+      final createdAt = rawTs == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(
+              rawTs > 1000000000000 ? rawTs : rawTs * 1000,
+            );
+      _updateMessageStatus(
+        msgId,
+        MessageStatus.sent,
+        createdAt: createdAt,
+        keyEpoch: keyCtx.epoch,
+      );
     }
 
-    setState(() => _sending = true);
     try {
       try {
         await attempt();
       } on DioException catch (e) {
-        if (e.response?.statusCode == 403) {
+        final status = e.response?.statusCode;
+        if (status == 403) {
           chatCrypto.clearCachedDevice(userId);
+          await attempt();
+        } else if (status == 409) {
+          _epochKeys.clear();
           await attempt();
         } else {
           rethrow;
         }
       }
     } catch (e) {
+      _updateMessageStatus(msgId, MessageStatus.failed);
       if (!mounted) return;
-      if (clearComposer) {
+      if (showError) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Could not send message: $e')),
         );
       }
-    } finally {
-      if (mounted) setState(() => _sending = false);
     }
   }
 
@@ -521,43 +557,56 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
                         ],
                       )
                     : ListView.builder(
-                        padding: const EdgeInsets.all(FlexiyoSpacing.s16),
+                        padding: const EdgeInsets.symmetric(
+                          vertical: FlexiyoSpacing.s8,
+                        ),
                         itemCount: _messages.length,
                         itemBuilder: (context, index) {
                           final m = _messages[index];
-                          final caption = ChatUpdateCaption.tryParse(m.text);
+                          final caption =
+                              ChatUpdateCaption.tryParse(m.decryptedText);
                           if (caption != null) {
                             return ChatUpdateGroupWidget(
                               viewerUsername: myUsername,
                               updates: [caption],
                             );
                           }
-                          return Align(
-                            alignment: m.isMine
-                                ? Alignment.centerRight
-                                : Alignment.centerLeft,
-                            child: Container(
-                              margin: const EdgeInsets.only(
-                                bottom: FlexiyoSpacing.s8,
-                              ),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: FlexiyoSpacing.s14,
-                                vertical: FlexiyoSpacing.s10,
-                              ),
-                              decoration: BoxDecoration(
-                                color: m.isMine
-                                    ? cs.primary
-                                    : cs.surfaceContainerHighest,
-                                borderRadius:
-                                    BorderRadius.circular(FlexiyoRadius.lg),
-                              ),
-                              child: Text(
-                                m.text,
-                                style: TextStyle(
-                                  color: m.isMine ? cs.onPrimary : cs.onSurface,
-                                ),
-                              ),
-                            ),
+                          final isMine = m.senderId == widget.myProfileId;
+                          final prev = index > 0 ? _messages[index - 1] : null;
+                          final next = index < _messages.length - 1
+                              ? _messages[index + 1]
+                              : null;
+                          final prevIsCaption = prev != null &&
+                              ChatUpdateCaption.tryParse(prev.decryptedText) !=
+                                  null;
+                          final nextIsCaption = next != null &&
+                              ChatUpdateCaption.tryParse(next.decryptedText) !=
+                                  null;
+                          final isFirst = prev == null ||
+                              prevIsCaption ||
+                              prev.senderId != m.senderId;
+                          final isLast = next == null ||
+                              nextIsCaption ||
+                              next.senderId != m.senderId;
+                          final member = _group.members
+                              .cast<GroupMember?>()
+                              .firstWhere(
+                                (mem) => mem?.profileId == m.senderId,
+                                orElse: () => null,
+                              );
+                          return MessageBubble(
+                            message: m,
+                            isMine: isMine,
+                            isFirst: isFirst,
+                            isLast: isLast,
+                            isLatestMessage: index == _messages.length - 1,
+                            showAvatar: !isMine && isLast,
+                            otherUsername: member?.username ?? _group.name,
+                            speakerAvatarUrl: member?.avatarUrl,
+                            isSelected: false,
+                            onTap: m.status == MessageStatus.failed
+                                ? () => unawaited(_retryMessage(m))
+                                : null,
                           );
                         },
                       ),
@@ -568,7 +617,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
             chatId: _group.id,
             onSend: _sendMessage,
             onChanged: (_) {},
-            isSending: _sending,
+            isSending: false,
             replyTo: null,
             replyToTitle: null,
             editDraft: null,

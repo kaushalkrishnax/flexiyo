@@ -1237,6 +1237,17 @@ class ApiService {
     return '$base/api/ws/$chatId?token=$encoded$profileParam&deviceHash=$deviceHash';
   }
 
+  Future<String> buildGroupWsUrl(String groupId, {String? profileId}) async {
+    final token = await _secureKeys.getJwt();
+    final deviceHash = await DeviceFingerprintService.getDeviceRateLimitHash();
+    final base = AppConstants.apiBaseUrl
+        .replaceFirst('https://', 'wss://')
+        .replaceFirst('http://', 'ws://');
+    final encoded = Uri.encodeComponent(token ?? '');
+    final profileParam = profileId != null ? '&profileId=$profileId' : '';
+    return '$base/api/ws/groups/$groupId?token=$encoded$profileParam&deviceHash=$deviceHash';
+  }
+
   Future<String> buildInboxWsUrl() async {
     final token = await _secureKeys.getJwt();
     final base = AppConstants.apiBaseUrl

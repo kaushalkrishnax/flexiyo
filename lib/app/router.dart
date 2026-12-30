@@ -6,7 +6,7 @@ import 'package:flexiyo/screens/auth/register_screen.dart';
 import 'package:flexiyo/models/group.dart';
 import 'package:flexiyo/providers/chat/chat_provider.dart';
 import 'package:flexiyo/screens/chats/chat_info_screen.dart';
-import 'package:flexiyo/screens/groups/group_chat_screen.dart';
+import 'package:flexiyo/models/chat.dart';
 import 'package:flexiyo/screens/groups/new_group_chat_screen.dart';
 import 'package:flexiyo/screens/groups/new_message_screen.dart';
 import 'package:flexiyo/services/api_service.dart';
@@ -313,25 +313,11 @@ final routerProvider = Provider<GoRouter>((ref) {
             name: 'chat',
             pageBuilder: (context, state) {
               final chatId = state.pathParameters['chatId']!;
-              final extraGroup =
-                  state.extra is GroupDetail ? state.extra as GroupDetail : null;
-              if (extraGroup != null) {
-                final auth = ref.read(authProvider);
-                final groupApi = GroupApiService(ref.read(secureKeysProvider));
-                return _subPage(
-                  context,
-                  state,
-                  GroupChatScreen(
-                    group: extraGroup,
-                    myProfileId: auth.activeProfile?.id ?? '',
-                    groupApi: groupApi,
-                    onLeftGroup: () => context.go('/chats'),
-                    onGroupCreated: (created) => context.go(
-                      '/chats/${created.id}',
-                      extra: created,
-                    ),
-                  ),
-                );
+              if (state.extra is GroupDetail) {
+                final group = state.extra as GroupDetail;
+                ref
+                    .read(chatsProvider.notifier)
+                    .upsertChat(Chat.fromGroupDetail(group));
               }
               return _subPage(
                 context,

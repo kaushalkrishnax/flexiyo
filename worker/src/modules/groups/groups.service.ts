@@ -569,18 +569,23 @@ export class GroupsService {
     }
     const activeDevices = await this.repo.listActiveDeviceIdsForGroup(groupId);
     const allowed = new Set(activeDevices.map((d) => d.deviceId));
+    const uniqueEnvelopes = new Map<number, GroupKeyEnvelopeInput>();
     for (const env of params.envelopes) {
       if (!allowed.has(env.recipientDeviceId)) {
         throw new AppError('unknown_device', 'unknown_device', 400);
       }
+      if (!uniqueEnvelopes.has(env.recipientDeviceId)) {
+        uniqueEnvelopes.set(env.recipientDeviceId, env);
+      }
     }
+    const envelopes = [...uniqueEnvelopes.values()];
     const ok = await this.repo.publishEpoch({
       groupId,
       expectedEpoch: group.key_epoch,
       newEpoch: params.epoch,
       senderDeviceId: params.senderDeviceId,
       vaultId: params.vaultId ?? null,
-      envelopes: params.envelopes.map((e) => ({ ...e, id: generateId() })),
+      envelopes: envelopes.map((e) => ({ ...e, id: generateId() })),
       nowSec: this.clock.nowSeconds(),
     });
     if (!ok) {
@@ -589,7 +594,7 @@ export class GroupsService {
     await this.broadcastToGroupRoom(groupId, [
       { type: 'group_key_epoch', groupId, epoch: params.epoch },
     ]);
-    return { groupId, epoch: params.epoch, envelopes: params.envelopes.length };
+    return { groupId, epoch: params.epoch, envelopes: envelopes.length };
   }
 
   async listEnvelopes(rawGroupId: string, profileId: string, deviceId: number, epoch: number | null) {

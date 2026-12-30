@@ -14,9 +14,12 @@ import 'package:flexiyo/models/message.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/providers/chat/chat_provider.dart';
 import 'package:flexiyo/providers/chat/chat_room_provider.dart';
+import 'package:flexiyo/screens/chats/chat_info_screen.dart';
 import 'package:flexiyo/screens/media/camera_screen.dart';
 import 'package:flexiyo/screens/conversation/scroll_metrics.dart';
 import 'package:flexiyo/services/api_service.dart';
+import 'package:flexiyo/services/group_api_service.dart';
+import 'package:flexiyo/storage/secure_keys.dart';
 import 'package:flexiyo/services/cutout/local_sticker_store.dart';
 import 'package:flexiyo/services/cutout/sticker_cutout_service.dart';
 import 'package:flexiyo/services/klipy_service.dart';
@@ -39,6 +42,7 @@ import 'package:flexiyo/widgets/chat/new_messages_indicator.dart';
 import 'package:flexiyo/widgets/chat/skeleton.dart';
 import 'package:flexiyo/widgets/chat/typing_indicator.dart';
 import 'package:flexiyo/widgets/common/flexiyo_spinner.dart';
+import 'package:flexiyo/widgets/groups/group_avatar.dart';
 import 'package:flexiyo/widgets/media/voice_recorder_bar.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/gestures.dart';
@@ -1965,14 +1969,32 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
           : Row(
               children: [
                 GestureDetector(
-                  onTap: () => context.push('/${conv.otherUsername}'),
-                  child: UserAvatar(username: conv.otherUsername, radius: 18),
+                  onTap: () {
+                    if (conv.isGroup) {
+                      unawaited(_openGroupInfo());
+                    } else {
+                      context.push('/${conv.otherUsername}');
+                    }
+                  },
+                  child: conv.isGroup
+                      ? GroupAvatar(
+                          groupName: conv.otherName ?? conv.otherUsername,
+                          avatarUrl: conv.otherAvatarUrl,
+                          size: 36,
+                        )
+                      : UserAvatar(username: conv.otherUsername, radius: 18),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: InkWell(
                     borderRadius: BorderRadius.circular(8),
-                    onTap: () => context.push('/chats/${widget.chatId}/info'),
+                    onTap: () {
+                      if (conv.isGroup) {
+                        unawaited(_openGroupInfo());
+                      } else {
+                        context.push('/chats/${widget.chatId}/info');
+                      }
+                    },
                     child: Padding(
                       padding: const EdgeInsets.symmetric(vertical: 4),
                       child: Column(
@@ -1994,7 +2016,20 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
-                          if (conv.isAvailable)
+                          if (conv.isGroup)
+                            Text(
+                              conv.memberCount > 0
+                                  ? '${conv.memberCount} members'
+                                  : 'Group chat',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .bodySmall
+                                  ?.copyWith(
+                                    color: colorScheme.onSurfaceVariant,
+                                    fontSize: 11,
+                                  ),
+                            )
+                          else if (conv.isAvailable)
                             Text(
                               '@${conv.otherUsername}',
                               style: Theme.of(context)
@@ -2013,52 +2048,76 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
               ],
             ),
       actions: [
-        IconButton(
-          onPressed: conv == null || !conv.isAvailable
-              ? null
-              : () {
-                  unawaited(
-                    ref.read(callProvider.notifier).startCall(
-                          chatId: widget.chatId,
-                          peerProfileId: conv.otherProfileId,
-                          peerUsername: conv.otherUsername,
-                          peerDisplayName: conv.otherName,
-                          peerAvatarUrl:
-                              AvatarUrlResolver.getCached(conv.otherUsername),
-                          type: CallMediaType.voice,
-                        ),
-                  );
-                },
-          icon: const HugeIcon(
-            icon: HugeIcons.strokeRoundedCall02,
-            size: 22,
+        if (conv == null || !conv.isGroup) ...[
+          IconButton(
+            onPressed: conv == null || !conv.isAvailable
+                ? null
+                : () {
+                    unawaited(
+                      ref.read(callProvider.notifier).startCall(
+                            chatId: widget.chatId,
+                            peerProfileId: conv.otherProfileId,
+                            peerUsername: conv.otherUsername,
+                            peerDisplayName: conv.otherName,
+                            peerAvatarUrl:
+                                AvatarUrlResolver.getCached(conv.otherUsername),
+                            type: CallMediaType.voice,
+                          ),
+                    );
+                  },
+            icon: const HugeIcon(
+              icon: HugeIcons.strokeRoundedCall02,
+              size: 22,
+            ),
+            tooltip: 'Voice call',
           ),
-          tooltip: 'Voice call',
-        ),
-        IconButton(
-          onPressed: conv == null || !conv.isAvailable
-              ? null
-              : () {
-                  unawaited(
-                    ref.read(callProvider.notifier).startCall(
-                          chatId: widget.chatId,
-                          peerProfileId: conv.otherProfileId,
-                          peerUsername: conv.otherUsername,
-                          peerDisplayName: conv.otherName,
-                          peerAvatarUrl:
-                              AvatarUrlResolver.getCached(conv.otherUsername),
-                          type: CallMediaType.video,
-                        ),
-                  );
-                },
-          icon: const HugeIcon(
-            icon: HugeIcons.strokeRoundedVideo01,
-            size: 22,
+          IconButton(
+            onPressed: conv == null || !conv.isAvailable
+                ? null
+                : () {
+                    unawaited(
+                      ref.read(callProvider.notifier).startCall(
+                            chatId: widget.chatId,
+                            peerProfileId: conv.otherProfileId,
+                            peerUsername: conv.otherUsername,
+                            peerDisplayName: conv.otherName,
+                            peerAvatarUrl:
+                                AvatarUrlResolver.getCached(conv.otherUsername),
+                            type: CallMediaType.video,
+                          ),
+                    );
+                  },
+            icon: const HugeIcon(
+              icon: HugeIcons.strokeRoundedVideo01,
+              size: 22,
+            ),
+            tooltip: 'Video call',
           ),
-          tooltip: 'Video call',
-        ),
+        ],
       ],
     );
+  }
+
+  Future<void> _openGroupInfo() async {
+    final groupApi = GroupApiService(ref.read(secureKeysProvider));
+    final myProfileId = ref.read(authProvider).activeProfile?.id ?? '';
+    try {
+      final detail = await groupApi.getGroup(widget.chatId);
+      if (!mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => ChatInfoScreen.forGroup(
+            group: detail,
+            myProfileId: myProfileId,
+            groupApi: groupApi,
+            onLeftGroup: () {
+              Navigator.of(context).pop();
+              if (mounted) context.go('/chats');
+            },
+          ),
+        ),
+      );
+    } catch (_) {}
   }
 
   bool _isSameDay(DateTime a, DateTime b) {

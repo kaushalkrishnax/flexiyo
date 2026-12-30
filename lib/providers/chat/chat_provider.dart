@@ -374,7 +374,7 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
       return Future.value();
     }
     final future =
-        _runLoad(includeMessages: includeMessages && !_initialized)
+        _runLoad(includeMessages: includeMessages)
             .whenComplete(() {
       _loadInFlight = null;
     });
@@ -456,7 +456,7 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
     try {
       final offset = state.chats.length;
       final page = await _api.getInbox(
-        include: 'chats',
+        include: 'chats,messages',
         chatsLimit: 10,
         chatsOffset: offset,
       );
@@ -692,6 +692,7 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
     final chats = [...state.chats]..removeWhere((item) => item.id == chat.id);
     chats.insert(0, chat);
     state = state.copyWith(chats: _sort(chats), clearError: true);
+    if (chat.isGroup) return;
     await LocalDb.instance.upsertChat(_chatToDbRow(chat));
   }
 

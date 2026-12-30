@@ -1,3 +1,4 @@
+import 'package:flexiyo/models/group.dart';
 import 'package:flexiyo/models/message.dart';
 import 'package:flutter/foundation.dart';
 
@@ -128,6 +129,22 @@ class Chat {
     if (value is String) return DateTime.tryParse(value);
     return null;
   }
+
+  factory Chat.fromGroupDetail(GroupDetail g) => Chat(
+        id: g.id,
+        otherProfileId: g.id,
+        otherUsername: g.name,
+        otherName: g.name,
+        otherAvatarUrl: g.avatarUrl,
+        disappearingTimer: g.disappearingTimer,
+        unreadCount: g.state.unreadCount,
+        initiatedById: g.ownerProfileId,
+        isMuted: g.state.isMuted,
+        isRestricted: g.state.isRestricted,
+        isAvailable: true,
+        isGroup: true,
+        memberCount: g.memberCount,
+      );
 
   factory Chat.fromDbJson(Map<String, dynamic> row) {
     final lastMessageAt = row['last_message_at'] as int?;

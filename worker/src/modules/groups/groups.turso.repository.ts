@@ -400,12 +400,19 @@ export class GroupsTursoRepository {
       )
       .bind(groupId)
       .all<{ device_id: number; user_id: string; profile_id: string; identity_public_key: string }>();
-    return (res.results ?? []).map((r) => ({
-      deviceId: r.device_id,
-      userId: r.user_id,
-      profileId: r.profile_id,
-      identityPublicKey: r.identity_public_key,
-    }));
+    const seen = new Set<number>();
+    const devices: Array<{ deviceId: number; userId: string; profileId: string; identityPublicKey: string }> = [];
+    for (const r of res.results ?? []) {
+      if (seen.has(r.device_id)) continue;
+      seen.add(r.device_id);
+      devices.push({
+        deviceId: r.device_id,
+        userId: r.user_id,
+        profileId: r.profile_id,
+        identityPublicKey: r.identity_public_key,
+      });
+    }
+    return devices;
   }
 
   async listEpochs(groupId: string) {
@@ -481,7 +488,8 @@ export class GroupsTursoRepository {
     try {
       const results = await this.db.batch(stmts);
       return (results[0].meta.changes ?? 0) === 1;
-    } catch {
+    } catch (error) {
+      console.error('publishEpoch failed', error);
       return false;
     }
   }

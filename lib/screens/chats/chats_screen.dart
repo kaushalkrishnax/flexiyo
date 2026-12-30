@@ -614,13 +614,7 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
         currentUserId: userId,
         isDark: isDark,
         isSelected: widget.selectedChatId == conv.id,
-        onTap: () async {
-          try {
-            final api = GroupApiService(ref.read(secureKeysProvider));
-            final detail = await api.getGroup(conv.id);
-            if (mounted) _openGroup(detail);
-          } catch (_) {}
-        },
+        onTap: () => context.go('/chats/${conv.id}'),
       );
     }
     return InboxChatTile(

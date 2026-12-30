@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:dio/dio.dart';
 import 'package:flexiyo/core/exceptions.dart';
 import 'package:flexiyo/features/p2p_transfer/providers/p2p_transfer_provider.dart';
 import 'package:flexiyo/models/chat.dart';
@@ -12,11 +13,14 @@ import 'package:flexiyo/providers/chat/chat_pagination.dart';
 import 'package:flexiyo/providers/chat_crypto_provider.dart';
 import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/services/chat_crypto_service.dart';
+import 'package:flexiyo/services/group_api_service.dart';
+import 'package:flexiyo/services/group_crypto_service.dart';
 import 'package:flexiyo/services/link_preview_service.dart';
 import 'package:flexiyo/services/media/media_service.dart';
 import 'package:flexiyo/services/push_service.dart';
 import 'package:flexiyo/services/ws_service.dart';
 import 'package:flexiyo/storage/local_db.dart';
+import 'package:flexiyo/storage/secure_keys.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:uuid/uuid.dart';
@@ -135,6 +139,11 @@ class ChatNotifier extends StateNotifier<ChatState> {
   Timer? _expiryTimer;
   bool _peerIsTyping = false;
   bool _initializing = false;
+  final Map<int, Uint8List> _groupEpochKeys = {};
+
+  bool get _isGroup => state.chat?.isGroup == true;
+  GroupApiService get _groupApi =>
+      GroupApiService(_ref.read(secureKeysProvider));
 
   static const _uuid = Uuid();
 
@@ -221,6 +230,11 @@ class ChatNotifier extends StateNotifier<ChatState> {
     unawaited(PushService.dismissChatNotifications(chatId));
     unawaited(_connectWs());
 
+    if (cachedChat?.isGroup == true) {
+      unawaited(_initializeGroup());
+      return;
+    }
+
     try {
       final chatFuture = _api.getChat(chatId);
       final messagesFuture = _api.getMessages(chatId, limit: 20);
@@ -230,6 +244,15 @@ class ChatNotifier extends StateNotifier<ChatState> {
         conv = await chatFuture;
       } catch (e) {
         if (e is ApiException && e.statusCode == 404) {
+          // Direct link or uncached group: check /api/groups/:id before returning 404.
+          try {
+            final group = await _groupApi.getGroup(chatId);
+            final asChat = Chat.fromGroupDetail(group);
+            if (mounted) state = state.copyWith(chat: asChat);
+            unawaited(_ref.read(chatsProvider.notifier).upsertChat(asChat));
+            await _initializeGroup();
+            return;
+          } catch (_) {}
           await LocalDb.instance.deleteChatData(chatId);
           if (mounted) {
             state = state.copyWith(
@@ -490,6 +513,9 @@ class ChatNotifier extends StateNotifier<ChatState> {
         msg.keyEpoch == null) {
       return msg;
     }
+    if (_isGroup) {
+      return _decryptGroupMessage(msg);
+    }
     try {
       final plaintext = await crypto.decryptMessage(
         userId: _myUserId,
@@ -506,10 +532,200 @@ class ChatNotifier extends StateNotifier<ChatState> {
     }
   }
 
+  Future<void> _initializeGroup() async {
+    try {
+      final detail = await _groupApi.getGroup(chatId);
+      final asChat = Chat.fromGroupDetail(detail);
+      if (mounted) state = state.copyWith(chat: asChat);
+      unawaited(_ref.read(chatsProvider.notifier).upsertChat(asChat));
+      unawaited(_connectWs());
+
+      final rawList = await _groupApi.listMessages(chatId, limit: 50);
+      final decoded = <Message>[];
+      for (final raw in rawList.reversed) {
+        final msg = _parseGroupMessageRow(raw);
+        if (msg == null) continue;
+        decoded.add(await _decryptGroupMessage(msg));
+      }
+      if (!mounted) return;
+      state = state.copyWith(
+        messages: decoded,
+        isLoading: false,
+        hasMoreMessages: false,
+      );
+      unawaited(_groupApi.markRead(chatId));
+    } catch (e) {
+      if (mounted) {
+        state = state.copyWith(isLoading: false, error: 'Failed to load group: $e');
+      }
+    }
+  }
+
+  Message? _parseGroupMessageRow(Map<String, dynamic> raw) {
+    final msgId = (raw['id'] as String?) ?? '';
+    if (msgId.isEmpty) return null;
+    final rawTs = (raw['createdAt'] as num?)?.toInt() ?? 0;
+    final tsMs = rawTs > 1000000000000 ? rawTs : rawTs * 1000;
+    return Message(
+      id: msgId,
+      chatId: chatId,
+      senderId: (raw['senderId'] as String?) ?? '',
+      senderDeviceId: (raw['senderDeviceId'] as num?)?.toInt(),
+      messageType: MessageType.signal,
+      version: 1,
+      createdAt: DateTime.fromMillisecondsSinceEpoch(tsMs),
+      status: MessageStatus.sent,
+      encryptedPayload: raw['ciphertext'] as String?,
+      encryptionVersion: 2,
+      nonce: raw['nonce'] as String?,
+      authTag: raw['authTag'] as String?,
+      keyEpoch: (raw['keyEpoch'] as num?)?.toInt(),
+      replyToId: raw['replyToId'] as String?,
+      effectId: raw['effectId'] as String?,
+      isForwarded: raw['isForwarded'] == true,
+      isPinned: raw['isPinned'] == true,
+    );
+  }
+
+  Future<({Uint8List key, int epoch, String installationId, int deviceId})>
+      _ensureGroupKey() async {
+    final store = _ref.read(localChatKeyStoreProvider);
+    final chatCrypto = _ref.read(chatCryptoProvider);
+    final groupCrypto = GroupCryptoService(store);
+
+    final deviceId = await chatCrypto.ensureDeviceRegistered(userId: _myUserId);
+    final installationId = await store.getOrCreateInstallationId();
+    final epochState = await _groupApi.getKeyEpochs(chatId);
+    final currentEpoch = (epochState['currentEpoch'] as num?)?.toInt() ?? 0;
+    final rotationRequired = epochState['keyRotationRequired'] == true;
+
+    if (currentEpoch > 0 && !rotationRequired) {
+      final cached = _groupEpochKeys[currentEpoch];
+      if (cached != null) {
+        return (
+          key: cached,
+          epoch: currentEpoch,
+          installationId: installationId,
+          deviceId: deviceId,
+        );
+      }
+      final envs = await _groupApi.getEnvelopes(
+        groupId: chatId,
+        installationId: installationId,
+        epoch: currentEpoch,
+      );
+      if (envs.isNotEmpty) {
+        final key = await groupCrypto.unwrapGroupKeyEnvelope(
+          userId: _myUserId,
+          groupId: chatId,
+          epoch: currentEpoch,
+          recipientDeviceId: deviceId,
+          envelope: envs.first,
+        );
+        _groupEpochKeys[currentEpoch] = key;
+        return (
+          key: key,
+          epoch: currentEpoch,
+          installationId: installationId,
+          deviceId: deviceId,
+        );
+      }
+    }
+
+    final nextEpoch = currentEpoch + 1;
+    final devices = await _groupApi.getDeviceKeys(chatId);
+    if (devices.isEmpty) {
+      throw StateError('No active devices available for this group');
+    }
+    final newKey = groupCrypto.generateGroupKey();
+    final envelopes = <Map<String, dynamic>>[];
+    final seenDevices = <int>{};
+    for (final dev in devices) {
+      final devId = (dev['deviceId'] as num).toInt();
+      if (!seenDevices.add(devId)) continue;
+      final pub = dev['identityPublicKey'] as String;
+      envelopes.add(await groupCrypto.sealGroupKeyForDevice(
+        groupId: chatId,
+        epoch: nextEpoch,
+        recipientDeviceId: devId,
+        recipientPublicKey: pub,
+        groupKey: newKey,
+      ));
+    }
+    await _groupApi.publishEpoch(
+      groupId: chatId,
+      installationId: installationId,
+      epoch: nextEpoch,
+      envelopes: envelopes,
+    );
+    _groupEpochKeys[nextEpoch] = newKey;
+    return (
+      key: newKey,
+      epoch: nextEpoch,
+      installationId: installationId,
+      deviceId: deviceId,
+    );
+  }
+
+  Future<Message> _decryptGroupMessage(Message msg) async {
+    final epoch = msg.keyEpoch;
+    final ciphertext = msg.encryptedPayload;
+    final nonce = msg.nonce;
+    final authTag = msg.authTag;
+    if (epoch == null ||
+        epoch < 1 ||
+        ciphertext == null ||
+        nonce == null ||
+        authTag == null) {
+      return msg;
+    }
+    try {
+      final store = _ref.read(localChatKeyStoreProvider);
+      final chatCrypto = _ref.read(chatCryptoProvider);
+      final groupCrypto = GroupCryptoService(store);
+      var key = _groupEpochKeys[epoch];
+      if (key == null) {
+        final deviceId =
+            await chatCrypto.ensureDeviceRegistered(userId: _myUserId);
+        final installationId = await store.getOrCreateInstallationId();
+        final envs = await _groupApi.getEnvelopes(
+          groupId: chatId,
+          installationId: installationId,
+          epoch: epoch,
+        );
+        if (envs.isNotEmpty) {
+          key = await groupCrypto.unwrapGroupKeyEnvelope(
+            userId: _myUserId,
+            groupId: chatId,
+            epoch: epoch,
+            recipientDeviceId: deviceId,
+            envelope: envs.first,
+          );
+          _groupEpochKeys[epoch] = key;
+        }
+      }
+      if (key == null) return msg;
+      final plaintext = await groupCrypto.decryptGroupMessage(
+        groupId: chatId,
+        messageId: msg.id,
+        keyEpoch: epoch,
+        groupKey: key,
+        ciphertext: ciphertext,
+        nonce: nonce,
+        authTag: authTag,
+      );
+      return msg.copyWith(decryptedText: plaintext);
+    } catch (_) {
+      return msg;
+    }
+  }
+
   Future<void> _connectWs() async {
     if (_ws != null && _ws!.isConnected) return;
     try {
-      final wsUrl = await _api.buildWsUrl(chatId, profileId: _myProfileId);
+      final wsUrl = _isGroup
+          ? await _api.buildGroupWsUrl(chatId, profileId: _myProfileId)
+          : await _api.buildWsUrl(chatId, profileId: _myProfileId);
       String finalUrl = wsUrl;
       try {
         final crypto = _ref.read(chatCryptoProvider);
@@ -534,10 +750,13 @@ class ChatNotifier extends StateNotifier<ChatState> {
     final type = event['type'] as String?;
     switch (type) {
       case 'new_message':
+      case 'group_new_message':
         unawaited(_onRemoteNewMessage(event));
       case 'message_edited':
+      case 'group_message_edited':
         unawaited(_onRemoteMessageEdited(event));
       case 'message_deleted':
+      case 'group_message_deleted':
         _onRemoteMessageDeleted(event);
       case 'typing_start':
         _onPeerTypingStart();
@@ -770,6 +989,12 @@ class ChatNotifier extends StateNotifier<ChatState> {
   }
 
   Future<void> _markChatRead() async {
+    if (_isGroup) {
+      try {
+        await _groupApi.markRead(chatId);
+      } catch (_) {}
+      return;
+    }
     try {
       final result = await _api.markChatRead(chatId);
       final readAtRaw = result['readAt'];
@@ -1258,6 +1483,59 @@ class ChatNotifier extends StateNotifier<ChatState> {
     state = state.copyWith(isSending: true);
 
     try {
+      if (_isGroup) {
+        final chatCrypto = _ref.read(chatCryptoProvider);
+        Future<void> sendGroupAttempt() async {
+          final keyCtx = await _ensureGroupKey();
+          final groupCrypto =
+              GroupCryptoService(_ref.read(localChatKeyStoreProvider));
+          final encrypted = await groupCrypto.encryptGroupMessage(
+            groupId: chatId,
+            messageId: msgId,
+            keyEpoch: keyCtx.epoch,
+            groupKey: keyCtx.key,
+            plaintext: payloadText,
+          );
+          await _groupApi.sendMessage(
+            groupId: chatId,
+            installationId: keyCtx.installationId,
+            payload: {
+              'id': msgId,
+              ...encrypted,
+              if (effectiveReplyToId != null) 'replyToId': effectiveReplyToId,
+              if (effectId != null) 'effectId': effectId,
+              if (declaredType != null) 'messageType': declaredType,
+            },
+          );
+          final sent = optimistic.copyWith(
+            senderDeviceId: keyCtx.deviceId,
+            encryptedPayload: encrypted['ciphertext'] as String,
+            encryptionVersion: 2,
+            nonce: encrypted['nonce'] as String,
+            authTag: encrypted['authTag'] as String,
+            keyEpoch: keyCtx.epoch,
+            status: MessageStatus.sent,
+          );
+          _upsertMessage(sent);
+        }
+
+        try {
+          await sendGroupAttempt();
+        } on DioException catch (e) {
+          final code = e.response?.statusCode;
+          if (code == 403) {
+            chatCrypto.clearCachedDevice(_myUserId);
+            await sendGroupAttempt();
+          } else if (code == 409) {
+            _groupEpochKeys.clear();
+            await sendGroupAttempt();
+          } else {
+            rethrow;
+          }
+        }
+        return;
+      }
+
       final crypto = _ref.read(chatCryptoProvider);
       final encryptFuture = crypto.encryptMessage(
         chatId: chatId,

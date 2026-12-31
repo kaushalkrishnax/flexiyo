@@ -356,18 +356,34 @@ class InboxChatTileState extends State<InboxChatTile> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    chat.isGroup
-                        ? (chat.otherName ?? chat.otherUsername)
-                        : (_displayName ?? chat.otherUsername),
-                    style: TextStyle(
-                      fontSize: 14.5,
-                      height: 1.2,
-                      fontWeight: hasUnread ? FontWeight.w600 : FontWeight.w500,
-                      color: nameColor,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          chat.isGroup
+                              ? (chat.otherName ?? chat.otherUsername)
+                              : (_displayName ?? chat.otherUsername),
+                          style: TextStyle(
+                            fontSize: 14.5,
+                            height: 1.2,
+                            fontWeight:
+                                hasUnread ? FontWeight.w600 : FontWeight.w500,
+                            color: nameColor,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      if (chat.isPinned) ...[
+                        const SizedBox(width: 5),
+                        HugeIcon(
+                          icon: HugeIcons.strokeRoundedPin,
+                          size: 14.5,
+                          color: timingColor,
+                        ),
+                      ],
+                    ],
                   ),
                   const SizedBox(height: 1),
                   RichText(
@@ -421,7 +437,30 @@ class InboxChatTileState extends State<InboxChatTile> {
                 ),
               ),
             ],
-            if (widget.onCameraTap != null) ...[
+            if (widget.chat.hasActiveCall) ...[
+              const SizedBox(width: 6),
+              FilledButton.icon(
+                onPressed: widget.onTap,
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF34C759),
+                  foregroundColor: Colors.white,
+                  minimumSize: const Size(0, 32),
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                ),
+                icon: const HugeIcon(
+                  icon: HugeIcons.strokeRoundedCall02,
+                  size: 14,
+                  color: Colors.white,
+                ),
+                label: const Text(
+                  'Join',
+                  style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ] else if (widget.onCameraTap != null) ...[
               const SizedBox(width: 4),
               IconButton(
                 onPressed: widget.onCameraTap,

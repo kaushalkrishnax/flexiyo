@@ -257,10 +257,12 @@ class _EmojiReactionsDrawerState extends State<EmojiReactionsDrawer> {
     return DraggableScrollableSheet(
       controller: _sheetController,
       initialChildSize: 0.5,
-      minChildSize: 0.35,
+      minChildSize: 0.25,
       maxChildSize: 1.0,
       snap: true,
       snapSizes: const [0.5, 1.0],
+      snapAnimationDuration: const Duration(milliseconds: 180),
+      shouldCloseOnMinExtent: true,
       expand: false,
       builder: (context, scrollController) {
         _activeScrollController = scrollController;

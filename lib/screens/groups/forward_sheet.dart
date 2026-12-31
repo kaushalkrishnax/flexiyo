@@ -39,6 +39,7 @@ class ForwardSheet extends StatefulWidget {
     return showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       enableDrag: false,
       backgroundColor: Colors.transparent,
       builder: (_) => ForwardSheet(
@@ -112,12 +113,16 @@ class _ForwardSheetState extends State<ForwardSheet> {
     ];
     final selectedList = _selected.values.toList();
 
-    return DraggableScrollableSheet(
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: DraggableScrollableSheet(
       initialChildSize: 0.60,
-      minChildSize: 0.60,
+      minChildSize: 0.25,
       maxChildSize: 1.0,
       snap: true,
       snapSizes: const [0.60, 1.0],
+      snapAnimationDuration: const Duration(milliseconds: 180),
+      shouldCloseOnMinExtent: true,
       expand: false,
       builder: (context, scrollController) => Container(
         decoration: BoxDecoration(
@@ -350,6 +355,7 @@ class _ForwardSheetState extends State<ForwardSheet> {
             ],
           ),
         ),
+      ),
       ),
     );
   }

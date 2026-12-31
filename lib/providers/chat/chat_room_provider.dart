@@ -5,6 +5,7 @@ import 'package:dio/dio.dart';
 import 'package:flexiyo/core/exceptions.dart';
 import 'package:flexiyo/features/p2p_transfer/providers/p2p_transfer_provider.dart';
 import 'package:flexiyo/models/chat.dart';
+import 'package:flexiyo/models/chat_update_caption.dart';
 import 'package:flexiyo/models/message.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
@@ -190,25 +191,46 @@ class ChatNotifier extends StateNotifier<ChatState> {
     var hasLocalMessages = false;
 
     if (state.messages.isEmpty) {
-      try {
-        final cachedRows = await LocalDb.instance.getMessages(chatId, limit: 20);
-        final cached = cachedRows.reversed
-            .map(Message.fromDbJson)
-            .where((m) =>
-                m.decryptedText != null ||
-                m.isUnsent ||
-                m.encryptedPayload == null)
-            .toList();
-        if (cached.isNotEmpty) {
-          hasLocalMessages = true;
-          hasMoreMessages = hasOlderPage(fetched: cachedRows.length);
-          state = state.copyWith(
-            messages: cached,
-            isLoading: false,
-            hasMoreMessages: hasMoreMessages,
-          );
-        }
-      } catch (_) {}
+      final memSeeded =
+          _ref.read(chatsProvider.notifier).getSeededMessages(chatId);
+      if (memSeeded != null && memSeeded.isNotEmpty) {
+        final ordered = memSeeded.reversed.toList();
+        hasLocalMessages = true;
+        hasMoreMessages = hasOlderPage(fetched: ordered.length);
+        final crypto = _ref.read(chatCryptoProvider);
+        final initialDecoded = cachedChat?.isGroup == true
+            ? ordered
+            : await Future.wait(
+                ordered.map((m) => _hydrateFromServer(m, crypto, const {})),
+              );
+        if (!mounted) return;
+        state = state.copyWith(
+          messages: initialDecoded,
+          isLoading: false,
+          hasMoreMessages: hasMoreMessages,
+        );
+      } else {
+        try {
+          final cachedRows =
+              await LocalDb.instance.getMessages(chatId, limit: 20);
+          final cached = cachedRows.reversed
+              .map(Message.fromDbJson)
+              .where((m) =>
+                  m.decryptedText != null ||
+                  m.isUnsent ||
+                  m.encryptedPayload == null)
+              .toList();
+          if (cached.isNotEmpty) {
+            hasLocalMessages = true;
+            hasMoreMessages = hasOlderPage(fetched: cachedRows.length);
+            state = state.copyWith(
+              messages: cached,
+              isLoading: false,
+              hasMoreMessages: hasMoreMessages,
+            );
+          }
+        } catch (_) {}
+      }
     } else {
       hasLocalMessages = true;
     }
@@ -225,13 +247,18 @@ class ChatNotifier extends StateNotifier<ChatState> {
       return;
     }
 
-    unawaited(_ref.read(chatsProvider.notifier).load());
     _ref.read(chatsProvider.notifier).setActiveChat(chatId);
     unawaited(PushService.dismissChatNotifications(chatId));
     unawaited(_connectWs());
 
     if (cachedChat?.isGroup == true) {
-      unawaited(_initializeGroup());
+      unawaited(_initializeGroup(skipInitialFetch: hasLocalMessages));
+      return;
+    }
+
+    if (hasLocalMessages && cachedChat != null) {
+      if (mounted) state = state.copyWith(isLoading: false);
+      unawaited(_api.markChatRead(chatId));
       return;
     }
 
@@ -252,7 +279,9 @@ class ChatNotifier extends StateNotifier<ChatState> {
             unawaited(_ref.read(chatsProvider.notifier).upsertChat(asChat));
             await _initializeGroup();
             return;
-          } catch (_) {}
+          } catch (ge) {
+            debugPrint('Group fallback lookup failed for $chatId: $ge');
+          }
           await LocalDb.instance.deleteChatData(chatId);
           if (mounted) {
             state = state.copyWith(
@@ -532,8 +561,23 @@ class ChatNotifier extends StateNotifier<ChatState> {
     }
   }
 
-  Future<void> _initializeGroup() async {
+  bool _sentCreatedCaption = false;
+
+  Future<void> _initializeGroup({bool skipInitialFetch = false}) async {
     try {
+      if (skipInitialFetch && state.messages.isNotEmpty) {
+        final decoded = <Message>[];
+        for (final msg in state.messages) {
+          decoded.add(await _decryptGroupMessage(msg));
+        }
+        if (!mounted) return;
+        state = state.copyWith(
+          messages: decoded,
+          isLoading: false,
+        );
+        unawaited(_groupApi.markRead(chatId));
+        return;
+      }
       final detail = await _groupApi.getGroup(chatId);
       final asChat = Chat.fromGroupDetail(detail);
       if (mounted) state = state.copyWith(chat: asChat);
@@ -554,6 +598,17 @@ class ChatNotifier extends StateNotifier<ChatState> {
         hasMoreMessages: false,
       );
       unawaited(_groupApi.markRead(chatId));
+      final myProfile = _ref.read(authProvider).activeProfile;
+      if (!_sentCreatedCaption &&
+          decoded.isEmpty &&
+          myProfile != null &&
+          detail.ownerProfileId == myProfile.id) {
+        _sentCreatedCaption = true;
+        final actor = myProfile.username.isNotEmpty ? myProfile.username : 'You';
+        final payload =
+            ChatUpdateCaption(kind: 'created', actor: actor).toEnvelopeString();
+        unawaited(sendMessage(payload));
+      }
     } catch (e) {
       if (mounted) {
         state = state.copyWith(isLoading: false, error: 'Failed to load group: $e');
@@ -1435,24 +1490,37 @@ class ChatNotifier extends StateNotifier<ChatState> {
       final links = LinkPreviewService.extractLinks(text);
       if (links.isNotEmpty) {
         final normalized = LinkPreviewService.normalizeUrl(links.first);
-        LinkMetadata? meta;
-        try {
-          meta = await LinkPreviewService.instance
-              .fetchMetadata(normalized)
-              .timeout(const Duration(milliseconds: 2500));
-        } catch (_) {}
         final uri = Uri.tryParse(normalized);
-        final domain = meta?.domain ??
-            (uri?.host.replaceFirst(RegExp(r'^www\.'), '') ?? '');
-        payloadText = LinkMessageRef(
-          text: text,
-          url: meta?.url ?? normalized,
-          domain: domain,
-          title: meta?.title,
-          description: meta?.description,
-          imageUrl: meta?.imageUrl,
-          faviconUrl: meta?.faviconUrl,
-        ).toMessagePayload();
+        final inviteMatch = uri != null
+            ? RegExp(r'^/j/([0-9A-Za-z]{6,64})/?$').firstMatch(uri.path)
+            : null;
+        if (inviteMatch != null) {
+          final code = inviteMatch.group(1)!;
+          try {
+            final preview = await _groupApi.getInvitePreview(code);
+            payloadText = preview.toEnvelopeString();
+          } catch (_) {
+            payloadText = text;
+          }
+        } else {
+          LinkMetadata? meta;
+          try {
+            meta = await LinkPreviewService.instance
+                .fetchMetadata(normalized)
+                .timeout(const Duration(milliseconds: 2500));
+          } catch (_) {}
+          final domain = meta?.domain ??
+              (uri?.host.replaceFirst(RegExp(r'^www\.'), '') ?? '');
+          payloadText = LinkMessageRef(
+            text: text,
+            url: meta?.url ?? normalized,
+            domain: domain,
+            title: meta?.title,
+            description: meta?.description,
+            imageUrl: meta?.imageUrl,
+            faviconUrl: meta?.faviconUrl,
+          ).toMessagePayload();
+        }
       }
     }
     final msgId = messageId ?? _uuid.v4();

@@ -14,9 +14,11 @@ import 'package:flexiyo/providers/update_provider.dart';
 import 'package:flexiyo/services/background_message_handler.dart';
 import 'package:flexiyo/services/local_notifications_service.dart';
 import 'package:flexiyo/services/notification_router.dart';
+import 'package:flexiyo/services/os_share_service.dart';
 import 'package:flexiyo/services/push_service.dart';
 import 'package:flexiyo/widgets/app_update_dialog.dart';
 import 'package:flexiyo/widgets/chat/avatar.dart';
+import 'package:flexiyo/widgets/common/share_with_audience_sheet.dart';
 import 'package:flexiyo/widgets/settings/app_lock_gate.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -58,11 +60,28 @@ class _FlexiyoAppState extends ConsumerState<FlexiyoApp> {
     LocalNotificationsService.onVoiceNoteNotificationTap = (chatId, _) {
       _openChatFromPush(chatId);
     };
+    OsShareService.onShareReceived = _handleIncomingOsShare;
+    OsShareService.attach();
     // Fire the in app update check once on launch (Android + iOS).
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.read(updateControllerProvider.notifier).checkForUpdates();
       unawaited(LocalNotificationsService.instance.checkLaunchPayload());
+      unawaited(OsShareService.getInitialShare().then((payload) {
+        if (payload != null && mounted) _handleIncomingOsShare(payload);
+      }));
     });
+  }
+
+  Future<void> _handleIncomingOsShare(IncomingSharePayload payload) async {
+    if (!mounted) return;
+    if (!ref.read(authProvider).isAuthenticated) return;
+    final navContext =
+        ref.read(routerProvider).routerDelegate.navigatorKey.currentContext;
+    if (navContext == null) return;
+    await ShareWithAudienceSheet.show(
+      navContext,
+      initialAudience: 'friends',
+    );
   }
 
   @override

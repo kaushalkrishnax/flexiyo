@@ -21,6 +21,8 @@ class CallSignalMessage {
     required this.status,
     required this.startedAtMs,
     this.durationSeconds = 0,
+    this.isGroupCall = false,
+    this.participantCount = 0,
   });
 
   final String callId;
@@ -28,12 +30,26 @@ class CallSignalMessage {
   final CallSnapshotStatus status;
   final int startedAtMs;
   final int durationSeconds;
+  final bool isGroupCall;
+  final int participantCount;
 
   bool get isVideo => callType == CallMediaType.video;
 
-  String get typeNoun => isVideo ? 'video call' : 'audio call';
+  String get typeNoun {
+    if (isGroupCall) return isVideo ? 'group video call' : 'group audio call';
+    return isVideo ? 'video call' : 'audio call';
+  }
 
   String get titleLabel {
+    if (isGroupCall) {
+      return switch (status) {
+        CallSnapshotStatus.missed =>
+          isVideo ? 'Missed group video call' : 'Missed group audio call',
+        CallSnapshotStatus.declined =>
+          isVideo ? 'Declined group video call' : 'Declined group audio call',
+        _ => isVideo ? 'Group video call' : 'Group audio call',
+      };
+    }
     return switch (status) {
       CallSnapshotStatus.calling => isVideo ? 'Video call' : 'Audio call',
       CallSnapshotStatus.join => isVideo ? 'Video call' : 'Audio call',
@@ -45,17 +61,7 @@ class CallSignalMessage {
     };
   }
 
-  String get previewLabel {
-    return switch (status) {
-      CallSnapshotStatus.calling => isVideo ? 'Video call' : 'Audio call',
-      CallSnapshotStatus.join => isVideo ? 'Video call' : 'Audio call',
-      CallSnapshotStatus.missed =>
-        isVideo ? 'Missed video call' : 'Missed audio call',
-      CallSnapshotStatus.declined =>
-        isVideo ? 'Declined video call' : 'Declined audio call',
-      CallSnapshotStatus.ended => isVideo ? 'Video call' : 'Audio call',
-    };
-  }
+  String get previewLabel => titleLabel;
 
   String formatDuration() {
     if (durationSeconds <= 0) return '';
@@ -73,6 +79,8 @@ class CallSignalMessage {
         'status': status.name,
         'startedAtMs': startedAtMs,
         if (durationSeconds > 0) 'durationSeconds': durationSeconds,
+        if (isGroupCall) 'isGroupCall': true,
+        if (participantCount > 0) 'participantCount': participantCount,
       };
 
   String toEnvelopeString() => '$kCallMessagePrefix${jsonEncode(toJson())}';
@@ -99,12 +107,20 @@ class CallSignalMessage {
       final durationSeconds = decoded['durationSeconds'] is int
           ? decoded['durationSeconds'] as int
           : int.tryParse(decoded['durationSeconds']?.toString() ?? '') ?? 0;
+      final isGroupCall = decoded['isGroupCall'] == true ||
+          decoded['isGroupCall'] == 1 ||
+          decoded['isGroupCall'] == '1';
+      final participantCount = decoded['participantCount'] is int
+          ? decoded['participantCount'] as int
+          : int.tryParse(decoded['participantCount']?.toString() ?? '') ?? 0;
       return CallSignalMessage(
         callId: callId,
         callType: typeRaw == 'video' ? CallMediaType.video : CallMediaType.voice,
         status: status,
         startedAtMs: startedAtMs,
         durationSeconds: durationSeconds,
+        isGroupCall: isGroupCall,
+        participantCount: participantCount,
       );
     } catch (_) {
       return null;

@@ -46,12 +46,43 @@ class MainActivity : FlutterFragmentActivity() {
     private var pendingAlias: String? = null
     private var aiPackBridge: AiPackBridge? = null
     private var callsChannel: MethodChannel? = null
+    private var shareChannel: MethodChannel? = null
+    private var pendingSharePayload: Map<String, Any?>? = null
+
+    private fun extractShareIntent(intent: Intent?): Map<String, Any?>? {
+        if (intent == null) return null
+        val action = intent.action ?: return null
+        if (action != Intent.ACTION_SEND && action != Intent.ACTION_SEND_MULTIPLE) {
+            return null
+        }
+        val text = intent.getStringExtra(Intent.EXTRA_TEXT)
+        val uris = mutableListOf<String>()
+        if (action == Intent.ACTION_SEND) {
+            @Suppress("DEPRECATION")
+            val single = intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+            if (single != null) uris.add(single.toString())
+        } else {
+            @Suppress("DEPRECATION")
+            val multi = intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
+            multi?.forEach { uris.add(it.toString()) }
+        }
+        if (text.isNullOrEmpty() && uris.isEmpty()) return null
+        return mapOf("text" to text, "uris" to uris)
+    }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         extractCallIntent(intent)?.let { payload ->
             dispatchCallAction(payload)
+        }
+        extractShareIntent(intent)?.let { payload ->
+            val ch = shareChannel
+            if (ch != null) {
+                ch.invokeMethod("onShareIntent", payload)
+            } else {
+                pendingSharePayload = payload
+            }
         }
     }
 
@@ -67,11 +98,27 @@ class MainActivity : FlutterFragmentActivity() {
         callsChannel = null
         aiPackBridge?.detach()
         aiPackBridge = null
+        shareChannel = null
         super.onDestroy()
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        pendingSharePayload = extractShareIntent(intent)
+        val shareBridge = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "com.flexiyo.flexiyo/share_intent",
+        )
+        shareBridge.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "getInitialShare" -> {
+                    result.success(pendingSharePayload)
+                    pendingSharePayload = null
+                }
+                else -> result.notImplemented()
+            }
+        }
+        shareChannel = shareBridge
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler { call, result ->

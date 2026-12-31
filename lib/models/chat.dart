@@ -26,6 +26,12 @@ class Chat {
     this.pinnedMessage,
     this.isGroup = false,
     this.memberCount = 0,
+    this.activeCallId,
+    this.activeCallUuid,
+    this.activeCallMode,
+    this.activeCallIsGroup = false,
+    this.activeCallParticipantCount = 0,
+    this.activeCallStartedAt,
     this.createdAt,
   });
 
@@ -53,7 +59,15 @@ class Chat {
   final Message? pinnedMessage;
   final bool isGroup;
   final int memberCount;
+  final String? activeCallId;
+  final String? activeCallUuid;
+  final String? activeCallMode;
+  final bool activeCallIsGroup;
+  final int activeCallParticipantCount;
+  final int? activeCallStartedAt;
   final DateTime? createdAt;
+
+  bool get hasActiveCall => activeCallId != null && activeCallId!.isNotEmpty;
 
   factory Chat.fromJson(Map<String, dynamic> json) {
     final otherUser =
@@ -115,6 +129,13 @@ class Chat {
           : null,
       isGroup: isGroup,
       memberCount: memberCount,
+      activeCallId: json['activeCallId'] as String?,
+      activeCallUuid: json['activeCallUuid'] as String?,
+      activeCallMode: json['activeCallMode'] as String?,
+      activeCallIsGroup: json['activeCallIsGroup'] == true,
+      activeCallParticipantCount:
+          (json['activeCallParticipantCount'] as num?)?.toInt() ?? 0,
+      activeCallStartedAt: (json['activeCallStartedAt'] as num?)?.toInt(),
       createdAt: json['createdAt'] != null
           ? _parseTimestamp(json['createdAt'])
           : null,
@@ -130,21 +151,24 @@ class Chat {
     return null;
   }
 
-  factory Chat.fromGroupDetail(GroupDetail g) => Chat(
-        id: g.id,
-        otherProfileId: g.id,
-        otherUsername: g.name,
-        otherName: g.name,
-        otherAvatarUrl: g.avatarUrl,
-        disappearingTimer: g.disappearingTimer,
-        unreadCount: g.state.unreadCount,
-        initiatedById: g.ownerProfileId,
-        isMuted: g.state.isMuted,
-        isRestricted: g.state.isRestricted,
-        isAvailable: true,
-        isGroup: true,
-        memberCount: g.memberCount,
-      );
+  factory Chat.fromGroupDetail(GroupDetail g) {
+    final canonicalId = g.shortId.isNotEmpty ? g.shortId : g.id;
+    return Chat(
+      id: canonicalId,
+      otherProfileId: canonicalId,
+      otherUsername: g.name,
+      otherName: g.name,
+      otherAvatarUrl: g.avatarUrl,
+      disappearingTimer: g.disappearingTimer,
+      unreadCount: g.state.unreadCount,
+      initiatedById: g.ownerProfileId,
+      isMuted: g.state.isMuted,
+      isRestricted: g.state.isRestricted,
+      isAvailable: true,
+      isGroup: true,
+      memberCount: g.memberCount,
+    );
+  }
 
   factory Chat.fromDbJson(Map<String, dynamic> row) {
     final lastMessageAt = row['last_message_at'] as int?;
@@ -203,6 +227,12 @@ class Chat {
     bool? lastMessageIsMine,
     bool? isGroup,
     int? memberCount,
+    Object? activeCallId = _chatFieldUnset,
+    Object? activeCallUuid = _chatFieldUnset,
+    Object? activeCallMode = _chatFieldUnset,
+    bool? activeCallIsGroup,
+    int? activeCallParticipantCount,
+    Object? activeCallStartedAt = _chatFieldUnset,
     DateTime? createdAt,
   }) {
     return Chat(
@@ -226,6 +256,21 @@ class Chat {
       pinnedMessage: pinnedMessage,
       isGroup: isGroup ?? this.isGroup,
       memberCount: memberCount ?? this.memberCount,
+      activeCallId: activeCallId == _chatFieldUnset
+          ? this.activeCallId
+          : activeCallId as String?,
+      activeCallUuid: activeCallUuid == _chatFieldUnset
+          ? this.activeCallUuid
+          : activeCallUuid as String?,
+      activeCallMode: activeCallMode == _chatFieldUnset
+          ? this.activeCallMode
+          : activeCallMode as String?,
+      activeCallIsGroup: activeCallIsGroup ?? this.activeCallIsGroup,
+      activeCallParticipantCount:
+          activeCallParticipantCount ?? this.activeCallParticipantCount,
+      activeCallStartedAt: activeCallStartedAt == _chatFieldUnset
+          ? this.activeCallStartedAt
+          : activeCallStartedAt as int?,
       createdAt: createdAt ?? this.createdAt,
     );
   }
@@ -241,3 +286,5 @@ class Chat {
   String toString() =>
       'Chat(id: $id, otherUsername: $otherUsername, otherProfileId: $otherProfileId, isPinned: $isPinned, isMuted: $isMuted, isRestricted: $isRestricted)';
 }
+
+const Object _chatFieldUnset = Object();

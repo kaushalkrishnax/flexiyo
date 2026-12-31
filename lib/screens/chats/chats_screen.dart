@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flexiyo/core/app_version.dart';
 import 'package:flexiyo/models/chat.dart';
-import 'package:flexiyo/models/group.dart';
 import 'package:flexiyo/models/user_profile.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/providers/chat/chat_provider.dart';
@@ -11,8 +10,6 @@ import 'package:flexiyo/providers/notes_provider.dart';
 import 'package:flexiyo/core/image_picker/platform_image_picker.dart';
 import 'package:flexiyo/screens/media/camera_screen.dart';
 import 'package:flexiyo/services/api_service.dart';
-import 'package:flexiyo/services/group_api_service.dart';
-import 'package:flexiyo/storage/secure_keys.dart';
 import 'package:flexiyo/services/profile_media_cache.dart';
 import 'package:flexiyo/services/push_service.dart';
 import 'package:flexiyo/widgets/chat/app_popup_menu.dart';
@@ -55,37 +52,19 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
   int _userSearchSeq = 0;
   final Map<String, List<UserProfile>> _userSearchCache = {};
   bool _webPushBannerDismissed = false;
-  List<GroupSummary> _groups = const [];
-
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.read(chatsProvider.notifier).load();
-      unawaited(_loadGroups());
     });
-  }
-
-  Future<void> _loadGroups() async {
-    try {
-      final api = GroupApiService(ref.read(secureKeysProvider));
-      final list = await api.listGroups();
-      if (mounted) setState(() => _groups = list);
-    } catch (_) {}
   }
 
   void _clearSearch() {
     if (_searchQuery.isEmpty && _searchController.text.isEmpty) return;
     _searchController.clear();
     _onSearchChanged('');
-  }
-
-  Future<void> _openGroup(GroupDetail group) async {
-    _clearSearch();
-    final routeId = group.shortId.isNotEmpty ? group.shortId : group.id;
-    await context.push('/chats/$routeId', extra: group);
-    if (mounted) unawaited(_loadGroups());
   }
 
   @override
@@ -98,7 +77,19 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
   }
 
   @override
-  void didChangeAppLifecycleState(AppLifecycleState lifecycle) {}
+  void didChangeAppLifecycleState(AppLifecycleState lifecycle) {
+    if (lifecycle == AppLifecycleState.resumed) {
+      unawaited(ref.read(chatsProvider.notifier).load(forceRefresh: true));
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant ChatsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.selectedChatId != null && widget.selectedChatId == null) {
+      unawaited(ref.read(chatsProvider.notifier).load(forceRefresh: true));
+    }
+  }
 
   void _onSearchChanged(String value) {
     setState(() => _searchQuery = value);
@@ -220,10 +211,7 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
             onRefresh: () async {
               final urls = chats.map((c) => c.otherAvatarUrl).toList();
               unawaited(ProfileMediaCacheManager.evictUrls(urls));
-              await Future.wait([
-                ref.read(chatsProvider.notifier).load(forceRefresh: true),
-                _loadGroups(),
-              ]);
+              await ref.read(chatsProvider.notifier).load(forceRefresh: true);
             },
             child: CustomScrollView(
               slivers: [
@@ -430,8 +418,14 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
                     Builder(
                       builder: (context) {
                         final q = _searchQuery.trim().toLowerCase();
-                        final matchingGroups = _groups
-                            .where((g) => g.name.toLowerCase().contains(q))
+                        final matchingGroups = chats
+                            .where(
+                              (c) =>
+                                  c.isGroup &&
+                                  (c.otherName ?? c.otherUsername)
+                                      .toLowerCase()
+                                      .contains(q),
+                            )
                             .toList();
                         if (matchingGroups.isEmpty) {
                           return const SliverToBoxAdapter(child: SizedBox.shrink());
@@ -453,22 +447,17 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
                               ),
                               for (final g in matchingGroups)
                                 CompactProfileItem(
-                                  username: g.name,
-                                  displayName: g.name,
+                                  username: g.otherName ?? g.otherUsername,
+                                  displayName: g.otherName ?? g.otherUsername,
                                   subtitle: '${g.memberCount} members',
                                   leadingOverride: GroupAvatar(
-                                    groupName: g.name,
-                                    avatarUrl: g.avatarUrl,
+                                    groupName: g.otherName ?? g.otherUsername,
+                                    avatarUrl: g.otherAvatarUrl,
                                     size: 46,
                                   ),
-                                  onTap: () async {
-                                    try {
-                                      final api = GroupApiService(
-                                        ref.read(secureKeysProvider),
-                                      );
-                                      final detail = await api.getGroup(g.id);
-                                      if (mounted) _openGroup(detail);
-                                    } catch (_) {}
+                                  onTap: () {
+                                    _clearSearch();
+                                    context.go('/chats/${g.id}');
                                   },
                                 ),
                             ],
@@ -609,15 +598,6 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
     required String? userId,
     required bool isDark,
   }) {
-    if (conv.isGroup) {
-      return InboxChatTile(
-        chat: conv,
-        currentUserId: userId,
-        isDark: isDark,
-        isSelected: widget.selectedChatId == conv.id,
-        onTap: () => context.go('/chats/${conv.id}'),
-      );
-    }
     return InboxChatTile(
       chat: conv,
       currentUserId: userId,

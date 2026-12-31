@@ -109,6 +109,7 @@ class _GroupEditInfoScreenState extends State<GroupEditInfoScreen> {
     final result = await showModalBottomSheet<({String emoji, int gradientIndex})>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       enableDrag: false,
       isDismissible: false,
       backgroundColor: Colors.transparent,
@@ -291,11 +292,23 @@ class _GroupEditInfoScreenState extends State<GroupEditInfoScreen> {
           AuthTextField(
             controller: _nameCtrl,
             label: 'Group name',
-            onChanged: (_) => setState(() {}),
-            trailing: Padding(
-              padding: const EdgeInsets.only(right: FlexiyoSpacing.s12),
+            onChanged: (value) {
+              if (value.length > 50) {
+                final clamped = value.substring(0, 50);
+                _nameCtrl.value = TextEditingValue(
+                  text: clamped,
+                  selection: TextSelection.collapsed(offset: clamped.length),
+                );
+              }
+              setState(() {});
+            },
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: FlexiyoSpacing.s6, right: 4),
+            child: Align(
+              alignment: Alignment.centerRight,
               child: Text(
-                '${_nameCtrl.text.length}/100',
+                '${_nameCtrl.text.length}/50',
                 style: TextStyle(
                   fontSize: FlexiyoText.size2xs,
                   color: cs.onSurfaceVariant,

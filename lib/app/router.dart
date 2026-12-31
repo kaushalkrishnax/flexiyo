@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flexiyo/features/key_vault/vault_screens.dart';
 import 'package:flexiyo/features/time_machine/time_machine_screen.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
@@ -270,12 +272,15 @@ final routerProvider = Provider<GoRouter>((ref) {
                     final conv = await ref
                         .read(apiServiceProvider)
                         .createChatWithProfile(p.id);
-                    await ref.read(chatsProvider.notifier).upsertChat(conv);
+                    unawaited(ref.read(chatsProvider.notifier).upsertChat(conv));
                     if (context.mounted) {
                       context.pushReplacement('/chats/${conv.id}');
                     }
                   },
                   onGroupCreated: (group) {
+                    ref
+                        .read(chatsProvider.notifier)
+                        .upsertChat(Chat.fromGroupDetail(group));
                     context.pushReplacement(
                       '/chats/${group.shortId.isNotEmpty ? group.shortId : group.id}',
                       extra: group,
@@ -297,6 +302,9 @@ final routerProvider = Provider<GoRouter>((ref) {
                     NewGroupChatScreen(
                       groupApi: groupApi,
                       onGroupCreated: (group) {
+                        ref
+                            .read(chatsProvider.notifier)
+                            .upsertChat(Chat.fromGroupDetail(group));
                         context.pushReplacement(
                           '/chats/${group.shortId.isNotEmpty ? group.shortId : group.id}',
                           extra: group,
@@ -313,12 +321,6 @@ final routerProvider = Provider<GoRouter>((ref) {
             name: 'chat',
             pageBuilder: (context, state) {
               final chatId = state.pathParameters['chatId']!;
-              if (state.extra is GroupDetail) {
-                final group = state.extra as GroupDetail;
-                ref
-                    .read(chatsProvider.notifier)
-                    .upsertChat(Chat.fromGroupDetail(group));
-              }
               return _subPage(
                 context,
                 state,

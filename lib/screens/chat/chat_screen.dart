@@ -11,11 +11,13 @@ import 'package:flexiyo/features/p2p_transfer/widgets/p2p_chat_card.dart';
 import 'package:flexiyo/features/p2p_transfer/widgets/p2p_file_preview_strip.dart';
 import 'package:flexiyo/models/chat.dart';
 import 'package:flexiyo/models/chat_update_caption.dart';
+import 'package:flexiyo/models/group.dart';
 import 'package:flexiyo/models/message.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/providers/chat/chat_provider.dart';
 import 'package:flexiyo/providers/chat/chat_room_provider.dart';
 import 'package:flexiyo/screens/chats/chat_info_screen.dart';
+import 'package:flexiyo/screens/groups/forward_sheet.dart';
 import 'package:flexiyo/screens/media/camera_screen.dart';
 import 'package:flexiyo/screens/conversation/scroll_metrics.dart';
 import 'package:flexiyo/services/api_service.dart';
@@ -29,6 +31,8 @@ import 'package:flexiyo/services/media/media_service.dart';
 import 'package:flexiyo/services/music/itunes_music_service.dart';
 import 'package:flexiyo/widgets/context_menu.dart';
 import 'package:flexiyo/widgets/chat/avatar.dart';
+import 'package:flexiyo/widgets/chat/chat_initial_header.dart';
+import 'package:flexiyo/widgets/groups/group_invite_card.dart';
 import 'package:flexiyo/widgets/chat/chat_composer_bar.dart';
 import 'package:flexiyo/widgets/chat/chat_misc_widgets.dart';
 import 'package:flexiyo/widgets/chat/date_separator.dart';
@@ -73,7 +77,7 @@ class ChatScreen extends ConsumerStatefulWidget {
 }
 
 class _ChatScreenState extends ConsumerState<ChatScreen>
-    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
+    with TickerProviderStateMixin, WidgetsBindingObserver {
   final _messageController = TextEditingController();
   final _composerFocus = FocusNode();
   final _scrollController = ScrollController();
@@ -572,14 +576,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   }
 
   @override
-  void didChangeAppLifecycleState(AppLifecycleState lifecycle) {
-    if (lifecycle == AppLifecycleState.resumed) {
-      final chatState = ref.read(chatProvider(widget.chatId));
-      if (chatState.messages.isEmpty) {
-        unawaited(ref.read(chatProvider(widget.chatId).notifier).initialize());
-      }
-    }
-  }
+  void didChangeAppLifecycleState(AppLifecycleState lifecycle) {}
 
   @override
   void dispose() {
@@ -1114,14 +1111,29 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                           ),
                         )
                       else if (showFirstMessagePrompt)
-                        Positioned(
-                          top: 20,
-                          left: 0,
-                          right: 0,
-                          child: Center(
-                            child: ChatFirstMessageState(
-                              otherUsername: conv.otherUsername,
-                            ),
+                        Positioned.fill(
+                          child: CustomScrollView(
+                            slivers: [
+                              SliverFillRemaining(
+                                hasScrollBody: false,
+                                child: Column(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    ChatInitialHeader(
+                                      chat: conv,
+                                      api: ref.read(apiServiceProvider),
+                                    ),
+                                    SizedBox(
+                                      height: 76 +
+                                          MediaQuery.of(context)
+                                              .viewPadding
+                                              .bottom,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       GestureDetector(
@@ -1439,10 +1451,103 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                                                           ),
                                                   speakerAvatarUrl:
                                                       conv?.otherAvatarUrl,
-                                                  customContent: message
-                                                              .callSignal !=
-                                                          null
-                                                      ? CallChatCard(
+                                                  customContent: (() {
+                                                    final invite =
+                                                        GroupInviteRef.tryParse(
+                                                      message.decryptedText,
+                                                    );
+                                                    if (invite != null) {
+                                                      final isJoined = ref
+                                                          .read(chatsProvider)
+                                                          .chats
+                                                          .any(
+                                                            (c) =>
+                                                                c.isGroup &&
+                                                                c.id ==
+                                                                    invite
+                                                                        .groupId,
+                                                          );
+                                                      return GroupInviteCard(
+                                                        invite: invite,
+                                                        isSentByMe: isMine,
+                                                        isJoined: isJoined,
+                                                        onSeeChat: () =>
+                                                            context.push(
+                                                          '/chats/${invite.groupId}',
+                                                        ),
+                                                        onJoinGroup: () async {
+                                                          try {
+                                                            final groupApi =
+                                                                GroupApiService(
+                                                              ref.read(
+                                                                secureKeysProvider,
+                                                              ),
+                                                            );
+                                                            final res =
+                                                                await groupApi
+                                                                    .joinByInvite(
+                                                              invite
+                                                                  .inviteCode,
+                                                            );
+                                                            if (!context
+                                                                .mounted) {
+                                                              return;
+                                                            }
+                                                            final status =
+                                                                res['status']
+                                                                    as String?;
+                                                            final shortId =
+                                                                (res['shortId'] ??
+                                                                        res['groupId'] ??
+                                                                        '')
+                                                                    as String;
+                                                            if (status ==
+                                                                'active') {
+                                                              unawaited(
+                                                                ref
+                                                                    .read(
+                                                                      chatsProvider
+                                                                          .notifier,
+                                                                    )
+                                                                    .load(
+                                                                      forceRefresh:
+                                                                          true,
+                                                                    ),
+                                                              );
+                                                              context.push(
+                                                                '/chats/${shortId.isNotEmpty ? shortId : invite.groupId}',
+                                                              );
+                                                            } else {
+                                                              ScaffoldMessenger.of(
+                                                                context,
+                                                              ).showSnackBar(
+                                                                const SnackBar(
+                                                                  content: Text(
+                                                                    'Join request sent.',
+                                                                  ),
+                                                                ),
+                                                              );
+                                                            }
+                                                          } catch (_) {
+                                                            if (context
+                                                                .mounted) {
+                                                              ScaffoldMessenger.of(
+                                                                context,
+                                                              ).showSnackBar(
+                                                                const SnackBar(
+                                                                  content: Text(
+                                                                    'Could not join group.',
+                                                                  ),
+                                                                ),
+                                                              );
+                                                            }
+                                                          }
+                                                        },
+                                                      );
+                                                    }
+                                                    return message.callSignal !=
+                                                            null
+                                                        ? CallChatCard(
                                                           chatId: widget.chatId,
                                                           peerProfileId: conv
                                                                   ?.otherProfileId ??
@@ -1495,7 +1600,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                                                                             .expandGroupMessage,
                                                                       )
                                                                       .toList(),
-                                                            ),
+                                                            );
+                                                  })(),
                                                   isMine: isMine,
                                                   isFirst: isFirst,
                                                   isLast: isLast,
@@ -1634,6 +1740,102 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                                       );
                                     }
 
+                                    final showInitialHeader =
+                                        conv != null &&
+                                        !showFirstMessagePrompt &&
+                                        messages.length <= 10;
+
+                                    if (showInitialHeader) {
+                                      return CustomScrollView(
+                                        controller: _scrollController,
+                                        dragStartBehavior: DragStartBehavior.down,
+                                        slivers: [
+                                          if (chatState.isLoadingOlderMessages)
+                                            const SliverToBoxAdapter(
+                                              child: Padding(
+                                                padding: EdgeInsets.symmetric(
+                                                    vertical: 20),
+                                                child: Center(
+                                                  child: FlexiyoSpinner(size: 26),
+                                                ),
+                                              ),
+                                            ),
+                                          SliverFillRemaining(
+                                            hasScrollBody: false,
+                                            child: Column(
+                                              mainAxisAlignment:
+                                                  MainAxisAlignment.spaceBetween,
+                                              crossAxisAlignment:
+                                                  CrossAxisAlignment.stretch,
+                                              children: [
+                                                ChatInitialHeader(
+                                                  chat: conv,
+                                                  api: ref
+                                                      .read(apiServiceProvider),
+                                                ),
+                                                Padding(
+                                                  padding:
+                                                      const EdgeInsets.fromLTRB(
+                                                    12,
+                                                    8,
+                                                    12,
+                                                    0,
+                                                  ),
+                                                  child: Column(
+                                                    mainAxisSize:
+                                                        MainAxisSize.min,
+                                                    crossAxisAlignment:
+                                                        CrossAxisAlignment
+                                                            .stretch,
+                                                    children: [
+                                                      for (var i = 0;
+                                                          i < messages.length;
+                                                          i++)
+                                                        buildMessageAt(i),
+                                                      if (chatState.isTyping)
+                                                        Padding(
+                                                          padding:
+                                                              const EdgeInsets
+                                                                  .only(
+                                                            bottom: 8,
+                                                          ),
+                                                          child:
+                                                              TypingIndicator(
+                                                            avatarUrl: conv
+                                                                .otherAvatarUrl,
+                                                            fallbackText: conv
+                                                                .otherUsername,
+                                                          ),
+                                                        ),
+                                                      if (widget.browseMode ==
+                                                              null &&
+                                                          !chatState
+                                                              .isSelectionMode &&
+                                                          !_recordingVoice)
+                                                        SizedBox(
+                                                          height: 76 +
+                                                              (chatState.replyTo !=
+                                                                          null ||
+                                                                      chatState
+                                                                              .editDraft !=
+                                                                          null
+                                                                  ? 52.0
+                                                                  : 0.0) +
+                                                              MediaQuery.of(
+                                                                      context)
+                                                                  .viewPadding
+                                                                  .bottom,
+                                                        ),
+                                                    ],
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ],
+                                      );
+                                    }
+
                                     return CustomScrollView(
                                       controller: _scrollController,
                                       center: _centerKey,
@@ -1696,6 +1898,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                                           SliverToBoxAdapter(
                                             child: SizedBox(
                                               height: 76 +
+                                                  (chatState.replyTo != null ||
+                                                          chatState.editDraft !=
+                                                              null
+                                                      ? 52.0
+                                                      : 0.0) +
                                                   MediaQuery.paddingOf(context)
                                                       .bottom,
                                             ),
@@ -1711,7 +1918,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                       ),
                       if (_unseenMessageIds.isNotEmpty && conv != null)
                         Positioned(
-                          bottom: 76 + MediaQuery.paddingOf(context).bottom,
+                          bottom: 76 +
+                              (chatState.replyTo != null ||
+                                      chatState.editDraft != null
+                                  ? 52.0
+                                  : 0.0) +
+                              MediaQuery.paddingOf(context).bottom,
                           left: 0,
                           right: 0,
                           child: Center(
@@ -2096,7 +2308,46 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
               ],
             ),
       actions: [
-        if (conv == null || !conv.isGroup) ...[
+        if (conv != null && conv.hasActiveCall)
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: FilledButton.icon(
+              onPressed: () {
+                unawaited(
+                  ref.read(callProvider.notifier).startCall(
+                        chatId: widget.chatId,
+                        peerProfileId: conv.otherProfileId,
+                        peerUsername: conv.otherUsername,
+                        peerDisplayName: conv.otherName,
+                        peerAvatarUrl:
+                            AvatarUrlResolver.getCached(conv.otherUsername),
+                        type: conv.activeCallMode == 'video'
+                            ? CallMediaType.video
+                            : CallMediaType.voice,
+                      ),
+                );
+              },
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFF34C759),
+                foregroundColor: Colors.white,
+                minimumSize: const Size(0, 34),
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(18),
+                ),
+              ),
+              icon: const HugeIcon(
+                icon: HugeIcons.strokeRoundedCall02,
+                size: 16,
+                color: Colors.white,
+              ),
+              label: const Text(
+                'Join call',
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+              ),
+            ),
+          )
+        else ...[
           IconButton(
             onPressed: conv == null || !conv.isAvailable
                 ? null
@@ -2198,175 +2449,79 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
     final chats = ref
         .read(chatsProvider)
         .chats
-        .where((c) => c.id != widget.chatId && c.isAvailable)
+        .where((c) => c.id != widget.chatId && c.isAvailable && !c.isGroup)
         .toList();
     if (!mounted) return;
-    final selectedIds = <String>{};
-    const maxForwardTargets = 5;
-    final targets = await showModalBottomSheet<List<Chat>>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setSheetState) {
-          final theme = Theme.of(ctx);
-          final atLimit = selectedIds.length >= maxForwardTargets;
-          return FractionallySizedBox(
-            heightFactor: 0.88,
-            child: SafeArea(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
-                    child: Row(
-                      children: [
-                        TextButton(
-                          onPressed: () => Navigator.of(ctx).pop(),
-                          child: const Text('Cancel'),
-                        ),
-                        Expanded(
-                          child: Text(
-                            selectedIds.isEmpty
-                                ? 'Forward to'
-                                : 'Forward (${selectedIds.length}/$maxForwardTargets)',
-                            textAlign: TextAlign.center,
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                        TextButton(
-                          onPressed: selectedIds.isEmpty
-                              ? null
-                              : () {
-                                  final chosen = chats
-                                      .where((c) => selectedIds.contains(c.id))
-                                      .toList();
-                                  Navigator.of(ctx).pop(chosen);
-                                },
-                          child: Text(
-                            'Done',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w700,
-                              color: selectedIds.isEmpty
-                                  ? theme.disabledColor
-                                  : theme.colorScheme.primary,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const Divider(height: 1),
-                  if (chats.isEmpty)
-                    const Expanded(
-                      child: Center(
-                        child: Text('No other chats available.'),
-                      ),
-                    )
-                  else
-                    Expanded(
-                      child: ListView.builder(
-                        itemCount: chats.length,
-                        itemBuilder: (_, idx) {
-                          final chat = chats[idx];
-                          final isSelected = selectedIds.contains(chat.id);
-                          final disabled = !isSelected && atLimit;
-                          return ListTile(
-                            leading: UserAvatar(
-                              username: chat.otherUsername,
-                              radius: 20,
-                            ),
-                            title: Text(chat.otherName ?? chat.otherUsername),
-                            subtitle: Text('@${chat.otherUsername}'),
-                            trailing: isSelected
-                                ? OutlinedButton(
-                                    style: OutlinedButton.styleFrom(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 18,
-                                        vertical: 10,
-                                      ),
-                                      minimumSize: const Size(78, 38),
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(10),
-                                      ),
-                                    ),
-                                    onPressed: () => setSheetState(
-                                      () => selectedIds.remove(chat.id),
-                                    ),
-                                    child: const Text(
-                                      'Undo',
-                                      style: TextStyle(
-                                        fontSize: 13.5,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  )
-                                : FilledButton(
-                                    style: FilledButton.styleFrom(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 18,
-                                        vertical: 10,
-                                      ),
-                                      minimumSize: const Size(78, 38),
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(10),
-                                      ),
-                                    ),
-                                    onPressed: disabled
-                                        ? null
-                                        : () => setSheetState(
-                                              () => selectedIds.add(chat.id),
-                                            ),
-                                    child: const Text(
-                                      'Send',
-                                      style: TextStyle(
-                                        fontSize: 13.5,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  ),
-                          );
-                        },
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
-    );
-    if (targets == null || targets.isEmpty || !mounted) return;
+    final byProfileId = <String, Chat>{
+      for (final c in chats) c.otherProfileId: c,
+    };
+    final recipients = [
+      for (final c in chats)
+        SuggestedProfile(
+          id: c.otherProfileId,
+          username: c.otherUsername,
+          name: c.otherName,
+          avatarUrl: c.otherAvatarUrl,
+        ),
+    ];
     final notifier = ref.read(chatProvider(widget.chatId).notifier);
-    final results = await Future.wait(
-      targets.map((target) async {
-        try {
-          await notifier.forwardMessageTo(
-            targetChatId: target.id,
-            recipientId: target.otherProfileId,
-            text: text,
+    await ForwardSheet.show(
+      context,
+      recipients: recipients,
+      onSendSeparately: (selected, note) async {
+        final targets = [
+          for (final p in selected)
+            if (byProfileId[p.id] != null) byProfileId[p.id]!,
+        ];
+        final results = await Future.wait(
+          targets.map((target) async {
+            try {
+              await notifier.forwardMessageTo(
+                targetChatId: target.id,
+                recipientId: target.otherProfileId,
+                text: text,
+              );
+              if (note.isNotEmpty) {
+                await notifier.forwardMessageTo(
+                  targetChatId: target.id,
+                  recipientId: target.otherProfileId,
+                  text: note,
+                );
+              }
+              return true;
+            } catch (_) {
+              return false;
+            }
+          }),
+        );
+        final successCount = results.where((ok) => ok).length;
+        final failureCount = results.length - successCount;
+        if (!mounted) return;
+        final msg = failureCount == 0
+            ? (successCount == 1
+                ? 'Forwarded to @${targets.first.otherUsername}'
+                : 'Forwarded to $successCount chats')
+            : 'Forwarded to $successCount, failed for $failureCount';
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(msg),
+            duration: const Duration(seconds: 2),
+          ),
+        );
+      },
+      onSendToNewGroup: (selected, note) async {
+        final groupApi = GroupApiService(ref.read(secureKeysProvider));
+        final group = await groupApi.createGroup(
+          memberProfileIds: [for (final p in selected) p.id],
+        );
+        final asChat = Chat.fromGroupDetail(group);
+        unawaited(ref.read(chatsProvider.notifier).upsertChat(asChat));
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Created group "${group.name}"')),
           );
-          return true;
-        } catch (_) {
-          return false;
         }
-      }),
-    );
-    final successCount = results.where((ok) => ok).length;
-    final failureCount = results.length - successCount;
-    if (!mounted) return;
-    final msg = failureCount == 0
-        ? (successCount == 1
-            ? 'Forwarded to @${targets.first.otherUsername}'
-            : 'Forwarded to $successCount chats')
-        : 'Forwarded to $successCount, failed for $failureCount';
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(msg),
-        duration: const Duration(seconds: 2),
-      ),
+      },
     );
   }
 }

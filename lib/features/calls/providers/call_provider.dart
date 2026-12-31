@@ -600,11 +600,21 @@ class CallController extends Notifier<CallSession?> {
       enabled: nextCamera,
       frontCamera: session.isFrontCamera,
     );
+    var nextRoute = session.audioRoute;
+    var hasBt = session.hasBluetooth;
+    if (nextCamera) {
+      hasBt = await CallPlatformBridge.hasBluetoothAudio();
+      nextRoute = hasBt ? AudioRoute.bluetooth : AudioRoute.speaker;
+      await (_rtc?.applyAudioRoute(nextRoute) ??
+          CallPlatformBridge.setAudioRoute(nextRoute));
+    }
     final updated = session.copyWith(
       local: session.local.copyWith(
         cameraOn: nextCamera,
         screenSharing: nextCamera ? false : session.local.screenSharing,
       ),
+      audioRoute: nextRoute,
+      hasBluetooth: hasBt,
     );
     state = updated;
     _broadcastMediaState(updated);
@@ -633,9 +643,13 @@ class CallController extends Notifier<CallSession?> {
     final session = state;
     if (session == null) return;
     final hasBt = await CallPlatformBridge.hasBluetoothAudio();
+    final isVideoMode =
+        session.local.cameraOn || session.initialType == CallMediaType.video;
     final current = session.audioRoute;
     final AudioRoute next;
-    if (hasBt) {
+    if (isVideoMode) {
+      next = hasBt ? AudioRoute.bluetooth : AudioRoute.speaker;
+    } else if (hasBt) {
       next = switch (current) {
         AudioRoute.bluetooth => AudioRoute.earpiece,
         AudioRoute.earpiece => AudioRoute.speaker,
@@ -702,6 +716,8 @@ class CallController extends Notifier<CallSession?> {
       await _rtc?.stopScreenShare(restoreCamera: session.local.cameraOn);
       final updated = session.copyWith(
         local: session.local.copyWith(screenSharing: false),
+        screenShareProfileId: null,
+        maximizedProfileId: null,
         isSwapped: false,
       );
       state = updated;
@@ -716,6 +732,10 @@ class CallController extends Notifier<CallSession?> {
         isMuted: !updated.local.micOn,
         isSpeakerOn: updated.audioRoute == AudioRoute.speaker,
       ));
+      return;
+    }
+
+    if (session.someoneElseSharing) {
       return;
     }
 
@@ -750,6 +770,8 @@ class CallController extends Notifier<CallSession?> {
     }
     final updated = session.copyWith(
       local: session.local.copyWith(screenSharing: true),
+      screenShareProfileId: session.local.profileId,
+      maximizedProfileId: session.local.profileId,
       isSwapped: true,
     );
     state = updated;
@@ -1352,6 +1374,90 @@ class CallController extends Notifier<CallSession?> {
           }
         });
       }
+    }
+  }
+
+  void toggleMaximizeParticipant(String? profileId) {
+    final session = state;
+    if (session == null) return;
+    final next = session.maximizedProfileId == profileId ? null : profileId;
+    state = session.copyWith(maximizedProfileId: next);
+  }
+
+  Future<bool> inviteToCall({
+    required String inviteeProfileId,
+    String? inviteChatId,
+  }) async {
+    final session = state;
+    if (session == null || !session.isActive || session.isFull) return false;
+    final nextRinging = <String>{...session.ringingProfileIds, inviteeProfileId};
+    // Promote immediately so invited users and UI reflect a group call right away.
+    state = session.copyWith(
+      isGroupCall: true,
+      ringingProfileIds: nextRinging,
+    );
+    try {
+      final token = await SecureKeys.instance.getJwt();
+      if (token == null || token.isEmpty) return false;
+      final dio = Dio(
+        BaseOptions(
+          baseUrl: AppConstants.apiBaseUrl,
+          connectTimeout: const Duration(seconds: 8),
+          receiveTimeout: const Duration(seconds: 8),
+          headers: <String, String>{'Authorization': 'Bearer $token'},
+        ),
+      );
+      await dio.post<Map<String, dynamic>>(
+        '/api/calls/${session.callId}/invite',
+        data: <String, dynamic>{
+          'inviteeProfileId': inviteeProfileId,
+          if (inviteChatId != null && inviteChatId.isNotEmpty)
+            'inviteChatId': inviteChatId,
+        },
+      );
+      return true;
+    } catch (err) {
+      debugPrint('[Calls] inviteToCall failed: $err');
+      final current = state;
+      if (current != null && current.callId == session.callId) {
+        final rollback = <String>{...current.ringingProfileIds}
+          ..remove(inviteeProfileId);
+        state = current.copyWith(ringingProfileIds: rollback);
+      }
+      return false;
+    }
+  }
+
+  Future<void> cancelInvite({
+    required String inviteeProfileId,
+    String? inviteChatId,
+  }) async {
+    final session = state;
+    if (session == null) return;
+    final nextRinging = <String>{...session.ringingProfileIds}
+      ..remove(inviteeProfileId);
+    state = session.copyWith(ringingProfileIds: nextRinging);
+    try {
+      final token = await SecureKeys.instance.getJwt();
+      if (token == null || token.isEmpty) return;
+      final dio = Dio(
+        BaseOptions(
+          baseUrl: AppConstants.apiBaseUrl,
+          connectTimeout: const Duration(seconds: 8),
+          receiveTimeout: const Duration(seconds: 8),
+          headers: <String, String>{'Authorization': 'Bearer $token'},
+        ),
+      );
+      await dio.post<Map<String, dynamic>>(
+        '/api/calls/${session.callId}/cancel-invite',
+        data: <String, dynamic>{
+          'inviteeProfileId': inviteeProfileId,
+          if (inviteChatId != null && inviteChatId.isNotEmpty)
+            'inviteChatId': inviteChatId,
+        },
+      );
+    } catch (err) {
+      debugPrint('[Calls] cancelInvite failed: $err');
     }
   }
 }

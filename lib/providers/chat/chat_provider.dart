@@ -214,6 +214,10 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
     }
   }
 
+  final Map<String, List<Message>> _seededMessages = {};
+
+  List<Message>? getSeededMessages(String chatId) => _seededMessages[chatId];
+
   Future<void> _applySeed(
     List<Chat> inbox,
     List<Chat> requests,
@@ -298,6 +302,7 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
       hasLoaded: true,
       clearError: true,
     );
+    _seededMessages.addAll(initialMessages);
     _lastSyncAt = DateTime.now();
 
     unawaited(_persistSeed(
@@ -541,6 +546,28 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
         break;
       case 'call_signal':
         ChatsNotifier.onCallSignal?.call(event);
+        break;
+      case 'call_state_changed':
+        final chatId = event['chatId']?.toString() ?? '';
+        if (chatId.isNotEmpty) {
+          final activeCallId = event['activeCallId']?.toString();
+          final activeCallMode = event['activeCallMode']?.toString();
+          final activeCallIsGroup = event['activeCallIsGroup'] == true;
+          final participantCount =
+              (event['activeCallParticipantCount'] as num?)?.toInt() ?? 0;
+          final startedAt = (event['activeCallStartedAt'] as num?)?.toInt();
+          final updated = state.chats.map((c) {
+            if (c.id != chatId) return c;
+            return c.copyWith(
+              activeCallId: activeCallId,
+              activeCallMode: activeCallMode,
+              activeCallIsGroup: activeCallIsGroup,
+              activeCallParticipantCount: participantCount,
+              activeCallStartedAt: startedAt,
+            );
+          }).toList();
+          state = state.copyWith(chats: updated);
+        }
         break;
       case 'vault_version_updated':
         final reason = event['reason'] as String?;

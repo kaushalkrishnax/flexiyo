@@ -5,6 +5,8 @@ import 'package:flexiyo/features/calls/models/call_models.dart';
 import 'package:flexiyo/features/calls/providers/call_provider.dart';
 import 'package:flexiyo/features/calls/services/call_avatar_gradient.dart';
 import 'package:flexiyo/features/calls/services/call_webrtc_service.dart';
+import 'package:flexiyo/features/calls/widgets/group_call_grid.dart';
+import 'package:flexiyo/features/calls/widgets/invite_to_call_sheet.dart';
 import 'package:flexiyo/widgets/chat/avatar.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -507,9 +509,13 @@ class _CallScreenState extends ConsumerState<CallScreen> {
               child: Column(
                 children: [
                   Text(
-                    session.initialType == CallMediaType.video
-                        ? 'Video call'
-                        : 'Audio call',
+                    session.isGroupCall
+                        ? (session.initialType == CallMediaType.video
+                            ? 'Group video call'
+                            : 'Group audio call')
+                        : (session.initialType == CallMediaType.video
+                            ? 'Video call'
+                            : 'Audio call'),
                     style: TextStyle(
                       color: Colors.white.withValues(alpha: 0.9),
                       fontSize: 15,
@@ -536,6 +542,17 @@ class _CallScreenState extends ConsumerState<CallScreen> {
                       letterSpacing: -0.4,
                     ),
                   ),
+                  if (session.isGroupCall) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      '${session.joinedCount} participants joined',
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.78),
+                        fontSize: 14,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
                   const Spacer(),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -615,8 +632,31 @@ class _CallScreenState extends ConsumerState<CallScreen> {
       isCompact: isSwapped,
     );
 
+    final remotes = session.remoteParticipants;
+    final showGroupGrid =
+        isConnected && (remotes.length > 1 || session.maximizedProfileId != null);
+    final renderersByProfile = <String, RTCVideoRenderer>{
+      if (rtc != null) session.remote.profileId: rtc.remoteRenderer,
+      if (rtc != null) session.local.profileId: rtc.localRenderer,
+    };
+
     final mainSurface = isConnected
-        ? (isSwapped ? localSurface : remoteSurface)
+        ? (showGroupGrid
+            ? Padding(
+                padding: EdgeInsets.only(
+                  top: padding.top + 64,
+                  bottom: padding.bottom + 104,
+                ),
+                child: GroupCallGrid(
+                  participants: remotes,
+                  maximizedProfileId: session.maximizedProfileId,
+                  onDoubleTapParticipant: controller.toggleMaximizeParticipant,
+                  onTapStripParticipant: (pid) =>
+                      controller.toggleMaximizeParticipant(pid),
+                  renderersByProfile: renderersByProfile,
+                ),
+              )
+            : (isSwapped ? localSurface : remoteSurface))
         : const SizedBox.shrink();
 
     final pipSurface = isSwapped ? remoteSurface : localSurface;
@@ -693,21 +733,15 @@ class _CallScreenState extends ConsumerState<CallScreen> {
                   ),
                   GestureDetector(
                     behavior: HitTestBehavior.opaque,
-                    onTap: session.isConnected
-                        ? controller.toggleScreenShare
-                        : null,
-                    child: SizedBox(
+                    onTap: () => showInviteToCallSheet(context),
+                    child: const SizedBox(
                       width: 44,
                       height: 44,
                       child: Center(
                         child: HugeIcon(
-                          icon: session.local.screenSharing
-                              ? HugeIcons.strokeRoundedScreenShareOff
-                              : HugeIcons.strokeRoundedScreenShare,
-                          color: session.isConnected
-                              ? Colors.white
-                              : Colors.white.withValues(alpha: 0.35),
-                          size: 23,
+                          icon: HugeIcons.strokeRoundedUserGroup,
+                          color: Colors.white,
+                          size: 24,
                         ),
                       ),
                     ),
@@ -747,7 +781,17 @@ class _CallScreenState extends ConsumerState<CallScreen> {
                 onToggleCamera: controller.toggleCamera,
                 onFlipCamera: controller.flipCamera,
                 onCycleAudioRoute: controller.cycleAudioRoute,
-                onToggleScreenShare: controller.toggleScreenShare,
+                onToggleScreenShare: () {
+                  if (session.someoneElseSharing) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text('Someone is already sharing their screen'),
+                      ),
+                    );
+                    return;
+                  }
+                  controller.toggleScreenShare();
+                },
                 onEndCall: () => controller.endCall(reason: 'hangup'),
               ),
             ),
@@ -1208,8 +1252,10 @@ class _CallGlassPillControls extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    const double height = 66;
+    const double height = 72;
     final radius = BorderRadius.circular(height / 2);
+    final isVideoMode =
+        session.local.cameraOn || session.initialType == CallMediaType.video;
     final isMobile = !kIsWeb &&
         (defaultTargetPlatform == TargetPlatform.android ||
             defaultTargetPlatform == TargetPlatform.iOS);
@@ -1219,7 +1265,7 @@ class _CallGlassPillControls extends StatelessWidget {
     final glassBorder = isDark
         ? Colors.white.withValues(alpha: 0.14)
         : Colors.black.withValues(alpha: 0.10);
-    final pillWidth = MediaQuery.sizeOf(context).width * 0.90;
+    final pillWidth = MediaQuery.sizeOf(context).width * 0.92;
     final audioIcon = switch (session.audioRoute) {
       AudioRoute.bluetooth => HugeIcons.strokeRoundedAirpod03,
       AudioRoute.speaker => HugeIcons.strokeRoundedVolume02,
@@ -1264,7 +1310,7 @@ class _CallGlassPillControls extends StatelessWidget {
               ),
             ),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
@@ -1277,7 +1323,7 @@ class _CallGlassPillControls extends StatelessWidget {
                       icon: session.local.micOn
                           ? HugeIcons.strokeRoundedMic01
                           : HugeIcons.strokeRoundedMicOff01,
-                      size: 22,
+                      size: 25,
                       color: !session.local.micOn
                           ? (isDark ? Colors.black : Colors.white)
                           : (isDark ? Colors.white : Colors.black),
@@ -1293,34 +1339,55 @@ class _CallGlassPillControls extends StatelessWidget {
                       icon: session.local.cameraOn
                           ? HugeIcons.strokeRoundedVideo01
                           : HugeIcons.strokeRoundedVideoOff,
-                      size: 22,
+                      size: 25,
                       color: isDark ? Colors.white : Colors.black,
                     ),
                   ),
-                  if (isMobile && session.local.cameraOn)
+                  if (isVideoMode && isMobile)
                     _PillIconButton(
                       tooltip: 'Switch camera',
                       active: false,
                       onTap: onFlipCamera,
                       child: HugeIcon(
                         icon: HugeIcons.strokeRoundedRefreshCcw,
-                        size: 20,
+                        size: 24,
                         color: isDark ? Colors.white : Colors.black,
+                      ),
+                    )
+                  else
+                    _PillIconButton(
+                      tooltip: audioTooltip,
+                      active: session.audioRoute == AudioRoute.speaker ||
+                          session.audioRoute == AudioRoute.bluetooth,
+                      activeColor: isDark ? Colors.white : Colors.black,
+                      onTap: onCycleAudioRoute,
+                      child: HugeIcon(
+                        icon: audioIcon,
+                        size: 25,
+                        color: (session.audioRoute == AudioRoute.speaker ||
+                                session.audioRoute == AudioRoute.bluetooth)
+                            ? (isDark ? Colors.black : Colors.white)
+                            : (isDark ? Colors.white : Colors.black),
                       ),
                     ),
                   _PillIconButton(
-                    tooltip: audioTooltip,
-                    active: session.audioRoute == AudioRoute.speaker ||
-                        session.audioRoute == AudioRoute.bluetooth,
-                    activeColor: isDark ? Colors.white : Colors.black,
-                    onTap: onCycleAudioRoute,
+                    tooltip: session.local.screenSharing
+                        ? 'Stop sharing'
+                        : 'Share screen',
+                    active: session.local.screenSharing,
+                    activeColor: const Color(0xFF34C759),
+                    onTap: session.isConnected ? onToggleScreenShare : null,
                     child: HugeIcon(
-                      icon: audioIcon,
-                      size: 22,
-                      color: (session.audioRoute == AudioRoute.speaker ||
-                              session.audioRoute == AudioRoute.bluetooth)
-                          ? (isDark ? Colors.black : Colors.white)
-                          : (isDark ? Colors.white : Colors.black),
+                      icon: session.local.screenSharing
+                          ? HugeIcons.strokeRoundedScreenShareOff
+                          : HugeIcons.strokeRoundedScreenShare,
+                      size: 24,
+                      color: session.local.screenSharing
+                          ? Colors.white
+                          : session.someoneElseSharing
+                              ? (isDark ? Colors.white : Colors.black)
+                                  .withValues(alpha: 0.35)
+                              : (isDark ? Colors.white : Colors.black),
                     ),
                   ),
                   _PillIconButton(
@@ -1331,7 +1398,7 @@ class _CallGlassPillControls extends StatelessWidget {
                     onTap: onEndCall,
                     child: HugeIcon(
                       icon: HugeIcons.strokeRoundedCallEnd04,
-                      size: 23,
+                      size: 26,
                       color: cs.onError,
                     ),
                   ),
@@ -1400,8 +1467,8 @@ class _PillIconButtonState extends State<_PillIconButton> {
         onTap: widget.onTap,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 140),
-          width: 46,
-          height: 46,
+          width: 52,
+          height: 52,
           decoration: BoxDecoration(
             color: bgColor,
             shape: BoxShape.circle,

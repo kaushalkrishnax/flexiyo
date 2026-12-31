@@ -23,6 +23,11 @@ export interface ChatListRow {
   conversant_deactivated_at?: number | null;
   is_blocked_by_me?: number;
   is_blocked_by_other?: number;
+  active_call_id?: string | null;
+  active_call_mode?: 'audio' | 'video' | null;
+  active_call_is_group?: number;
+  active_call_participant_count?: number;
+  active_call_started_at?: number | null;
 }
 
 export interface ChatDetailRow {
@@ -110,6 +115,12 @@ export function mapChatRow(row: ChatListRow): Record<string, unknown> {
     isMuted: false,
     isRestricted: row.is_restricted === 1,
     isAvailable,
+    activeCallId: row.active_call_id ? uuidToBase62(row.active_call_id) : null,
+    activeCallUuid: row.active_call_id ?? null,
+    activeCallMode: row.active_call_mode ?? null,
+    activeCallIsGroup: row.active_call_is_group === 1,
+    activeCallParticipantCount: row.active_call_participant_count ?? 0,
+    activeCallStartedAt: row.active_call_started_at ?? null,
     createdAt: row.created_at,
   };
 }

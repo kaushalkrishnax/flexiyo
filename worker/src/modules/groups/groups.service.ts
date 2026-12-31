@@ -102,7 +102,7 @@ export class GroupsService {
     });
 
     return {
-      id: groupId,
+      id: uuidToBase62(groupId),
       shortId: uuidToBase62(groupId),
       name: params.input.name?.trim() || defaultName.slice(0, 64),
       description: params.input.description?.trim() || null,
@@ -122,7 +122,7 @@ export class GroupsService {
   async listGroups(profileId: string) {
     const rows = await this.repo.listGroupsForProfile(profileId);
     return rows.map((row) => ({
-      id: row.id,
+      id: uuidToBase62(row.id),
       shortId: uuidToBase62(row.id),
       ownerProfileId: row.owner_profile_id,
       name: row.name,
@@ -144,14 +144,21 @@ export class GroupsService {
       myRole: row.my_role,
       lastMessageAt: row.last_message_at,
       lastMessageSenderProfileId: row.last_message_sender_profile_id,
+      activeCallId: row.active_call_id ? uuidToBase62(row.active_call_id) : null,
+      activeCallUuid: row.active_call_id ?? null,
+      activeCallMode: row.active_call_mode ?? null,
+      activeCallIsGroup: row.active_call_is_group === 1,
+      activeCallParticipantCount: row.active_call_participant_count ?? 0,
+      activeCallStartedAt: row.active_call_started_at ?? null,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
     }));
   }
 
   async listInitialMessages(groupIds: string[], profileId: string) {
+    const resolvedIds = groupIds.map((id) => this.resolveGroupId(id));
     const grouped = await this.repo.listInitialMessages(
-      groupIds,
+      resolvedIds,
       profileId,
       this.clock.nowSeconds(),
     );
@@ -176,7 +183,7 @@ export class GroupsService {
     }
     const activeMembers = members.filter((m) => m.status === 'active');
     return {
-      id: group.id,
+      id: uuidToBase62(group.id),
       shortId: uuidToBase62(group.id),
       ownerProfileId: group.owner_profile_id,
       name: group.name,
@@ -302,7 +309,7 @@ export class GroupsService {
       viewerProfileId ? this.repo.findMember(group.id, viewerProfileId) : Promise.resolve(null),
     ]);
     return {
-      groupId: group.id,
+      groupId: uuidToBase62(group.id),
       shortId: uuidToBase62(group.id),
       inviteCode: group.invite_code,
       inviteUrl: this.inviteUrl(group.invite_code),
@@ -329,7 +336,11 @@ export class GroupsService {
       throw new AppError('BANNED', 'You are banned from this group', 403);
     }
     if (existing?.status === 'active') {
-      return { status: 'active' as GroupMemberStatus, groupId: group.id, shortId: uuidToBase62(group.id) };
+      return {
+        status: 'active' as GroupMemberStatus,
+        groupId: uuidToBase62(group.id),
+        shortId: uuidToBase62(group.id),
+      };
     }
     const activeCount = await this.repo.countActiveMembers(group.id);
     if (activeCount >= this.config.maxGroupMembers) {
@@ -354,7 +365,7 @@ export class GroupsService {
     }
     return {
       status: nextStatus,
-      groupId: group.id,
+      groupId: uuidToBase62(group.id),
       shortId: uuidToBase62(group.id),
       requireApproval: group.require_approval === 1,
     };

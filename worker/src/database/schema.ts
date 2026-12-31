@@ -163,15 +163,23 @@ export const chats = sqliteTable(
     keyRotationRequired: integer('key_rotation_required').notNull().default(0),
     profileARestricted: integer('profile_a_restricted').notNull().default(0),
     profileBRestricted: integer('profile_b_restricted').notNull().default(0),
+    activeCallId: text('active_call_id'),
+    activeCallMode: text('active_call_mode'),
+    activeCallIsGroup: integer('active_call_is_group').notNull().default(0),
+    activeCallParticipantCount: integer('active_call_participant_count').notNull().default(0),
+    activeCallStartedAt: integer('active_call_started_at'),
   },
   (table) => [
     unique('uq_chats_profiles').on(table.profileAId, table.profileBId),
     index('idx_chats_last_message').on(table.lastMessageAt),
     index('idx_chats_profile_a').on(table.profileAId),
     index('idx_chats_profile_b').on(table.profileBId),
+    index('idx_chats_active_call').on(table.activeCallId),
     check('chk_chats_distinct_profiles', sql`${table.profileAId} <> ${table.profileBId}`),
     check('chk_chats_profile_a_restricted', sql`${table.profileARestricted} IN (0, 1)`),
     check('chk_chats_profile_b_restricted', sql`${table.profileBRestricted} IN (0, 1)`),
+    check('chk_chats_active_call_mode', sql`${table.activeCallMode} IN ('audio', 'video')`),
+    check('chk_chats_active_call_is_group', sql`${table.activeCallIsGroup} IN (0, 1)`),
   ],
 );
 
@@ -183,10 +191,17 @@ export const chatUserState = sqliteTable(
     unreadCount: integer('unread_count').notNull().default(0),
     lastReadAt: integer('last_read_at'),
     peerSeenAt: integer('peer_seen_at'),
+    activeCallId: text('active_call_id'),
+    activeCallMode: text('active_call_mode'),
+    activeCallIsGroup: integer('active_call_is_group').notNull().default(0),
+    activeCallParticipantCount: integer('active_call_participant_count').notNull().default(0),
+    activeCallStartedAt: integer('active_call_started_at'),
   },
   (table) => [
     primaryKey({ columns: [table.chatId, table.profileId] }),
     index('idx_chat_user_state_profile').on(table.profileId, table.chatId),
+    check('chk_chat_user_state_active_call_mode', sql`${table.activeCallMode} IN ('audio', 'video')`),
+    check('chk_chat_user_state_active_call_is_group', sql`${table.activeCallIsGroup} IN (0, 1)`),
   ],
 );
 
@@ -640,14 +655,22 @@ export const groups = sqliteTable(
       onDelete: 'set null',
     }),
     lastMessageAt: integer('last_message_at'),
+    activeCallId: text('active_call_id'),
+    activeCallMode: text('active_call_mode'),
+    activeCallIsGroup: integer('active_call_is_group').notNull().default(0),
+    activeCallParticipantCount: integer('active_call_participant_count').notNull().default(0),
     createdAt: integer('created_at').notNull().default(sql`(unixepoch())`),
     updatedAt: integer('updated_at').notNull().default(sql`(unixepoch())`),
+    activeCallStartedAt: integer('active_call_started_at'),
   },
   (table) => [
     index('idx_groups_owner').on(table.ownerProfileId),
     index('idx_groups_last_message').on(table.lastMessageAt),
+    index('idx_groups_active_call').on(table.activeCallId),
     check('chk_groups_require_approval', sql`${table.requireApproval} IN (0, 1)`),
     check('chk_groups_key_rotation_required', sql`${table.keyRotationRequired} IN (0, 1)`),
+    check('chk_groups_active_call_mode', sql`${table.activeCallMode} IN ('audio', 'video')`),
+    check('chk_groups_active_call_is_group', sql`${table.activeCallIsGroup} IN (0, 1)`),
   ],
 );
 
@@ -686,7 +709,12 @@ export const groupUserState = sqliteTable(
     isBlocked: integer('is_blocked').notNull().default(0),
     lastReadAt: integer('last_read_at'),
     peerSeenAt: integer('peer_seen_at'),
+    activeCallId: text('active_call_id'),
+    activeCallMode: text('active_call_mode'),
+    activeCallIsGroup: integer('active_call_is_group').notNull().default(0),
+    activeCallParticipantCount: integer('active_call_participant_count').notNull().default(0),
     updatedAt: integer('updated_at').notNull().default(sql`(unixepoch())`),
+    activeCallStartedAt: integer('active_call_started_at'),
   },
   (table) => [
     primaryKey({ columns: [table.groupId, table.profileId] }),
@@ -696,6 +724,67 @@ export const groupUserState = sqliteTable(
     check('chk_group_user_state_muted', sql`${table.isMuted} IN (0, 1)`),
     check('chk_group_user_state_restricted', sql`${table.isRestricted} IN (0, 1)`),
     check('chk_group_user_state_blocked', sql`${table.isBlocked} IN (0, 1)`),
+    check('chk_group_user_state_active_call_mode', sql`${table.activeCallMode} IN ('audio', 'video')`),
+    check('chk_group_user_state_active_call_is_group', sql`${table.activeCallIsGroup} IN (0, 1)`),
+  ],
+);
+
+export const calls = sqliteTable(
+  'calls',
+  {
+    id: text('id').primaryKey(),
+    originChatId: text('origin_chat_id').notNull(),
+    originType: text('origin_type').notNull(),
+    createdByProfileId: text('created_by_profile_id')
+      .notNull()
+      .references(() => userProfiles.id, { onDelete: 'cascade' }),
+    mode: text('mode').notNull(),
+    isGroupCall: integer('is_group_call').notNull().default(0),
+    transport: text('transport').notNull().default('p2p'),
+    status: text('status').notNull().default('active'),
+    screenShareProfileId: text('screen_share_profile_id').references(() => userProfiles.id, {
+      onDelete: 'set null',
+    }),
+    participantCount: integer('participant_count').notNull().default(0),
+    startedAt: integer('started_at').notNull().default(sql`(unixepoch())`),
+    endedAt: integer('ended_at'),
+  },
+  (table) => [
+    index('idx_calls_origin_status').on(table.originChatId, table.status),
+    index('idx_calls_status').on(table.status, table.startedAt),
+    check('chk_calls_origin_type', sql`${table.originType} IN ('chat', 'group')`),
+    check('chk_calls_mode', sql`${table.mode} IN ('audio', 'video')`),
+    check('chk_calls_is_group_call', sql`${table.isGroupCall} IN (0, 1)`),
+    check('chk_calls_transport', sql`${table.transport} IN ('p2p', 'sfu', 'agora')`),
+    check('chk_calls_status', sql`${table.status} IN ('active', 'ended')`),
+  ],
+);
+
+export const callParticipants = sqliteTable(
+  'call_participants',
+  {
+    callId: text('call_id')
+      .notNull()
+      .references(() => calls.id, { onDelete: 'cascade' }),
+    profileId: text('profile_id')
+      .notNull()
+      .references(() => userProfiles.id, { onDelete: 'cascade' }),
+    invitedByProfileId: text('invited_by_profile_id').references(() => userProfiles.id, {
+      onDelete: 'set null',
+    }),
+    inviteChatId: text('invite_chat_id'),
+    state: text('state').notNull(),
+    joinedAt: integer('joined_at'),
+    leftAt: integer('left_at'),
+    updatedAt: integer('updated_at').notNull().default(sql`(unixepoch())`),
+  },
+  (table) => [
+    primaryKey({ columns: [table.callId, table.profileId] }),
+    index('idx_call_participants_profile').on(table.profileId, table.state),
+    check(
+      'chk_call_participants_state',
+      sql`${table.state} IN ('ringing', 'joined', 'declined', 'left', 'cancelled')`,
+    ),
   ],
 );
 

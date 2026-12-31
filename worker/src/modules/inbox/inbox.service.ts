@@ -46,6 +46,12 @@ function mapGroupToInboxItem(g: GroupSummaryItem, profileId: string): Record<str
     isRestricted: g.isRestricted,
     isAvailable: true,
     memberCount: g.memberCount,
+    activeCallId: g.activeCallId ?? null,
+    activeCallUuid: g.activeCallUuid ?? null,
+    activeCallMode: g.activeCallMode ?? null,
+    activeCallIsGroup: g.activeCallIsGroup === true,
+    activeCallParticipantCount: g.activeCallParticipantCount ?? 0,
+    activeCallStartedAt: g.activeCallStartedAt ?? null,
     createdAt: g.createdAt,
   };
 }

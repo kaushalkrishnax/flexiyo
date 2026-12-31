@@ -4,6 +4,7 @@ export interface Env {
   TURSO_DB_TOKEN?: string;
   CHAT_ROOM: DurableObjectNamespace;
   GROUP_ROOM: DurableObjectNamespace;
+  CALL_ROOM: DurableObjectNamespace;
   JWT_SECRET: string;
   CORS_ORIGIN: string;
   BREVO_API_KEY?: string;
@@ -38,6 +39,10 @@ export interface Env {
   GOOGLE_OAUTH_CLIENT_ID?: string;
   CLOUDFLARE_TURN_KEY_ID?: string;
   CLOUDFLARE_TURN_API_TOKEN?: string;
+  CLOUDFLARE_CALLS_APP_ID?: string;
+  CLOUDFLARE_CALLS_APP_SECRET?: string;
+  AGORA_APP_ID?: string;
+  AGORA_APP_CERTIFICATE?: string;
   MAX_GROUP_MEMBERS?: string;
   APP_BASE_URL?: string;
 }
@@ -458,4 +463,15 @@ export type DOEvent =
       type: 'request_accepted' | 'request_rejected';
       chatId: string;
       changedBy: string;
+    }
+  | {
+      type: 'call_state_changed';
+      chatId: string;
+      isGroup: boolean;
+      activeCallId: string | null;
+      activeCallMode: 'audio' | 'video' | null;
+      activeCallIsGroup: boolean;
+      activeCallParticipantCount: number;
+      activeCallStartedAt: number | null;
+      screenShareProfileId?: string | null;
     };

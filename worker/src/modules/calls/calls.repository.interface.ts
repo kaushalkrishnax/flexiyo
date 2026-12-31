@@ -6,6 +6,30 @@ import type {
 
 export interface CallsRepository {
   findChat(chatId: string): Promise<CallChatRecord | null>;
+  findGroupActiveCall(groupId: string): Promise<{
+    activeCallId: string | null;
+    activeCallMode: 'audio' | 'video' | null;
+    activeCallIsGroup: boolean;
+    activeCallParticipantCount: number;
+    activeCallStartedAt: number | null;
+  } | null>;
+  findChatActiveCall(chatId: string): Promise<{
+    activeCallId: string | null;
+    activeCallMode: 'audio' | 'video' | null;
+    activeCallIsGroup: boolean;
+    activeCallParticipantCount: number;
+    activeCallStartedAt: number | null;
+  } | null>;
+  findOrCreateDirectChatId(profileAId: string, profileBId: string): Promise<string | null>;
+  insertCall(params: {
+    callId: string;
+    originChatId: string;
+    originType: 'chat' | 'group';
+    createdByProfileId: string;
+    mode: 'audio' | 'video';
+    isGroupCall: boolean;
+    startedAt: number;
+  }): Promise<void>;
   findParticipantStates(
     senderProfileId: string,
     peerProfileId: string,

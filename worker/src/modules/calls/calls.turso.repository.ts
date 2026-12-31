@@ -22,6 +22,93 @@ export class CallsTursoRepository implements CallsRepository {
     };
   }
 
+  async findChatActiveCall(chatId: string) {
+    const row = await this.db
+      .prepare(
+        `SELECT active_call_id, active_call_mode, active_call_is_group,
+                active_call_participant_count, active_call_started_at
+         FROM chats WHERE id = ? LIMIT 1`,
+      )
+      .bind(chatId)
+      .first<{
+        active_call_id: string | null;
+        active_call_mode: 'audio' | 'video' | null;
+        active_call_is_group: number;
+        active_call_participant_count: number;
+        active_call_started_at: number | null;
+      }>();
+    if (!row) return null;
+    return {
+      activeCallId: row.active_call_id,
+      activeCallMode: row.active_call_mode,
+      activeCallIsGroup: row.active_call_is_group === 1,
+      activeCallParticipantCount: row.active_call_participant_count ?? 0,
+      activeCallStartedAt: row.active_call_started_at,
+    };
+  }
+
+  async findGroupActiveCall(groupId: string) {
+    const row = await this.db
+      .prepare(
+        `SELECT active_call_id, active_call_mode, active_call_is_group,
+                active_call_participant_count, active_call_started_at
+         FROM groups WHERE id = ? LIMIT 1`,
+      )
+      .bind(groupId)
+      .first<{
+        active_call_id: string | null;
+        active_call_mode: 'audio' | 'video' | null;
+        active_call_is_group: number;
+        active_call_participant_count: number;
+        active_call_started_at: number | null;
+      }>();
+    if (!row) return null;
+    return {
+      activeCallId: row.active_call_id,
+      activeCallMode: row.active_call_mode,
+      activeCallIsGroup: row.active_call_is_group === 1,
+      activeCallParticipantCount: row.active_call_participant_count ?? 0,
+      activeCallStartedAt: row.active_call_started_at,
+    };
+  }
+
+  async findOrCreateDirectChatId(profileAId: string, profileBId: string): Promise<string | null> {
+    const [first, second] = profileAId < profileBId ? [profileAId, profileBId] : [profileBId, profileAId];
+    const row = await this.db
+      .prepare('SELECT id FROM chats WHERE profile_a_id = ? AND profile_b_id = ? LIMIT 1')
+      .bind(first, second)
+      .first<{ id: string }>();
+    return row?.id ?? null;
+  }
+
+  async insertCall(params: {
+    callId: string;
+    originChatId: string;
+    originType: 'chat' | 'group';
+    createdByProfileId: string;
+    mode: 'audio' | 'video';
+    isGroupCall: boolean;
+    startedAt: number;
+  }): Promise<void> {
+    await this.db
+      .prepare(
+        `INSERT OR IGNORE INTO calls (
+           id, origin_chat_id, origin_type, created_by_profile_id, mode,
+           is_group_call, transport, status, participant_count, started_at
+         ) VALUES (?, ?, ?, ?, ?, ?, 'p2p', 'active', 0, ?)`,
+      )
+      .bind(
+        params.callId,
+        params.originChatId,
+        params.originType,
+        params.createdByProfileId,
+        params.mode,
+        params.isGroupCall ? 1 : 0,
+        params.startedAt,
+      )
+      .run();
+  }
+
   async findParticipantStates(
     senderProfileId: string,
     peerProfileId: string,

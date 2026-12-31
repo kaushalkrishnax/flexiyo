@@ -29,7 +29,6 @@ import { MessagesService, MessagesTursoRepository } from './modules/messages/ind
 import { NotesService, NotesTursoRepository } from './modules/notes/index.js';
 import { NotificationsService, NotificationsTursoRepository } from './modules/notifications/index.js';
 import { P2pService, P2pTursoRepository } from './modules/p2p/index.js';
-import { PairingService, PairingTursoRepository } from './modules/pairing/index.js';
 import { ProfilesService, ProfilesTursoRepository } from './modules/profiles/index.js';
 import { PushService, PushTursoRepository } from './modules/push/index.js';
 import { ReportsService, ReportsTursoRepository } from './modules/reports/index.js';
@@ -61,7 +60,6 @@ export interface AppContainer {
   readonly dataExportService: DataExportService;
   readonly accountResetService: AccountResetService;
   readonly devicesService: DevicesService;
-  readonly pairingService: PairingService;
   readonly mediaService: MediaService;
   readonly stickersService: StickersService;
   readonly notesService: NotesService;
@@ -279,20 +277,6 @@ export function createAppContainer(env: Env, _ctx?: ExecutionContext): AppContai
     config,
     clock,
   );
-  const pairingService = new PairingService(
-    new PairingTursoRepository(db),
-    {
-      createSession: async (params) => {
-        await devicesRepo.createSession({
-          ...params,
-          nowSec: clock.nowSeconds(),
-        });
-      },
-    },
-    storage,
-    config,
-    clock,
-  );
   const mediaService = new MediaService(
     new MediaTursoRepository(db),
     limitsService,
@@ -321,6 +305,7 @@ export function createAppContainer(env: Env, _ctx?: ExecutionContext): AppContai
     realtime,
     pushService,
     clock,
+    env.CALL_ROOM,
   );
   const updateService = new UpdateService(releasesAdapter, config);
   const maintenanceService = new MaintenanceService(
@@ -349,7 +334,6 @@ export function createAppContainer(env: Env, _ctx?: ExecutionContext): AppContai
     dataExportService,
     accountResetService,
     devicesService,
-    pairingService,
     mediaService,
     stickersService,
     notesService,

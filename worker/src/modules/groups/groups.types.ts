@@ -46,6 +46,11 @@ export interface GroupRow {
   key_rotation_required: number;
   last_message_sender_profile_id: string | null;
   last_message_at: number | null;
+  active_call_id?: string | null;
+  active_call_mode?: 'audio' | 'video' | null;
+  active_call_is_group?: number;
+  active_call_participant_count?: number;
+  active_call_started_at?: number | null;
   created_at: number;
   updated_at: number;
 }

@@ -73,6 +73,10 @@ export default defineConfig({
 				worker: "flexiyo",
 				exportName: "GroupRoom",
 			}),
+			CALL_ROOM: bindings.durableObject({
+				worker: "flexiyo",
+				exportName: "CallRoom",
+			}),
 			AI: bindings.ai({}),
 		},
 		exports: {
@@ -80,6 +84,9 @@ export default defineConfig({
 				storage: "sqlite",
 			}),
 			GroupRoom: exports.durableObject({
+				storage: "sqlite",
+			}),
+			CallRoom: exports.durableObject({
 				storage: "sqlite",
 			}),
 		},

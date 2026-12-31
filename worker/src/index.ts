@@ -1,4 +1,5 @@
 import { attachRequestContainer, createAppContainer, getRequestContainer } from './container.js';
+import { resolveIdOrShortId } from './core/base62.js';
 import { ensureTursoIndexes } from './database/indexes.js';
 import { handlePreflight, withCors } from './middleware/cors.js';
 import { createAccountsRouter } from './modules/accounts/index.js';
@@ -28,7 +29,6 @@ import { createMessagesRouter, runCleanExpiredMessagesJob } from './modules/mess
 import { createNotesRouter, runCleanExpiredNotesJob } from './modules/notes/index.js';
 import { createNotificationsRouter } from './modules/notifications/index.js';
 import { createP2pRouter } from './modules/p2p/index.js';
-import { createPairingRouter } from './modules/pairing/index.js';
 import { createProfilesRouter } from './modules/profiles/index.js';
 import { createPushRouter } from './modules/push/index.js';
 import { createReportsRouter } from './modules/reports/index.js';
@@ -38,6 +38,7 @@ import { createUpdateRouter } from './modules/update/index.js';
 import { createUsersRouter } from './modules/users/index.js';
 import { verifyJWT } from './ports/crypto.port.js';
 import { ChatRoom } from './realtime/chat-room.js';
+import { CallRoom } from './realtime/call-room.js';
 import { GroupRoom } from './realtime/group-room.js';
 import type { Env } from './types.js';
 
@@ -58,7 +59,6 @@ const routers = [
   createKeyVaultRouter((req, env) => getRequestContainer(req, env).keyVaultService),
   createDataExportRouter((req, env) => getRequestContainer(req, env).dataExportService),
   createAccountResetRouter((req, env) => getRequestContainer(req, env).accountResetService),
-  createPairingRouter((req, env) => getRequestContainer(req, env).pairingService),
   createMediaRouter((req, env) => getRequestContainer(req, env).mediaService),
   createStickersRouter((req, env) => getRequestContainer(req, env).stickersService),
   createDevicesRouter((req, env) => getRequestContainer(req, env).devicesService),
@@ -150,6 +150,59 @@ export default {
     }
 
     const inboxMatch = url.pathname === '/api/ws/inbox';
+    const callWsMatch = url.pathname.match(/^\/api\/ws\/call\/([^/]+)$/);
+    if (callWsMatch) {
+      const token = url.searchParams.get('token');
+      if (!token) {
+        return new Response(JSON.stringify({ error: 'Missing token' }), {
+          status: 401,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      let payload: Record<string, unknown> | null = null;
+      try {
+        payload = await verifyJWT(token, env.JWT_SECRET);
+      } catch {
+        payload = null;
+      }
+      if (!payload || typeof payload.sub !== 'string') {
+        return new Response(JSON.stringify({ error: 'Invalid or expired token' }), {
+          status: 401,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      const userId = payload.sub;
+      const callId = resolveIdOrShortId(callWsMatch[1]) ?? callWsMatch[1];
+      const requestedProfileId =
+        url.searchParams.get('profileId') ?? request.headers.get('X-Profile-Id');
+      const profileRow = requestedProfileId
+        ? await db
+            .prepare('SELECT id FROM user_profiles WHERE id = ? AND user_id = ? LIMIT 1')
+            .bind(requestedProfileId, userId)
+            .first<{ id: string }>()
+        : await db
+            .prepare('SELECT id FROM user_profiles WHERE user_id = ? ORDER BY profile_number ASC LIMIT 1')
+            .bind(userId)
+            .first<{ id: string }>();
+      if (!profileRow) {
+        return new Response(JSON.stringify({ error: 'Profile not found' }), {
+          status: 403,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      const doId = env.CALL_ROOM.idFromName(callId);
+      const stub = env.CALL_ROOM.get(doId);
+      const doUrl = new URL('https://internal/ws');
+      doUrl.searchParams.set('token', token);
+      doUrl.searchParams.set('callId', callId);
+      doUrl.searchParams.set('profileId', profileRow.id);
+      return stub.fetch(
+        new Request(doUrl.toString(), {
+          headers: request.headers,
+          method: request.method,
+        }),
+      );
+    }
     const groupWsMatch = url.pathname.match(/^\/api\/ws\/groups\/([^/]+)$/);
     const wsMatch = !groupWsMatch ? url.pathname.match(/^\/api\/ws\/([^/]+)$/) : null;
     if ((inboxMatch || groupWsMatch || wsMatch) && request.headers.get('Upgrade')?.toLowerCase() === 'websocket') {
@@ -192,7 +245,7 @@ export default {
       }
 
       if (groupWsMatch) {
-        const groupId = groupWsMatch[1];
+        const groupId = resolveIdOrShortId(groupWsMatch[1]) ?? groupWsMatch[1];
         const requestedProfileId =
           url.searchParams.get('profileId') ?? request.headers.get('X-Profile-Id');
         const profileRow = requestedProfileId
@@ -226,7 +279,7 @@ export default {
         );
       }
 
-      const chatId = wsMatch![1];
+      const chatId = resolveIdOrShortId(wsMatch![1]) ?? wsMatch![1];
       const requestedProfileId =
         url.searchParams.get('profileId') ?? request.headers.get('X-Profile-Id');
       const wsAccess = requestedProfileId
@@ -348,5 +401,5 @@ export default {
   },
 };
 
-export { ChatRoom, GroupRoom };
+export { CallRoom, ChatRoom, GroupRoom };
 export { router };

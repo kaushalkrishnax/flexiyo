@@ -8,26 +8,13 @@ export class MaintenanceTursoRepository implements MaintenanceRepository {
   constructor(private readonly db: SqlDatabase) {}
 
   async listExpiredHistoryTransfers(
-    transferCutoffSec: number,
-    limit: number,
+    _transferCutoffSec: number,
+    _limit: number,
   ): Promise<ExpiredHistoryTransferRow[]> {
-    const res = await this.db
-      .prepare(
-        `SELECT id, history_r2_key FROM companion_pairing_requests
-         WHERE history_r2_key IS NOT NULL AND history_uploaded_at <= ?
-         LIMIT ?`,
-      )
-      .bind(transferCutoffSec, limit)
-      .all<ExpiredHistoryTransferRow>();
-    return res.results ?? [];
+    return [];
   }
 
-  async clearHistoryTransferKey(id: string): Promise<void> {
-    await this.db
-      .prepare('UPDATE companion_pairing_requests SET history_r2_key = NULL WHERE id = ?')
-      .bind(id)
-      .run();
-  }
+  async clearHistoryTransferKey(_id: string): Promise<void> {}
 
   async pruneOperationalBatch(params: {
     nowSec: number;
@@ -59,20 +46,6 @@ export class MaintenanceTursoRepository implements MaintenanceRepository {
            )`,
         )
         .bind(params.nowSec, params.limit),
-      this.db
-        .prepare(
-          `DELETE FROM pairing_sessions WHERE id IN (
-             SELECT id FROM pairing_sessions WHERE expires_at <= ? LIMIT ?
-           )`,
-        )
-        .bind(params.nowSec - 86_400, params.limit),
-      this.db
-        .prepare(
-          `DELETE FROM companion_pairing_requests WHERE id IN (
-             SELECT id FROM companion_pairing_requests WHERE expires_at <= ? LIMIT ?
-           )`,
-        )
-        .bind(params.nowSec - 3_600, params.limit),
       this.db
         .prepare(
           `UPDATE user_sessions

@@ -505,7 +505,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
                           // Username / Email input field
                           AuthTextField(
-                            label: 'Username, email or mobile number',
+                            label: 'Username or email',
                             controller: _usernameController,
                             textInputAction: TextInputAction.next,
                           ),

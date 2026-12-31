@@ -506,17 +506,6 @@ class _SetupKeyVaultScreenState extends ConsumerState<SetupKeyVaultScreen> {
     }
   }
 
-  Future<void> _promptScreenLockThenReset() async {
-    final lockSupported = await AppLockService.instance.isSystemLockAvailable();
-    if (lockSupported) {
-      final ok = await AppLockService.instance.authenticateWithSystem(
-        reason: 'Unlock to reset your Key Vault passphrase',
-      );
-      if (!ok || !mounted) return;
-    }
-    if (mounted) await _openResetPassphrasePopup();
-  }
-
   Future<void> _openResetPassphrasePopup() async {
     final user = ref.read(authProvider).user;
     if (user == null || user.id.isEmpty) return;
@@ -839,7 +828,7 @@ class _SetupKeyVaultScreenState extends ConsumerState<SetupKeyVaultScreen> {
                           }
                         }
                       : null,
-                  child: const Text('Forgotten passphrase'),
+                  child: const Text('Forgotten passphrase?'),
                 );
               },
             ),

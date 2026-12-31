@@ -1,5 +1,6 @@
 import { IRequest, Router } from 'itty-router';
 import { isAppError } from '../../core/app-error.js';
+import { resolveIdOrShortId } from '../../core/base62.js';
 import { appErrorToResponse, errorResponse, jsonResponse } from '../../core/http.js';
 import { readJsonBody } from '../../core/validation.js';
 import { authMiddleware } from '../../middleware/auth.js';
@@ -7,6 +8,10 @@ import { isActiveV2Device, resolveRequestDevice } from '../../middleware/device.
 import type { AuthenticatedRequest, Env } from '../../types.js';
 import { addEnvelopesSchema, batchEnvelopesSchema, publishEpochSchema } from './keys.dto.js';
 import type { KeysService } from './keys.service.js';
+
+function decodeChatId(raw: string): string {
+  return resolveIdOrShortId(raw) ?? raw;
+}
 
 export function createKeysRouter(getService: (request: Request, env: Env) => KeysService) {
   const router = Router({ base: '/api/chats' });
@@ -32,7 +37,10 @@ export function createKeysRouter(getService: (request: Request, env: Env) => Key
 
       try {
         const result = await getService(request, env).listEnvelopesBatch({
-          items: parsed.data.items,
+          items: parsed.data.items.map((item) => ({
+            ...item,
+            chatId: decodeChatId(item.chatId),
+          })),
           profileId: authReq.profileId,
           deviceId: device.id,
         });
@@ -49,7 +57,8 @@ export function createKeysRouter(getService: (request: Request, env: Env) => Key
     (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
     async (request: IRequest, env: Env): Promise<Response> => {
       const authReq = request as unknown as AuthenticatedRequest;
-      const { id } = request.params as { id: string };
+      const { id: rawId } = request.params as { id: string };
+      const id = decodeChatId(rawId);
       try {
         const result = await getService(request, env).listKeyEpochs(id, authReq.profileId);
         return jsonResponse(result, 200);
@@ -66,7 +75,8 @@ export function createKeysRouter(getService: (request: Request, env: Env) => Key
     async (request: IRequest, env: Env): Promise<Response> => {
       const authReq = request as unknown as AuthenticatedRequest;
       const userId = authReq.user.sub;
-      const { id } = request.params as { id: string };
+      const { id: rawId } = request.params as { id: string };
+      const id = decodeChatId(rawId);
 
       const device = await resolveRequestDevice(request, env, userId);
       if (!isActiveV2Device(device)) {
@@ -104,7 +114,8 @@ export function createKeysRouter(getService: (request: Request, env: Env) => Key
     async (request: IRequest, env: Env): Promise<Response> => {
       const authReq = request as unknown as AuthenticatedRequest;
       const userId = authReq.user.sub;
-      const { id } = request.params as { id: string };
+      const { id: rawId } = request.params as { id: string };
+      const id = decodeChatId(rawId);
 
       const device = await resolveRequestDevice(request, env, userId);
       if (!isActiveV2Device(device)) {
@@ -142,7 +153,8 @@ export function createKeysRouter(getService: (request: Request, env: Env) => Key
     async (request: IRequest, env: Env): Promise<Response> => {
       const authReq = request as unknown as AuthenticatedRequest;
       const userId = authReq.user.sub;
-      const { id } = request.params as { id: string };
+      const { id: rawId } = request.params as { id: string };
+      const id = decodeChatId(rawId);
 
       const device = await resolveRequestDevice(request, env, userId);
       if (!isActiveV2Device(device)) {

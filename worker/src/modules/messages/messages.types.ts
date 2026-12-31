@@ -1,4 +1,5 @@
 import type { MessageRow } from '../../types.js';
+import { uuidToBase62 } from '../../core/base62.js';
 
 export type MessageEditDenial = 'not_sender' | 'unsent' | 'expired';
 export type MessageSendDenial =
@@ -43,7 +44,7 @@ export function getMessageEditDenial(input: {
 export function rowToMessageResponse(row: MessageRow) {
   return {
     id: row.id,
-    chatId: row.chat_id,
+    chatId: uuidToBase62(row.chat_id),
     senderId: row.sender_profile_id,
     senderDeviceId: row.sender_device_id ?? null,
     encryptedPayload: row.ciphertext ?? null,

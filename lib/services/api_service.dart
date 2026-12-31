@@ -616,18 +616,19 @@ class ApiService {
     return (
       chats: chats,
       chatsHasMore: chatsObj['hasMore'] == true,
-      chatsNextOffset:
-          (chatsObj['nextOffset'] as num?)?.toInt() ?? (chatsOffset + chats.length),
+      chatsNextOffset: (chatsObj['nextOffset'] as num?)?.toInt() ??
+          (chatsOffset + chats.length),
       requests: requests,
       requestsCount: (requestsObj['count'] as num?)?.toInt() ?? requests.length,
       blocked: blocked,
       messages: messages,
       notes: notes,
       notesHasMore: notesObj['hasMore'] == true,
-      notesNextOffset:
-          (notesObj['nextOffset'] as num?)?.toInt() ?? (notesOffset + notes.length),
+      notesNextOffset: (notesObj['nextOffset'] as num?)?.toInt() ??
+          (notesOffset + notes.length),
       flicksUnviewedCount: (flicksObj['unviewedCount'] as num?)?.toInt() ?? 0,
-      flicksLatestReactionAt: (flicksObj['latestReactionAt'] as num?)?.toInt() ?? 0,
+      flicksLatestReactionAt:
+          (flicksObj['latestReactionAt'] as num?)?.toInt() ?? 0,
       flicks: flicks,
       notifications: map['notifications'] == true,
     );
@@ -758,6 +759,20 @@ class ApiService {
   ) async {
     final data = await _get('/api/chats/$chatId/messages/around/$messageId');
     return data is Map<String, dynamic> ? data : <String, dynamic>{};
+  }
+
+  Future<Map<String, dynamic>> startCallSession({
+    required String chatId,
+    required String originType,
+    required String mode,
+    required String callId,
+  }) async {
+    return _post('/api/calls/start', {
+      'chatId': chatId,
+      'originType': originType,
+      'mode': mode,
+      'callId': callId,
+    });
   }
 
   Future<Map<String, dynamic>> forwardMessageV2(
@@ -1122,6 +1137,17 @@ class ApiService {
     return '$base/api/ws/groups/$groupId?token=$encoded$profileParam&deviceHash=$deviceHash';
   }
 
+  Future<String> buildCallWsUrl(String callId, {String? profileId}) async {
+    final token = await _secureKeys.getJwt();
+    final base = AppConstants.apiBaseUrl
+        .replaceFirst('https://', 'wss://')
+        .replaceFirst('http://', 'ws://');
+    final encoded = Uri.encodeComponent(token ?? '');
+    final profileParam =
+        profileId != null ? '&profileId=${Uri.encodeComponent(profileId)}' : '';
+    return '$base/api/ws/call/${Uri.encodeComponent(callId)}?token=$encoded$profileParam';
+  }
+
   Future<String> buildInboxWsUrl() async {
     final token = await _secureKeys.getJwt();
     final base = AppConstants.apiBaseUrl
@@ -1196,7 +1222,8 @@ class ApiService {
     final rawError = map?['error'];
     String? extracted;
     if (rawError is Map) {
-      extracted = rawError['message']?.toString() ?? rawError['error']?.toString();
+      extracted =
+          rawError['message']?.toString() ?? rawError['error']?.toString();
     } else if (rawError != null && rawError.toString().trim().isNotEmpty) {
       extracted = rawError.toString().trim();
     }
@@ -1207,7 +1234,8 @@ class ApiService {
         : e.type == DioExceptionType.connectionError
             ? 'Network unavailable. Check your connection.'
             : 'Something went wrong. Please try again.';
-    final message = (extracted != null && extracted.isNotEmpty) ? extracted : fallback;
+    final message =
+        (extracted != null && extracted.isNotEmpty) ? extracted : fallback;
     final code = map?['code']?.toString() ??
         (rawError is Map ? rawError['code']?.toString() : null);
 
@@ -1471,7 +1499,8 @@ class ApiService {
       return (
         notes: notes,
         hasMore: data['hasMore'] == true,
-        nextOffset: (data['nextOffset'] as num?)?.toInt() ?? (offset + notes.length),
+        nextOffset:
+            (data['nextOffset'] as num?)?.toInt() ?? (offset + notes.length),
       );
     } on DioException catch (e) {
       throw _mapDioError(e);

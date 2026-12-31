@@ -13,6 +13,7 @@ export interface CallsRepository {
     activeCallParticipantCount: number;
     activeCallStartedAt: number | null;
   } | null>;
+  isGroupMember(groupId: string, profileId: string): Promise<boolean>;
   findChatActiveCall(chatId: string): Promise<{
     activeCallId: string | null;
     activeCallMode: 'audio' | 'video' | null;

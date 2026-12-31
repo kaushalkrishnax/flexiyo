@@ -111,6 +111,9 @@ export class CallRoom {
     if (url.pathname === '/invite' && request.method === 'POST') {
       return this.handleInvite(request);
     }
+    if (url.pathname === '/ring' && request.method === 'POST') {
+      return this.handleRing(request);
+    }
     if (url.pathname === '/cancel-invite' && request.method === 'POST') {
       return this.handleCancelInvite(request);
     }
@@ -209,6 +212,44 @@ export class CallRoom {
     });
   }
 
+  private async handleRing(request: Request): Promise<Response> {
+    let body: {
+      inviteeProfileId?: string;
+      inviterProfileId?: string;
+      inviteChatId?: string;
+    };
+    try {
+      body = (await request.json()) as typeof body;
+    } catch {
+      return Response.json({ error: 'Invalid JSON' }, { status: 400 });
+    }
+    if (!this.meta) {
+      return Response.json({ error: 'call_not_found' }, { status: 404 });
+    }
+    if (!body.inviteeProfileId || !body.inviterProfileId || !body.inviteChatId) {
+      return Response.json({ error: 'Missing invite fields' }, { status: 400 });
+    }
+    if (
+      !this.participants.has(body.inviteeProfileId) &&
+      this.participants.size >= MAX_CALL_PARTICIPANTS
+    ) {
+      return Response.json({ error: 'call_full' }, { status: 409 });
+    }
+    this.ringing.set(body.inviteeProfileId, {
+      profileId: body.inviteeProfileId,
+      inviterProfileId: body.inviterProfileId,
+      inviteChatId: body.inviteChatId,
+      ringStartedAt: Date.now(),
+    });
+    await this.saveState();
+    await this.state.storage.setAlarm(Date.now() + RING_TIMEOUT_MS);
+    return Response.json({
+      ok: true,
+      isGroupCall: this.meta.isGroupCall,
+      participantCount: this.participants.size,
+    });
+  }
+
   private async handleCancelInvite(request: Request): Promise<Response> {
     let body: { inviteeProfileId?: string };
     try {
@@ -276,6 +317,33 @@ export class CallRoom {
     if (!profileRow) {
       return Response.json({ error: 'Forbidden' }, { status: 403 });
     }
+    if (!this.meta || this.meta.callId !== callId) {
+      return Response.json({ error: 'call_not_found' }, { status: 404 });
+    }
+    const isOriginMember = this.meta.originType === 'group'
+      ? Boolean(
+          await this.db
+            .prepare(
+              "SELECT 1 FROM group_members WHERE group_id = ? AND profile_id = ? AND status = 'active' LIMIT 1",
+            )
+            .bind(this.meta.originChatId, profileId)
+            .first(),
+        )
+      : Boolean(
+          await this.db
+            .prepare(
+              'SELECT 1 FROM chats WHERE id = ? AND (profile_a_id = ? OR profile_b_id = ?) LIMIT 1',
+            )
+            .bind(this.meta.originChatId, profileId, profileId)
+            .first(),
+        );
+    if (
+      !this.participants.has(profileId) &&
+      !this.ringing.has(profileId) &&
+      !isOriginMember
+    ) {
+      return Response.json({ error: 'Forbidden' }, { status: 403 });
+    }
 
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair) as [WebSocket, WebSocket];
@@ -292,7 +360,7 @@ export class CallRoom {
     server.serializeAttachment(attachment);
 
     const nowMs = Date.now();
-    this.ringing.delete(profileId);
+    const wasRinging = this.ringing.delete(profileId);
     if (existing) {
       existing.disconnectedAt = null;
     } else {
@@ -327,6 +395,15 @@ export class CallRoom {
       participantCount: this.participants.size,
       ts: nowMs,
     });
+    if (wasRinging) {
+      this.broadcast({
+        type: 'call_invite_updated',
+        callId,
+        isGroupCall: this.meta?.isGroupCall ?? false,
+        participantCount: this.participants.size,
+        ringing: Array.from(this.ringing.values()),
+      });
+    }
 
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -357,6 +434,52 @@ export class CallRoom {
 
     if (type === 'call_leave' || type === 'call_end') {
       await this.removeParticipant(session.profileId, 'left');
+      return;
+    }
+
+    if (type === 'call_signal' || type === 'webrtc_signal') {
+      const signalType =
+        typeof msg.signalType === 'string' ? msg.signalType : '';
+      if (
+        ![
+          'call_invite',
+          'call_answer',
+          'call_decline',
+          'call_cancel',
+          'call_offer',
+          'call_sdp_answer',
+          'call_ice_candidate',
+          'call_media_state',
+        ].includes(signalType)
+      ) {
+        return;
+      }
+      const targetProfileId =
+        typeof msg.targetProfileId === 'string' ? msg.targetProfileId : null;
+      const frame = JSON.stringify({
+        ...msg,
+        type: 'call_signal',
+        callId: session.callId,
+        senderProfileId: session.profileId,
+        ts: Date.now(),
+      });
+      if (targetProfileId) {
+        for (const peer of this.state.getWebSockets(targetProfileId)) {
+          this.sendFrame(peer, frame);
+        }
+      } else {
+        this.broadcastExcept(ws, JSON.parse(frame) as Record<string, unknown>);
+      }
+      if (signalType === 'call_decline' && this.ringing.delete(session.profileId)) {
+        await this.saveState();
+        this.broadcast({
+          type: 'call_invite_updated',
+          callId: session.callId,
+          isGroupCall: this.meta?.isGroupCall ?? false,
+          participantCount: this.participants.size,
+          ringing: Array.from(this.ringing.values()),
+        });
+      }
       return;
     }
 
@@ -546,7 +669,7 @@ export class CallRoom {
       });
     }
     await this.syncParticipantRow(profileId, state, nowSec);
-    if (this.participants.size === 0) {
+    if (this.participants.size < 2) {
       await this.endCallInternal();
       return;
     }
@@ -564,15 +687,14 @@ export class CallRoom {
   private async endCallInternal(): Promise<void> {
     const meta = this.meta;
     if (!meta) return;
-    const nowSec = Math.floor(Date.now() / 1000);
     this.participants.clear();
     this.ringing.clear();
     this.meta = null;
     await this.saveState();
 
     await this.db
-      .prepare("UPDATE calls SET status = 'ended', participant_count = 0, ended_at = ? WHERE id = ?")
-      .bind(nowSec, meta.callId)
+      .prepare('DELETE FROM calls WHERE id = ?')
+      .bind(meta.callId)
       .run();
 
     await this.clearOriginState(meta);

@@ -23,6 +23,7 @@ class CallSignalMessage {
     this.durationSeconds = 0,
     this.isGroupCall = false,
     this.participantCount = 0,
+    this.forwardCount = 0,
   });
 
   final String callId;
@@ -32,6 +33,7 @@ class CallSignalMessage {
   final int durationSeconds;
   final bool isGroupCall;
   final int participantCount;
+  final int forwardCount;
 
   bool get isVideo => callType == CallMediaType.video;
 
@@ -47,7 +49,7 @@ class CallSignalMessage {
           isVideo ? 'Missed group video call' : 'Missed group audio call',
         CallSnapshotStatus.declined =>
           isVideo ? 'Declined group video call' : 'Declined group audio call',
-        _ => isVideo ? 'Group video call' : 'Group audio call',
+        _ => isVideo ? 'Group Video Call' : 'Group Audio Call',
       };
     }
     return switch (status) {
@@ -81,6 +83,7 @@ class CallSignalMessage {
         if (durationSeconds > 0) 'durationSeconds': durationSeconds,
         if (isGroupCall) 'isGroupCall': true,
         if (participantCount > 0) 'participantCount': participantCount,
+        if (forwardCount > 0) 'forwardCount': forwardCount,
       };
 
   String toEnvelopeString() => '$kCallMessagePrefix${jsonEncode(toJson())}';
@@ -113,14 +116,19 @@ class CallSignalMessage {
       final participantCount = decoded['participantCount'] is int
           ? decoded['participantCount'] as int
           : int.tryParse(decoded['participantCount']?.toString() ?? '') ?? 0;
+      final forwardCount = decoded['forwardCount'] is int
+          ? decoded['forwardCount'] as int
+          : int.tryParse(decoded['forwardCount']?.toString() ?? '') ?? 0;
       return CallSignalMessage(
         callId: callId,
-        callType: typeRaw == 'video' ? CallMediaType.video : CallMediaType.voice,
+        callType:
+            typeRaw == 'video' ? CallMediaType.video : CallMediaType.voice,
         status: status,
         startedAtMs: startedAtMs,
         durationSeconds: durationSeconds,
         isGroupCall: isGroupCall,
         participantCount: participantCount,
+        forwardCount: forwardCount,
       );
     } catch (_) {
       return null;

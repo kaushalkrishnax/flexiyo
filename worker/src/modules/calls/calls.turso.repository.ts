@@ -72,6 +72,16 @@ export class CallsTursoRepository implements CallsRepository {
     };
   }
 
+  async isGroupMember(groupId: string, profileId: string): Promise<boolean> {
+    const row = await this.db
+      .prepare(
+        "SELECT 1 FROM group_members WHERE group_id = ? AND profile_id = ? AND status = 'active' LIMIT 1",
+      )
+      .bind(groupId, profileId)
+      .first();
+    return row != null;
+  }
+
   async findOrCreateDirectChatId(profileAId: string, profileBId: string): Promise<string | null> {
     const [first, second] = profileAId < profileBId ? [profileAId, profileBId] : [profileBId, profileAId];
     const row = await this.db

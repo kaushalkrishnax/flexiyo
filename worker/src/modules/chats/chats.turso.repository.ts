@@ -1,5 +1,6 @@
 import type { SqlDatabase } from '../../core/db.js';
 import type { ChatRow } from '../../types.js';
+import { uuidToBase62 } from '../../core/base62.js';
 import type { ChatsRepository } from './chats.repository.interface.js';
 import type {
   ChatAccessRow,
@@ -343,7 +344,7 @@ export class ChatsTursoRepository implements ChatsRepository {
       const cid = row['chat_id'] as string;
       (initialMessages[cid] ??= []).push({
         id: row['id'],
-        chatId: cid,
+        chatId: uuidToBase62(cid),
         senderId: row['sender_profile_id'],
         messageType: row['type'] ?? 'signal',
         replyToId: row['reply_to_id'] ?? null,
@@ -429,7 +430,7 @@ export class ChatsTursoRepository implements ChatsRepository {
     if (!row) return null;
     return {
       id: row['id'],
-      chatId: row['chat_id'],
+      chatId: uuidToBase62(row['chat_id'] as string),
       senderId: row['sender_profile_id'],
       messageType: row['type'] ?? 'signal',
       replyToId: row['reply_to_id'] ?? null,

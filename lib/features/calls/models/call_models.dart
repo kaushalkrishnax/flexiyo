@@ -144,6 +144,10 @@ class CallSession {
   }
 
   int get joinedCount {
+    if (phase == CallPhase.incomingRinging && isGroupCall) {
+      if (invitedParticipantCount > 0) return invitedParticipantCount;
+      if (participants.length > 2) return participants.length - 1;
+    }
     final count = participants.length;
     if (count > 0) return count;
     if (invitedParticipantCount > 0) return invitedParticipantCount;

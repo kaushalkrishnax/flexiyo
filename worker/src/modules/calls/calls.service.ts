@@ -44,6 +44,7 @@ export class CallsService {
   }): Promise<{
     callId: string;
     shortCallId: string;
+    canonicalCallId: string;
     originChatId: string;
     originType: 'chat' | 'group';
     mode: 'audio' | 'video';
@@ -53,6 +54,19 @@ export class CallsService {
     joinedExisting: boolean;
   }> {
     const resolvedChatId = resolveIdOrShortId(input.chatId) ?? input.chatId;
+    if (input.originType === 'chat') {
+      const chat = await this.callsRepo.findChat(resolvedChatId);
+      if (
+        !chat ||
+        (chat.profileAId !== input.profileId &&
+          chat.profileBId !== input.profileId)
+      ) {
+        throw new AppError('CHAT_NOT_FOUND', 'Chat not found', 404);
+      }
+    } else if (!(await this.callsRepo.isGroupMember(resolvedChatId, input.profileId))) {
+      throw new AppError('GROUP_NOT_FOUND', 'Group not found', 404);
+    }
+
     const existing =
       input.originType === 'group'
         ? await this.callsRepo.findGroupActiveCall(resolvedChatId)
@@ -65,11 +79,27 @@ export class CallsService {
       if (existing.activeCallParticipantCount >= 8) {
         throw new AppError('call_full', 'Call is full (maximum 8 participants)', 409);
       }
+      if (this.callRoomNamespace) {
+        await this.getCallRoomStub(existing.activeCallId).fetch('https://internal/init', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            callId: existing.activeCallId,
+            originChatId: resolvedChatId,
+            originType: input.originType,
+            mode: existing.activeCallMode ?? input.mode,
+            isGroupCall: existing.activeCallIsGroup,
+            startedAt: existing.activeCallStartedAt ?? this.clock.nowSeconds(),
+            createdByProfileId: input.profileId,
+          }),
+        });
+      }
       const shortCallId = uuidToBase62(existing.activeCallId);
       const shortOriginChatId = uuidToBase62(resolvedChatId);
       return {
         callId: shortCallId,
         shortCallId,
+        canonicalCallId: existing.activeCallId,
         originChatId: shortOriginChatId,
         originType: input.originType,
         mode: existing.activeCallMode ?? input.mode,
@@ -117,6 +147,7 @@ export class CallsService {
     return {
       callId: shortCallId,
       shortCallId,
+      canonicalCallId: callId,
       originChatId: shortOriginChatId,
       originType: input.originType,
       mode: input.mode,
@@ -399,6 +430,26 @@ export class CallsService {
       const blocked = await this.callsRepo.isBlockedEitherWay(input.userId, peer.userId);
       if (blocked) {
         throw new AppError('ACCOUNT_UNAVAILABLE', 'Account unavailable', 403);
+      }
+      const callRoom = await this.getCallRoomStub(resolvedCallId).fetch(
+        'https://internal/ring',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            inviteeProfileId: peerProfileId,
+            inviterProfileId: input.profileId,
+            inviteChatId: resolvedChatId,
+          }),
+        },
+      );
+      if (!callRoom.ok) {
+        const error = (await callRoom.json()) as { error?: string };
+        throw new AppError(
+          error.error ?? 'call_invite_failed',
+          error.error ?? 'Could not invite caller',
+          callRoom.status,
+        );
       }
     }
 

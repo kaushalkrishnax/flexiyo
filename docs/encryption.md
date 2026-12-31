@@ -50,6 +50,10 @@ Associated data is the JSON array:
 ["flexiyo-message-v2", conversationId, messageId, keyEpoch]
 ```
 
+`conversationId` is the public Base62 chat ID used by the client. Message
+history, inbox preload, and pinned-message responses must preserve that ID
+rather than exposing the database UUID, or associated-data authentication fails.
+
 Any change to the conversation id, message id, or epoch makes decryption fail
 with an authentication error. A failed decryption never returns partial
 plaintext; the client keeps the message in its encrypted state.

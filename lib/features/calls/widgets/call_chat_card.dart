@@ -33,21 +33,24 @@ class CallChatCard extends ConsumerWidget {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final activeSession = ref.watch(callProvider);
-    final liveSnapshot = ref.watch(callSnapshotProvider)[signal.callId];
+    final liveSnapshot = ref.watch(callSnapshotProvider)[
+        CallSnapshotNotifier.snapshotKey(signal.callId, chatId: chatId)];
 
     final effectiveStatus = _resolveEffectiveStatus(
       activeSession: activeSession,
       liveSnapshot: liveSnapshot,
     );
-    final effectiveDuration = liveSnapshot?.durationSeconds ?? signal.durationSeconds;
+    final effectiveDuration =
+        liveSnapshot?.durationSeconds ?? signal.durationSeconds;
 
     final cardBg = cs.surfaceContainerHighest;
     final buttonBg = cs.surfaceContainerHigh;
     final titleColor = cs.onSurface;
     final subtitleColor = cs.onSurfaceVariant;
 
-    final bool isMissedOrDeclined = effectiveStatus == CallSnapshotStatus.missed ||
-        effectiveStatus == CallSnapshotStatus.declined;
+    final bool isMissedOrDeclined =
+        effectiveStatus == CallSnapshotStatus.missed ||
+            effectiveStatus == CallSnapshotStatus.declined;
     final bool isJoinable = effectiveStatus == CallSnapshotStatus.join;
     final bool isCalling = effectiveStatus == CallSnapshotStatus.calling;
 
@@ -93,14 +96,21 @@ class CallChatCard extends ConsumerWidget {
     final String title = switch (effectiveStatus) {
       CallSnapshotStatus.calling => isMine ? 'Calling...' : signal.titleLabel,
       CallSnapshotStatus.join => signal.titleLabel,
-      CallSnapshotStatus.missed =>
-        signal.isVideo ? 'Missed video call' : 'Missed audio call',
-      CallSnapshotStatus.declined =>
-        signal.isVideo ? 'Declined video call' : 'Declined audio call',
+      CallSnapshotStatus.missed => signal.isGroupCall
+          ? (signal.isVideo
+              ? 'Missed group video call'
+              : 'Missed group audio call')
+          : (signal.isVideo ? 'Missed video call' : 'Missed audio call'),
+      CallSnapshotStatus.declined => signal.isGroupCall
+          ? (signal.isVideo
+              ? 'Declined group video call'
+              : 'Declined group audio call')
+          : (signal.isVideo ? 'Declined video call' : 'Declined audio call'),
       CallSnapshotStatus.ended => signal.titleLabel,
     };
 
-    final timeStr = DateFormat('h:mm a').format(createdAt.toLocal()).toLowerCase();
+    final timeStr =
+        DateFormat('h:mm a').format(createdAt.toLocal()).toLowerCase();
     final durationStr = CallSignalMessage(
       callId: signal.callId,
       callType: signal.callType,
@@ -116,7 +126,8 @@ class CallChatCard extends ConsumerWidget {
                 ? '$durationStr · $timeStr'
                 : timeStr;
 
-    final bool showActionButton = isJoinable || (isCalling && isMine) || (isCalling && !isMine);
+    final bool showActionButton =
+        isJoinable || (isCalling && isMine) || (isCalling && !isMine);
     final String actionLabel = isJoinable
         ? 'Join'
         : isCalling
@@ -126,9 +137,8 @@ class CallChatCard extends ConsumerWidget {
     final Color actionBg = isJoinable || (isCalling && !isMine)
         ? const Color(0xFF34C759)
         : buttonBg;
-    final Color actionFg = isJoinable || (isCalling && !isMine)
-        ? Colors.white
-        : titleColor;
+    final Color actionFg =
+        isJoinable || (isCalling && !isMine) ? Colors.white : titleColor;
 
     return Material(
       color: cardBg,
@@ -230,7 +240,9 @@ class CallChatCard extends ConsumerWidget {
     required CallSession? activeSession,
     required ({CallSnapshotStatus status, int durationSeconds})? liveSnapshot,
   }) {
-    if (activeSession != null && activeSession.callId == signal.callId) {
+    if (activeSession != null &&
+        activeSession.callId == signal.callId &&
+        activeSession.chatId == chatId) {
       if (activeSession.isConnected) return CallSnapshotStatus.join;
       if (activeSession.phase == CallPhase.incomingRinging) {
         return CallSnapshotStatus.join;
@@ -262,7 +274,7 @@ class CallChatCard extends ConsumerWidget {
     final active = ref.read(callProvider);
 
     if (effectiveStatus == CallSnapshotStatus.calling && isMine) {
-      if (active?.callId == signal.callId) {
+      if (active?.callId == signal.callId && active?.chatId == chatId) {
         controller.endCall(reason: 'cancelled');
       }
       return;
@@ -271,6 +283,7 @@ class CallChatCard extends ConsumerWidget {
     if ((effectiveStatus == CallSnapshotStatus.join ||
             effectiveStatus == CallSnapshotStatus.calling) &&
         active?.callId == signal.callId &&
+        active?.chatId == chatId &&
         active?.phase == CallPhase.incomingRinging) {
       controller.acceptIncomingCall();
       return;

@@ -4,6 +4,24 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   group('CallSignalMessage', () {
+    test('preserves forwarded group invitation metadata', () {
+      const original = CallSignalMessage(
+        callId: '11111111-1111-4111-8111-111111111111',
+        callType: CallMediaType.video,
+        status: CallSnapshotStatus.calling,
+        startedAtMs: 1735000000000,
+        isGroupCall: true,
+        participantCount: 2,
+        forwardCount: 1,
+      );
+
+      final parsed = CallSignalMessage.tryParse(original.toEnvelopeString());
+      expect(parsed?.isGroupCall, isTrue);
+      expect(parsed?.participantCount, 2);
+      expect(parsed?.forwardCount, 1);
+      expect(parsed?.titleLabel, 'Group Video Call');
+    });
+
     test('round-trips video and voice envelopes', () {
       const original = CallSignalMessage(
         callId: '11111111-1111-4111-8111-111111111111',
@@ -29,7 +47,8 @@ void main() {
     test('returns null for non-call or malformed envelopes', () {
       expect(CallSignalMessage.tryParse(null), isNull);
       expect(CallSignalMessage.tryParse('hello'), isNull);
-      expect(CallSignalMessage.tryParse('$kCallMessagePrefix{bad json'), isNull);
+      expect(
+          CallSignalMessage.tryParse('$kCallMessagePrefix{bad json'), isNull);
       expect(
         CallSignalMessage.tryParse('$kCallMessagePrefix{"callId":""}'),
         isNull,
@@ -66,7 +85,8 @@ void main() {
       );
     }
 
-    test('isActive, isRinging, and isConnected reflect CallPhase accurately', () {
+    test('isActive, isRinging, and isConnected reflect CallPhase accurately',
+        () {
       expect(
         makeSession(callId: 'a', phase: CallPhase.idle).isActive,
         isFalse,
@@ -91,6 +111,36 @@ void main() {
         makeSession(callId: 'a', phase: CallPhase.connected).isConnected,
         isTrue,
       );
+    });
+
+    test('incoming group count excludes the still-ringing invitee', () {
+      final session = makeSession(
+        callId: 'group-call',
+        phase: CallPhase.incomingRinging,
+        isOutgoing: false,
+      ).copyWith(
+        isGroupCall: true,
+        participants: const <CallParticipant>[
+          CallParticipant(profileId: 'me', username: 'alice'),
+          CallParticipant(profileId: 'caller', username: 'bob'),
+          CallParticipant(profileId: 'other', username: 'cara'),
+        ],
+      );
+
+      expect(session.joinedCount, 2);
+    });
+
+    test('incoming group count uses the live participant count', () {
+      final session = makeSession(
+        callId: 'group-call',
+        phase: CallPhase.incomingRinging,
+        isOutgoing: false,
+      ).copyWith(
+        isGroupCall: true,
+        invitedParticipantCount: 4,
+      );
+
+      expect(session.joinedCount, 4);
     });
 
     test('simultaneous outgoing glare ordering is strictly antisymmetric', () {

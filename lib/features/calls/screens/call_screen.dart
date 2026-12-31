@@ -127,16 +127,14 @@ class _MinimizedCallPipState extends ConsumerState<_MinimizedCallPip> {
 
     final showVideo = widget.session.isConnected &&
         rtc != null &&
-        (widget.session.remote.cameraOn ||
-            widget.session.remote.screenSharing);
+        (widget.session.remote.cameraOn || widget.session.remote.screenSharing);
 
     return AnimatedPositioned(
-      duration: _isDragging
-          ? Duration.zero
-          : const Duration(milliseconds: 220),
+      duration: _isDragging ? Duration.zero : const Duration(milliseconds: 220),
       curve: Curves.easeOutCubic,
       left: current.dx.clamp(8.0, size.width - pipWidth - 8.0),
-      top: current.dy.clamp(padding.top + 8.0, size.height - pipHeight - padding.bottom - 8.0),
+      top: current.dy.clamp(
+          padding.top + 8.0, size.height - pipHeight - padding.bottom - 8.0),
       child: GestureDetector(
         onTap: controller.maximizeCall,
         onPanStart: (_) {
@@ -155,14 +153,16 @@ class _MinimizedCallPipState extends ConsumerState<_MinimizedCallPip> {
             return;
           }
           final leftEdge = 8.0;
-          final rightEdge = (size.width - pipWidth - 8.0).clamp(8.0, double.infinity);
+          final rightEdge =
+              (size.width - pipWidth - 8.0).clamp(8.0, double.infinity);
           final topCorner = padding.top + 8.0;
-          final bottomCorner =
-              (size.height - pipHeight - padding.bottom - 12.0).clamp(topCorner, double.infinity);
+          final bottomCorner = (size.height - pipHeight - padding.bottom - 12.0)
+              .clamp(topCorner, double.infinity);
           final snappedX =
               (pos.dx + pipWidth / 2) < size.width / 2 ? leftEdge : rightEdge;
-          final snappedY =
-              (pos.dy + pipHeight / 2) < size.height / 2 ? topCorner : bottomCorner;
+          final snappedY = (pos.dy + pipHeight / 2) < size.height / 2
+              ? topCorner
+              : bottomCorner;
           setState(() {
             _isDragging = false;
             _offset = Offset(snappedX, snappedY);
@@ -512,27 +512,38 @@ class _CallScreenState extends ConsumerState<CallScreen> {
               ),
               child: Column(
                 children: [
-                  Text(
-                    session.isGroupCall
-                        ? (session.initialType == CallMediaType.video
-                            ? 'Group video call'
-                            : 'Group audio call')
-                        : (session.initialType == CallMediaType.video
-                            ? 'Video call'
-                            : 'Audio call'),
-                    style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.9),
-                      fontSize: 15,
-                      fontWeight: FontWeight.w500,
-                      letterSpacing: -0.2,
+                  if (!session.isGroupCall)
+                    Text(
+                      session.initialType == CallMediaType.video
+                          ? 'Video call'
+                          : 'Audio call',
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.9),
+                        fontSize: 15,
+                        fontWeight: FontWeight.w500,
+                        letterSpacing: -0.2,
+                      ),
                     ),
-                  ),
                   const SizedBox(height: 36),
                   _RoundedParticipantAvatar(
                     username: session.remote.username,
                     avatarUrl: session.remote.avatarUrl,
                     size: 112,
                   ),
+                  if (session.isGroupCall) ...[
+                    const SizedBox(height: 18),
+                    Text(
+                      session.initialType == CallMediaType.video
+                          ? 'Group Video Call'
+                          : 'Group Audio Call',
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.9),
+                        fontSize: 15,
+                        fontWeight: FontWeight.w500,
+                        letterSpacing: -0.2,
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 18),
                   Text(
                     session.remote.label,
@@ -644,7 +655,10 @@ class _CallScreenState extends ConsumerState<CallScreen> {
         !localPresenterFocused &&
         (remotes.length > 1 || session.maximizedProfileId != null);
     final renderersByProfile = <String, RTCVideoRenderer>{
-      if (rtc != null) session.remote.profileId: rtc.remoteRenderer,
+      for (final participant in remotes)
+        if (controller.rtcFor(participant.profileId) != null)
+          participant.profileId:
+              controller.rtcFor(participant.profileId)!.remoteRenderer,
       if (rtc != null) session.local.profileId: rtc.localRenderer,
     };
 
@@ -799,7 +813,8 @@ class _CallScreenState extends ConsumerState<CallScreen> {
                   if (session.someoneElseSharing) {
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(
-                        content: Text('Someone is already sharing their screen'),
+                        content:
+                            Text('Someone is already sharing their screen'),
                       ),
                     );
                     return;
@@ -938,8 +953,8 @@ class _ParticipantSurface extends StatelessWidget {
     final hasTrack = renderer != null &&
         renderer!.srcObject != null &&
         renderer!.srcObject!.getVideoTracks().any((t) => t.enabled);
-    final showVideo = hasTrack &&
-        (participant.cameraOn || participant.screenSharing);
+    final showVideo =
+        hasTrack && (participant.cameraOn || participant.screenSharing);
 
     final Widget rawVideo = ColoredBox(
       color: Colors.black,
@@ -958,7 +973,10 @@ class _ParticipantSurface extends StatelessWidget {
         maxScale: 4.0,
         child: rawVideo,
       );
-    } else if (isLocal && participant.cameraOn && !participant.screenSharing && rtc != null) {
+    } else if (isLocal &&
+        participant.cameraOn &&
+        !participant.screenSharing &&
+        rtc != null) {
       videoContent = _LocalCameraZoomDetector(
         rtc: rtc!,
         child: rawVideo,
@@ -1023,7 +1041,8 @@ class _LocalCameraZoomDetector extends StatefulWidget {
   final Widget child;
 
   @override
-  State<_LocalCameraZoomDetector> createState() => _LocalCameraZoomDetectorState();
+  State<_LocalCameraZoomDetector> createState() =>
+      _LocalCameraZoomDetectorState();
 }
 
 class _LocalCameraZoomDetectorState extends State<_LocalCameraZoomDetector> {
@@ -1245,8 +1264,7 @@ class _IncomingCircleButton extends StatelessWidget {
               width: 72,
               height: 72,
               child: Center(
-                child: iconWidget ??
-                    Icon(icon, color: Colors.white, size: 34),
+                child: iconWidget ?? Icon(icon, color: Colors.white, size: 34),
               ),
             ),
           ),

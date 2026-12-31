@@ -525,7 +525,7 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 10016;
+				CURRENT_PROJECT_VERSION = 10017;
 				GENERATE_INFOPLIST_FILE = YES;
 				MARKETING_VERSION = 1.0.7-beta.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.flexiyo.flexiyo.RunnerTests;
@@ -543,7 +543,7 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 10016;
+				CURRENT_PROJECT_VERSION = 10017;
 				GENERATE_INFOPLIST_FILE = YES;
 				MARKETING_VERSION = 1.0.7-beta.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.flexiyo.flexiyo.RunnerTests;
@@ -559,7 +559,7 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 10016;
+				CURRENT_PROJECT_VERSION = 10017;
 				GENERATE_INFOPLIST_FILE = YES;
 				MARKETING_VERSION = 1.0.7-beta.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.flexiyo.flexiyo.RunnerTests;

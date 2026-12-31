@@ -1,4 +1,5 @@
 import { AppError } from '../../core/app-error.js';
+import { uuidToBase62 } from '../../core/base62.js';
 import type { Clock } from '../../core/clock.js';
 import type { RealtimePort } from '../../ports/realtime.port.js';
 import type { UpdateP2pStateInput, UpdateP2pStateOutputDto } from './p2p.dto.js';
@@ -129,7 +130,7 @@ export class P2pService {
 
     const eventPayload = {
       type: 'p2p_state',
-      chatId: msgRow.chatId,
+      chatId: uuidToBase62(msgRow.chatId),
       messageId: input.messageId,
       transferId: input.transferId,
       actorProfileId: input.profileId,
@@ -151,7 +152,7 @@ export class P2pService {
       if (otherUserId && (!broadcastDelivered || input.status === 'accepted')) {
         await this.pushDispatcher.sendDataOnlyPushToUser(otherUserId, {
           type: 'p2p_state',
-          chatId: msgRow.chatId,
+          chatId: uuidToBase62(msgRow.chatId),
           messageId: input.messageId,
           transferId: input.transferId,
           status: input.status,

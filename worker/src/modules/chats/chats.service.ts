@@ -87,6 +87,7 @@ export class ChatsService {
     const isMutual = iFollowThem && theyFollowMe;
     const restrictedProfileId = isMutual ? null : participant.id;
     const convId = generateId();
+    const publicChatId = uuidToBase62(convId);
     const now = this.clock.nowSeconds();
     await this.chatsRepo.createChat(
       convId,
@@ -106,7 +107,7 @@ export class ChatsService {
           {
             type: 'chat_upsert',
             chat: {
-              id: convId,
+              id: publicChatId,
               conversant:
                 targetUserId === params.myUserId
                   ? { id: participant.id, username: participant.username }
@@ -134,7 +135,7 @@ export class ChatsService {
         await this.pushDispatcher.sendPushToUser(participant.user_id, {
           title: myUsername ?? 'New message request',
           body: 'Sent you a message request',
-          data: { type: 'request', chatId: convId },
+          data: { type: 'request', chatId: publicChatId },
         });
       }
     } catch {
@@ -144,7 +145,7 @@ export class ChatsService {
     return {
       status: 201 as const,
       body: {
-        id: convId,
+        id: publicChatId,
         conversant: {
           id: participant.id,
           profile_id: participant.id,
@@ -177,12 +178,13 @@ export class ChatsService {
     }
 
     const nextStatus = params.action === 'accept' ? 'accepted' : 'rejected';
+    const publicChatId = uuidToBase62(params.chatId);
 
     try {
       await this.realtime.broadcastToRoom(params.chatId, [
         {
           type: nextStatus === 'accepted' ? 'request_accepted' : 'request_rejected',
-          chatId: params.chatId,
+          chatId: publicChatId,
           changedBy: params.myProfileId,
         },
       ]);
@@ -207,7 +209,7 @@ export class ChatsService {
       const upsertEvent = (targetProfileId: string) => ({
         type: 'chat_upsert',
         chat: {
-          id: params.chatId,
+          id: publicChatId,
           conversant: {
             id: targetProfileId === params.myProfileId ? otherProfileId : params.myProfileId,
             username:
@@ -288,7 +290,7 @@ export class ChatsService {
     const isAvailable =
       row.conversant_deactivated_at == null && row.is_blocked_by_other !== 1;
     return {
-      id: row.id,
+      id: uuidToBase62(row.id),
       conversant: isAvailable
         ? {
             id: row.conversant_id,
@@ -329,7 +331,7 @@ export class ChatsService {
       this.realtime.broadcastToRoom(chatId, [
         {
           type: 'disappearing_timer_changed',
-          chatId,
+          chatId: uuidToBase62(chatId),
           timer,
           changedBy: myProfileId,
         },
@@ -338,10 +340,10 @@ export class ChatsService {
     ]);
 
     await this.realtime.notifyInboxes([...new Set(owners.values())], () => [
-      { type: 'chat_refresh', chatId },
+      { type: 'chat_refresh', chatId: uuidToBase62(chatId) },
     ]);
 
-    return { chatId, disappearingTimer: timer };
+    return { chatId: uuidToBase62(chatId), disappearingTimer: timer };
   }
 
   async blockChatPeer(chatId: string, myProfileId: string, myUserId: string) {
@@ -387,9 +389,11 @@ export class ChatsService {
     }
     await this.chatsRepo.setRestricted(chatId, chat.profile_a_id === myProfileId, restricted);
     await this.realtime
-      .notifyInboxes([myUserId], () => [{ type: 'chat_refresh', chatId }])
+      .notifyInboxes([myUserId], () => [
+        { type: 'chat_refresh', chatId: uuidToBase62(chatId) },
+      ])
       .catch(() => {});
-    return { chatId, restricted };
+    return { chatId: uuidToBase62(chatId), restricted };
   }
 
   formatChatRow(row: ChatListRow): Record<string, unknown> {

@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flexiyo/core/base62_uuid.dart';
 import 'package:flexiyo/core/exceptions.dart';
 import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/services/chat_key_repository.dart';
@@ -31,6 +32,13 @@ class ChatCryptoService {
 
   String _cacheId(String userId, String chatId, int epoch) =>
       '$userId:$chatId:$epoch';
+
+  String? _alternateChatId(String chatId) {
+    final uuid = Base62Uuid.resolve(chatId);
+    if (uuid == null) return null;
+    final shortId = Base62Uuid.encode(uuid);
+    return chatId == shortId ? uuid : shortId;
+  }
 
   Uint8List _randomBytes(int length) {
     final random = Random.secure();
@@ -109,7 +117,6 @@ class ChatCryptoService {
   }
 
   Future<int> _ensureDeviceRegisteredInternal({required String userId}) async {
-
     final existingDeviceId = await _store.readDeviceId(userId);
     final installationId = await _store.getOrCreateInstallationId();
     final identityPublicKey = await getIdentityPublicKey(userId);
@@ -368,22 +375,33 @@ class ChatCryptoService {
         type: KeyPairType.x25519,
       ),
     );
-    final aad = utf8.encode(jsonEncode([
-      'flexiyo-key-envelope-v2',
-      chatId,
-      epoch,
-      recipientDeviceId,
-    ]));
-    final wrappingKey = await _hkdf.deriveKey(
-      secretKey: sharedSecret,
-      nonce: nonce,
-      info: aad,
-    );
-    final clear = await _aead.decrypt(
-      SecretBox(ciphertext, nonce: nonce, mac: Mac(mac)),
-      secretKey: wrappingKey,
-      aad: aad,
-    );
+    Future<List<int>> decryptWithChatId(String associatedChatId) async {
+      final aad = utf8.encode(jsonEncode([
+        'flexiyo-key-envelope-v2',
+        associatedChatId,
+        epoch,
+        recipientDeviceId,
+      ]));
+      final wrappingKey = await _hkdf.deriveKey(
+        secretKey: sharedSecret,
+        nonce: nonce,
+        info: aad,
+      );
+      return _aead.decrypt(
+        SecretBox(ciphertext, nonce: nonce, mac: Mac(mac)),
+        secretKey: wrappingKey,
+        aad: aad,
+      );
+    }
+
+    List<int> clear;
+    try {
+      clear = await decryptWithChatId(chatId);
+    } on SecretBoxAuthenticationError {
+      final alternateChatId = _alternateChatId(chatId);
+      if (alternateChatId == null) rethrow;
+      clear = await decryptWithChatId(alternateChatId);
+    }
     if (clear.length != 32) throw StateError('Invalid chat key length');
     return Uint8List.fromList(clear);
   }
@@ -401,8 +419,21 @@ class ChatCryptoService {
       chatId: chatId,
       epoch: epoch,
     );
-    if (stored != null) _keyCache[cacheKey] = stored;
-    return stored;
+    if (stored != null) {
+      _keyCache[cacheKey] = stored;
+      return stored;
+    }
+
+    final alternateChatId = _alternateChatId(chatId);
+    if (alternateChatId == null) return null;
+    final alternateStored = await _store.readChatKey(
+      userId: userId,
+      chatId: alternateChatId,
+      epoch: epoch,
+    );
+    if (alternateStored == null) return null;
+    await _saveKey(userId, chatId, epoch, alternateStored);
+    return alternateStored;
   }
 
   Future<void> _saveKey(
@@ -467,9 +498,11 @@ class ChatCryptoService {
     for (final raw in envelopes) {
       if (raw is! Map) continue;
       final env = raw.cast<String, dynamic>();
-      final chatId = env['chatId'] as String?;
+      final envelopeChatId = env['chatId'] as String?;
       final epoch = (env['epoch'] as num?)?.toInt();
-      if (chatId == null || epoch == null) continue;
+      if (envelopeChatId == null || epoch == null) continue;
+      final chatId = _toPublicChatId(envelopeChatId);
+      if (chatId == null) continue;
       try {
         final key = await _unwrapChatKey(
           userId: userId,
@@ -528,22 +561,40 @@ class ChatCryptoService {
   }) async {
     final key = await _readKey(userId, chatId, keyEpoch) ??
         await _fetchAndUnwrapKey(userId, chatId, keyEpoch);
-    final aad = utf8.encode(jsonEncode([
-      'flexiyo-message-v2',
-      chatId,
-      messageId,
-      keyEpoch,
-    ]));
-    final clear = await _aead.decrypt(
-      SecretBox(
-        base64Decode(ciphertext),
-        nonce: base64Decode(nonce),
-        mac: Mac(base64Decode(authTag)),
-      ),
-      secretKey: SecretKey(key),
-      aad: aad,
+    final box = SecretBox(
+      base64Decode(ciphertext),
+      nonce: base64Decode(nonce),
+      mac: Mac(base64Decode(authTag)),
     );
+
+    Future<List<int>> decryptWithChatId(String associatedChatId) {
+      final aad = utf8.encode(jsonEncode([
+        'flexiyo-message-v2',
+        associatedChatId,
+        messageId,
+        keyEpoch,
+      ]));
+      return _aead.decrypt(
+        box,
+        secretKey: SecretKey(key),
+        aad: aad,
+      );
+    }
+
+    List<int> clear;
+    try {
+      clear = await decryptWithChatId(chatId);
+    } on SecretBoxAuthenticationError {
+      final alternateChatId = _alternateChatId(chatId);
+      if (alternateChatId == null) rethrow;
+      clear = await decryptWithChatId(alternateChatId);
+    }
     return utf8.decode(clear);
+  }
+
+  String? _toPublicChatId(String chatId) {
+    final uuid = Base62Uuid.resolve(chatId);
+    return uuid == null ? null : Base62Uuid.encode(uuid);
   }
 
   Future<void> provisionCurrentEpochForDevice({

@@ -1,4 +1,5 @@
 import { AppError } from '../../core/app-error.js';
+import { uuidToBase62 } from '../../core/base62.js';
 import type { Clock } from '../../core/clock.js';
 import type { AppConfig } from '../../core/config.js';
 import { generateId } from '../../ports/crypto.port.js';
@@ -233,7 +234,7 @@ export class PushService {
 
       const data: Record<string, string> = {
         type: 'chat_message',
-        chatId: params.chatId,
+        chatId: uuidToBase62(params.chatId),
         senderId: params.senderProfileId,
         senderName: senderLabel,
         showContent: allowContent ? '1' : '0',
@@ -255,7 +256,7 @@ export class PushService {
         {
           title: allowContent ? senderLabel : 'Flexiyo',
           body: allowContent ? 'Sent a message' : 'You have a new message',
-          tag: params.chatId,
+          tag: uuidToBase62(params.chatId),
           data,
         },
         MAX_PUSH_TOKENS_PER_USER,

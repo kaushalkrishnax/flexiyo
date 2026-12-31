@@ -3,7 +3,7 @@ description: Private messaging with encryption in transit and at rest, and optio
 
 publish_to: "none"
 
-version: 1.0.7-beta.2+10016
+version: 1.0.7-beta.2+10017
 
 environment:
   sdk: ">=3.3.0 <4.0.0"

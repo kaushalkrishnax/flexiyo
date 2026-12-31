@@ -2,7 +2,7 @@ import { DurableObjectRealtimeAdapter } from '../adapters/durable-object.adapter
 import { FcmWebPushAdapter } from '../adapters/fcm-web-push.adapter.js';
 import { SystemClock } from '../core/clock.js';
 import { buildConfig } from '../core/config.js';
-import { resolveIdOrShortId } from '../core/base62.js';
+import { resolveIdOrShortId, uuidToBase62 } from '../core/base62.js';
 import { createSqlDatabase, type SqlDatabase } from '../core/db.js';
 import { MessageRateLimiter } from '../core/message-rate-limit.js';
 import { validateChatEnvelope } from '../modules/keys/keys.validation.js';
@@ -1112,7 +1112,7 @@ export class ChatRoom {
     const event: DOEvent = {
       type: 'new_message',
       messageId: msgId,
-      chatId: targetChatId,
+      chatId: uuidToBase62(targetChatId),
       senderId: profileId,
       senderDeviceId: deviceId,
       recipients: [profileId, expectedRecipient],
@@ -1204,7 +1204,7 @@ export class ChatRoom {
           activeUsers = await this.realtime.notifyInboxes(inboxUsers, (targetUserId) => [
             {
               type: 'inbox_message',
-              chatId: targetChatId,
+              chatId: uuidToBase62(targetChatId),
               senderId: profileId,
               preview: 'New message',
               lastMessageAt: now,

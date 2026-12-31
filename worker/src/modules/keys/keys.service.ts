@@ -1,4 +1,5 @@
 import { AppError } from '../../core/app-error.js';
+import { uuidToBase62 } from '../../core/base62.js';
 import type { Clock } from '../../core/clock.js';
 import { generateId } from '../../ports/crypto.port.js';
 import { parseEnvelopeList, type KeyEnvelopeInput } from './keys.dto.js';
@@ -17,7 +18,7 @@ export class KeysService {
     }
     const epochs = await this.keysRepo.listEpochs(chatId);
     return {
-      chatId,
+      chatId: uuidToBase62(chatId),
       currentEpoch: chat.keyEpoch,
       keyRotationRequired: chat.keyRotationRequired === 1,
       epochs,
@@ -107,7 +108,7 @@ export class KeysService {
     }
 
     return {
-      chatId: params.chatId,
+      chatId: uuidToBase62(params.chatId),
       epoch: params.epoch,
       envelopes: parsedEnvelopes.rows.length,
     };
@@ -174,15 +175,18 @@ export class KeysService {
     if (!chat) {
       throw new AppError('CHAT_NOT_FOUND', 'Chat not found', 404);
     }
-    const envelopes = await this.keysRepo.listEnvelopesForDevice(
+    const storedEnvelopes = await this.keysRepo.listEnvelopesForDevice(
       params.chatId,
       params.deviceId,
       params.epoch,
     );
     return {
-      chatId: params.chatId,
+      chatId: uuidToBase62(params.chatId),
       currentEpoch: chat.keyEpoch,
-      envelopes,
+      envelopes: storedEnvelopes.map((envelope) => ({
+        ...envelope,
+        chatId: uuidToBase62(envelope.chatId),
+      })),
     };
   }
 
@@ -222,11 +226,14 @@ export class KeysService {
       const wanted = wantedEpochsByChat.get(env.chatId);
       if (wanted === undefined) return false;
       return wanted === null || wanted.has(env.epoch);
-    });
+    }).map((envelope) => ({
+      ...envelope,
+      chatId: uuidToBase62(envelope.chatId),
+    }));
 
     const currentEpochs: Record<string, number> = {};
     for (const chat of chats) {
-      currentEpochs[chat.id] = chat.keyEpoch;
+      currentEpochs[uuidToBase62(chat.id)] = chat.keyEpoch;
     }
 
     return { envelopes: filtered, currentEpochs };

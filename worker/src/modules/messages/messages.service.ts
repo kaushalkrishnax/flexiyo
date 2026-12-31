@@ -1,4 +1,5 @@
 import { AppError } from '../../core/app-error.js';
+import { uuidToBase62 } from '../../core/base62.js';
 import type { Clock } from '../../core/clock.js';
 import { generateId } from '../../ports/crypto.port.js';
 import type { RealtimePort } from '../../ports/realtime.port.js';
@@ -286,7 +287,7 @@ export class MessagesService {
     const event = {
       type: 'new_message' as const,
       messageId: v2.id,
-      chatId: params.chatId,
+      chatId: uuidToBase62(params.chatId),
       senderId: params.profileId,
       senderDeviceId: params.deviceId,
       recipients: [params.profileId, expectedRecipient],
@@ -309,7 +310,7 @@ export class MessagesService {
     const activeUsers = await this.realtime.notifyInboxes(inboxUsers, (targetUserId) => [
       {
         type: 'inbox_message',
-        chatId: params.chatId,
+        chatId: uuidToBase62(params.chatId),
         senderId: params.profileId,
         preview: 'New message',
         lastMessageAt: now,
@@ -337,7 +338,7 @@ export class MessagesService {
       status: 201,
       body: {
         id: v2.id,
-        chatId: params.chatId,
+        chatId: uuidToBase62(params.chatId),
         senderId: params.profileId,
         senderDeviceId: params.deviceId,
         encryptedPayload: v2.ciphertext,
@@ -378,13 +379,20 @@ export class MessagesService {
   async deleteMessagesGlobal(chatId: string, messageIds: string[]): Promise<void> {
     const ids = [...new Set(messageIds)];
     if (ids.length === 0) return;
+    const publicChatId = uuidToBase62(chatId);
     const ownerUserIds = await this.messagesRepo.deleteMessagesAndUpdateState(chatId, ids);
     await this.realtime.broadcastToRoom(
       chatId,
-      ids.map((messageId) => ({ type: 'message_deleted', messageId, chatId })),
+      ids.map((messageId) => ({
+        type: 'message_deleted',
+        messageId,
+        chatId: publicChatId,
+      })),
     );
     if (ownerUserIds.length > 0) {
-      await this.realtime.notifyInboxes(ownerUserIds, () => [{ type: 'chat_refresh', chatId }]);
+      await this.realtime.notifyInboxes(ownerUserIds, () => [
+        { type: 'chat_refresh', chatId: publicChatId },
+      ]);
     }
   }
 
@@ -396,6 +404,7 @@ export class MessagesService {
     }
 
     const now = this.clock.nowSeconds();
+    const publicChatId = uuidToBase62(chatId);
     const peerProfileId =
       chat.profile_a_id === profileId ? chat.profile_b_id : chat.profile_a_id;
     const newlyReadIds = await this.messagesRepo.markMessagesRead(chatId, peerProfileId, now);
@@ -403,14 +412,16 @@ export class MessagesService {
     if (newlyReadIds.length > 0) {
       await this.messagesRepo.updateReadStates(chatId, profileId, peerProfileId, now);
       await this.realtime.broadcastToRoom(chatId, [
-        { type: 'messages_read', chatId, readBy: profileId, readAt: now },
+        { type: 'messages_read', chatId: publicChatId, readBy: profileId, readAt: now },
       ]);
       if (chat.disappearing_timer === -1) {
         await this.deleteMessagesGlobal(chatId, newlyReadIds);
       } else if (chat.disappearing_timer > 0) {
         await this.messagesRepo.setMessagesExpiry(newlyReadIds, now + chat.disappearing_timer);
       }
-      await this.realtime.notifyInboxes([userId], () => [{ type: 'unread_reset', chatId }]);
+      await this.realtime.notifyInboxes([userId], () => [
+        { type: 'unread_reset', chatId: publicChatId },
+      ]);
     } else {
       await this.messagesRepo.clearUnreadCount(chatId, profileId);
     }
@@ -474,7 +485,7 @@ export class MessagesService {
       {
         type: 'message_edited',
         messageId: params.messageId,
-        chatId: params.chatId,
+        chatId: uuidToBase62(params.chatId),
         recipients: [params.profileId, recipientId],
         encryptionVersion: 2,
         ciphertext: params.data.ciphertext,
@@ -489,7 +500,7 @@ export class MessagesService {
 
     return {
       id: params.messageId,
-      chatId: params.chatId,
+      chatId: uuidToBase62(params.chatId),
       senderId: params.profileId,
       senderDeviceId: message.sender_device_id,
       encryptedPayload: params.data.ciphertext,
@@ -529,6 +540,7 @@ export class MessagesService {
     ]);
     if (!conv) throw new AppError('CHAT_NOT_FOUND', 'Chat not found', 404);
     if (!message) throw new AppError('MESSAGE_NOT_FOUND', 'Message not found', 404);
+    const publicChatId = uuidToBase62(chatId);
 
     const existing = await this.messagesRepo.findReaction(messageId, profileId);
     if (existing && existing.emoji === emoji) {
@@ -538,7 +550,7 @@ export class MessagesService {
       await this.realtime.broadcastToRoom(chatId, [
         {
           type: 'message_reaction',
-          chatId,
+          chatId: publicChatId,
           messageId,
           userId: profileId,
           emoji: null,
@@ -561,7 +573,7 @@ export class MessagesService {
     await this.realtime.broadcastToRoom(chatId, [
       {
         type: 'message_reaction',
-        chatId,
+        chatId: publicChatId,
         messageId,
         userId: profileId,
         emoji,
@@ -627,13 +639,14 @@ export class MessagesService {
     if (!message) throw new AppError('MESSAGE_NOT_FOUND', 'Message not found', 404);
 
     await this.messagesRepo.pinMessage(chatId, messageId);
+    const publicChatId = uuidToBase62(chatId);
     await this.realtime
       .broadcastToRoom(chatId, [
-        { type: 'message_pinned', chatId, messageId, pinnedBy: profileId },
+        { type: 'message_pinned', chatId: publicChatId, messageId, pinnedBy: profileId },
       ])
       .catch(() => {});
 
-    return { chatId, messageId, isPinned: true };
+    return { chatId: publicChatId, messageId, isPinned: true };
   }
 
   async unpinMessage(chatId: string, messageId: string, profileId: string) {
@@ -641,13 +654,14 @@ export class MessagesService {
     if (!conv) throw new AppError('CHAT_NOT_FOUND', 'Chat not found', 404);
 
     await this.messagesRepo.unpinMessage(chatId, messageId);
+    const publicChatId = uuidToBase62(chatId);
     await this.realtime
       .broadcastToRoom(chatId, [
-        { type: 'message_unpinned', chatId, messageId, unpinnedBy: profileId },
+        { type: 'message_unpinned', chatId: publicChatId, messageId, unpinnedBy: profileId },
       ])
       .catch(() => {});
 
-    return { chatId, messageId, isPinned: false };
+    return { chatId: publicChatId, messageId, isPinned: false };
   }
 
   async forwardMessage(params: {
@@ -701,7 +715,7 @@ export class MessagesService {
         {
           type: 'new_message',
           messageId: v2.id,
-          chatId: params.chatId,
+          chatId: uuidToBase62(params.chatId),
           senderId: params.profileId,
           senderDeviceId: params.deviceId,
           recipients: [params.profileId, expectedRecipient],
@@ -720,7 +734,7 @@ export class MessagesService {
 
     return {
       id: v2.id,
-      chatId: params.chatId,
+      chatId: uuidToBase62(params.chatId),
       senderId: params.profileId,
       senderDeviceId: params.deviceId,
       encryptionVersion: 2,

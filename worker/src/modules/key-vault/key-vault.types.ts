@@ -33,6 +33,20 @@ export interface VaultRecord {
   updatedAt: number;
 }
 
+export interface KeyVaultOverviewItem {
+  vaultId: string;
+  isPrimary: boolean;
+  version: number;
+  encryptedMk: string;
+  salt: string;
+  kdfAlgo: string;
+  kdfParamsJson: string;
+  kdfParams: Record<string, unknown>;
+  cipherAlgo: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
 export interface VaultDto {
   vaultId: string;
   primary_vault_id: string | null;
@@ -43,6 +57,7 @@ export interface VaultDto {
   salt: string;
   kdfAlgo: string;
   kdfParams: Record<string, unknown>;
+  kdfParamsJson: string;
   cipherAlgo: string;
   serverRecoveryEnabled: boolean;
   isServerRecoveryEnabled: boolean;
@@ -106,11 +121,28 @@ export function toVaultDto(record: VaultRecord, primaryVaultId?: string | null):
     salt: record.salt,
     kdfAlgo: record.kdfAlgo,
     kdfParams: parseKdfParams(record.kdfParamsJson),
+    kdfParamsJson: record.kdfParamsJson,
     cipherAlgo: record.cipherAlgo,
     serverRecoveryEnabled: record.serverRecoveryEnabled,
     isServerRecoveryEnabled: record.serverRecoveryEnabled,
     recoveryNeedsRewrap: record.recoveryNeedsRewrap,
     recoveryUpdatedAt: record.recoveryUpdatedAt,
+    createdAt: record.createdAt,
+    updatedAt: record.updatedAt,
+  };
+}
+
+export function toKeyVaultOverviewItem(record: VaultRecord): KeyVaultOverviewItem {
+  return {
+    vaultId: record.vaultId,
+    isPrimary: record.isPrimary,
+    version: record.version,
+    encryptedMk: record.encryptedMk,
+    salt: record.salt,
+    kdfAlgo: record.kdfAlgo,
+    kdfParamsJson: record.kdfParamsJson,
+    kdfParams: parseKdfParams(record.kdfParamsJson),
+    cipherAlgo: record.cipherAlgo,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
   };

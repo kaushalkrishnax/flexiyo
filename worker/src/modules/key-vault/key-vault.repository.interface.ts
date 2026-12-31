@@ -130,15 +130,11 @@ export interface KeyVaultRepository {
   resetRecoveryFailures(userId: string): Promise<void>;
   markRecoveryNeedsRewrap(userId: string, updatedAt: number): Promise<void>;
   resetVaultAtomic(params: {
-    userId: string;
-    currentJti: string;
-    encryptedMk: string;
-    salt: string;
-    kdfAlgo: string;
-    kdfParamsJson: string;
-    cipherAlgo: string;
-    nowSec: number;
-  }): Promise<{ vault: VaultRecord; revokedDeviceIds: number[] } | null>;
+    vault: VaultRecord;
+    maxVaults: number;
+  }): Promise<{ vault: VaultRecord; deletedOldestVaultId: string | null }>;
+  getUnlockedVaultIds(userId: string, currentJti: string): Promise<string[]>;
+  appendUnlockedVaultId(userId: string, currentJti: string, vaultId: string): Promise<string[]>;
   listOtherActiveDevices(userId: string, currentJti: string): Promise<OtherDeviceDto[]>;
   checkAndIncrementRateLimit(params: {
     rateKey: string;

@@ -73,6 +73,7 @@ export const deleteVaultSchema = z.object({
 
 export const vaultOtpSendSchema = z.object({
   purpose: vaultOtpPurposeSchema,
+  emailTarget: z.enum(['primary', 'recovery']).optional(),
 });
 
 export const vaultOtpVerifySchema = z.object({
@@ -111,7 +112,8 @@ export const disableRecoverySchema = z.object({
 
 export const resetVaultSchema = z.object({
   vaultOtpToken: z.string().min(16).max(256),
-  acknowledgedDataLoss: z.literal(true),
+  acknowledgedDataLoss: z.literal(true).optional(),
+  confirmDeleteOldest: z.boolean().optional(),
   encryptedMk: z.string().min(1).max(8192),
   salt: z.string().regex(BASE64URL_SALT_RE, 'Salt must be base64url encoded 16 to 32 bytes'),
   kdfAlgo: z.string().min(1).max(64),

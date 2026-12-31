@@ -161,8 +161,11 @@ class AuthController extends StateNotifier<AuthState> {
         await _secureKeys.saveActiveProfileId(profileId);
       }
       final hasKeyVault = result['hasKeyVault'] == true;
+      final hasPassword = result['hasPassword'] is bool
+          ? result['hasPassword'] as bool
+          : password.isNotEmpty;
       final serverRecovery =
-          (result['isServerRecoveryEnabled'] ?? result['serverRecoveryEnabled']) == true;
+          (result['serverRecoveryEnabled'] ?? result['isServerRecoveryEnabled']) == true;
       final serverPrimaryId = result['primary_vault_id'] as String?;
       final vaultService = KeyVaultService(_secureKeys);
       final localPrimaryId = await vaultService.readPrimaryVaultId(user.id);
@@ -179,6 +182,7 @@ class AuthController extends StateNotifier<AuthState> {
         user: user.copyWith(
           primaryVaultId: serverPrimaryId,
           hasKeyVault: hasKeyVault,
+          hasPassword: hasPassword,
           isServerRecoveryEnabled: serverRecovery,
         ),
         activeProfileId: profileId,
@@ -191,7 +195,10 @@ class AuthController extends StateNotifier<AuthState> {
       unawaited(_syncOwnProfiles(preferredProfileId: profileId));
       unawaited(_registerForPush());
       if (!hasKeyVault) {
-        unawaited(_ensureVaultInBackground(userId: user.id));
+        unawaited(_ensureVaultInBackground(
+          userId: user.id,
+          password: hasPassword ? password : null,
+        ));
       }
       return needsUnlock;
     } catch (error) {
@@ -232,24 +239,44 @@ class AuthController extends StateNotifier<AuthState> {
       if (profileId != null && profileId.isNotEmpty) {
         await _secureKeys.saveActiveProfileId(profileId);
       }
+      final hasKeyVault = result['hasKeyVault'] == true;
+      final hasPassword = result['hasPassword'] is bool
+          ? result['hasPassword'] as bool
+          : password.isNotEmpty;
+      final serverRecovery =
+          (result['serverRecoveryEnabled'] ?? result['isServerRecoveryEnabled']) == true;
       state = state.copyWith(
         token: token,
-        user: user,
+        user: user.copyWith(
+          hasKeyVault: hasKeyVault,
+          hasPassword: hasPassword,
+          isServerRecoveryEnabled: serverRecovery,
+        ),
         activeProfileId: profileId,
         isLoading: false,
         isInitialized: true,
         isOnboarding: true,
+        requiresVaultUnlock: hasKeyVault,
+        isServerRecoveryEnabled: serverRecovery,
       );
       unawaited(_syncOwnProfiles(preferredProfileId: profileId));
       unawaited(_registerForPush());
-      unawaited(_initializeVaultAfterSignup(userId: user.id, password: password));
+      if (!hasKeyVault) {
+        unawaited(_ensureVaultInBackground(
+          userId: user.id,
+          password: hasPassword ? password : null,
+        ));
+      }
     } catch (error) {
       state = state.copyWith(isLoading: false);
       rethrow;
     }
   }
 
-  Future<void> _ensureVaultInBackground({required String userId}) async {
+  Future<void> _ensureVaultInBackground({
+    required String userId,
+    String? password,
+  }) async {
     if (userId.isEmpty || userId == 'local-user' || userId == 'google-user') {
       return;
     }
@@ -277,16 +304,39 @@ class AuthController extends StateNotifier<AuthState> {
           vaultVersion: version,
           vaultId: vaultId,
         );
+        var recoveryEnabled = false;
+        if (password != null && password.isNotEmpty) {
+          final prepared = await vaultService.prepareRecovery(isFreshInit: true);
+          final pepper = KeyVaultCrypto.decodeBase64Url(
+            prepared['perUserPepper'] as String,
+          );
+          try {
+            final recoveryBlob = await KeyVaultCrypto.wrapMasterKeyForRecovery(
+              userId: userId,
+              masterKey: mk,
+              password: password,
+              perUserPepper: pepper,
+            );
+            await vaultService.commitRecovery(
+              pepperTicket: prepared['pepperTicket'] as String,
+              recoveryBlob: recoveryBlob,
+              isFreshInit: true,
+            );
+            recoveryEnabled = true;
+          } finally {
+            KeyVaultCrypto.zeroBytes(pepper);
+          }
+        }
         if (state.user?.id == userId) {
           state = state.copyWith(
             user: state.user?.copyWith(
               hasKeyVault: true,
               primaryVaultId: vaultId,
-              isServerRecoveryEnabled: false,
+              isServerRecoveryEnabled: recoveryEnabled,
             ),
             primaryVaultId: vaultId,
             requiresVaultUnlock: false,
-            isServerRecoveryEnabled: false,
+            isServerRecoveryEnabled: recoveryEnabled,
           );
         }
       } finally {
@@ -389,8 +439,11 @@ class AuthController extends StateNotifier<AuthState> {
         await _secureKeys.saveActiveProfileId(profileId);
       }
       final hasKeyVault = result['hasKeyVault'] == true;
+      final hasPassword = result['hasPassword'] is bool
+          ? result['hasPassword'] as bool
+          : false;
       final serverRecovery =
-          (result['isServerRecoveryEnabled'] ?? result['serverRecoveryEnabled']) == true;
+          (result['serverRecoveryEnabled'] ?? result['isServerRecoveryEnabled']) == true;
       final serverPrimaryId = result['primary_vault_id'] as String?;
       final vaultService = KeyVaultService(_secureKeys);
       final localPrimaryId = await vaultService.readPrimaryVaultId(user.id);
@@ -407,6 +460,7 @@ class AuthController extends StateNotifier<AuthState> {
         user: user.copyWith(
           primaryVaultId: serverPrimaryId,
           hasKeyVault: hasKeyVault,
+          hasPassword: hasPassword,
           isServerRecoveryEnabled: serverRecovery,
         ),
         activeProfileId: profileId,

@@ -805,7 +805,7 @@ class _SetupKeyVaultScreenState extends ConsumerState<SetupKeyVaultScreen> {
               Expanded(
                 child: OutlinedButton(
                   onPressed: _busy ? null : _confirmAndResetVaultKey,
-                  child: const Text('Reset Vault Key'),
+                  child: const Text('Reset key vault'),
                 ),
               ),
               const SizedBox(width: 12),
@@ -825,9 +825,23 @@ class _SetupKeyVaultScreenState extends ConsumerState<SetupKeyVaultScreen> {
           ),
           const SizedBox(height: 8),
           Center(
-            child: TextButton(
-              onPressed: _busy ? null : _promptScreenLockThenReset,
-              child: const Text('Forgot Passphrase?'),
+            child: Builder(
+              builder: (context) {
+                final recoveryEnabled =
+                    ref.watch(authProvider).isServerRecoveryEnabled;
+                return TextButton(
+                  onPressed: (!_busy && recoveryEnabled)
+                      ? () async {
+                          final recovered =
+                              await context.push<bool>('/settings/vault/recover');
+                          if (recovered == true && context.mounted) {
+                            Navigator.of(context).maybePop(true);
+                          }
+                        }
+                      : null,
+                  child: const Text('Forgotten passphrase'),
+                );
+              },
             ),
           ),
           if (_noVaultFound) ...[
@@ -874,15 +888,18 @@ class _KeyVaultPassphraseScreenState
   bool _loading = true;
   bool _initializing = false;
   bool _hasVault = false;
-  bool _serverRecoveryEnabled = true;
+  bool _hasPassword = true;
+  bool _serverRecoveryEnabled = false;
   bool _passphraseCacheStale = false;
   bool _revealed = false;
   bool _copied = false;
   String? _cachedPhrase;
   String? _error;
   List<Map<String, dynamic>> _vaults = const [];
+  final Set<String> _unlockedVaultIds = {};
   final Set<String> _revealedVaultIds = {};
   final Map<String, String> _cachedVaultPhrases = {};
+  final Set<String> _missingKeychainVaultIds = {};
   String? _copiedVaultId;
   final Map<String, TextEditingController> _unlockControllers = {};
   final Set<String> _unlockBusyVaultIds = {};
@@ -956,8 +973,14 @@ class _KeyVaultPassphraseScreenState
     try {
       final vaultService = KeyVaultService(ref.read(secureKeysProvider));
       var listRes = await vaultService.listVaults();
-      var vaults = ((listRes['vaults'] as List<dynamic>?) ?? const [])
+      var vaults = ((listRes['keyVaults'] ?? listRes['vaults']) as List<dynamic>? ?? const [])
           .cast<Map<String, dynamic>>();
+      final hasPassword = listRes['hasPassword'] is bool
+          ? listRes['hasPassword'] as bool
+          : (ref.read(authProvider).user?.hasPassword ?? true);
+      final serverUnlocked = ((listRes['unlockedVaultIds'] as List<dynamic>?) ?? const [])
+          .map((e) => e.toString())
+          .toSet();
       if (vaults.isEmpty) {
         if (_initializing) return;
         _initializing = true;
@@ -971,33 +994,24 @@ class _KeyVaultPassphraseScreenState
         }
       }
       final primary = vaults.isNotEmpty ? vaults.first : null;
-      final stale = await vaultService.isPassphraseCacheStale(userId);
-      final cachedMap = <String, String>{};
-      for (final v in vaults) {
-        final vid = v['vaultId'] as String?;
-        if (vid != null && vid.isNotEmpty) {
-          final phrase = await vaultService.readCachedPassphrase(
-            userId,
-            vaultId: vid,
-          );
-          if (phrase != null && phrase.isNotEmpty) {
-            cachedMap[vid] = phrase;
-          }
-        }
-      }
       if (!mounted) return;
       setState(() {
         _vaults = vaults;
         _hasVault = vaults.isNotEmpty;
-        _serverRecoveryEnabled = primary == null
-            ? true
-            : (primary['isServerRecoveryEnabled'] ??
-                    primary['serverRecoveryEnabled']) !=
-                false;
-        _passphraseCacheStale = stale;
-        _cachedVaultPhrases
+        _hasPassword = hasPassword;
+        _serverRecoveryEnabled = listRes['serverRecoveryEnabled'] is bool
+            ? listRes['serverRecoveryEnabled'] as bool
+            : (primary == null
+                ? false
+                : (primary['serverRecoveryEnabled'] ??
+                        primary['isServerRecoveryEnabled']) ==
+                    true);
+        _unlockedVaultIds
           ..clear()
-          ..addAll(cachedMap);
+          ..addAll(serverUnlocked);
+        _passphraseCacheStale = false;
+        _cachedVaultPhrases.clear();
+        _missingKeychainVaultIds.clear();
         _revealed = false;
         _revealedVaultIds.clear();
         _cachedPhrase = null;
@@ -1114,6 +1128,9 @@ class _KeyVaultPassphraseScreenState
     setState(() {
       if (phrase != null && phrase.isNotEmpty) {
         _cachedVaultPhrases[vaultId] = phrase;
+        _missingKeychainVaultIds.remove(vaultId);
+      } else {
+        _missingKeychainVaultIds.add(vaultId);
       }
       _revealedVaultIds.add(vaultId);
       if (isPrimary) {
@@ -1168,9 +1185,24 @@ class _KeyVaultPassphraseScreenState
         KeyVaultCrypto.zeroBytes(mk);
       }
       ctrl.clear();
+      try {
+        final updatedUnlocked = await vaultService.unlockVaultForSession(vaultId);
+        if (mounted) {
+          setState(() {
+            _unlockedVaultIds
+              ..clear()
+              ..addAll(updatedUnlocked);
+          });
+        }
+      } catch (_) {
+        if (mounted) {
+          setState(() => _unlockedVaultIds.add(vaultId));
+        }
+      }
       if (!mounted) return;
       setState(() {
         _cachedVaultPhrases[vaultId] = phrase;
+        _missingKeychainVaultIds.remove(vaultId);
         _unlockErrors.remove(vaultId);
       });
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1887,11 +1919,15 @@ class _KeyVaultPassphraseScreenState
   Widget _buildVaultCard(BuildContext context, Map<String, dynamic> vault, int index) {
     final cs = Theme.of(context).colorScheme;
     final vaultId = (vault['vaultId'] as String?) ?? 'vault_$index';
-    final isPrimary = vault['isPrimary'] != false && index == 0;
+    final isPrimary = vault['isPrimary'] == true || index == 0;
     final createdLabel = _formatVaultDate(vault['createdAt']);
     final cachedPhrase = _cachedVaultPhrases[vaultId] ??
         (isPrimary && !_passphraseCacheStale ? _cachedPhrase : null);
+    final isUnlockedInSession = isPrimary || _unlockedVaultIds.contains(vaultId);
+    final isMissingKeychain = _missingKeychainVaultIds.contains(vaultId);
     final hasCachedPhrase = cachedPhrase != null && cachedPhrase.isNotEmpty;
+    final showPassphraseBox =
+        isPrimary ? !isMissingKeychain : (isUnlockedInSession && !isMissingKeychain);
     final isRevealed = _revealedVaultIds.contains(vaultId) ||
         (isPrimary && _revealed);
     final isCopied = _copiedVaultId == vaultId || (isPrimary && _copied);
@@ -1961,7 +1997,7 @@ class _KeyVaultPassphraseScreenState
               ],
             ),
             const SizedBox(height: 12),
-            if (hasCachedPhrase) ...[
+            if (showPassphraseBox) ...[
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(14),
@@ -1969,7 +2005,7 @@ class _KeyVaultPassphraseScreenState
                   color: cs.surfaceContainerHighest,
                   borderRadius: BorderRadius.circular(12),
                 ),
-                child: !isRevealed
+                child: !(isRevealed && hasCachedPhrase)
                     ? Row(
                         children: [
                           const Expanded(
@@ -2054,7 +2090,7 @@ class _KeyVaultPassphraseScreenState
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: const Text(
-                  'Your passphrase is not saved on this device. Use Reset Passphrase to set a new one.',
+                  'Your passphrase is not saved on this device. Use Change passphrase to rotate it.',
                   style: TextStyle(fontSize: 13, height: 1.4),
                 ),
               ),
@@ -2073,9 +2109,9 @@ class _KeyVaultPassphraseScreenState
             if (isPrimary)
               Align(
                 alignment: Alignment.centerRight,
-                child: FilledButton(
+                child: TextButton(
                   onPressed: _showChangePassphraseModal,
-                  child: const Text('Reset Passphrase'),
+                  child: const Text('Change passphrase'),
                 ),
               )
             else
@@ -2092,7 +2128,7 @@ class _KeyVaultPassphraseScreenState
                         : () => _showDeleteOlderVaultDialog(vault),
                     child: const Text('Delete'),
                   ),
-                  if (!hasCachedPhrase)
+                  if (!isUnlockedInSession)
                     FilledButton(
                       onPressed: isUnlocking
                           ? null
@@ -2166,19 +2202,85 @@ class _KeyVaultPassphraseScreenState
                     ),
                   )
                 else ...[
-                  for (var i = 0; i < _vaults.length && i < 3; i += 1)
-                    _buildVaultCard(context, _vaults[i], i),
+                  _buildVaultCard(context, _vaults.first, 0),
                   const SizedBox(height: 8),
                   Card(
-                    child: SwitchListTile(
-                      value: _serverRecoveryEnabled,
-                      onChanged: _toggleServerRecovery,
-                      title: const Text('Server Recovery'),
-                      subtitle: const Text(
-                        'Let yourself recover chats with your account password and email code.',
-                      ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SwitchListTile(
+                          value: _hasPassword ? _serverRecoveryEnabled : false,
+                          onChanged: _hasPassword ? _toggleServerRecovery : null,
+                          title: const Text('Server Recovery'),
+                          subtitle: const Text(
+                            'Let yourself recover chats with your account password and email code.',
+                          ),
+                        ),
+                        if (!_hasPassword)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                            child: Wrap(
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              spacing: 4,
+                              children: [
+                                Text(
+                                  'Create a login password to enable server recovery.',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onSurfaceVariant,
+                                  ),
+                                ),
+                                TextButton(
+                                  style: TextButton.styleFrom(
+                                    padding: EdgeInsets.zero,
+                                    minimumSize: Size.zero,
+                                    tapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                  ),
+                                  onPressed: () =>
+                                      context.push('/settings/accounts'),
+                                  child: const Text('Create password'),
+                                ),
+                              ],
+                            ),
+                          ),
+                      ],
                     ),
                   ),
+                  const SizedBox(height: 20),
+                  const Text(
+                    'Secondary Key Vaults',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'After unlocking these key vaults, please back up your old chats to avoid losing access in the future.',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      height: 1.4,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  if (_vaults.length <= 1)
+                    Card(
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Text(
+                          'No secondary key vaults yet.',
+                          style: TextStyle(
+                            fontSize: 13,
+                            color:
+                                Theme.of(context).colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                    )
+                  else
+                    for (var i = 1; i < _vaults.length; i += 1)
+                      _buildVaultCard(context, _vaults[i], i),
                 ],
                 if (_error != null) ...[
                   const SizedBox(height: 12),

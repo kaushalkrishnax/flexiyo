@@ -24,6 +24,7 @@ export interface AuthExistingUser {
 
 export interface AuthVaultSummary {
   hasKeyVault: boolean;
+  hasPassword: boolean;
   vaultVersion: number | null;
   primary_vault_id: string | null;
   serverRecoveryEnabled: boolean;

@@ -1,6 +1,12 @@
+import { uuidToBase62 } from '../../core/base62.js';
 import type { Clock } from '../../core/clock.js';
 import type { ChatsService } from '../chats/chats.service.js';
 import type { GroupsService } from '../groups/groups.service.js';
+import {
+  filterByVaultVisibility,
+  type HiddenReason,
+  type SessionVaultVisibility,
+} from '../key-vault/session-vault-visibility.js';
 import type { NotesService } from '../notes/notes.service.js';
 import type { InboxRepository } from './inbox.repository.interface.js';
 import type { InboxQuery, InboxSnapshot } from './inbox.types.js';
@@ -11,14 +17,14 @@ type GroupSummaryItem = Awaited<ReturnType<GroupsService['listGroups']>>[number]
 
 function mapGroupToInboxItem(g: GroupSummaryItem, profileId: string): Record<string, unknown> {
   return {
-    id: g.id,
+    id: g.shortId,
     shortId: g.shortId,
     isGroup: true,
     type: 'group',
-    group: g,
+    group: { ...g, id: g.shortId },
     conversant: {
-      id: g.id,
-      profile_id: g.id,
+      id: g.shortId,
+      profile_id: g.shortId,
       username: g.name,
       name: g.name,
       avatar_url: g.avatarUrl,
@@ -28,10 +34,14 @@ function mapGroupToInboxItem(g: GroupSummaryItem, profileId: string): Record<str
     disappearingTimer: g.disappearingTimer,
     initiatedById: g.ownerProfileId,
     lastMessageAt: g.lastMessageAt,
+    lastMessageSenderProfileId: g.lastMessageSenderProfileId ?? null,
     lastMessagePreview: null,
     unreadCount: g.isRestricted ? 0 : g.unreadCount,
+    lastReadAt: null,
     peerSeenAt: null,
     lastMessageIsMine: g.lastMessageSenderProfileId === profileId,
+    keyEpoch: g.keyEpoch ?? 0,
+    keyRotationRequired: g.keyRotationRequired === true,
     isMuted: g.isMuted,
     isRestricted: g.isRestricted,
     isAvailable: true,
@@ -41,10 +51,10 @@ function mapGroupToInboxItem(g: GroupSummaryItem, profileId: string): Record<str
 }
 
 function inboxItemSortTime(row: Record<string, unknown>): number {
-  const last = row['lastMessageAt'];
-  if (typeof last === 'number' && Number.isFinite(last)) return last;
-  const created = row['createdAt'];
-  if (typeof created === 'number' && Number.isFinite(created)) return created;
+  const last = Number(row['lastMessageAt']);
+  if (Number.isFinite(last) && last > 0) return last;
+  const created = Number(row['createdAt']);
+  if (Number.isFinite(created) && created > 0) return created;
   return 0;
 }
 
@@ -61,10 +71,11 @@ export class InboxService {
     profileId: string,
     userId: string,
     query: InboxQuery,
+    vaultVisibility?: SessionVaultVisibility,
   ): Promise<InboxSnapshot> {
     const flickCutoff = this.clock.nowSeconds() - FLICK_TTL_SECONDS;
     const includeGroups =
-      (query.includeChats || query.includeRequests || query.includeBlocked) &&
+      (query.includeChats || query.includeRequests || query.includeBlocked || query.includeMessages) &&
       query.chatsOffset === 0;
 
     const [
@@ -206,8 +217,34 @@ export class InboxService {
     if (query.includeBlocked) {
       snapshot.blocked = { items: mappedBlocked };
     }
-    if (query.includeMessages && chatsResult) {
-      snapshot.messages = (chatsResult.initialMessages ?? {}) as Record<string, unknown[]>;
+    if (query.includeMessages && (chatsResult || groupsResult.length > 0)) {
+      const groupMessages =
+        groupsResult.length > 0
+          ? await this.groupsService
+              .listInitialMessages(
+                groupsResult.map((g) => g.id),
+                profileId,
+              )
+              .catch(() => ({} as Record<string, unknown[]>))
+          : ({} as Record<string, unknown[]>);
+      const rawMessages: Record<string, unknown[]> = {
+        ...((chatsResult?.initialMessages ?? {}) as Record<string, unknown[]>),
+        ...groupMessages,
+      };
+      const visibleSinceAt = vaultVisibility?.visibleSinceAt ?? null;
+      const filteredMessages: Record<string, unknown[]> = {};
+      const hiddenReasonByThread: Record<string, HiddenReason> = {};
+      for (const [threadId, msgs] of Object.entries(rawMessages)) {
+        const shortThreadId = uuidToBase62(threadId);
+        const filtered = filterByVaultVisibility(
+          msgs as Array<Record<string, unknown>>,
+          visibleSinceAt,
+        );
+        filteredMessages[shortThreadId] = filtered.items;
+        hiddenReasonByThread[shortThreadId] = filtered.hiddenReason;
+      }
+      snapshot.messages = filteredMessages;
+      snapshot.hiddenReasonByThread = hiddenReasonByThread;
     }
     if (query.includeNotes && notesPage) {
       snapshot.notes = {

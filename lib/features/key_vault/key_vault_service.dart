@@ -228,9 +228,27 @@ class KeyVaultService {
     return res.data as Map<String, dynamic>;
   }
 
-  Future<Map<String, dynamic>> sendVaultOtp(String purpose) async {
+  Future<List<String>> unlockVaultForSession(String vaultId) async {
     final dio = await _dio();
-    final res = await dio.post('/api/v1/vault/otp/send', data: {'purpose': purpose});
+    final res = await dio.post('/api/v1/vault/$vaultId/unlock');
+    final map = res.data as Map<String, dynamic>;
+    final list = (map['unlockedVaultIds'] as List<dynamic>? ?? const []);
+    return list.map((e) => e.toString()).toList();
+  }
+
+  Future<Map<String, dynamic>> sendVaultOtp(
+    String purpose, {
+    String? emailTarget,
+  }) async {
+    final dio = await _dio();
+    final res = await dio.post(
+      '/api/v1/vault/otp/send',
+      data: {
+        'purpose': purpose,
+        if (emailTarget != null && emailTarget.isNotEmpty)
+          'emailTarget': emailTarget,
+      },
+    );
     return res.data as Map<String, dynamic>;
   }
 
@@ -366,6 +384,7 @@ class KeyVaultService {
   Future<Map<String, dynamic>> resetVault({
     required String vaultOtpToken,
     required EncryptedVaultBlob blob,
+    bool confirmDeleteOldest = false,
   }) async {
     final dio = await _dio();
     final res = await dio.post(
@@ -373,6 +392,7 @@ class KeyVaultService {
       data: {
         'vaultOtpToken': vaultOtpToken,
         'acknowledgedDataLoss': true,
+        if (confirmDeleteOldest) 'confirmDeleteOldest': true,
         ...blob.toJson(),
       },
     );

@@ -10,6 +10,7 @@ import 'package:flexiyo/features/p2p_transfer/providers/p2p_transfer_provider.da
 import 'package:flexiyo/features/p2p_transfer/widgets/p2p_chat_card.dart';
 import 'package:flexiyo/features/p2p_transfer/widgets/p2p_file_preview_strip.dart';
 import 'package:flexiyo/models/chat.dart';
+import 'package:flexiyo/models/chat_update_caption.dart';
 import 'package:flexiyo/models/message.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/providers/chat/chat_provider.dart';
@@ -1288,6 +1289,53 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                                       final isSelected = chatState
                                           .selectedMessageIds
                                           .contains(message.id);
+
+                                      final updateCaption = ChatUpdateCaption
+                                          .tryParse(message.decryptedText);
+                                      if (updateCaption != null) {
+                                        final allMsgs = chatState.messages;
+                                        final msgPos = allMsgs.indexOf(message);
+                                        if (msgPos > 0 &&
+                                            ChatUpdateCaption.tryParse(
+                                                    allMsgs[msgPos - 1]
+                                                        .decryptedText) !=
+                                                null) {
+                                          return const SizedBox.shrink();
+                                        }
+                                        final consecutive = <ChatUpdateCaption>[
+                                          updateCaption,
+                                        ];
+                                        if (msgPos >= 0) {
+                                          for (var k = msgPos + 1;
+                                              k < allMsgs.length;
+                                              k += 1) {
+                                            final parsed =
+                                                ChatUpdateCaption.tryParse(
+                                                    allMsgs[k].decryptedText);
+                                            if (parsed == null) break;
+                                            consecutive.add(parsed);
+                                          }
+                                        }
+                                        final viewerUsername = ref
+                                                .read(authProvider)
+                                                .activeProfile
+                                                ?.username ??
+                                            '';
+                                        return Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.stretch,
+                                          children: [
+                                            if (showSeparator)
+                                              DateSeparator(
+                                                  date: message.createdAt),
+                                            ChatUpdateGroupWidget(
+                                              updates: consecutive,
+                                              viewerUsername: viewerUsername,
+                                              collapseInitially: true,
+                                            ),
+                                          ],
+                                        );
+                                      }
 
                                       final swipeEnabled =
                                           !chatState.isSelectionMode;

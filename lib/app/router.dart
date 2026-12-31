@@ -277,7 +277,7 @@ final routerProvider = Provider<GoRouter>((ref) {
                   },
                   onGroupCreated: (group) {
                     context.pushReplacement(
-                      '/chats/${group.id}',
+                      '/chats/${group.shortId.isNotEmpty ? group.shortId : group.id}',
                       extra: group,
                     );
                   },
@@ -298,7 +298,7 @@ final routerProvider = Provider<GoRouter>((ref) {
                       groupApi: groupApi,
                       onGroupCreated: (group) {
                         context.pushReplacement(
-                          '/chats/${group.id}',
+                          '/chats/${group.shortId.isNotEmpty ? group.shortId : group.id}',
                           extra: group,
                         );
                       },
@@ -340,10 +340,23 @@ final routerProvider = Provider<GoRouter>((ref) {
                   final extraGroup = state.extra is GroupDetail
                       ? state.extra as GroupDetail
                       : null;
+                  final auth = ref.read(authProvider);
                   if (extraGroup != null) {
-                    final auth = ref.read(authProvider);
                     return ChatInfoScreen.forGroup(
                       group: extraGroup,
+                      myProfileId: auth.activeProfile?.id ?? '',
+                      groupApi: GroupApiService(ref.read(secureKeysProvider)),
+                      onLeftGroup: () => context.go('/chats'),
+                    );
+                  }
+                  final knownChat = ref
+                      .read(chatsProvider)
+                      .chats
+                      .where((c) => c.id == chatId)
+                      .firstOrNull;
+                  if (knownChat?.isGroup == true) {
+                    return _GroupInfoLoaderScreen(
+                      groupId: chatId,
                       myProfileId: auth.activeProfile?.id ?? '',
                       groupApi: GroupApiService(ref.read(secureKeysProvider)),
                       onLeftGroup: () => context.go('/chats'),
@@ -496,3 +509,48 @@ final routerProvider = Provider<GoRouter>((ref) {
     ),
   );
 });
+
+class _GroupInfoLoaderScreen extends StatefulWidget {
+  const _GroupInfoLoaderScreen({
+    required this.groupId,
+    required this.myProfileId,
+    required this.groupApi,
+    required this.onLeftGroup,
+  });
+
+  final String groupId;
+  final String myProfileId;
+  final GroupApiService groupApi;
+  final VoidCallback onLeftGroup;
+
+  @override
+  State<_GroupInfoLoaderScreen> createState() => _GroupInfoLoaderScreenState();
+}
+
+class _GroupInfoLoaderScreenState extends State<_GroupInfoLoaderScreen> {
+  late final Future<GroupDetail> _future =
+      widget.groupApi.getGroup(widget.groupId);
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<GroupDetail>(
+      future: _future,
+      builder: (context, snapshot) {
+        if (snapshot.hasData) {
+          return ChatInfoScreen.forGroup(
+            group: snapshot.data!,
+            myProfileId: widget.myProfileId,
+            groupApi: widget.groupApi,
+            onLeftGroup: widget.onLeftGroup,
+          );
+        }
+        if (snapshot.hasError) {
+          return ChatInfoScreen(chatId: widget.groupId);
+        }
+        return const Scaffold(
+          body: Center(child: CircularProgressIndicator()),
+        );
+      },
+    );
+  }
+}

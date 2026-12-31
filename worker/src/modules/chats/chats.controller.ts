@@ -1,5 +1,6 @@
 import { IRequest, Router } from 'itty-router';
 import { isAppError } from '../../core/app-error.js';
+import { resolveIdOrShortId } from '../../core/base62.js';
 import { appErrorToResponse, jsonResponse } from '../../core/http.js';
 import { readJsonBody } from '../../core/validation.js';
 import { authMiddleware } from '../../middleware/auth.js';
@@ -12,6 +13,10 @@ import {
 } from './chats.dto.js';
 import type { ChatsService } from './chats.service.js';
 import { mapChatRow, parseChatScope } from './chats.types.js';
+
+function decodeChatId(raw: string): string {
+  return resolveIdOrShortId(raw) ?? raw;
+}
 
 export function createChatsRouter(getService: (request: Request, env: Env) => ChatsService) {
   const router = Router({ base: '/api/chats' });
@@ -56,7 +61,7 @@ export function createChatsRouter(getService: (request: Request, env: Env) => Ch
       }
       try {
         const result = await getService(request, env).respondToRequest({
-          chatId: id,
+          chatId: decodeChatId(id),
           myProfileId: authReq.profileId,
           action: parsed.data.action,
         });
@@ -114,7 +119,7 @@ export function createChatsRouter(getService: (request: Request, env: Env) => Ch
       const { id } = request.params as { id: string };
       try {
         const result = await getService(request, env).getChatDetail(
-          id,
+          decodeChatId(id),
           authReq.profileId,
           authReq.user.sub,
         );
@@ -147,7 +152,7 @@ export function createChatsRouter(getService: (request: Request, env: Env) => Ch
       }
       try {
         const result = await getService(request, env).setDisappearingTimer(
-          id,
+          decodeChatId(id),
           authReq.profileId,
           parsed.data.timer,
         );
@@ -167,7 +172,7 @@ export function createChatsRouter(getService: (request: Request, env: Env) => Ch
       const { id } = request.params as { id: string };
       try {
         const result = await getService(request, env).blockChatPeer(
-          id,
+          decodeChatId(id),
           authReq.profileId,
           authReq.user.sub,
         );
@@ -187,7 +192,7 @@ export function createChatsRouter(getService: (request: Request, env: Env) => Ch
       const { id } = request.params as { id: string };
       try {
         const result = await getService(request, env).unblockChatPeer(
-          id,
+          decodeChatId(id),
           authReq.profileId,
           authReq.user.sub,
         );
@@ -207,7 +212,7 @@ export function createChatsRouter(getService: (request: Request, env: Env) => Ch
       const { id } = request.params as { id: string };
       try {
         const result = await getService(request, env).setRestricted(
-          id,
+          decodeChatId(id),
           authReq.profileId,
           authReq.user.sub,
           true,
@@ -228,7 +233,7 @@ export function createChatsRouter(getService: (request: Request, env: Env) => Ch
       const { id } = request.params as { id: string };
       try {
         const result = await getService(request, env).setRestricted(
-          id,
+          decodeChatId(id),
           authReq.profileId,
           authReq.user.sub,
           false,

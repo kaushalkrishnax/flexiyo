@@ -83,7 +83,8 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
 
   Future<void> _openGroup(GroupDetail group) async {
     _clearSearch();
-    await context.push('/chats/${group.id}', extra: group);
+    final routeId = group.shortId.isNotEmpty ? group.shortId : group.id;
+    await context.push('/chats/$routeId', extra: group);
     if (mounted) unawaited(_loadGroups());
   }
 

@@ -27,6 +27,7 @@ export interface InboxSnapshot {
   requests?: { items: Array<Record<string, unknown>>; count: number };
   blocked?: { items: Array<Record<string, unknown>> };
   messages?: Record<string, unknown[]>;
+  hiddenReasonByThread?: Record<string, 'locked_key_vault' | null>;
   notes?: { items: Array<Record<string, unknown>>; hasMore: boolean; nextOffset: number };
   flicks?: {
     items: Array<Record<string, unknown>>;

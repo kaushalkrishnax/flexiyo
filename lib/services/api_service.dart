@@ -917,6 +917,9 @@ class ApiService {
     });
   }
 
+  String? lastMessagesHiddenReason;
+  String? lastFlicksHiddenReason;
+
   Future<List<Message>> getMessages(
     String chatId, {
     int limit = 10,
@@ -938,6 +941,11 @@ class ApiService {
       '/api/chats/$chatId/messages',
       params: params,
     );
+    if (data is Map) {
+      lastMessagesHiddenReason = data['hiddenReason'] as String?;
+    } else {
+      lastMessagesHiddenReason = null;
+    }
     final List<dynamic> rawList =
         data is List ? data : data['messages'] as List<dynamic>? ?? const [];
     return rawList
@@ -1369,6 +1377,7 @@ class ApiService {
             : null,
       );
       final data = _unwrap(resp);
+      lastFlicksHiddenReason = data['hiddenReason'] as String?;
       final raw = data['flicks'];
       if (raw is! List) return const [];
       return raw
@@ -1389,6 +1398,7 @@ class ApiService {
             : null,
       );
       final data = _unwrap(resp);
+      lastFlicksHiddenReason = data['hiddenReason'] as String?;
       final raw = data['flicks'];
       if (raw is! List) return const [];
       return raw

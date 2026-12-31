@@ -65,7 +65,11 @@ function buildChatListQuery(
         ELSE c.last_message_at
       END AS last_message_at,
       c.initiated_by_profile_id,
+      c.last_message_sender_profile_id,
+      c.key_epoch,
+      c.key_rotation_required,
       cus.unread_count,
+      cus.last_read_at,
       cus.peer_seen_at,
       CASE
         WHEN c.last_message_sender_profile_id IS NULL THEN NULL

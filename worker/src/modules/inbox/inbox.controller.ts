@@ -1,8 +1,10 @@
 import { IRequest, Router } from 'itty-router';
+import { createSqlDatabase } from '../../core/db.js';
 import { jsonResponse } from '../../core/http.js';
 import { parseIntParam } from '../../core/pagination.js';
 import { authMiddleware } from '../../middleware/auth.js';
 import type { AuthenticatedRequest, Env } from '../../types.js';
+import { getSessionVaultVisibility } from '../key-vault/session-vault-visibility.js';
 import type { InboxService } from './inbox.service.js';
 
 export function createInboxRouter(getService: (request: Request, env: Env) => InboxService) {
@@ -26,6 +28,14 @@ export function createInboxRouter(getService: (request: Request, env: Env) => In
           .filter((s) => s.length > 0),
       );
 
+      const vaultVisibility = includeSet.has('messages')
+        ? await getSessionVaultVisibility(
+            createSqlDatabase(env),
+            authReq.user.sub,
+            authReq.user.jti,
+          )
+        : undefined;
+
       const snapshot = await getService(request, env).getSnapshot(
         authReq.profileId,
         authReq.user.sub,
@@ -42,6 +52,7 @@ export function createInboxRouter(getService: (request: Request, env: Env) => In
           notesOffset: parseIntParam(url.searchParams.get('notesOffset'), 0, 0, 10000),
           flicksLimit: parseIntParam(url.searchParams.get('flicksLimit'), 5, 1, 5),
         },
+        vaultVisibility,
       );
 
       return jsonResponse(snapshot, 200);

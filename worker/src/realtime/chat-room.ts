@@ -2,6 +2,7 @@ import { DurableObjectRealtimeAdapter } from '../adapters/durable-object.adapter
 import { FcmWebPushAdapter } from '../adapters/fcm-web-push.adapter.js';
 import { SystemClock } from '../core/clock.js';
 import { buildConfig } from '../core/config.js';
+import { resolveIdOrShortId } from '../core/base62.js';
 import { createSqlDatabase, type SqlDatabase } from '../core/db.js';
 import { MessageRateLimiter } from '../core/message-rate-limit.js';
 import { validateChatEnvelope } from '../modules/keys/keys.validation.js';
@@ -805,10 +806,11 @@ export class ChatRoom {
   }
 
   private async getOrLoadRoomMeta(
-    chatId: string,
+    rawChatId: string,
     profileId: string,
     forceRefresh = false,
   ): Promise<CachedRoomMeta | null> {
+    const chatId = resolveIdOrShortId(rawChatId) ?? rawChatId;
     const now = Date.now();
     if (!forceRefresh) {
       if (!this.roomMeta) {
@@ -939,7 +941,8 @@ export class ChatRoom {
       return;
     }
 
-    const targetChatId = typeof msg.chatId === 'string' ? msg.chatId : null;
+    const rawChatId = typeof msg.chatId === 'string' ? msg.chatId : null;
+    const targetChatId = rawChatId ? (resolveIdOrShortId(rawChatId) ?? rawChatId) : null;
     if (!targetChatId) {
       sendAck({ type: 'error', code: 'invalid_chat', message: 'chatId required' });
       return;

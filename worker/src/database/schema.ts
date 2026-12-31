@@ -87,6 +87,7 @@ export const userSessions = sqliteTable(
     identityPublicKey: text('identity_public_key'),
     sessionDeviceHash: text('session_device_hash'),
     jti: text('jti'),
+    unlockedVaultIds: text('unlocked_vault_ids').notNull().default('[]'),
     lastSeenAt: integer('last_seen_at'),
     revokedAt: integer('revoked_at'),
     createdAt: integer('created_at').notNull().default(sql`(unixepoch())`),

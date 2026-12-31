@@ -9,6 +9,7 @@ class User {
     this.createdAt,
     this.primaryVaultId,
     this.hasKeyVault,
+    this.hasPassword,
     this.isServerRecoveryEnabled,
   });
 
@@ -18,6 +19,7 @@ class User {
   final DateTime? createdAt;
   final String? primaryVaultId;
   final bool? hasKeyVault;
+  final bool? hasPassword;
   final bool? isServerRecoveryEnabled;
 
   factory User.fromJson(Map<String, dynamic> json) {
@@ -44,6 +46,7 @@ class User {
       createdAt: parsedCreatedAt,
       primaryVaultId: json['primary_vault_id'] as String?,
       hasKeyVault: json['hasKeyVault'] is bool ? json['hasKeyVault'] as bool : null,
+      hasPassword: json['hasPassword'] is bool ? json['hasPassword'] as bool : null,
       isServerRecoveryEnabled: rawRecovery is bool ? rawRecovery : null,
     );
   }
@@ -55,6 +58,7 @@ class User {
         if (createdAt != null) 'created_at': createdAt!.toIso8601String(),
         if (primaryVaultId != null) 'primary_vault_id': primaryVaultId,
         if (hasKeyVault != null) 'hasKeyVault': hasKeyVault,
+        if (hasPassword != null) 'hasPassword': hasPassword,
         if (isServerRecoveryEnabled != null)
           'isServerRecoveryEnabled': isServerRecoveryEnabled,
       };
@@ -66,6 +70,7 @@ class User {
     DateTime? createdAt,
     String? primaryVaultId,
     bool? hasKeyVault,
+    bool? hasPassword,
     bool? isServerRecoveryEnabled,
   }) {
     return User(
@@ -75,6 +80,7 @@ class User {
       createdAt: createdAt ?? this.createdAt,
       primaryVaultId: primaryVaultId ?? this.primaryVaultId,
       hasKeyVault: hasKeyVault ?? this.hasKeyVault,
+      hasPassword: hasPassword ?? this.hasPassword,
       isServerRecoveryEnabled:
           isServerRecoveryEnabled ?? this.isServerRecoveryEnabled,
     );

@@ -229,6 +229,8 @@ class GroupApiService {
         .toList();
   }
 
+  String? lastMessagesHiddenReason;
+
   Future<List<Map<String, dynamic>>> listMessages(
     String groupId, {
     int limit = 50,
@@ -242,6 +244,11 @@ class GroupApiService {
         if (before != null) 'before': before,
       },
     );
+    if (res.data is Map) {
+      lastMessagesHiddenReason = (res.data as Map)['hiddenReason'] as String?;
+    } else {
+      lastMessagesHiddenReason = null;
+    }
     return ((res.data['messages'] as List<dynamic>?) ?? const [])
         .whereType<Map<String, dynamic>>()
         .toList();

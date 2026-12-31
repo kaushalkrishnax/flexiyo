@@ -82,6 +82,7 @@ export class AuthService {
       profile_id: profileId,
       user: { id: userId, username: input.username, emailVerified: false, createdAt: now },
       hasKeyVault: false,
+      hasPassword: true,
       vaultVersion: null,
       primary_vault_id: null,
       serverRecoveryEnabled: false,

@@ -55,7 +55,7 @@ export class ChatsService {
       return {
         status: 200 as const,
         body: {
-          id: existing.id,
+          id: uuidToBase62(existing.id),
           shortId: uuidToBase62(existing.id),
           conversant: {
             id: otherId,

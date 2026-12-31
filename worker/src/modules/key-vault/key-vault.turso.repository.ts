@@ -51,11 +51,13 @@ interface WrappedKeyRowRaw {
   created_at: number;
 }
 
-function mapVaultRow(row: VaultRowRaw): VaultRecord {
+import { parseUnlockedVaultIds } from './session-vault-visibility.js';
+
+function mapVaultRow(row: VaultRowRaw, isPrimaryOverride?: boolean): VaultRecord {
   return {
     vaultId: row.vault_id,
     userId: row.user_id,
-    isPrimary: row.is_primary !== 0,
+    isPrimary: isPrimaryOverride !== undefined ? isPrimaryOverride : row.is_primary !== 0,
     version: row.version,
     encryptedMk: row.encrypted_mk,
     salt: row.salt,
@@ -100,24 +102,17 @@ export class KeyVaultTursoRepository implements KeyVaultRepository {
       .prepare(
         `SELECT * FROM user_key_vault
          WHERE user_id = ?
-         ORDER BY is_primary DESC, created_at DESC
+         ORDER BY created_at DESC, vault_id DESC
          LIMIT 1`,
       )
       .bind(userId)
       .first<VaultRowRaw>();
-    return row ? mapVaultRow(row) : null;
+    return row ? mapVaultRow(row, true) : null;
   }
 
   async getVaultById(userId: string, vaultId: string): Promise<VaultRecord | null> {
-    const row = await this.db
-      .prepare(
-        `SELECT * FROM user_key_vault
-         WHERE user_id = ? AND vault_id = ?
-         LIMIT 1`,
-      )
-      .bind(userId, vaultId)
-      .first<VaultRowRaw>();
-    return row ? mapVaultRow(row) : null;
+    const vaults = await this.listVaults(userId);
+    return vaults.find((v) => v.vaultId === vaultId) ?? null;
   }
 
   async listVaults(userId: string): Promise<VaultRecord[]> {
@@ -125,11 +120,11 @@ export class KeyVaultTursoRepository implements KeyVaultRepository {
       .prepare(
         `SELECT * FROM user_key_vault
          WHERE user_id = ?
-         ORDER BY is_primary DESC, created_at DESC`,
+         ORDER BY created_at DESC, vault_id DESC`,
       )
       .bind(userId)
       .all<VaultRowRaw>();
-    return (rs.results ?? []).map(mapVaultRow);
+    return (rs.results ?? []).map((row, idx) => mapVaultRow(row, idx === 0));
   }
 
   async hasVault(userId: string): Promise<boolean> {
@@ -230,9 +225,6 @@ export class KeyVaultTursoRepository implements KeyVaultRepository {
     }
 
     const statements: SqlStatement[] = [
-      this.db
-        .prepare('UPDATE user_key_vault SET is_primary = 0 WHERE user_id = ? AND is_primary = 1')
-        .bind(params.vault.userId),
       ...toDeleteIds.map((vaultId) =>
         this.db
           .prepare('DELETE FROM user_key_vault WHERE user_id = ? AND vault_id = ?')
@@ -244,7 +236,7 @@ export class KeyVaultTursoRepository implements KeyVaultRepository {
              vault_id, user_id, is_primary, version, encrypted_mk, salt, kdf_algo,
              kdf_params_json, cipher_algo, server_recovery_enabled,
              recovery_needs_rewrap, created_at, updated_at
-           ) VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)`,
+           ) VALUES (?, ?, 0, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)`,
         )
         .bind(
           params.vault.vaultId,
@@ -261,12 +253,16 @@ export class KeyVaultTursoRepository implements KeyVaultRepository {
     ];
 
     await this.db.batch(statements);
-    return { vault: params.vault, deletedOldestVaultId };
+    return { vault: { ...params.vault, isPrimary: true }, deletedOldestVaultId };
   }
 
   async deleteOlderVault(userId: string, vaultId: string): Promise<boolean> {
+    const vaults = await this.listVaults(userId);
+    if (vaults.length === 0 || vaults[0].vaultId === vaultId) {
+      return false;
+    }
     const res = await this.db
-      .prepare('DELETE FROM user_key_vault WHERE user_id = ? AND vault_id = ? AND is_primary = 0')
+      .prepare('DELETE FROM user_key_vault WHERE user_id = ? AND vault_id = ?')
       .bind(userId, vaultId)
       .run();
     return (res.meta?.changes ?? 0) === 1;
@@ -563,6 +559,8 @@ export class KeyVaultTursoRepository implements KeyVaultRepository {
     serverKekVersion: number;
     updatedAt: number;
   }): Promise<VaultRecord | null> {
+    const primary = await this.getVault(params.userId);
+    if (!primary) return null;
     const row = await this.db
       .prepare(
         `UPDATE user_key_vault
@@ -579,7 +577,7 @@ export class KeyVaultTursoRepository implements KeyVaultRepository {
              recovery_locked_until = NULL,
              recovery_needs_rewrap = 0,
              updated_at = ?
-         WHERE user_id = ? AND is_primary = 1
+         WHERE user_id = ? AND vault_id = ?
          RETURNING *`,
       )
       .bind(
@@ -593,12 +591,15 @@ export class KeyVaultTursoRepository implements KeyVaultRepository {
         params.updatedAt,
         params.updatedAt,
         params.userId,
+        primary.vaultId,
       )
       .first<VaultRowRaw>();
-    return row ? mapVaultRow(row) : null;
+    return row ? mapVaultRow(row, true) : null;
   }
 
   async disableServerRecovery(userId: string, updatedAt: number): Promise<VaultRecord | null> {
+    const primary = await this.getVault(userId);
+    if (!primary) return null;
     const row = await this.db
       .prepare(
         `UPDATE user_key_vault
@@ -615,12 +616,12 @@ export class KeyVaultTursoRepository implements KeyVaultRepository {
              recovery_locked_until = NULL,
              recovery_needs_rewrap = 0,
              updated_at = ?
-         WHERE user_id = ? AND is_primary = 1
+         WHERE user_id = ? AND vault_id = ?
          RETURNING *`,
       )
-      .bind(updatedAt, updatedAt, userId)
+      .bind(updatedAt, updatedAt, userId, primary.vaultId)
       .first<VaultRowRaw>();
-    return row ? mapVaultRow(row) : null;
+    return row ? mapVaultRow(row, true) : null;
   }
 
   async recordRecoveryFailure(params: {
@@ -629,6 +630,10 @@ export class KeyVaultTursoRepository implements KeyVaultRepository {
     lockSeconds: number;
     nowSec: number;
   }): Promise<{ attempts: number; lockedUntil: number | null }> {
+    const primary = await this.getVault(params.userId);
+    if (!primary) {
+      return { attempts: params.maxAttempts, lockedUntil: null };
+    }
     const row = await this.db
       .prepare(
         `UPDATE user_key_vault
@@ -638,10 +643,16 @@ export class KeyVaultTursoRepository implements KeyVaultRepository {
                ELSE recovery_locked_until
              END,
              updated_at = ?
-         WHERE user_id = ? AND is_primary = 1
+         WHERE user_id = ? AND vault_id = ?
          RETURNING recovery_failed_attempts, recovery_locked_until`,
       )
-      .bind(params.maxAttempts, params.nowSec + params.lockSeconds, params.nowSec, params.userId)
+      .bind(
+        params.maxAttempts,
+        params.nowSec + params.lockSeconds,
+        params.nowSec,
+        params.userId,
+        primary.vaultId,
+      )
       .first<{ recovery_failed_attempts: number; recovery_locked_until: number | null }>();
     return {
       attempts: row?.recovery_failed_attempts ?? params.maxAttempts,
@@ -650,128 +661,72 @@ export class KeyVaultTursoRepository implements KeyVaultRepository {
   }
 
   async resetRecoveryFailures(userId: string): Promise<void> {
+    const primary = await this.getVault(userId);
+    if (!primary) return;
     await this.db
       .prepare(
         `UPDATE user_key_vault
          SET recovery_failed_attempts = 0,
              recovery_locked_until = NULL
-         WHERE user_id = ? AND is_primary = 1`,
+         WHERE user_id = ? AND vault_id = ?`,
       )
-      .bind(userId)
+      .bind(userId, primary.vaultId)
       .run();
   }
 
   async markRecoveryNeedsRewrap(userId: string, updatedAt: number): Promise<void> {
+    const primary = await this.getVault(userId);
+    if (!primary) return;
     await this.db
       .prepare(
         `UPDATE user_key_vault
          SET recovery_needs_rewrap = 1,
              updated_at = ?
-         WHERE user_id = ? AND is_primary = 1 AND server_recovery_enabled = 1`,
+         WHERE user_id = ? AND vault_id = ? AND server_recovery_enabled = 1`,
       )
-      .bind(updatedAt, userId)
+      .bind(updatedAt, userId, primary.vaultId)
       .run();
   }
 
   async resetVaultAtomic(params: {
-    userId: string;
-    currentJti: string;
-    encryptedMk: string;
-    salt: string;
-    kdfAlgo: string;
-    kdfParamsJson: string;
-    cipherAlgo: string;
-    nowSec: number;
-  }): Promise<{ vault: VaultRecord; revokedDeviceIds: number[] } | null> {
-    const otherSessions = await this.db
+    vault: VaultRecord;
+    maxVaults: number;
+  }): Promise<{ vault: VaultRecord; deletedOldestVaultId: string | null }> {
+    return this.renewVaultAtomic(params);
+  }
+
+  async getUnlockedVaultIds(userId: string, currentJti: string): Promise<string[]> {
+    if (!currentJti) return [];
+    const row = await this.db
       .prepare(
-        `SELECT id, jti FROM user_sessions
-         WHERE user_id = ?
-           AND status = 'active'
-           AND (jti IS NULL OR jti != ?)`,
+        `SELECT unlocked_vault_ids
+         FROM user_sessions
+         WHERE user_id = ? AND jti = ?
+         LIMIT 1`,
       )
-      .bind(params.userId, params.currentJti)
-      .all<{ id: number; jti: string | null }>();
-    const revokedRows = otherSessions.results ?? [];
+      .bind(userId, currentJti)
+      .first<{ unlocked_vault_ids: string | null }>();
+    return parseUnlockedVaultIds(row?.unlocked_vault_ids);
+  }
 
-    const updatedVault = await this.db
+  async appendUnlockedVaultId(
+    userId: string,
+    currentJti: string,
+    vaultId: string,
+  ): Promise<string[]> {
+    const existing = await this.getUnlockedVaultIds(userId, currentJti);
+    if (!currentJti) return existing;
+    if (existing.includes(vaultId)) return existing;
+    const next = [...existing, vaultId];
+    await this.db
       .prepare(
-        `UPDATE user_key_vault
-         SET version = version + 1,
-             encrypted_mk = ?,
-             salt = ?,
-             kdf_algo = ?,
-             kdf_params_json = ?,
-             cipher_algo = ?,
-             server_recovery_enabled = 0,
-             recovery_blob = NULL,
-             recovery_salt = NULL,
-             recovery_kdf_algo = NULL,
-             recovery_kdf_params_json = NULL,
-             recovery_cipher_algo = NULL,
-             per_user_pepper_enc = NULL,
-             server_kek_version = NULL,
-             recovery_updated_at = ?,
-             recovery_failed_attempts = 0,
-             recovery_locked_until = NULL,
-             recovery_needs_rewrap = 0,
-             updated_at = ?
-         WHERE user_id = ? AND is_primary = 1
-         RETURNING *`,
+        `UPDATE user_sessions
+         SET unlocked_vault_ids = ?
+         WHERE user_id = ? AND jti = ?`,
       )
-      .bind(
-        params.encryptedMk,
-        params.salt,
-        params.kdfAlgo,
-        params.kdfParamsJson,
-        params.cipherAlgo,
-        params.nowSec,
-        params.nowSec,
-        params.userId,
-      )
-      .first<VaultRowRaw>();
-    if (!updatedVault) return null;
-
-    const statements: SqlStatement[] = [
-      this.db
-        .prepare(
-          `UPDATE user_profiles
-           SET data_hidden_before_at = MAX(COALESCE(data_hidden_before_at, 0), ?),
-               updated_at = ?
-           WHERE user_id = ?`,
-        )
-        .bind(params.nowSec, params.nowSec, params.userId),
-      this.db
-        .prepare(
-          `UPDATE user_sessions
-           SET status = 'logged_out',
-               revoked_at = ?
-           WHERE user_id = ?
-             AND status = 'active'
-             AND (jti IS NULL OR jti != ?)`,
-        )
-        .bind(params.nowSec, params.userId, params.currentJti),
-    ];
-
-    for (const row of revokedRows) {
-      if (row.jti) {
-        statements.push(
-          this.db
-            .prepare(
-              `INSERT OR IGNORE INTO token_revocations (jti, user_id, expires_at)
-               VALUES (?, ?, ?)`,
-            )
-            .bind(row.jti, params.userId, params.nowSec + 604800),
-        );
-      }
-    }
-
-    await runBatched(this.db, statements, 50);
-
-    return {
-      vault: mapVaultRow(updatedVault),
-      revokedDeviceIds: revokedRows.map((r) => r.id),
-    };
+      .bind(JSON.stringify(next), userId, currentJti)
+      .run();
+    return next;
   }
 
   async listOtherActiveDevices(userId: string, currentJti: string): Promise<OtherDeviceDto[]> {

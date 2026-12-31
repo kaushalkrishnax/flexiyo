@@ -1,10 +1,16 @@
 import { IRequest, Router } from 'itty-router';
 import { isAppError } from '../../core/app-error.js';
+import { resolveIdOrShortId } from '../../core/base62.js';
+import { createSqlDatabase } from '../../core/db.js';
 import { appErrorToResponse, jsonResponse } from '../../core/http.js';
 import { readJsonBody } from '../../core/validation.js';
 import { authMiddleware } from '../../middleware/auth.js';
 import { isActiveV2Device, resolveRequestDevice } from '../../middleware/device.js';
 import type { AuthenticatedRequest, Env } from '../../types.js';
+import {
+  filterByVaultVisibility,
+  getSessionVaultVisibility,
+} from '../key-vault/session-vault-visibility.js';
 import {
   chatKeyEditSchema,
   chatKeyMessageSchema,
@@ -12,6 +18,10 @@ import {
   reactionSchema,
 } from './messages.dto.js';
 import type { MessagesService } from './messages.service.js';
+
+function decodeChatId(raw: string): string {
+  return resolveIdOrShortId(raw) ?? raw;
+}
 
 export function createMessagesRouter(
   getService: (request: Request, env: Env) => MessagesService,
@@ -23,7 +33,8 @@ export function createMessagesRouter(
     (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
     async (request: IRequest, env: Env): Promise<Response> => {
       const authReq = request as unknown as AuthenticatedRequest;
-      const { id: chatId } = request.params as { id: string };
+      const { id: rawChatId } = request.params as { id: string };
+      const chatId = decodeChatId(rawChatId);
       const requestDevice = await resolveRequestDevice(request, env, authReq.user.sub);
       const url = new URL(request.url);
       const beforeCreatedAtRaw = url.searchParams.get('beforeCreatedAt');
@@ -44,7 +55,29 @@ export function createMessagesRouter(
           afterId: url.searchParams.get('afterId'),
           limit: Math.min(Math.max(1, isNaN(limitRaw) ? 50 : limitRaw), 100),
         });
-        return jsonResponse(result, 200);
+        const db = createSqlDatabase(env);
+        const visibility = await getSessionVaultVisibility(
+          db,
+          authReq.user.sub,
+          authReq.user.jti,
+        );
+        const filtered = filterByVaultVisibility(
+          result as unknown as Array<Record<string, unknown>>,
+          visibility.visibleSinceAt,
+        );
+        let hiddenReason = filtered.hiddenReason;
+        if (!hiddenReason && visibility.visibleSinceAt !== null) {
+          const older = await db
+            .prepare(
+              `SELECT 1 AS ok FROM messages
+               WHERE chat_id = ? AND type != 'system' AND created_at < ?
+               LIMIT 1`,
+            )
+            .bind(chatId, visibility.visibleSinceAt)
+            .first<{ ok: number }>();
+          if (older) hiddenReason = 'locked_key_vault';
+        }
+        return jsonResponse({ messages: filtered.items, hiddenReason }, 200);
       } catch (error) {
         if (isAppError(error)) return appErrorToResponse(error);
         throw error;
@@ -57,7 +90,8 @@ export function createMessagesRouter(
     (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
     async (request: IRequest, env: Env): Promise<Response> => {
       const authReq = request as unknown as AuthenticatedRequest;
-      const { id: chatId } = request.params as { id: string };
+      const { id: rawChatId } = request.params as { id: string };
+      const chatId = decodeChatId(rawChatId);
       const bodyResult = await readJsonBody(request);
       if (!bodyResult.ok) return bodyResult.response;
       const parsed = chatKeyMessageSchema.safeParse(bodyResult.body);
@@ -87,7 +121,8 @@ export function createMessagesRouter(
     (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
     async (request: IRequest, env: Env): Promise<Response> => {
       const authReq = request as unknown as AuthenticatedRequest;
-      const { id: chatId } = request.params as { id: string };
+      const { id: rawChatId } = request.params as { id: string };
+      const chatId = decodeChatId(rawChatId);
       const bodyResult = await readJsonBody(request);
       if (!bodyResult.ok) return bodyResult.response;
       const parsed = deleteForMeSchema.safeParse(bodyResult.body);
@@ -113,7 +148,8 @@ export function createMessagesRouter(
     (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
     async (request: IRequest, env: Env): Promise<Response> => {
       const authReq = request as unknown as AuthenticatedRequest;
-      const { id: chatId } = request.params as { id: string };
+      const { id: rawChatId } = request.params as { id: string };
+      const chatId = decodeChatId(rawChatId);
       try {
         const result = await getService(request, env).markRead(
           chatId,
@@ -133,7 +169,8 @@ export function createMessagesRouter(
     (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
     async (request: IRequest, env: Env): Promise<Response> => {
       const authReq = request as unknown as AuthenticatedRequest;
-      const { id: chatId, messageId } = request.params as { id: string; messageId: string };
+      const { id: rawChatId, messageId } = request.params as { id: string; messageId: string };
+      const chatId = decodeChatId(rawChatId);
       const bodyResult = await readJsonBody(request);
       if (!bodyResult.ok) return bodyResult.response;
       const parsed = chatKeyEditSchema.safeParse(bodyResult.body);
@@ -160,7 +197,8 @@ export function createMessagesRouter(
     (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
     async (request: IRequest, env: Env): Promise<Response> => {
       const authReq = request as unknown as AuthenticatedRequest;
-      const { id: chatId, messageId } = request.params as { id: string; messageId: string };
+      const { id: rawChatId, messageId } = request.params as { id: string; messageId: string };
+      const chatId = decodeChatId(rawChatId);
       const url = new URL(request.url);
       const localOnly = url.searchParams.get('local') === 'true';
       try {
@@ -183,7 +221,8 @@ export function createMessagesRouter(
     (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
     async (request: IRequest, env: Env): Promise<Response> => {
       const authReq = request as unknown as AuthenticatedRequest;
-      const { id: chatId, messageId } = request.params as { id: string; messageId: string };
+      const { id: rawChatId, messageId } = request.params as { id: string; messageId: string };
+      const chatId = decodeChatId(rawChatId);
       const bodyResult = await readJsonBody(request);
       if (!bodyResult.ok) return bodyResult.response;
       const parsed = reactionSchema.safeParse(bodyResult.body);
@@ -210,7 +249,8 @@ export function createMessagesRouter(
     (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
     async (request: IRequest, env: Env): Promise<Response> => {
       const authReq = request as unknown as AuthenticatedRequest;
-      const { id: chatId, messageId } = request.params as { id: string; messageId: string };
+      const { id: rawChatId, messageId } = request.params as { id: string; messageId: string };
+      const chatId = decodeChatId(rawChatId);
       const requestDevice = await resolveRequestDevice(request, env, authReq.user.sub);
       try {
         const result = await getService(request, env).getMessagesAround(
@@ -232,7 +272,8 @@ export function createMessagesRouter(
     (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
     async (request: IRequest, env: Env): Promise<Response> => {
       const authReq = request as unknown as AuthenticatedRequest;
-      const { id: chatId, messageId } = request.params as { id: string; messageId: string };
+      const { id: rawChatId, messageId } = request.params as { id: string; messageId: string };
+      const chatId = decodeChatId(rawChatId);
       try {
         const result = await getService(request, env).pinMessage(
           chatId,
@@ -252,7 +293,8 @@ export function createMessagesRouter(
     (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
     async (request: IRequest, env: Env): Promise<Response> => {
       const authReq = request as unknown as AuthenticatedRequest;
-      const { id: chatId, messageId } = request.params as { id: string; messageId: string };
+      const { id: rawChatId, messageId } = request.params as { id: string; messageId: string };
+      const chatId = decodeChatId(rawChatId);
       try {
         const result = await getService(request, env).unpinMessage(
           chatId,
@@ -272,7 +314,8 @@ export function createMessagesRouter(
     (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
     async (request: IRequest, env: Env): Promise<Response> => {
       const authReq = request as unknown as AuthenticatedRequest;
-      const { id: chatId } = request.params as { id: string };
+      const { id: rawChatId } = request.params as { id: string };
+      const chatId = decodeChatId(rawChatId);
       const bodyResult = await readJsonBody(request);
       if (!bodyResult.ok) return bodyResult.response;
       const parsed = chatKeyMessageSchema.safeParse(bodyResult.body);

@@ -36,7 +36,10 @@ export function createKeyVaultRouter(
     async (request: IRequest, env: Env): Promise<Response> => {
       const authReq = request as unknown as AuthenticatedRequest;
       try {
-        const vault = await getService(request, env).getVault(authReq.user.sub);
+        const vault = await getService(request, env).getVault(
+          authReq.user.sub,
+          authReq.user.jti ?? '',
+        );
         return jsonResponse(vault, 200);
       } catch (error) {
         if (isAppError(error)) return appErrorToResponse(error);
@@ -52,7 +55,34 @@ export function createKeyVaultRouter(
     async (request: IRequest, env: Env): Promise<Response> => {
       const authReq = request as unknown as AuthenticatedRequest;
       try {
-        const result = await getService(request, env).listVaults(authReq.user.sub);
+        const result = await getService(request, env).listVaults(
+          authReq.user.sub,
+          authReq.user.jti ?? '',
+        );
+        return jsonResponse(result, 200);
+      } catch (error) {
+        if (isAppError(error)) return appErrorToResponse(error);
+        throw error;
+      }
+    },
+  );
+
+  router.post(
+    '/:vaultId/unlock',
+    rateLimitMiddleware({ limit: 30, windowMs: 60_000 }) as never,
+    (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
+    async (request: IRequest, env: Env): Promise<Response> => {
+      const authReq = request as unknown as AuthenticatedRequest;
+      const vaultId = request.params?.vaultId?.trim();
+      if (!vaultId) {
+        return jsonResponse({ error: 'Vault ID is required' }, 400);
+      }
+      try {
+        const result = await getService(request, env).unlockVaultForSession(
+          authReq.user.sub,
+          authReq.user.jti ?? '',
+          vaultId,
+        );
         return jsonResponse(result, 200);
       } catch (error) {
         if (isAppError(error)) return appErrorToResponse(error);
@@ -206,7 +236,11 @@ export function createKeyVaultRouter(
         return jsonResponse({ error: 'Validation failed', details: parsed.error.flatten() }, 400);
       }
       try {
-        const res = await getService(request, env).sendVaultOtp(authReq.user.sub, parsed.data.purpose);
+        const res = await getService(request, env).sendVaultOtp(
+          authReq.user.sub,
+          parsed.data.purpose,
+          parsed.data.emailTarget,
+        );
         return jsonResponse(res, 200);
       } catch (error) {
         if (isAppError(error)) return appErrorToResponse(error);

@@ -148,13 +148,24 @@ export class AuthTursoRepository implements AuthRepository {
   }
 
   async findVaultSummary(userId: string): Promise<AuthVaultSummary> {
+    let hasPassword = false;
+    try {
+      const userRow = await this.db
+        .prepare('SELECT password_hash FROM users WHERE id = ? LIMIT 1')
+        .bind(userId)
+        .first<{ password_hash: string | null }>();
+      hasPassword = Boolean(userRow?.password_hash && userRow.password_hash.length > 0);
+    } catch {
+      hasPassword = false;
+    }
+
     try {
       const row = await this.db
         .prepare(
           `SELECT vault_id, version, server_recovery_enabled, recovery_blob, per_user_pepper_enc, recovery_needs_rewrap
            FROM user_key_vault
            WHERE user_id = ?
-           ORDER BY is_primary DESC, created_at DESC
+           ORDER BY created_at DESC, vault_id DESC
            LIMIT 1`,
         )
         .bind(userId)
@@ -169,6 +180,7 @@ export class AuthTursoRepository implements AuthRepository {
       if (!row) {
         return {
           hasKeyVault: false,
+          hasPassword,
           vaultVersion: null,
           primary_vault_id: null,
           serverRecoveryEnabled: false,
@@ -182,6 +194,7 @@ export class AuthTursoRepository implements AuthRepository {
       );
       return {
         hasKeyVault: true,
+        hasPassword,
         vaultVersion: row.version,
         primary_vault_id: row.vault_id ?? null,
         serverRecoveryEnabled: recoveryOn,
@@ -192,6 +205,7 @@ export class AuthTursoRepository implements AuthRepository {
     } catch {
       return {
         hasKeyVault: false,
+        hasPassword,
         vaultVersion: null,
         primary_vault_id: null,
         serverRecoveryEnabled: false,

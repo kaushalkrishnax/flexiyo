@@ -7,8 +7,12 @@ export interface ChatListRow {
   disappearing_timer: number;
   created_at: number;
   last_message_at: number | null;
+  last_message_sender_profile_id?: string | null;
   initiated_by_profile_id: string | null;
   unread_count: number;
+  last_read_at?: number | null;
+  key_epoch?: number;
+  key_rotation_required?: number;
   conversant_username: string;
   conversant_id: string;
   conversant_name: string | null;
@@ -70,11 +74,13 @@ export function parseChatScope(url: URL): ChatScope {
 }
 
 export function mapChatRow(row: ChatListRow): Record<string, unknown> {
+  const shortId = uuidToBase62(row.id);
   const isAvailable =
     row.conversant_deactivated_at == null && row.is_blocked_by_other !== 1;
   return {
-    id: row.id,
-    shortId: uuidToBase62(row.id),
+    id: shortId,
+    shortId,
+    isGroup: false,
     conversant: isAvailable
       ? {
           id: row.conversant_id,
@@ -93,10 +99,15 @@ export function mapChatRow(row: ChatListRow): Record<string, unknown> {
     disappearingTimer: row.disappearing_timer,
     initiatedById: row.initiated_by_profile_id,
     lastMessageAt: row.last_message_at,
+    lastMessageSenderProfileId: row.last_message_sender_profile_id ?? null,
     lastMessagePreview: null,
     unreadCount: row.is_restricted === 1 ? 0 : row.unread_count,
+    lastReadAt: row.last_read_at ?? null,
     peerSeenAt: row.peer_seen_at ?? null,
     lastMessageIsMine: row.last_message_is_mine === 1,
+    keyEpoch: row.key_epoch ?? 0,
+    keyRotationRequired: row.key_rotation_required === 1,
+    isMuted: false,
     isRestricted: row.is_restricted === 1,
     isAvailable,
     createdAt: row.created_at,

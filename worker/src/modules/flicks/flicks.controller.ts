@@ -1,4 +1,9 @@
 import { IRequest, Router } from 'itty-router';
+import { createSqlDatabase } from '../../core/db.js';
+import {
+  filterByVaultVisibility,
+  getSessionVaultVisibility,
+} from '../key-vault/session-vault-visibility.js';
 import { isAppError } from '../../core/app-error.js';
 import { appErrorToResponse, jsonResponse } from '../../core/http.js';
 import { readJsonBody } from '../../core/validation.js';
@@ -147,7 +152,17 @@ export function createFlicksRouter(getService: (request: Request, env: Env) => F
         authReq.profileId,
         device?.id ?? -1,
       );
-      return jsonResponse(result, 200);
+      const db = createSqlDatabase(env);
+      const visibility = await getSessionVaultVisibility(
+        db,
+        authReq.user.sub,
+        authReq.user.jti,
+      );
+      const filtered = filterByVaultVisibility(
+        result.flicks as unknown as Array<Record<string, unknown>>,
+        visibility.visibleSinceAt,
+      );
+      return jsonResponse({ flicks: filtered.items, hiddenReason: filtered.hiddenReason }, 200);
     },
   );
 

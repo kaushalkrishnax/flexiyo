@@ -569,6 +569,39 @@ export class GroupsTursoRepository {
     return res.results ?? [];
   }
 
+  async listInitialMessages(
+    groupIds: string[],
+    profileId: string,
+    nowSec: number,
+  ): Promise<Record<string, GroupMessageRow[]>> {
+    const grouped: Record<string, GroupMessageRow[]> = {};
+    if (groupIds.length === 0) return grouped;
+    const placeholders = groupIds.map(() => '?').join(', ');
+    const res = await this.db
+      .prepare(
+        `WITH ranked AS (
+           SELECT m.*,
+             (m.sender_profile_id = ?) AS is_sent_by_me,
+             ROW_NUMBER() OVER (
+               PARTITION BY m.group_id
+               ORDER BY m.created_at DESC, m.id DESC
+             ) AS rn
+           FROM group_messages m
+           WHERE m.group_id IN (${placeholders})
+             AND (m.expires_at IS NULL OR m.expires_at > ?)
+         )
+         SELECT * FROM ranked WHERE rn <= 5
+         ORDER BY group_id, created_at DESC, id DESC`,
+      )
+      .bind(profileId, ...groupIds, nowSec)
+      .all<GroupMessageRow>();
+    for (const row of res.results ?? []) {
+      const list = (grouped[row.group_id] ??= []);
+      list.push(row);
+    }
+    return grouped;
+  }
+
   async findMessage(groupId: string, messageId: string): Promise<GroupMessageRow | null> {
     return this.db
       .prepare('SELECT * FROM group_messages WHERE id = ? AND group_id = ? LIMIT 1')

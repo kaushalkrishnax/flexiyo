@@ -149,6 +149,19 @@ export class GroupsService {
     }));
   }
 
+  async listInitialMessages(groupIds: string[], profileId: string) {
+    const grouped = await this.repo.listInitialMessages(
+      groupIds,
+      profileId,
+      this.clock.nowSeconds(),
+    );
+    const out: Record<string, ReturnType<typeof rowToGroupMessageResponse>[]> = {};
+    for (const [groupId, rows] of Object.entries(grouped)) {
+      out[groupId] = rows.map(rowToGroupMessageResponse);
+    }
+    return out;
+  }
+
   async getGroupDetail(rawGroupId: string, profileId: string) {
     const groupId = this.resolveGroupId(rawGroupId);
     const [group, member, state, settingsRaw, members] = await Promise.all([

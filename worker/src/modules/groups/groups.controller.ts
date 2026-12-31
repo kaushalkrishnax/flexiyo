@@ -1,5 +1,10 @@
 import { Router, type IRequest } from 'itty-router';
 import { AppError, isAppError } from '../../core/app-error.js';
+import { createSqlDatabase } from '../../core/db.js';
+import {
+  filterByVaultVisibility,
+  getSessionVaultVisibility,
+} from '../key-vault/session-vault-visibility.js';
 import { appErrorToResponse, jsonResponse } from '../../core/http.js';
 import { readJsonBody } from '../../core/validation.js';
 import { authMiddleware } from '../../middleware/auth.js';
@@ -384,13 +389,36 @@ export function createGroupsRouter(getGroupsService: GetGroupsService) {
       const url = new URL(req.url);
       const limit = Math.min(Math.max(Number.parseInt(url.searchParams.get('limit') ?? '50', 10) || 50, 1), 100);
       const before = url.searchParams.get('before');
+      const groupId = req.params?.id ?? '';
       const messages = await getGroupsService(req, env).listMessages(
-        req.params?.id ?? '',
+        groupId,
         authReq.profileId,
         limit,
         before,
       );
-      return jsonResponse({ messages });
+      const db = createSqlDatabase(env);
+      const visibility = await getSessionVaultVisibility(
+        db,
+        authReq.user.sub,
+        authReq.user.jti,
+      );
+      const filtered = filterByVaultVisibility(
+        messages as unknown as Array<Record<string, unknown>>,
+        visibility.visibleSinceAt,
+      );
+      let hiddenReason = filtered.hiddenReason;
+      if (!hiddenReason && visibility.visibleSinceAt !== null) {
+        const older = await db
+          .prepare(
+            `SELECT 1 AS ok FROM group_messages
+             WHERE group_id = ? AND created_at < ?
+             LIMIT 1`,
+          )
+          .bind(groupId, visibility.visibleSinceAt)
+          .first<{ ok: number }>();
+        if (older) hiddenReason = 'locked_key_vault';
+      }
+      return jsonResponse({ messages: filtered.items, hiddenReason });
     } catch (error) {
       return handleErr(error);
     }

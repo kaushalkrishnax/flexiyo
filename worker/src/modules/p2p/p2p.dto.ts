@@ -1,8 +1,15 @@
 import { z } from 'zod';
+import { isValidIdOrShortId } from '../../core/base62.js';
 import { P2P_ALLOWED_STATUSES, type P2pMilestoneStatus, type P2pTransferMeta } from './p2p.types.js';
 
 export const p2pStateUpdateSchema = z.object({
-  transferId: z.string().uuid('transferId must be a valid UUID'),
+  transferId: z
+    .string()
+    .min(1)
+    .max(64)
+    .refine((val) => isValidIdOrShortId(val), {
+      message: 'transferId must be a valid UUID or Base62 short ID',
+    }),
   status: z.enum(P2P_ALLOWED_STATUSES),
   meta: z
     .object({

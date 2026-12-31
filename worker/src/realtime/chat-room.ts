@@ -954,7 +954,8 @@ export class ChatRoom {
       return;
     }
 
-    const recipientId = typeof msg.recipientId === 'string' ? msg.recipientId : null;
+    const rawRecipientId = typeof msg.recipientId === 'string' ? msg.recipientId : null;
+    const recipientId = rawRecipientId ? (resolveIdOrShortId(rawRecipientId) ?? rawRecipientId) : null;
     const replyToId = typeof msg.replyToId === 'string' ? msg.replyToId : null;
     const mediaId = typeof msg.mediaId === 'string' ? msg.mediaId : null;
     const rawMediaIds = Array.isArray(msg.mediaIds)

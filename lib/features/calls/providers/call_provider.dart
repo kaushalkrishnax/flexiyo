@@ -643,26 +643,19 @@ class CallController extends Notifier<CallSession?> {
     final session = state;
     if (session == null) return;
     final hasBt = await CallPlatformBridge.hasBluetoothAudio();
-    final isVideoMode =
-        session.local.cameraOn || session.initialType == CallMediaType.video;
+    final isCameraOn = session.local.cameraOn;
     final current = session.audioRoute;
     final AudioRoute next;
-    if (isVideoMode) {
+    if (isCameraOn) {
       next = hasBt ? AudioRoute.bluetooth : AudioRoute.speaker;
     } else if (hasBt) {
-      next = switch (current) {
-        AudioRoute.bluetooth => AudioRoute.earpiece,
-        AudioRoute.earpiece => AudioRoute.speaker,
-        AudioRoute.speaker => AudioRoute.muted,
-        AudioRoute.muted => AudioRoute.bluetooth,
-      };
+      next = current == AudioRoute.speaker
+          ? AudioRoute.bluetooth
+          : AudioRoute.speaker;
     } else {
-      next = switch (current) {
-        AudioRoute.earpiece => AudioRoute.speaker,
-        AudioRoute.speaker => AudioRoute.muted,
-        AudioRoute.muted => AudioRoute.earpiece,
-        AudioRoute.bluetooth => AudioRoute.earpiece,
-      };
+      next = current == AudioRoute.speaker
+          ? AudioRoute.earpiece
+          : AudioRoute.speaker;
     }
     await (_rtc?.applyAudioRoute(next) ??
         CallPlatformBridge.setAudioRoute(next));
@@ -1271,6 +1264,8 @@ class CallController extends Notifier<CallSession?> {
     required String callId,
     required CallMediaType type,
     required CallSnapshotStatus status,
+    bool isGroupCall = false,
+    int participantCount = 0,
   }) async {
     try {
       final envelope = CallSignalMessage(
@@ -1278,9 +1273,13 @@ class CallController extends Notifier<CallSession?> {
         callType: type,
         status: status,
         startedAtMs: DateTime.now().millisecondsSinceEpoch,
+        isGroupCall: isGroupCall,
+        participantCount: participantCount,
       ).toEnvelopeString();
       await ref.read(chatProvider(chatId).notifier).sendMessage(envelope);
-    } catch (_) {}
+    } catch (err) {
+      debugPrint('[Calls] emitCallChatMessage failed for chat=$chatId: $err');
+    }
   }
 
   Future<void> _cleanup({
@@ -1411,10 +1410,25 @@ class CallController extends Notifier<CallSession?> {
         '/api/calls/${session.callId}/invite',
         data: <String, dynamic>{
           'inviteeProfileId': inviteeProfileId,
+          'originChatId': session.chatId,
+          'originType': session.isGroupCall ? 'group' : 'chat',
+          'callType': session.initialType == CallMediaType.video
+              ? 'video'
+              : 'audio',
           if (inviteChatId != null && inviteChatId.isNotEmpty)
             'inviteChatId': inviteChatId,
         },
       );
+      if (inviteChatId != null && inviteChatId.isNotEmpty) {
+        unawaited(_emitCallChatMessage(
+          chatId: inviteChatId,
+          callId: session.callId,
+          type: session.initialType,
+          status: CallSnapshotStatus.calling,
+          isGroupCall: true,
+          participantCount: session.joinedCount,
+        ));
+      }
       return true;
     } catch (err) {
       debugPrint('[Calls] inviteToCall failed: $err');

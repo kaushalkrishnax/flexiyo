@@ -41,11 +41,11 @@ class FollowListSheet extends ConsumerStatefulWidget {
         borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
       ),
       builder: (_) => DraggableScrollableSheet(
-        initialChildSize: 0.50,
+        initialChildSize: 0.60,
         minChildSize: 0.25,
         maxChildSize: 1.0,
         snap: true,
-        snapSizes: const [0.50, 1.0],
+        snapSizes: const [0.60, 1.0],
         snapAnimationDuration: const Duration(milliseconds: 180),
         shouldCloseOnMinExtent: true,
         expand: false,

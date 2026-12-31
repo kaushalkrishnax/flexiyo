@@ -78,17 +78,14 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState lifecycle) {
-    if (lifecycle == AppLifecycleState.resumed) {
-      unawaited(ref.read(chatsProvider.notifier).load(forceRefresh: true));
+    if (lifecycle == AppLifecycleState.resumed && mounted) {
+      unawaited(ref.read(chatsProvider.notifier).load());
     }
   }
 
   @override
   void didUpdateWidget(covariant ChatsScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.selectedChatId != null && widget.selectedChatId == null) {
-      unawaited(ref.read(chatsProvider.notifier).load(forceRefresh: true));
-    }
   }
 
   void _onSearchChanged(String value) {

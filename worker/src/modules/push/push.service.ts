@@ -167,15 +167,35 @@ export class PushService {
   async sendDataOnlyPushToUser(userId: string, data: Record<string, string>): Promise<void> {
     try {
       const tokens = await this.pushRepo.listMobileTokensForUser(userId, MAX_PUSH_TOKENS_PER_USER);
-      if (tokens.length === 0) return;
-      if (!this.pushPort.isFcmConfigured()) return;
+      if (tokens.length === 0) {
+        console.log(`FCM data push skipped user=${userId}: no mobile tokens`);
+        return;
+      }
+      if (!this.pushPort.isFcmConfigured()) {
+        console.warn(`FCM data push skipped user=${userId}: FCM not configured`);
+        return;
+      }
 
       const outcomes = await this.pushPort.sendFcmData(tokens, data);
+      let accepted = 0;
+      let failed = 0;
+      let pruned = 0;
+      let authErrors = 0;
       for (const [token, result] of outcomes) {
         if (result.outcome === 'pruned') {
+          pruned += 1;
           await this.pushRepo.deleteTokenByValue(token);
+        } else if (result.outcome === 'accepted') {
+          accepted += 1;
+        } else if (result.outcome === 'auth_error') {
+          authErrors += 1;
+        } else {
+          failed += 1;
         }
       }
+      console.log(
+        `FCM data push user=${userId} type=${data.type ?? 'unknown'} tokens=${tokens.length} accepted=${accepted} failed=${failed} pruned=${pruned} authErrors=${authErrors}`,
+      );
     } catch (error) {
       console.error('Data push dispatch failed', error);
     }

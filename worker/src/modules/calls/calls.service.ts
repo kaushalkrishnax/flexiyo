@@ -65,10 +65,12 @@ export class CallsService {
       if (existing.activeCallParticipantCount >= 8) {
         throw new AppError('call_full', 'Call is full (maximum 8 participants)', 409);
       }
+      const shortCallId = uuidToBase62(existing.activeCallId);
+      const shortOriginChatId = uuidToBase62(resolvedChatId);
       return {
-        callId: existing.activeCallId,
-        shortCallId: uuidToBase62(existing.activeCallId),
-        originChatId: resolvedChatId,
+        callId: shortCallId,
+        shortCallId,
+        originChatId: shortOriginChatId,
         originType: input.originType,
         mode: existing.activeCallMode ?? input.mode,
         isGroupCall: existing.activeCallIsGroup,
@@ -78,7 +80,9 @@ export class CallsService {
       };
     }
 
-    const callId = input.callId ?? crypto.randomUUID();
+    const callId = input.callId
+      ? (resolveIdOrShortId(input.callId) ?? input.callId)
+      : crypto.randomUUID();
     const startedAt = this.clock.nowSeconds();
     const isGroupCall = input.originType === 'group';
     await this.callsRepo.insertCall({
@@ -108,10 +112,12 @@ export class CallsService {
       });
     }
 
+    const shortCallId = uuidToBase62(callId);
+    const shortOriginChatId = uuidToBase62(resolvedChatId);
     return {
-      callId,
-      shortCallId: uuidToBase62(callId),
-      originChatId: resolvedChatId,
+      callId: shortCallId,
+      shortCallId,
+      originChatId: shortOriginChatId,
       originType: input.originType,
       mode: input.mode,
       isGroupCall,
@@ -134,11 +140,16 @@ export class CallsService {
     callId: string;
     inviteeProfileId: string;
     inviteChatId?: string;
+    originChatId?: string;
+    originType?: 'chat' | 'group';
+    callType?: 'voice' | 'video' | 'audio';
   }): Promise<{ response: Record<string, unknown>; backgroundTask: Promise<void> }> {
     const callId = resolveIdOrShortId(input.callId) ?? input.callId;
+    const inviteeProfileId =
+      resolveIdOrShortId(input.inviteeProfileId) ?? input.inviteeProfileId;
     const { sender, peer } = await this.callsRepo.findParticipantStates(
       input.profileId,
-      input.inviteeProfileId,
+      inviteeProfileId,
     );
     if (!peer || sender?.deactivatedAt != null || peer.deactivatedAt != null) {
       throw new AppError('ACCOUNT_UNAVAILABLE', 'Account unavailable', 403);
@@ -148,21 +159,59 @@ export class CallsService {
       throw new AppError('ACCOUNT_UNAVAILABLE', 'Account unavailable', 403);
     }
 
-    const inviteChatId =
-      input.inviteChatId ??
-      (await this.callsRepo.findOrCreateDirectChatId(input.profileId, input.inviteeProfileId)) ??
-      '';
+    const inviteChatId = input.inviteChatId
+      ? (resolveIdOrShortId(input.inviteChatId) ?? input.inviteChatId)
+      : ((await this.callsRepo.findOrCreateDirectChatId(input.profileId, inviteeProfileId)) ??
+        '');
 
     const stub = this.getCallRoomStub(callId);
-    const res = await stub.fetch('https://internal/invite', {
+    const inviteBody = JSON.stringify({
+      inviteeProfileId,
+      inviterProfileId: input.profileId,
+      inviteChatId,
+    });
+    let res = await stub.fetch('https://internal/invite', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        inviteeProfileId: input.inviteeProfileId,
-        inviterProfileId: input.profileId,
-        inviteChatId,
-      }),
+      body: inviteBody,
     });
+    if (res.status === 404) {
+      const originChatId = input.originChatId
+        ? (resolveIdOrShortId(input.originChatId) ?? input.originChatId)
+        : inviteChatId;
+      if (originChatId) {
+        const originType = input.originType ?? 'chat';
+        const mode: 'audio' | 'video' = input.callType === 'video' ? 'video' : 'audio';
+        const startedAt = this.clock.nowSeconds();
+        await this.callsRepo.insertCall({
+          callId,
+          originChatId,
+          originType,
+          createdByProfileId: input.profileId,
+          mode,
+          isGroupCall: true,
+          startedAt,
+        });
+        await stub.fetch('https://internal/init', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            callId,
+            originChatId,
+            originType,
+            mode,
+            isGroupCall: true,
+            startedAt,
+            createdByProfileId: input.profileId,
+          }),
+        });
+        res = await stub.fetch('https://internal/invite', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: inviteBody,
+        });
+      }
+    }
     const data = (await res.json()) as {
       ok?: boolean;
       error?: string;
@@ -263,19 +312,21 @@ export class CallsService {
     inviteChatId?: string;
   }): Promise<{ response: Record<string, unknown>; backgroundTask: Promise<void> }> {
     const callId = resolveIdOrShortId(input.callId) ?? input.callId;
+    const inviteeProfileId =
+      resolveIdOrShortId(input.inviteeProfileId) ?? input.inviteeProfileId;
     const stub = this.getCallRoomStub(callId);
     await stub.fetch('https://internal/cancel-invite', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ inviteeProfileId: input.inviteeProfileId }),
+      body: JSON.stringify({ inviteeProfileId }),
     });
 
-    const userMap = await this.callsRepo.findProfileUserIds([input.inviteeProfileId]);
-    const inviteeUserId = userMap.get(input.inviteeProfileId) ?? null;
-    const inviteChatId =
-      input.inviteChatId ??
-      (await this.callsRepo.findOrCreateDirectChatId(input.profileId, input.inviteeProfileId)) ??
-      '';
+    const userMap = await this.callsRepo.findProfileUserIds([inviteeProfileId]);
+    const inviteeUserId = userMap.get(inviteeProfileId) ?? null;
+    const inviteChatId = input.inviteChatId
+      ? (resolveIdOrShortId(input.inviteChatId) ?? input.inviteChatId)
+      : ((await this.callsRepo.findOrCreateDirectChatId(input.profileId, inviteeProfileId)) ??
+        '');
     const now = this.clock.nowMs();
 
     const backgroundTask = (async () => {
@@ -321,7 +372,9 @@ export class CallsService {
     response: NotifyCallOutputDto;
     backgroundTask: Promise<void>;
   }> {
-    const chatRow = await this.callsRepo.findChat(input.chatId);
+    const resolvedChatId = resolveIdOrShortId(input.chatId) ?? input.chatId;
+    const resolvedCallId = resolveIdOrShortId(input.callId) ?? input.callId;
+    const chatRow = await this.callsRepo.findChat(resolvedChatId);
     if (!chatRow) {
       throw new AppError('CHAT_NOT_FOUND', 'Chat not found', 404);
     }
@@ -365,8 +418,8 @@ export class CallsService {
     const relayPayload = {
       type: 'call_signal' as const,
       signalType: input.event,
-      callId: input.callId,
-      chatId: input.chatId,
+      callId: resolvedCallId,
+      chatId: resolvedChatId,
       callType,
       isGroupCall: input.isGroupCall ?? false,
       participantCount: input.participantCount ?? 0,
@@ -385,7 +438,7 @@ export class CallsService {
     const backgroundTask = (async () => {
       let roomDelivered = 0;
       try {
-        const res = await this.realtime.broadcastToRoom(input.chatId, [relayPayload]);
+        const res = await this.realtime.broadcastToRoom(resolvedChatId, [relayPayload]);
         roomDelivered = res.ok ? res.delivered : 0;
       } catch {
         roomDelivered = 0;
@@ -408,9 +461,11 @@ export class CallsService {
         if (shouldPush) {
           const pushData: Record<string, string> = {
             type: input.event,
-            callId: input.callId,
-            chatId: input.chatId,
+            callId: resolvedCallId,
+            chatId: resolvedChatId,
             callType,
+            isGroupCall: input.isGroupCall ? '1' : '0',
+            participantCount: String(input.participantCount ?? 0),
             callerProfileId: input.profileId,
             callerUsername,
             callerDisplayName,
@@ -422,18 +477,20 @@ export class CallsService {
           await this.pushDispatcher.sendWebPushToUser(peerUserId, {
             title: `${callerUsername} is calling`,
             body: callType === 'video' ? 'Incoming video call' : 'Incoming voice call',
-            tag: `call:${input.callId}`,
+            tag: `call:${resolvedCallId}`,
             data: pushData,
           });
         }
       }
     })();
 
+    const shortCallId = uuidToBase62(resolvedCallId);
+    const shortChatId = uuidToBase62(resolvedChatId);
     return {
       response: {
         ok: true,
-        callId: input.callId,
-        chatId: input.chatId,
+        callId: shortCallId,
+        chatId: shortChatId,
         event: input.event,
         ts: now,
       },

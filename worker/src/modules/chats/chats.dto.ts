@@ -1,8 +1,16 @@
 import { z } from 'zod';
+import { isValidIdOrShortId } from '../../core/base62.js';
 
 export const createChatSchema = z
   .object({
-    participantId: z.string().uuid('participantId must be a valid UUID').optional(),
+    participantId: z
+      .string()
+      .min(1)
+      .max(64)
+      .refine((val) => isValidIdOrShortId(val), {
+        message: 'participantId must be a valid UUID or Base62 short ID',
+      })
+      .optional(),
     participantProfileId: z.string().min(1).optional(),
   })
   .refine((data) => Boolean(data.participantId || data.participantProfileId), {

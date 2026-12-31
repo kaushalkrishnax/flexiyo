@@ -1,9 +1,18 @@
 import { z } from 'zod';
+import { isValidIdOrShortId } from '../../core/base62.js';
 import { CALL_EVENTS, type CallEvent, type CallType } from './calls.types.js';
+
+const callIdSchema = z
+  .string()
+  .min(1)
+  .max(64)
+  .refine((val) => isValidIdOrShortId(val), {
+    message: 'callId must be a valid UUID or Base62 short ID',
+  });
 
 export const callNotifySchema = z.object({
   chatId: z.string().min(1).max(128),
-  callId: z.string().uuid('callId must be a valid UUID'),
+  callId: callIdSchema,
   event: z.enum(CALL_EVENTS),
   callType: z.enum(['voice', 'video']).optional(),
   isGroupCall: z.boolean().optional(),
@@ -17,12 +26,15 @@ export const callStartSchema = z.object({
   chatId: z.string().min(1).max(128),
   originType: z.enum(['chat', 'group']),
   mode: z.enum(['audio', 'video']),
-  callId: z.string().uuid('callId must be a valid UUID').optional(),
+  callId: callIdSchema.optional(),
 });
 
 export const callInviteSchema = z.object({
   inviteeProfileId: z.string().min(1).max(128),
   inviteChatId: z.string().min(1).max(128).optional(),
+  originChatId: z.string().min(1).max(128).optional(),
+  originType: z.enum(['chat', 'group']).optional(),
+  callType: z.enum(['voice', 'video', 'audio']).optional(),
 });
 
 export const callCancelInviteSchema = z.object({

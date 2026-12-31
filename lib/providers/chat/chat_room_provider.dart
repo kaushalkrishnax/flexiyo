@@ -140,6 +140,8 @@ class ChatNotifier extends StateNotifier<ChatState> {
   Timer? _expiryTimer;
   bool _peerIsTyping = false;
   bool _initializing = false;
+  bool _hasConnectedWs = false;
+  bool _refreshingLatest = false;
   final Map<int, Uint8List> _groupEpochKeys = {};
 
   bool get _isGroup => state.chat?.isGroup == true;
@@ -191,45 +193,65 @@ class ChatNotifier extends StateNotifier<ChatState> {
     var hasLocalMessages = false;
 
     if (state.messages.isEmpty) {
+      final cachedById = <String, Message>{};
+      try {
+        final cachedRows =
+            await LocalDb.instance.getMessages(chatId, limit: 200);
+        for (final row in cachedRows) {
+          final msg = Message.fromDbJson(row);
+          if (msg.decryptedText != null || msg.isUnsent) {
+            cachedById[msg.id] = msg;
+          }
+        }
+        final cached = cachedRows.reversed
+            .take(20)
+            .toList()
+            .reversed
+            .map(Message.fromDbJson)
+            .where((m) =>
+                m.decryptedText != null ||
+                m.isUnsent ||
+                m.encryptedPayload == null)
+            .toList();
+        if (cached.isNotEmpty) {
+          hasLocalMessages = true;
+          hasMoreMessages = hasOlderPage(fetched: cachedRows.length);
+          state = state.copyWith(
+            messages: cached,
+            isLoading: false,
+            hasMoreMessages: hasMoreMessages,
+          );
+        }
+      } catch (_) {}
+
       final memSeeded =
           _ref.read(chatsProvider.notifier).getSeededMessages(chatId);
       if (memSeeded != null && memSeeded.isNotEmpty) {
         final ordered = memSeeded.reversed.toList();
         hasLocalMessages = true;
-        hasMoreMessages = hasOlderPage(fetched: ordered.length);
+        hasMoreMessages =
+            hasMoreMessages || hasOlderPage(fetched: ordered.length);
         final crypto = _ref.read(chatCryptoProvider);
         final initialDecoded = cachedChat?.isGroup == true
-            ? ordered
+            ? ordered.map((m) {
+                final hit = cachedById[m.id]?.decryptedText;
+                return hit != null ? m.copyWith(decryptedText: hit) : m;
+              }).toList()
             : await Future.wait(
-                ordered.map((m) => _hydrateFromServer(m, crypto, const {})),
+                ordered.map((m) => _hydrateFromServer(m, crypto, cachedById)),
               );
+        for (final m in initialDecoded) {
+          if (m.decryptedText != null &&
+              cachedById[m.id]?.decryptedText == null) {
+            unawaited(_cacheMessage(m));
+          }
+        }
         if (!mounted) return;
         state = state.copyWith(
-          messages: initialDecoded,
+          messages: _mergeMessages(state.messages, initialDecoded),
           isLoading: false,
           hasMoreMessages: hasMoreMessages,
         );
-      } else {
-        try {
-          final cachedRows =
-              await LocalDb.instance.getMessages(chatId, limit: 20);
-          final cached = cachedRows.reversed
-              .map(Message.fromDbJson)
-              .where((m) =>
-                  m.decryptedText != null ||
-                  m.isUnsent ||
-                  m.encryptedPayload == null)
-              .toList();
-          if (cached.isNotEmpty) {
-            hasLocalMessages = true;
-            hasMoreMessages = hasOlderPage(fetched: cachedRows.length);
-            state = state.copyWith(
-              messages: cached,
-              isLoading: false,
-              hasMoreMessages: hasMoreMessages,
-            );
-          }
-        } catch (_) {}
       }
     } else {
       hasLocalMessages = true;
@@ -252,13 +274,14 @@ class ChatNotifier extends StateNotifier<ChatState> {
     unawaited(_connectWs());
 
     if (cachedChat?.isGroup == true) {
-      unawaited(_initializeGroup(skipInitialFetch: hasLocalMessages));
+      unawaited(_initializeGroup(skipInitialFetch: false));
       return;
     }
 
     if (hasLocalMessages && cachedChat != null) {
       if (mounted) state = state.copyWith(isLoading: false);
       unawaited(_api.markChatRead(chatId));
+      unawaited(refreshLatest());
       return;
     }
 
@@ -373,8 +396,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
               await _hydrateFromServer(hydratedPinned, crypto, cachedById);
         } catch (_) {}
       } else {
-        hydratedPinned =
-            hydratedMessages.where((m) => m.isPinned).firstOrNull;
+        hydratedPinned = hydratedMessages.where((m) => m.isPinned).firstOrNull;
       }
 
       if (mounted) {
@@ -556,7 +578,8 @@ class ChatNotifier extends StateNotifier<ChatState> {
         authTag: msg.authTag!,
       );
       return msg.copyWith(decryptedText: plaintext);
-    } catch (_) {
+    } catch (error) {
+      debugPrint('[Chat] Could not decrypt message ${msg.id}: $error');
       return msg;
     }
   }
@@ -593,7 +616,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
       }
       if (!mounted) return;
       state = state.copyWith(
-        messages: decoded,
+        messages: _mergeMessages(state.messages, decoded),
         isLoading: false,
         hasMoreMessages: false,
       );
@@ -604,14 +627,16 @@ class ChatNotifier extends StateNotifier<ChatState> {
           myProfile != null &&
           detail.ownerProfileId == myProfile.id) {
         _sentCreatedCaption = true;
-        final actor = myProfile.username.isNotEmpty ? myProfile.username : 'You';
+        final actor =
+            myProfile.username.isNotEmpty ? myProfile.username : 'You';
         final payload =
             ChatUpdateCaption(kind: 'created', actor: actor).toEnvelopeString();
         unawaited(sendMessage(payload));
       }
     } catch (e) {
       if (mounted) {
-        state = state.copyWith(isLoading: false, error: 'Failed to load group: $e');
+        state =
+            state.copyWith(isLoading: false, error: 'Failed to load group: $e');
       }
     }
   }
@@ -770,7 +795,8 @@ class ChatNotifier extends StateNotifier<ChatState> {
         authTag: authTag,
       );
       return msg.copyWith(decryptedText: plaintext);
-    } catch (_) {
+    } catch (error) {
+      debugPrint('[Chat] Could not decrypt group message ${msg.id}: $error');
       return msg;
     }
   }
@@ -790,11 +816,16 @@ class ChatNotifier extends StateNotifier<ChatState> {
       await _wsSub?.cancel();
       _ws?.dispose();
       _ws = WsService(chatId: chatId, wsUrl: finalUrl);
+      _ws!.onConnectionChanged = (connected) {
+        if (!connected) return;
+        if (_hasConnectedWs) unawaited(refreshLatest());
+        _hasConnectedWs = true;
+      };
       _wsSub = _ws!.events.listen((event) => _handleWsEvent(event));
       _ref.read(p2pTransferProvider.notifier).registerWsSender(
-        chatId,
-        (frame) => _ws?.send(frame),
-      );
+            chatId,
+            (frame) => _ws?.send(frame),
+          );
       await _ws!.connect();
     } catch (_) {
       debugPrint('[WS] chat connection setup failed');
@@ -884,7 +915,9 @@ class ChatNotifier extends StateNotifier<ChatState> {
 
   Future<void> _onRemoteNewMessage(Map<String, dynamic> event) async {
     final msgId = event['messageId'] as String?;
-    if (msgId == null || state.messages.any((m) => m.id == msgId)) return;
+    if (msgId == null) return;
+    final existing = state.messages.where((m) => m.id == msgId).firstOrNull;
+    if (existing?.decryptedText != null) return;
 
     final senderId = event['senderId'] as String? ?? '';
     final encryptionVersion =
@@ -912,63 +945,50 @@ class ChatNotifier extends StateNotifier<ChatState> {
     final nonce = event['nonce'] as String?;
     final authTag = event['authTag'] as String?;
     final keyEpoch = (event['keyEpoch'] as num?)?.toInt();
-    String? plaintext;
-
-    if (encryptedPayload != null &&
-        nonce != null &&
-        authTag != null &&
-        keyEpoch != null) {
-      try {
-        plaintext = await _ref.read(chatCryptoProvider).decryptMessage(
-              userId: _myUserId,
-              chatId: chatId,
-              messageId: msgId,
-              keyEpoch: keyEpoch,
-              ciphertext: encryptedPayload,
-              nonce: nonce,
-              authTag: authTag,
-            );
-      } catch (_) {
-        plaintext = null;
-      }
-    }
-
-    final message = Message(
-      id: msgId,
-      chatId: chatId,
-      senderId: senderId,
-      senderDeviceId: senderDeviceId,
-      encryptedPayload: encryptedPayload,
-      encryptionVersion: 2,
-      nonce: nonce,
-      authTag: authTag,
-      keyEpoch: keyEpoch,
-      decryptedText: plaintext,
-      messageType: MessageType.signal,
-      version: 1,
-      createdAt: createdAt,
-      expiresAt: expiresAt,
-      status: MessageStatus.sent,
-      replyToId: replyToId,
-      effectId: event['effectId'] as String?,
+    final message = existing ??
+        Message(
+          id: msgId,
+          chatId: chatId,
+          senderId: senderId,
+          senderDeviceId: senderDeviceId,
+          encryptedPayload: encryptedPayload,
+          encryptionVersion: 2,
+          nonce: nonce,
+          authTag: authTag,
+          keyEpoch: keyEpoch,
+          messageType: MessageType.signal,
+          version: 1,
+          createdAt: createdAt,
+          expiresAt: expiresAt,
+          status: MessageStatus.sent,
+          replyToId: replyToId,
+          effectId: event['effectId'] as String?,
+        );
+    final hydrated = await _hydrateFromServer(
+      message,
+      _ref.read(chatCryptoProvider),
+      {
+        for (final item in state.messages)
+          if (item.decryptedText != null) item.id: item,
+      },
     );
 
-    _upsertMessage(message);
-    await _cacheMessage(message);
+    _upsertMessage(hydrated);
+    await _cacheMessage(hydrated);
     _scheduleExpiryPurge();
 
-    if (plaintext != null) _ws?.sendDeliveryAck(msgId);
+    if (hydrated.decryptedText != null) _ws?.sendDeliveryAck(msgId);
 
     final isIncoming = senderId != _myProfileId;
 
-    if (isIncoming) {
+    if (isIncoming && existing == null) {
       state =
           state.copyWith(newIncomingMessages: state.newIncomingMessages + 1);
     }
 
     _ref.read(chatsProvider.notifier).onNewMessage(
           chatId: chatId,
-          preview: Message.formatPreview(plaintext) ?? 'Message',
+          preview: Message.formatPreview(hydrated.decryptedText) ?? 'Message',
           lastMessageAt: createdAt,
           isIncoming: isIncoming,
         );
@@ -1866,9 +1886,8 @@ class ChatNotifier extends StateNotifier<ChatState> {
       state = state.copyWith(
         messages: state.messages
             .map(
-              (m) => m.id == messageId
-                  ? m.copyWith(isPinned: target.isPinned)
-                  : m,
+              (m) =>
+                  m.id == messageId ? m.copyWith(isPinned: target.isPinned) : m,
             )
             .toList(),
         pinnedMessage: target.isPinned ? target : null,
@@ -2140,6 +2159,109 @@ class ChatNotifier extends StateNotifier<ChatState> {
   }
 
   int _compareMessages(Message a, Message b) => compareMessages(a, b);
+
+  List<Message> _mergeMessages(List<Message> current, List<Message> incoming) {
+    final byId = <String, Message>{};
+    for (final m in current) {
+      byId[m.id] = m;
+    }
+    for (final m in incoming) {
+      final existing = byId[m.id];
+      if (existing != null &&
+          existing.decryptedText != null &&
+          m.decryptedText == null) {
+        byId[m.id] = m.copyWith(decryptedText: existing.decryptedText);
+      } else {
+        byId[m.id] = m;
+      }
+    }
+    final merged = byId.values.toList()..sort(_compareMessages);
+    return merged;
+  }
+
+  Future<void> refreshLatest() async {
+    if (_refreshingLatest) return;
+    _refreshingLatest = true;
+    try {
+      final auth = _ref.read(authProvider);
+      if (!auth.isInitialized || !auth.isAuthenticated || !mounted) return;
+      if (_isGroup) {
+        await _initializeGroup(skipInitialFetch: false);
+        return;
+      }
+
+      final cachedById = <String, Message>{};
+      for (final m in state.messages) {
+        if (m.decryptedText != null || m.isUnsent) {
+          cachedById[m.id] = m;
+        }
+      }
+
+      final retryMessages = state.messages
+          .where((m) =>
+              !m.isUnsent &&
+              m.decryptedText == null &&
+              m.encryptedPayload != null)
+          .toList();
+
+      final newestServerMessage = state.messages
+          .where((m) =>
+              !m.isUnsent &&
+              m.status != MessageStatus.sending &&
+              m.status != MessageStatus.failed)
+          .lastOrNull;
+      final serverMessages = <Message>[];
+      try {
+        if (newestServerMessage == null) {
+          serverMessages.addAll(await _api.getMessages(chatId, limit: 100));
+        } else {
+          var afterId = newestServerMessage.id;
+          while (true) {
+            final page = await _api.getMessages(
+              chatId,
+              limit: 100,
+              afterId: afterId,
+            );
+            serverMessages.addAll(page);
+            if (page.length < 100) break;
+            afterId = page.last.id;
+          }
+        }
+      } catch (error) {
+        if (serverMessages.isEmpty) {
+          debugPrint('[Chat] Message catch-up failed after cursor: $error');
+          serverMessages.addAll(await _api.getMessages(chatId, limit: 100));
+        } else {
+          rethrow;
+        }
+      }
+
+      final candidates = <String, Message>{
+        for (final message in retryMessages) message.id: message,
+        for (final message in serverMessages) message.id: message,
+      }.values.toList();
+      final crypto = _ref.read(chatCryptoProvider);
+      final hydrated = await Future.wait(
+        candidates.map((m) => _hydrateFromServer(m, crypto, cachedById)),
+      );
+      for (final m in hydrated) {
+        if (m.decryptedText != null &&
+            cachedById[m.id]?.decryptedText == null) {
+          unawaited(_cacheMessage(m));
+        }
+      }
+      if (!mounted) return;
+      state = state.copyWith(
+        messages: _mergeMessages(state.messages, hydrated),
+        isLoading: false,
+      );
+      unawaited(_api.markChatRead(chatId));
+    } catch (error) {
+      debugPrint('[Chat] Message refresh failed for $chatId: $error');
+    } finally {
+      _refreshingLatest = false;
+    }
+  }
 
   void _upsertMessage(Message msg) {
     final list = [...state.messages];

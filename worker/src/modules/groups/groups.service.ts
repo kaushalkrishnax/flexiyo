@@ -145,7 +145,6 @@ export class GroupsService {
       lastMessageAt: row.last_message_at,
       lastMessageSenderProfileId: row.last_message_sender_profile_id,
       activeCallId: row.active_call_id ? uuidToBase62(row.active_call_id) : null,
-      activeCallUuid: row.active_call_id ?? null,
       activeCallMode: row.active_call_mode ?? null,
       activeCallIsGroup: row.active_call_is_group === 1,
       activeCallParticipantCount: row.active_call_participant_count ?? 0,

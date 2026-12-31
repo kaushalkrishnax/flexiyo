@@ -76,6 +76,8 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
   final ApiService _api;
   final Ref _ref;
   bool _initialized = false;
+  DateTime? _lastLoadedAt;
+  static const Duration _loadCooldown = Duration(seconds: 30);
   Future<void>? _loadInFlight;
   DateTime? _lastSyncAt;
   WsService? _inboxWs;
@@ -252,11 +254,14 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
             ? [...cached, ...incomingHydrated]
             : incomingHydrated;
 
-    final byId = <String, Chat>{};
+    final byKey = <String, Chat>{};
     for (final conv in mergedSource) {
-      byId[conv.id] = conv;
+      final key = (!conv.isGroup && conv.otherProfileId.isNotEmpty)
+          ? 'dm:${conv.otherProfileId}'
+          : 'id:${conv.id}';
+      byKey[key] = conv;
     }
-    final deduped = byId.values.toList();
+    final deduped = byKey.values.toList();
 
     final active = <Chat>[];
     final restricted = <Chat>[];
@@ -378,6 +383,13 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
       unawaited(_connectInboxWs());
       return Future.value();
     }
+    final now = DateTime.now();
+    if (!forceRefresh &&
+        _initialized &&
+        _lastLoadedAt != null &&
+        now.difference(_lastLoadedAt!) < _loadCooldown) {
+      return Future.value();
+    }
     final future =
         _runLoad(includeMessages: includeMessages)
             .whenComplete(() {
@@ -436,6 +448,7 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
               flicks: inbox.flicks,
             ),
       );
+      _lastLoadedAt = DateTime.now();
       await _applySeed(
         inbox.chats,
         inbox.requests,
@@ -465,6 +478,7 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
         chatsLimit: 10,
         chatsOffset: offset,
       );
+      _lastLoadedAt = DateTime.now();
       await _applySeed(
         page.chats,
         const [],
@@ -504,6 +518,7 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
     _resyncing = true;
     try {
       final seed = await _api.getChatSeed();
+      _lastLoadedAt = DateTime.now();
       await _applySeed(seed.chats, seed.requests, state.blockedChats);
     } catch (_) {
     } finally {

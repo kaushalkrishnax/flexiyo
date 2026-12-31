@@ -22,7 +22,14 @@ export interface ChatsRepository {
   ): Promise<(ChatRow & { unread_count: number }) | null>;
   isPrivateProfile(profileId: string): Promise<boolean>;
   isFollowing(followerProfileId: string, followingProfileId: string): Promise<boolean>;
-  createChat(convId: string, profileA: string, profileB: string, initiatedBy: string, nowSec: number): Promise<void>;
+  createChat(
+    convId: string,
+    profileA: string,
+    profileB: string,
+    initiatedBy: string,
+    nowSec: number,
+    restrictedProfileId?: string | null,
+  ): Promise<void>;
   findRequestBroadcastMeta(
     chatId: string,
     myProfileId: string,

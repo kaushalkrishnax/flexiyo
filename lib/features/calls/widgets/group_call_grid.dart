@@ -190,9 +190,7 @@ class _GridParticipantCard extends StatelessWidget {
             RTCVideoView(
               renderer!,
               mirror: false,
-              objectFit: participant.screenSharing
-                  ? RTCVideoViewObjectFit.RTCVideoViewObjectFitContain
-                  : RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+              objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitContain,
             )
           else
             Center(

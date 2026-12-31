@@ -7,6 +7,7 @@ import 'package:flexiyo/features/key_vault/key_vault_service.dart';
 import 'package:flexiyo/providers/accounts_provider.dart';
 import 'package:flexiyo/providers/app_lock_provider.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
+import 'package:flexiyo/widgets/settings/app_lock_keypad.dart';
 import 'package:flexiyo/services/app_lock_service.dart';
 import 'package:flexiyo/storage/secure_keys.dart';
 import 'package:flexiyo/widgets/app_popup.dart';
@@ -461,11 +462,7 @@ class _SetupKeyVaultScreenState extends ConsumerState<SetupKeyVaultScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Key Vault unlocked on this device.')),
         );
-        if (Navigator.of(context).canPop()) {
-          Navigator.of(context).pop(true);
-        } else {
-          context.go('/chats');
-        }
+        context.go('/');
       }
     } catch (_) {
       setState(() => _error = 'Unable to unlock Key Vault with that passphrase.');
@@ -1055,46 +1052,43 @@ class _KeyVaultPassphraseScreenState
     final lock = ref.read(appLockProvider);
     final notifier = ref.read(appLockProvider.notifier);
     if (lock.mode == AppLockMode.pin) {
-      final pinCtrl = TextEditingController();
-      var obscurePin = true;
-      final ok = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => StatefulBuilder(
-          builder: (ctx, setDialogState) => AlertDialog(
-            insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-            title: const Text('Enter App Lock PIN'),
-            content: TextField(
-              controller: pinCtrl,
-              obscureText: obscurePin,
-              keyboardType: TextInputType.number,
-              decoration: InputDecoration(
-                labelText: 'PIN',
-                border: const OutlineInputBorder(),
-                suffixIcon: PasswordVisibilityToggle(
-                  obscure: obscurePin,
-                  onPressed: () =>
-                      setDialogState(() => obscurePin = !obscurePin),
+      String? errorText;
+      var shakeTrigger = 0;
+      final ok = await Navigator.of(context).push<bool>(
+        MaterialPageRoute<bool>(
+          fullscreenDialog: true,
+          builder: (routeCtx) => StatefulBuilder(
+            builder: (routeCtx, setPinState) => Scaffold(
+              appBar: AppBar(
+                leading: IconButton(
+                  onPressed: () => Navigator.of(routeCtx).pop(false),
+                  icon: const HugeIcon(icon: HugeIcons.strokeRoundedCancel01),
                 ),
               ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(false),
-                child: const Text('Cancel'),
-              ),
-              FilledButton(
-                onPressed: () async {
-                  final verified =
-                      await notifier.verifyPin(pinCtrl.text.trim());
-                  if (ctx.mounted) Navigator.of(ctx).pop(verified);
+              body: AppLockPinView(
+                title: 'Enter App Lock PIN',
+                subtitle: 'Verify your identity to continue',
+                errorText: errorText,
+                shakeTrigger: shakeTrigger,
+                onSubmit: (pin) async {
+                  final verified = await notifier.verifyPin(pin);
+                  if (verified) {
+                    if (routeCtx.mounted) Navigator.of(routeCtx).pop(true);
+                    return true;
+                  }
+                  if (routeCtx.mounted) {
+                    setPinState(() {
+                      errorText = 'Incorrect PIN. Please try again.';
+                      shakeTrigger++;
+                    });
+                  }
+                  return false;
                 },
-                child: const Text('Verify'),
               ),
-            ],
+            ),
           ),
         ),
       );
-      pinCtrl.dispose();
       return ok == true;
     }
 
@@ -2229,7 +2223,7 @@ class _KeyVaultPassphraseScreenState
                                         MaterialTapTargetSize.shrinkWrap,
                                   ),
                                   onPressed: () =>
-                                      context.push('/settings/accounts'),
+                                      context.push('/settings/change-password'),
                                   child: const Text('Create password'),
                                 ),
                               ],

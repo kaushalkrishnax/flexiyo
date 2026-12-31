@@ -52,7 +52,11 @@ class _ChatInitialHeaderState extends ConsumerState<ChatInitialHeader> {
   }
 
   void _loadProfileIfNeeded() {
-    if (!widget.chat.isGroup && widget.chat.otherProfileId.isNotEmpty) {
+    final hasIdentity = widget.chat.otherUsername.trim().isNotEmpty &&
+        widget.chat.otherUsername != 'Unknown';
+    if (!widget.chat.isGroup &&
+        widget.chat.otherProfileId.isNotEmpty &&
+        !hasIdentity) {
       _profileFuture = widget.api.getProfile(widget.chat.otherProfileId);
     } else {
       _profileFuture = null;

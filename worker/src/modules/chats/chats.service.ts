@@ -74,20 +74,28 @@ export class ChatsService {
     }
 
     const isPrivate = await this.chatsRepo.isPrivateProfile(participant.id);
-    if (isPrivate) {
-      const follows = await this.chatsRepo.isFollowing(params.myProfileId, participant.id);
-      if (!follows) {
-        throw new AppError(
-          'FOLLOW_REQUIRED',
-          'Follow this private account before sending a message request',
-          403,
-        );
-      }
+    const iFollowThem = await this.chatsRepo.isFollowing(params.myProfileId, participant.id);
+    const theyFollowMe = await this.chatsRepo.isFollowing(participant.id, params.myProfileId);
+    if (isPrivate && !iFollowThem) {
+      throw new AppError(
+        'FOLLOW_REQUIRED',
+        'Cannot initiate a message request to a private account',
+        403,
+      );
     }
 
+    const isMutual = iFollowThem && theyFollowMe;
+    const restrictedProfileId = isMutual ? null : participant.id;
     const convId = generateId();
     const now = this.clock.nowSeconds();
-    await this.chatsRepo.createChat(convId, profileA, profileB, params.myProfileId, now);
+    await this.chatsRepo.createChat(
+      convId,
+      profileA,
+      profileB,
+      params.myProfileId,
+      now,
+      restrictedProfileId,
+    );
 
     let activeUsers = new Set<string>();
     try {

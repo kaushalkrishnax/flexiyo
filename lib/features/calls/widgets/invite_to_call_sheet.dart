@@ -1,3 +1,4 @@
+import 'package:flexiyo/core/back_handler.dart';
 import 'package:flexiyo/features/calls/models/call_models.dart';
 import 'package:flexiyo/features/calls/providers/call_provider.dart';
 import 'package:flexiyo/providers/chat/chat_provider.dart';
@@ -17,7 +18,9 @@ Future<void> showInviteToCallSheet(BuildContext context) {
 }
 
 class InviteToCallSheet extends ConsumerStatefulWidget {
-  const InviteToCallSheet({super.key});
+  const InviteToCallSheet({super.key, this.onClose});
+
+  final VoidCallback? onClose;
 
   @override
   ConsumerState<InviteToCallSheet> createState() => _InviteToCallSheetState();
@@ -25,10 +28,28 @@ class InviteToCallSheet extends ConsumerStatefulWidget {
 
 class _InviteToCallSheetState extends ConsumerState<InviteToCallSheet> {
   final TextEditingController _searchController = TextEditingController();
+  final DraggableScrollableController _sheetController =
+      DraggableScrollableController();
   String _query = '';
+
+  void _dismissSheet() {
+    if (widget.onClose != null) {
+      widget.onClose!();
+    } else if (mounted) {
+      Navigator.of(context).maybePop();
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    BackDismissRegistry.instance.register(this, _dismissSheet);
+  }
 
   @override
   void dispose() {
+    BackDismissRegistry.instance.unregister(this);
+    _sheetController.dispose();
     _searchController.dispose();
     super.dispose();
   }
@@ -62,12 +83,17 @@ class _InviteToCallSheetState extends ConsumerState<InviteToCallSheet> {
     return NotificationListener<DraggableScrollableNotification>(
       onNotification: (notification) {
         if (notification.extent <= 0.30) {
-          Navigator.of(context).maybePop();
+          if (widget.onClose != null) {
+            widget.onClose!();
+          } else {
+            Navigator.of(context).maybePop();
+          }
           return true;
         }
         return false;
       },
       child: DraggableScrollableSheet(
+        controller: _sheetController,
         initialChildSize: 0.60,
         minChildSize: 0.25,
         maxChildSize: 1.0,
@@ -83,14 +109,46 @@ class _InviteToCallSheetState extends ConsumerState<InviteToCallSheet> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const SizedBox(height: 10),
-                Center(
-                  child: Container(
-                    width: 40,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: cs.onSurfaceVariant.withValues(alpha: 0.35),
-                      borderRadius: BorderRadius.circular(2),
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onVerticalDragUpdate: (details) {
+                    if (!_sheetController.isAttached) return;
+                    final screenH = MediaQuery.sizeOf(context).height;
+                    final delta = -details.delta.dy / screenH;
+                    final next =
+                        (_sheetController.size + delta).clamp(0.25, 1.0);
+                    _sheetController.jumpTo(next);
+                  },
+                  onVerticalDragEnd: (_) {
+                    if (!_sheetController.isAttached) return;
+                    final size = _sheetController.size;
+                    if (size <= 0.35) {
+                      _dismissSheet();
+                    } else if (size >= 0.80) {
+                      _sheetController.animateTo(
+                        1.0,
+                        duration: const Duration(milliseconds: 220),
+                        curve: Curves.easeOutCubic,
+                      );
+                    } else {
+                      _sheetController.animateTo(
+                        0.60,
+                        duration: const Duration(milliseconds: 220),
+                        curve: Curves.easeOutCubic,
+                      );
+                    }
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 10, bottom: 6),
+                    child: Center(
+                      child: Container(
+                        width: 40,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: cs.onSurfaceVariant.withValues(alpha: 0.35),
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
                     ),
                   ),
                 ),

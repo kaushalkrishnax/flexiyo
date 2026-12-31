@@ -50,3 +50,7 @@ export function resolveIdOrShortId(value: string): string | null {
   }
   return base62ToUuid(trimmed);
 }
+
+export function isValidIdOrShortId(value: string): boolean {
+  return resolveIdOrShortId(value) !== null;
+}

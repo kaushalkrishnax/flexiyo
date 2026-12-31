@@ -119,6 +119,9 @@ export function createCallsRouter(getService: (request: Request, env: Env) => Ca
           callId,
           inviteeProfileId: parsed.data.inviteeProfileId,
           inviteChatId: parsed.data.inviteChatId,
+          originChatId: parsed.data.originChatId,
+          originType: parsed.data.originType,
+          callType: parsed.data.callType,
         });
         if (ctx) ctx.waitUntil(backgroundTask);
         else await backgroundTask;

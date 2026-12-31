@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui';
 
+import 'package:flexiyo/core/back_handler.dart';
 import 'package:flexiyo/features/calls/models/call_models.dart';
 import 'package:flexiyo/features/calls/providers/call_provider.dart';
 import 'package:flexiyo/features/calls/services/call_avatar_gradient.dart';
@@ -37,6 +38,9 @@ class _CallOverlayHostState extends ConsumerState<CallOverlayHost>
 
   @override
   Future<bool> didPopRoute() async {
+    if (BackDismissRegistry.instance.tryDismissTop()) {
+      return true;
+    }
     final session = ref.read(callProvider);
     if (session != null && session.isActive && !session.isMinimized) {
       ref.read(callProvider.notifier).minimizeCall();
@@ -192,9 +196,8 @@ class _MinimizedCallPipState extends ConsumerState<_MinimizedCallPip> {
                         rtc.remoteRenderer,
                         key: const ValueKey('pip_remote_rtc_view'),
                         mirror: false,
-                        objectFit: widget.session.remote.screenSharing
-                            ? RTCVideoViewObjectFit.RTCVideoViewObjectFitContain
-                            : RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+                        objectFit:
+                            RTCVideoViewObjectFit.RTCVideoViewObjectFitContain,
                       )
                     : Center(
                         child: Column(
@@ -257,6 +260,7 @@ class CallScreen extends ConsumerStatefulWidget {
 class _CallScreenState extends ConsumerState<CallScreen> {
   List<Color> _localGradient = CallAvatarGradient.fallbackFor('local');
   List<Color> _remoteGradient = CallAvatarGradient.fallbackFor('remote');
+  bool _inviteSheetOpen = false;
   String? _loadedLocalKey;
   String? _loadedRemoteKey;
   Timer? _durationTimer;
@@ -633,33 +637,41 @@ class _CallScreenState extends ConsumerState<CallScreen> {
     );
 
     final remotes = session.remoteParticipants;
-    final showGroupGrid =
-        isConnected && (remotes.length > 1 || session.maximizedProfileId != null);
+    final localPresenterFocused = session.local.screenSharing &&
+        (session.maximizedProfileId == null ||
+            session.maximizedProfileId == session.local.profileId);
+    final showGroupGrid = isConnected &&
+        !localPresenterFocused &&
+        (remotes.length > 1 || session.maximizedProfileId != null);
     final renderersByProfile = <String, RTCVideoRenderer>{
       if (rtc != null) session.remote.profileId: rtc.remoteRenderer,
       if (rtc != null) session.local.profileId: rtc.localRenderer,
     };
 
     final mainSurface = isConnected
-        ? (showGroupGrid
-            ? Padding(
-                padding: EdgeInsets.only(
-                  top: padding.top + 64,
-                  bottom: padding.bottom + 104,
-                ),
-                child: GroupCallGrid(
-                  participants: remotes,
-                  maximizedProfileId: session.maximizedProfileId,
-                  onDoubleTapParticipant: controller.toggleMaximizeParticipant,
-                  onTapStripParticipant: (pid) =>
-                      controller.toggleMaximizeParticipant(pid),
-                  renderersByProfile: renderersByProfile,
-                ),
-              )
-            : (isSwapped ? localSurface : remoteSurface))
+        ? (localPresenterFocused
+            ? localSurface
+            : showGroupGrid
+                ? Padding(
+                    padding: EdgeInsets.only(
+                      top: padding.top + 64,
+                      bottom: padding.bottom + 104,
+                    ),
+                    child: GroupCallGrid(
+                      participants: remotes,
+                      maximizedProfileId: session.maximizedProfileId,
+                      onDoubleTapParticipant:
+                          controller.toggleMaximizeParticipant,
+                      onTapStripParticipant: (pid) =>
+                          controller.toggleMaximizeParticipant(pid),
+                      renderersByProfile: renderersByProfile,
+                    ),
+                  )
+                : (isSwapped ? localSurface : remoteSurface))
         : const SizedBox.shrink();
 
-    final pipSurface = isSwapped ? remoteSurface : localSurface;
+    final pipSurface =
+        (isSwapped || localPresenterFocused) ? remoteSurface : localSurface;
 
     return Material(
       color: Colors.black,
@@ -705,6 +717,28 @@ class _CallScreenState extends ConsumerState<CallScreen> {
             ),
           ),
 
+          Positioned(
+            top: session.phase == CallPhase.outgoingRinging
+                ? padding.top + 88
+                : padding.top + 16,
+            left: 20,
+            right: 20,
+            child: IgnorePointer(
+              child: _TopCallHeader(
+                session: session,
+                durationLabel: session.phase == CallPhase.connected
+                    ? _formatDuration(_elapsed)
+                    : session.phase == CallPhase.connecting
+                        ? 'Connecting...'
+                        : session.phase == CallPhase.ended
+                            ? (session.errorMessage?.isNotEmpty == true
+                                ? session.errorMessage!
+                                : _endReasonLabel(session.endReason))
+                            : 'Ringing...',
+              ),
+            ),
+          ),
+
           if (session.isActive)
             Positioned(
               top: padding.top + 8,
@@ -733,7 +767,7 @@ class _CallScreenState extends ConsumerState<CallScreen> {
                   ),
                   GestureDetector(
                     behavior: HitTestBehavior.opaque,
-                    onTap: () => showInviteToCallSheet(context),
+                    onTap: () => setState(() => _inviteSheetOpen = true),
                     child: const SizedBox(
                       width: 44,
                       height: 44,
@@ -749,26 +783,6 @@ class _CallScreenState extends ConsumerState<CallScreen> {
                 ],
               ),
             ),
-
-          Positioned(
-            top: session.phase == CallPhase.outgoingRinging
-                ? padding.top + 88
-                : padding.top + 16,
-            left: 20,
-            right: 20,
-            child: _TopCallHeader(
-              session: session,
-              durationLabel: session.phase == CallPhase.connected
-                  ? _formatDuration(_elapsed)
-                  : session.phase == CallPhase.connecting
-                      ? 'Connecting...'
-                      : session.phase == CallPhase.ended
-                          ? (session.errorMessage?.isNotEmpty == true
-                              ? session.errorMessage!
-                              : _endReasonLabel(session.endReason))
-                          : 'Ringing...',
-            ),
-          ),
 
           Positioned(
             left: 16,
@@ -796,6 +810,30 @@ class _CallScreenState extends ConsumerState<CallScreen> {
               ),
             ),
           ),
+
+          if (_inviteSheetOpen)
+            Positioned.fill(
+              child: Stack(
+                children: [
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => setState(() => _inviteSheetOpen = false),
+                    child: ColoredBox(
+                      color: Colors.black.withValues(alpha: 0.45),
+                      child: const SizedBox.expand(),
+                    ),
+                  ),
+                  Align(
+                    alignment: Alignment.bottomCenter,
+                    child: InviteToCallSheet(
+                      onClose: () {
+                        if (mounted) setState(() => _inviteSheetOpen = false);
+                      },
+                    ),
+                  ),
+                ],
+              ),
+            ),
         ],
       ),
     );
@@ -909,9 +947,7 @@ class _ParticipantSurface extends StatelessWidget {
         renderer!,
         key: videoKey,
         mirror: mirror,
-        objectFit: !isLocal && participant.screenSharing
-            ? RTCVideoViewObjectFit.RTCVideoViewObjectFitContain
-            : RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+        objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitContain,
       ),
     );
 
@@ -1254,8 +1290,7 @@ class _CallGlassPillControls extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     const double height = 72;
     final radius = BorderRadius.circular(height / 2);
-    final isVideoMode =
-        session.local.cameraOn || session.initialType == CallMediaType.video;
+    final isCameraOn = session.local.cameraOn;
     final isMobile = !kIsWeb &&
         (defaultTargetPlatform == TargetPlatform.android ||
             defaultTargetPlatform == TargetPlatform.iOS);
@@ -1343,7 +1378,7 @@ class _CallGlassPillControls extends StatelessWidget {
                       color: isDark ? Colors.white : Colors.black,
                     ),
                   ),
-                  if (isVideoMode && isMobile)
+                  if (isCameraOn && isMobile)
                     _PillIconButton(
                       tooltip: 'Switch camera',
                       active: false,

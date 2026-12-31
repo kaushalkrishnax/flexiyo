@@ -163,6 +163,45 @@ export function createProfilesRouter(
     },
   );
 
+  router.post(
+    '/profiles/batch',
+    (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
+    async (request: IRequest, env: Env): Promise<Response> => {
+      const bodyResult = await readJsonBody(request);
+      if (!bodyResult.ok) return bodyResult.response;
+      const rawIds = (bodyResult.body as { ids?: unknown }).ids;
+      if (!Array.isArray(rawIds)) {
+        return jsonResponse({ error: 'ids array is required' }, 400);
+      }
+      const uniqueIds = [...new Set(rawIds.filter((v): v is string => typeof v === 'string' && v.trim().length > 0))].slice(0, 50);
+      if (uniqueIds.length === 0) {
+        return jsonResponse({ profiles: {} }, 200);
+      }
+      const callerUserId = await getOptionalCallerUserId(request, env);
+      const service = getService(request, env);
+      const headerProfileId = request.headers.get('X-Profile-Id');
+      const entries = await Promise.all(
+        uniqueIds.map(async (identifier) => {
+          try {
+            const profile = await service.getPublicProfile({
+              identifier,
+              callerUserId,
+              headerProfileId,
+            });
+            return [identifier, profile] as const;
+          } catch {
+            return null;
+          }
+        }),
+      );
+      const profiles: Record<string, unknown> = {};
+      for (const entry of entries) {
+        if (entry) profiles[entry[0]] = entry[1];
+      }
+      return jsonResponse({ profiles }, 200);
+    },
+  );
+
   router.get(
     '/profiles/:profileId',
     async (request: IRequest, env: Env): Promise<Response> => {

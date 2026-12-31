@@ -225,15 +225,27 @@ export class ChatsTursoRepository implements ChatsRepository {
     profileB: string,
     initiatedBy: string,
     nowSec: number,
+    restrictedProfileId?: string | null,
   ): Promise<void> {
+    const profileARestricted = restrictedProfileId === profileA ? 1 : 0;
+    const profileBRestricted = restrictedProfileId === profileB ? 1 : 0;
     await this.db.batch([
       this.db
         .prepare(
           `INSERT INTO chats
-             (id, profile_a_id, profile_b_id, initiated_by_profile_id, disappearing_timer, created_at)
-           VALUES (?, ?, ?, ?, 0, ?)`,
+             (id, profile_a_id, profile_b_id, initiated_by_profile_id, disappearing_timer,
+              profile_a_restricted, profile_b_restricted, created_at)
+           VALUES (?, ?, ?, ?, 0, ?, ?, ?)`,
         )
-        .bind(convId, profileA, profileB, initiatedBy, nowSec),
+        .bind(
+          convId,
+          profileA,
+          profileB,
+          initiatedBy,
+          profileARestricted,
+          profileBRestricted,
+          nowSec,
+        ),
       this.db
         .prepare('INSERT OR IGNORE INTO chat_user_state (chat_id, profile_id, unread_count) VALUES (?, ?, 0)')
         .bind(convId, profileA),

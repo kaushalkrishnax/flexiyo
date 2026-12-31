@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isValidIdOrShortId } from '../../core/base62.js';
 
 const MAX_CIPHERTEXT_CHARS = 64 * 1024;
 export const GROUP_ROLE_VALUES = ['admin', 'staff', 'regular', 'rookie'] as const;
@@ -98,12 +99,22 @@ export const addGroupEnvelopesSchema = z.object({
 
 export const groupMessageSchema = z.object({
   encryptionVersion: z.literal(2),
-  id: z.string().uuid('Message ID must be a UUID'),
+  id: z.string().min(1).max(64).refine((val) => isValidIdOrShortId(val), {
+    message: 'Message ID must be a valid UUID or Base62 short ID',
+  }),
   ciphertext: z.string().min(1).max(MAX_CIPHERTEXT_CHARS),
   nonce: z.string().min(1).max(128),
   authTag: z.string().min(1).max(128),
   keyEpoch: z.number().int().positive(),
-  replyToId: z.string().uuid().nullable().optional(),
+  replyToId: z
+    .string()
+    .min(1)
+    .max(64)
+    .refine((val) => isValidIdOrShortId(val), {
+      message: 'replyToId must be a valid UUID or Base62 short ID',
+    })
+    .nullable()
+    .optional(),
   effectId: z.enum(MESSAGE_EFFECT_IDS).nullable().optional(),
   messageType: z.enum(['signal', 'gif', 'sticker', 'music']).optional(),
   isForwarded: z.boolean().optional(),
@@ -125,7 +136,9 @@ export const groupBatchEnvelopesSchema = z.object({
   items: z
     .array(
       z.object({
-        groupId: z.string().uuid(),
+        groupId: z.string().min(1).max(64).refine((val) => isValidIdOrShortId(val), {
+          message: 'groupId must be a valid UUID or Base62 short ID',
+        }),
         epoch: z.number().int().positive().nullable().optional(),
       }),
     )

@@ -576,7 +576,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   }
 
   @override
-  void didChangeAppLifecycleState(AppLifecycleState lifecycle) {}
+  void didChangeAppLifecycleState(AppLifecycleState lifecycle) {
+    if (lifecycle == AppLifecycleState.resumed) {
+      unawaited(ref.read(chatProvider(widget.chatId).notifier).refreshLatest());
+    }
+  }
 
   @override
   void dispose() {

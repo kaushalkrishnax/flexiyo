@@ -9,7 +9,7 @@ export interface MaintenanceRepository {
   pruneOperationalBatch(params: {
     nowSec: number;
     bucketCutoffSec: number;
-    companionCutoffSec: number;
+    sessionCutoffSec: number;
     limit: number;
   }): Promise<void>;
   deleteExpiredPurgedVaults(cutoffSec: number): Promise<void>;

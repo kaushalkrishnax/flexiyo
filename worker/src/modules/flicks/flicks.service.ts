@@ -61,7 +61,6 @@ export class FlicksService {
   async getFeedKeyTargets(
     profileId: string,
     userId: string,
-    deviceId: number,
     rawScope: string | null,
   ) {
     const scope = parseFeedScope(rawScope);
@@ -76,10 +75,9 @@ export class FlicksService {
     return {
       scope,
       currentEpoch,
-      myDeviceId: deviceId,
       devices: targetRows.map((row) => ({
-        deviceId: row.device_id,
         userId: row.user_id,
+        vaultId: row.vault_id,
         identityPublicKey: row.identity_public_key,
         hasEnvelope: row.has_envelope === 1,
       })),
@@ -101,29 +99,31 @@ export class FlicksService {
       throw new AppError('ENVELOPES_OUT_OF_RANGE', 'Envelopes count out of range', 400);
     }
 
-    const seenDevices = new Set<number>();
+    const seenUsers = new Set<string>();
     const validEnvelopes: FeedKeyEnvelopeItem[] = [];
     for (const raw of rawEnvelopes) {
       if (!raw || typeof raw !== 'object') {
         throw new AppError('INVALID_ENVELOPE', 'Invalid envelope object', 400);
       }
       const envObj = raw as Record<string, unknown>;
-      const recipientDeviceId = Number(envObj['recipientDeviceId']);
+      const recipientUserId = parseOptionalStr(envObj['recipientUserId'], 128);
+      const vaultId = parseOptionalStr(envObj['vaultId'], 128);
       if (
-        !Number.isInteger(recipientDeviceId) ||
-        recipientDeviceId <= 0 ||
-        !seenDevices.add(recipientDeviceId)
+        !recipientUserId ||
+        !vaultId ||
+        !seenUsers.add(recipientUserId)
       ) {
         throw new AppError(
-          'INVALID_RECIPIENT_DEVICE',
-          'Invalid or duplicate recipientDeviceId',
+          'INVALID_RECIPIENT_USER',
+          'Invalid or duplicate recipientUserId',
           400,
         );
       }
       const err = validateKeyEnvelope(envObj);
       if (err) throw new AppError('INVALID_ENVELOPE', err, 400);
       validEnvelopes.push({
-        recipientDeviceId,
+        recipientUserId,
+        vaultId,
         ephemeralPublicKey: envObj['ephemeralPublicKey'] as string,
         nonce: envObj['nonce'] as string,
         ciphertext: envObj['ciphertext'] as string,
@@ -142,10 +142,10 @@ export class FlicksService {
     return { ok: true, scope, epoch, count: validEnvelopes.length };
   }
 
-  async listFlicks(viewerProfileId: string, deviceId: number) {
+  async listFlicks(viewerProfileId: string, viewerUserId: string) {
     const results = await this.flicksRepo.listUnviewedFlicks(
       viewerProfileId,
-      deviceId,
+      viewerUserId,
       this.cutoffSec(),
     );
     return {
@@ -173,9 +173,9 @@ export class FlicksService {
     };
   }
 
-  async listMyFlicks(profileId: string, deviceId: number) {
+  async listMyFlicks(profileId: string, userId: string) {
     const { flicks: myFlicks, reactions: reactionRows } =
-      await this.flicksRepo.listMyFlicksAndReactions(profileId, deviceId);
+      await this.flicksRepo.listMyFlicksAndReactions(profileId, userId);
 
     const byFlick = new Map<string, MyFlickReactionRow[]>();
     for (const r of reactionRows) {

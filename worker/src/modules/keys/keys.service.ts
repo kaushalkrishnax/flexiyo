@@ -168,7 +168,6 @@ export class KeysService {
     chatId: string;
     profileId: string;
     userId: string;
-    legacyDeviceId: number;
     epoch: number | null;
   }) {
     const chat = await this.keysRepo.findChatForMember(params.chatId, params.profileId);
@@ -179,7 +178,6 @@ export class KeysService {
       params.chatId,
       params.userId,
       params.epoch,
-      params.legacyDeviceId,
     );
     return {
       chatId: uuidToBase62(params.chatId),
@@ -195,7 +193,6 @@ export class KeysService {
     items: Array<{ chatId: string; epoch?: number | null }>;
     profileId: string;
     userId: string;
-    legacyDeviceId: number;
   }) {
     const requestedChatIds = [...new Set(params.items.map((item) => item.chatId))];
     const chats = await this.keysRepo.findChatsForMember(requestedChatIds, params.profileId);
@@ -223,7 +220,6 @@ export class KeysService {
     const allEnvelopes = await this.keysRepo.listEnvelopesBatchForUser(
       allowedChatIds,
       params.userId,
-      params.legacyDeviceId,
     );
     const filtered = allEnvelopes.filter((env) => {
       const wanted = wantedEpochsByChat.get(env.chatId);

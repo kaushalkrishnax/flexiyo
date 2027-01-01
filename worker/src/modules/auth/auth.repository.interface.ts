@@ -28,10 +28,6 @@ export interface AuthVaultSummary {
   emails: Array<{ type: 'primary' | 'recovery'; email: string; verified: boolean }> | null;
   vaultVersion: number | null;
   primary_vault_id: string | null;
-  serverRecoveryEnabled: boolean;
-  isServerRecoveryEnabled: boolean;
-  recoveryNeedsRewrap: boolean;
-  requiresDeviceRegistration: boolean;
 }
 
 export interface EmailVerificationRecord {
@@ -54,6 +50,7 @@ export interface AuthRepository {
     nowSec: number;
   }): Promise<void>;
   findByUsername(username: string): Promise<AuthUserByUsername | null>;
+  findByIdentifier(identifier: string): Promise<AuthUserByUsername | null>;
   reactivateProfile(profileId: string, nowSec: number): Promise<void>;
   revokeToken(jti: string, userId: string, expiresAt: number): Promise<void>;
   findMe(userId: string): Promise<AuthUserSummary | null>;

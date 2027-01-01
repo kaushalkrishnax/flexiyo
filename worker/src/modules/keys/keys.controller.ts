@@ -4,7 +4,7 @@ import { resolveIdOrShortId } from '../../core/base62.js';
 import { appErrorToResponse, errorResponse, jsonResponse } from '../../core/http.js';
 import { readJsonBody } from '../../core/validation.js';
 import { authMiddleware } from '../../middleware/auth.js';
-import { isActiveV2Device, resolveRequestDevice } from '../../middleware/device.js';
+import { isActiveSession, resolveRequestDevice } from '../../middleware/device.js';
 import type { AuthenticatedRequest, Env } from '../../types.js';
 import { addEnvelopesSchema, batchEnvelopesSchema, publishEpochSchema } from './keys.dto.js';
 import type { KeysService } from './keys.service.js';
@@ -24,8 +24,8 @@ export function createKeysRouter(getService: (request: Request, env: Env) => Key
       const userId = authReq.user.sub;
 
       const device = await resolveRequestDevice(request, env, userId);
-      if (!isActiveV2Device(device)) {
-        return errorResponse('Device registration required', 403);
+      if (!isActiveSession(device)) {
+        return errorResponse('Active login session required', 403);
       }
 
       const bodyResult = await readJsonBody(request);
@@ -43,7 +43,6 @@ export function createKeysRouter(getService: (request: Request, env: Env) => Key
           })),
           profileId: authReq.profileId,
           userId,
-          legacyDeviceId: device.id,
         });
         return jsonResponse(result, 200);
       } catch (error) {
@@ -80,8 +79,8 @@ export function createKeysRouter(getService: (request: Request, env: Env) => Key
       const id = decodeChatId(rawId);
 
       const device = await resolveRequestDevice(request, env, userId);
-      if (!isActiveV2Device(device)) {
-        return errorResponse('An active chat-key device is required', 403);
+      if (!isActiveSession(device)) {
+        return errorResponse('Active login session required', 403);
       }
 
       const bodyResult = await readJsonBody(request);
@@ -119,8 +118,8 @@ export function createKeysRouter(getService: (request: Request, env: Env) => Key
       const id = decodeChatId(rawId);
 
       const device = await resolveRequestDevice(request, env, userId);
-      if (!isActiveV2Device(device)) {
-        return errorResponse('An active chat-key device is required', 403);
+      if (!isActiveSession(device)) {
+        return errorResponse('Active login session required', 403);
       }
 
       const bodyResult = await readJsonBody(request);
@@ -158,8 +157,8 @@ export function createKeysRouter(getService: (request: Request, env: Env) => Key
       const id = decodeChatId(rawId);
 
       const device = await resolveRequestDevice(request, env, userId);
-      if (!isActiveV2Device(device)) {
-        return errorResponse('Device registration required', 403);
+      if (!isActiveSession(device)) {
+        return errorResponse('Active login session required', 403);
       }
 
       const epochRaw = new URL(request.url).searchParams.get('epoch');
@@ -170,7 +169,6 @@ export function createKeysRouter(getService: (request: Request, env: Env) => Key
           chatId: id,
           profileId: authReq.profileId,
           userId,
-          legacyDeviceId: device.id,
           epoch,
         });
         return jsonResponse(result, 200);

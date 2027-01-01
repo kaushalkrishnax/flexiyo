@@ -24,7 +24,6 @@ export interface ChatKeyEnvelopeDto {
   ciphertext: string;
   mac: string;
   vaultId?: string | null;
-  legacy?: boolean;
 }
 
 export interface KeysRepository {
@@ -55,12 +54,10 @@ export interface KeysRepository {
     chatId: string,
     userId: string,
     epoch: number | null,
-    legacyDeviceId: number,
   ): Promise<ChatKeyEnvelopeDto[]>;
   findChatsForMember(chatIds: string[], profileId: string): Promise<KeyChatMember[]>;
   listEnvelopesBatchForUser(
     chatIds: string[],
     userId: string,
-    legacyDeviceId: number,
   ): Promise<ChatKeyEnvelopeDto[]>;
 }

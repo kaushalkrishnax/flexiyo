@@ -89,6 +89,46 @@ export class AuthTursoRepository implements AuthRepository {
     };
   }
 
+  async findByIdentifier(identifier: string): Promise<AuthUserByUsername | null> {
+    const row = await this.db
+      .prepare(
+        `SELECT
+           u.id AS id,
+           up.id AS profile_id,
+           up.username AS username,
+           u.password_hash AS password_hash,
+           u.email AS email,
+           u.created_at AS created_at,
+           up.deactivated_at AS deactivated_at
+         FROM user_profiles up
+         INNER JOIN users u ON u.id = up.user_id
+         WHERE up.username = ? COLLATE NOCASE
+            OR u.email = ? COLLATE NOCASE
+         ORDER BY CASE WHEN up.username = ? COLLATE NOCASE THEN 0 ELSE 1 END
+         LIMIT 1`,
+      )
+      .bind(identifier, identifier, identifier)
+      .first<{
+        id: string;
+        profile_id: string;
+        username: string;
+        password_hash: string;
+        email: string | null;
+        created_at: number;
+        deactivated_at: number | null;
+      }>();
+    if (!row) return null;
+    return {
+      id: row.id,
+      profileId: row.profile_id,
+      username: row.username,
+      passwordHash: row.password_hash,
+      email: row.email,
+      createdAt: row.created_at,
+      deactivatedAt: row.deactivated_at,
+    };
+  }
+
   async reactivateProfile(profileId: string, nowSec: number): Promise<void> {
     await this.db
       .prepare('UPDATE user_profiles SET deactivated_at = NULL, updated_at = ? WHERE id = ?')
@@ -175,7 +215,7 @@ export class AuthTursoRepository implements AuthRepository {
     ];
     const row = await this.db
       .prepare(
-        `SELECT vault_id, version, server_recovery_enabled, recovery_blob, per_user_pepper_enc, recovery_needs_rewrap
+        `SELECT vault_id, version
          FROM user_key_vault
          WHERE user_id = ? AND purged_at IS NULL
          LIMIT 1`,
@@ -184,24 +224,13 @@ export class AuthTursoRepository implements AuthRepository {
       .first<{
         vault_id: string;
         version: number;
-        server_recovery_enabled?: number;
-        recovery_blob?: string | null;
-        per_user_pepper_enc?: string | null;
-        recovery_needs_rewrap?: number;
       }>();
-    const recoveryOn = Boolean(
-      row?.server_recovery_enabled === 1 && row.recovery_blob && row.per_user_pepper_enc,
-    );
     return {
       hasKeyVault: row != null,
       hasPassword,
       emails: emails.length > 0 ? emails : null,
       vaultVersion: row?.version ?? null,
       primary_vault_id: row?.vault_id ?? null,
-      serverRecoveryEnabled: recoveryOn,
-      isServerRecoveryEnabled: recoveryOn,
-      recoveryNeedsRewrap: row?.recovery_needs_rewrap === 1,
-      requiresDeviceRegistration: true,
     };
   }
 

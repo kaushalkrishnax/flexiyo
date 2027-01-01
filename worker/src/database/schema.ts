@@ -81,11 +81,8 @@ export const userSessions = sqliteTable(
     userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
     installationId: text('installation_id').notNull(),
     status: text('status').notNull().default('active'),
-    role: text('role').notNull().default('companion'),
     deviceName: text('device_name'),
     platform: text('platform'),
-    identityPublicKey: text('identity_public_key'),
-    sessionDeviceHash: text('session_device_hash'),
     jti: text('jti'),
     unlockedVaultIds: text('unlocked_vault_ids').notNull().default('[]'),
     lastSeenAt: integer('last_seen_at'),
@@ -94,13 +91,11 @@ export const userSessions = sqliteTable(
   },
   (table) => [
     unique('uq_user_sessions_user_installation').on(table.userId, table.installationId),
-    index('idx_user_sessions_hash').on(table.userId, table.sessionDeviceHash),
     index('idx_user_sessions_jti').on(table.jti),
-    index('idx_user_sessions_last_seen').on(table.userId, table.role, table.status, table.lastSeenAt),
+    index('idx_user_sessions_last_seen').on(table.userId, table.status, table.lastSeenAt),
     index('idx_user_sessions_user_created').on(table.userId, table.createdAt),
     index('idx_user_sessions_user_status').on(table.userId, table.status),
     check('chk_user_sessions_status', sql`${table.status} IN ('active', 'pending', 'disabled', 'logged_out')`),
-    check('chk_user_sessions_role', sql`${table.role} IN ('primary', 'companion')`),
   ],
 );
 
@@ -150,6 +145,26 @@ export const userIdentityKeys = sqliteTable(
     updatedAt: integer('updated_at').notNull().default(sql`(unixepoch())`),
   },
   (table) => [primaryKey({ columns: [table.userId, table.vaultId] })],
+);
+
+export const ugcReports = sqliteTable(
+  'ugc_reports',
+  {
+    id: text('id').primaryKey(),
+    reporterProfileId: text('reporter_profile_id').notNull().references(() => userProfiles.id),
+    reportedProfileId: text('reported_profile_id').references(() => userProfiles.id),
+    reporterSessionId: integer('reporter_session_id').references(() => userSessions.id, { onDelete: 'set null' }),
+    type: text('type').notNull(),
+    status: text('status').notNull().default('pending'),
+    content: text('content').notNull(),
+    createdAt: integer('created_at').notNull().default(sql`(unixepoch())`),
+    updatedAt: integer('updated_at').notNull().default(sql`(unixepoch())`),
+  },
+  (table) => [
+    index('idx_ugc_reports_status_created_at').on(table.status, table.createdAt),
+    index('idx_ugc_reports_reporter_created_at').on(table.reporterProfileId, table.createdAt),
+    check('chk_ugc_reports_type', sql`${table.type} IN ('message', 'chat', 'profile', 'flick')`),
+  ],
 );
 
 export const tokenRevocations = sqliteTable(
@@ -269,33 +284,6 @@ export const chatKeyEpochs = sqliteTable(
   ],
 );
 
-export const legacyChatKeyEnvelopes = sqliteTable(
-  'legacy_chat_key_envelopes',
-  {
-    id: text('id').primaryKey(),
-    chatId: text('chat_id').notNull(),
-    epoch: integer('epoch').notNull(),
-    recipientDeviceId: integer('recipient_device_id')
-      .notNull()
-      .references(() => userSessions.id, { onDelete: 'cascade' }),
-    senderDeviceId: integer('sender_device_id').references(() => userSessions.id, { onDelete: 'set null' }),
-    ephemeralPublicKey: text('ephemeral_public_key').notNull(),
-    nonce: text('nonce').notNull(),
-    ciphertext: text('ciphertext').notNull(),
-    mac: text('mac').notNull(),
-    vaultId: text('vault_id'),
-    createdAt: integer('created_at').notNull().default(sql`(unixepoch())`),
-  },
-  (table) => [
-    unique('uq_legacy_chat_key_envelopes_recipient').on(table.chatId, table.epoch, table.recipientDeviceId),
-    foreignKey({
-      columns: [table.chatId, table.epoch],
-      foreignColumns: [chatKeyEpochs.chatId, chatKeyEpochs.epoch],
-    }).onDelete('cascade'),
-    index('idx_key_envelopes_recipient').on(table.recipientDeviceId, table.chatId, table.epoch),
-  ],
-);
-
 export const messages = sqliteTable(
   'messages',
   {
@@ -308,9 +296,6 @@ export const messages = sqliteTable(
     expiresAt: integer('expires_at'),
     effectId: text('effect_id'),
     senderDeviceId: integer('sender_device_id').references(() => userSessions.id, { onDelete: 'set null' }),
-    ciphertext: text('ciphertext'),
-    nonce: text('nonce'),
-    authTag: text('auth_tag'),
     keyEpoch: integer('key_epoch'),
     vaultId: text('vault_id'),
     deliveredAt: integer('delivered_at'),
@@ -318,6 +303,11 @@ export const messages = sqliteTable(
     isForwarded: integer('is_forwarded').notNull().default(0),
     isPinned: integer('is_pinned').notNull().default(0),
     reaction: text('reaction'),
+    v0Content: text('v0_content').notNull().default('{}'),
+    v1Content: text('v1_content'),
+    v2Content: text('v2_content'),
+    isReported: integer('is_reported').notNull().default(0),
+    updatedAt: integer('updated_at'),
   },
   (table) => [
     index('idx_messages_chat_active_latest').on(table.chatId, table.createdAt, table.id),
@@ -326,6 +316,7 @@ export const messages = sqliteTable(
     check('chk_messages_type', sql`${table.type} IN ('signal', 'prekey', 'system')`),
     check('chk_messages_is_forwarded', sql`${table.isForwarded} IN (0, 1)`),
     check('chk_messages_is_pinned', sql`${table.isPinned} IN (0, 1)`),
+    check('chk_messages_is_reported', sql`${table.isReported} IN (0, 1)`),
   ],
 );
 
@@ -523,86 +514,6 @@ export const pushTokens = sqliteTable(
   ],
 );
 
-export const pairingSessions = sqliteTable(
-  'pairing_sessions',
-  {
-    id: text('id').primaryKey(),
-    userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
-    initiatorDeviceId: integer('initiator_device_id')
-      .notNull()
-      .references(() => userSessions.id, { onDelete: 'cascade' }),
-    initiatorEphemeralPublic: text('initiator_ephemeral_public').notNull(),
-    status: text('status').notNull().default('pending'),
-    joinedInstallationId: text('joined_installation_id'),
-    joinedIdentityPublic: text('joined_identity_public'),
-    joinedEphemeralPublic: text('joined_ephemeral_public'),
-    joinedNonce: text('joined_nonce'),
-    joinedCiphertext: text('joined_ciphertext'),
-    joinedMac: text('joined_mac'),
-    approvedDeviceId: integer('approved_device_id').references(() => userSessions.id, { onDelete: 'set null' }),
-    createdAt: integer('created_at').notNull().default(sql`(unixepoch())`),
-    expiresAt: integer('expires_at').notNull(),
-    approvedAt: integer('approved_at'),
-  },
-  (table) => [
-    index('idx_pairing_expires').on(table.expiresAt),
-    index('idx_pairing_user_status').on(table.userId, table.status),
-    check('chk_pairing_sessions_status', sql`${table.status} IN ('pending', 'joined', 'approved', 'cancelled', 'expired')`),
-  ],
-);
-
-export const pairingTokens = sqliteTable(
-  'pairing_tokens',
-  {
-    id: text('id').primaryKey(),
-    userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
-    initiatorDeviceId: integer('initiator_device_id')
-      .notNull()
-      .references(() => userSessions.id, { onDelete: 'cascade' }),
-    manualCode: text('manual_code').notNull().unique(),
-    encryptedKeyBundle: text('encrypted_key_bundle').notNull(),
-    createdAt: integer('created_at').notNull().default(sql`(unixepoch())`),
-    expiresAt: integer('expires_at').notNull(),
-    claimedAt: integer('claimed_at'),
-  },
-  (table) => [index('idx_pairing_tokens_expires').on(table.expiresAt)],
-);
-
-export const companionPairingRequests = sqliteTable(
-  'companion_pairing_requests',
-  {
-    id: text('id').primaryKey(),
-    manualCode: text('manual_code').notNull().unique(),
-    status: text('status').notNull().default('pending'),
-    installationId: text('installation_id').notNull(),
-    identityPublicKey: text('identity_public_key').notNull(),
-    ephemeralPublicKey: text('ephemeral_public_key').notNull(),
-    deviceName: text('device_name'),
-    platform: text('platform'),
-    userId: text('user_id').references(() => users.id, { onDelete: 'cascade' }),
-    approverDeviceId: integer('approver_device_id'),
-    approverEphemeralPublic: text('approver_ephemeral_public'),
-    approvedDeviceId: integer('approved_device_id'),
-    encryptedSessionNonce: text('encrypted_session_nonce'),
-    encryptedSessionCiphertext: text('encrypted_session_ciphertext'),
-    encryptedSessionMac: text('encrypted_session_mac'),
-    historyR2Key: text('history_r2_key'),
-    historyUploadedAt: integer('history_uploaded_at'),
-    createdAt: integer('created_at').notNull(),
-    expiresAt: integer('expires_at').notNull(),
-    approvedAt: integer('approved_at'),
-    claimedAt: integer('claimed_at'),
-  },
-  (table) => [
-    index('idx_companion_pairing_code').on(table.manualCode, table.status),
-    index('idx_companion_pairing_expires').on(table.expiresAt),
-    check(
-      'chk_companion_pairing_status',
-      sql`${table.status} IN ('pending', 'approved', 'claimed', 'cancelled', 'expired')`,
-    ),
-  ],
-);
-
 export const flicks = sqliteTable(
   'flicks',
   {
@@ -663,8 +574,9 @@ export const privateFeedKeyEnvelopes = sqliteTable(
     ownerProfileId: text('owner_profile_id').notNull().references(() => userProfiles.id, { onDelete: 'cascade' }),
     scope: text('scope').notNull().default('friends'),
     epoch: integer('epoch').notNull(),
-    recipientDeviceId: integer('recipient_device_id').notNull(),
-    senderDeviceId: integer('sender_device_id').notNull(),
+    recipientUserId: text('recipient_user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    vaultId: text('vault_id').notNull().references(() => userKeyVault.vaultId, { onDelete: 'cascade' }),
+    senderDeviceId: integer('sender_device_id').references(() => userSessions.id, { onDelete: 'set null' }),
     ephemeralPublicKey: text('ephemeral_public_key').notNull(),
     nonce: text('nonce').notNull(),
     ciphertext: text('ciphertext').notNull(),
@@ -676,10 +588,10 @@ export const privateFeedKeyEnvelopes = sqliteTable(
       table.ownerProfileId,
       table.scope,
       table.epoch,
-      table.recipientDeviceId,
+      table.recipientUserId,
     ),
-    index('idx_private_feed_key_envelopes_device_owner_epoch').on(
-      table.recipientDeviceId,
+    index('idx_private_feed_key_envelopes_user_owner_epoch').on(
+      table.recipientUserId,
       table.ownerProfileId,
       table.scope,
       table.epoch,
@@ -876,9 +788,6 @@ export const groupMessages = sqliteTable(
     type: text('type').notNull().default('signal'),
     replyToId: text('reply_to_id').references((): AnySQLiteColumn => groupMessages.id, { onDelete: 'set null' }),
     effectId: text('effect_id'),
-    ciphertext: text('ciphertext'),
-    nonce: text('nonce'),
-    authTag: text('auth_tag'),
     keyEpoch: integer('key_epoch'),
     vaultId: text('vault_id'),
     isForwarded: integer('is_forwarded').notNull().default(0),
@@ -886,6 +795,11 @@ export const groupMessages = sqliteTable(
     reaction: text('reaction'),
     createdAt: integer('created_at').notNull().default(sql`(unixepoch())`),
     expiresAt: integer('expires_at'),
+    v0Content: text('v0_content').notNull().default('{}'),
+    v1Content: text('v1_content'),
+    v2Content: text('v2_content'),
+    isReported: integer('is_reported').notNull().default(0),
+    updatedAt: integer('updated_at'),
   },
   (table) => [
     index('idx_group_messages_group_latest').on(table.groupId, table.createdAt, table.id),
@@ -893,6 +807,7 @@ export const groupMessages = sqliteTable(
     check('chk_group_messages_type', sql`${table.type} IN ('signal', 'prekey', 'system')`),
     check('chk_group_messages_is_forwarded', sql`${table.isForwarded} IN (0, 1)`),
     check('chk_group_messages_is_pinned', sql`${table.isPinned} IN (0, 1)`),
+    check('chk_group_messages_is_reported', sql`${table.isReported} IN (0, 1)`),
   ],
 );
 
@@ -932,34 +847,6 @@ export const groupKeyEpochs = sqliteTable(
     primaryKey({ columns: [table.groupId, table.epoch] }),
     index('idx_group_key_epochs_group').on(table.groupId, table.epoch),
     check('chk_group_key_epochs_positive', sql`${table.epoch} > 0`),
-  ],
-);
-
-export const legacyGroupKeyEnvelopes = sqliteTable(
-  'legacy_group_key_envelopes',
-  {
-    id: text('id').primaryKey(),
-    groupId: text('group_id').notNull(),
-    epoch: integer('epoch').notNull(),
-    recipientDeviceId: integer('recipient_device_id')
-      .notNull()
-      .references(() => userSessions.id, { onDelete: 'cascade' }),
-    senderDeviceId: integer('sender_device_id').references(() => userSessions.id, { onDelete: 'set null' }),
-    ephemeralPublicKey: text('ephemeral_public_key').notNull(),
-    nonce: text('nonce').notNull(),
-    ciphertext: text('ciphertext').notNull(),
-    mac: text('mac').notNull(),
-    vaultId: text('vault_id'),
-    createdAt: integer('created_at').notNull().default(sql`(unixepoch())`),
-  },
-  (table) => [
-    unique('uq_legacy_group_key_envelopes_recipient').on(table.groupId, table.epoch, table.recipientDeviceId),
-    foreignKey({
-      columns: [table.groupId, table.epoch],
-      foreignColumns: [groupKeyEpochs.groupId, groupKeyEpochs.epoch],
-    }).onDelete('cascade'),
-    index('idx_group_key_envelopes_recipient').on(table.recipientDeviceId, table.groupId, table.epoch),
-    index('idx_group_key_envelopes_group_epoch').on(table.groupId, table.epoch, table.recipientDeviceId),
   ],
 );
 

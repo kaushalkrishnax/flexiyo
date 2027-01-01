@@ -71,7 +71,10 @@ export function createAuthRouter(getService: (request: Request, env: Env) => Aut
     async (request: IRequest, env: Env): Promise<Response> => {
       const authReq = request as unknown as AuthenticatedRequest;
       try {
-        const result = await getService(request, env).getMe(authReq.user.sub);
+        const result = await getService(request, env).getMe(
+          authReq.user.sub,
+          authReq.sessionId,
+        );
         return jsonResponse(result, 200);
       } catch (error) {
         if (isAppError(error)) return appErrorToResponse(error);

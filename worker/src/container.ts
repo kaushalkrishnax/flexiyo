@@ -132,58 +132,11 @@ export function createAppContainer(env: Env, _ctx?: ExecutionContext): AppContai
   const authService = new AuthService(
     new AuthTursoRepository(db),
     {
-      createSession: async (params) => {
-        await devicesRepo.createSession({
-          userId: params.userId,
-          jti: params.jti,
-          sessionDeviceHash: params.sessionDeviceHash,
-          isPaired: params.isPaired,
-          nowSec: clock.nowSeconds(),
-        });
-      },
-      enforceSingleSessionOnLogin: async (params) => {
-        const trimmedHash = params.sessionDeviceHash?.trim();
-        const hash = trimmedHash || `legacy:${params.newJti}`;
-        const nowSec = clock.nowSeconds();
-        const vault = await keyVaultRepo.getVault(params.userId);
-        const serverRecoveryOn =
-          !vault ||
-          Boolean(vault.serverRecoveryEnabled && vault.recoveryBlob && vault.perUserPepperEnc);
-
-        if (trimmedHash) {
-          const staleIds = await devicesRepo.listActiveDeviceIds(params.userId, trimmedHash);
-          await devicesRepo.revokeMatchingSessions(
-            params.userId,
-            { sessionDeviceHash: trimmedHash },
-            nowSec,
-          );
-          if (staleIds.length > 0) {
-            await disconnectDevicesInRooms(params.userId, staleIds);
-          }
-        }
-
-        if (!serverRecoveryOn) {
-          const priorIds = await devicesRepo.listActiveDeviceIds(params.userId);
-          await devicesRepo.revokeMatchingSessions(
-            params.userId,
-            { excludeJti: params.newJti },
-            nowSec,
-          );
-          if (priorIds.length > 0) {
-            await disconnectDevicesInRooms(params.userId, priorIds);
-          }
-        }
-
-        await devicesRepo.createSession({
-          userId: params.userId,
-          jti: params.newJti,
-          sessionDeviceHash: hash,
-          nowSec,
-        });
-      },
-      revokeAllSessionsForUser: async (userId) => {
-        await devicesRepo.revokeMatchingSessions(userId, {}, clock.nowSeconds());
-      },
+      createSession: (params) => devicesService.createSession(params),
+      enforceSingleSessionOnLogin: (params) =>
+        devicesService.enforceSingleSessionOnLogin(params),
+      revokeSessionForUser: (userId, jti) =>
+        devicesService.revokeSessionForUser(userId, jti),
     },
     mail,
     config,
@@ -228,7 +181,12 @@ export function createAppContainer(env: Env, _ctx?: ExecutionContext): AppContai
     clock,
   );
 
-  const reportsService = new ReportsService(new ReportsTursoRepository(db), clock);
+  const reportsService = new ReportsService(
+    new ReportsTursoRepository(db),
+    clock,
+    env.ADMIN_REPORT_PUBLIC_KEY,
+    env.MEDIA,
+  );
   const requestsService = new RequestsService(
     new RequestsTursoRepository(db),
     realtime,

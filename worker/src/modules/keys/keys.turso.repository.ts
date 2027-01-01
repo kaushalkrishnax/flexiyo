@@ -215,38 +215,22 @@ export class KeysTursoRepository implements KeysRepository {
     chatId: string,
     userId: string,
     epoch: number | null,
-    legacyDeviceId: number,
   ): Promise<ChatKeyEnvelopeDto[]> {
     const epochClause = epoch == null ? '' : ' AND epoch = ?';
     const rows = await this.db
       .prepare(
-        `SELECT chat_id, epoch, recipient_user_id, ephemeral_public_key, nonce, ciphertext, mac, vault_id, 0 AS legacy
+        `SELECT chat_id, epoch, recipient_user_id, ephemeral_public_key, nonce, ciphertext, mac, vault_id
          FROM chat_key_envelopes
          WHERE chat_id = ? AND recipient_user_id = ?${epochClause}
-         UNION ALL
-         SELECT chat_id, epoch, ? AS recipient_user_id, ephemeral_public_key, nonce, ciphertext, mac, vault_id, 1 AS legacy
-         FROM legacy_chat_key_envelopes
-         WHERE chat_id = ? AND recipient_device_id = ?${epochClause}
-           AND NOT EXISTS (
-             SELECT 1 FROM chat_key_envelopes e
-             WHERE e.chat_id = legacy_chat_key_envelopes.chat_id
-               AND e.epoch = legacy_chat_key_envelopes.epoch
-               AND e.recipient_user_id = ?
-           )
          ORDER BY epoch ASC`,
       )
       .bind(
         chatId,
         userId,
         ...(epoch == null ? [] : [Number.isInteger(epoch) ? epoch : -1]),
-        userId,
-        chatId,
-        legacyDeviceId,
-        ...(epoch == null ? [] : [Number.isInteger(epoch) ? epoch : -1]),
-        userId,
       )
       .all<Record<string, unknown>>();
-    return (rows.results ?? []).map((row) => mapEnvelopeRow(row, legacyDeviceId));
+    return (rows.results ?? []).map(mapEnvelopeRow);
   }
 
   async findChatsForMember(chatIds: string[], profileId: string): Promise<KeyChatMember[]> {
@@ -279,36 +263,24 @@ export class KeysTursoRepository implements KeysRepository {
   async listEnvelopesBatchForUser(
     chatIds: string[],
     userId: string,
-    legacyDeviceId: number,
   ): Promise<ChatKeyEnvelopeDto[]> {
     const unique = [...new Set(chatIds.filter((id) => id.length > 0))];
     if (unique.length === 0) return [];
     const placeholders = unique.map(() => '?').join(', ');
     const rows = await this.db
       .prepare(
-        `SELECT chat_id, epoch, recipient_user_id, ephemeral_public_key, nonce, ciphertext, mac, vault_id, 0 AS legacy
+        `SELECT chat_id, epoch, recipient_user_id, ephemeral_public_key, nonce, ciphertext, mac, vault_id
          FROM chat_key_envelopes
          WHERE recipient_user_id = ? AND chat_id IN (${placeholders})
-         UNION ALL
-         SELECT e.chat_id, e.epoch, ? AS recipient_user_id, e.ephemeral_public_key, e.nonce, e.ciphertext, e.mac, e.vault_id, 1 AS legacy
-         FROM legacy_chat_key_envelopes e
-         WHERE e.recipient_device_id = ? AND e.chat_id IN (${placeholders})
-           AND NOT EXISTS (
-             SELECT 1 FROM chat_key_envelopes n
-             WHERE n.chat_id = e.chat_id AND n.epoch = e.epoch AND n.recipient_user_id = ?
-           )
          ORDER BY chat_id ASC, epoch ASC`,
       )
-      .bind(userId, ...unique, userId, legacyDeviceId, ...unique, userId)
+      .bind(userId, ...unique)
       .all<Record<string, unknown>>();
-    return (rows.results ?? []).map((row) => mapEnvelopeRow(row, legacyDeviceId));
+    return (rows.results ?? []).map(mapEnvelopeRow);
   }
 }
 
-function mapEnvelopeRow(
-  row: Record<string, unknown>,
-  legacyDeviceId: number,
-): ChatKeyEnvelopeDto & { recipientDeviceId?: number } {
+function mapEnvelopeRow(row: Record<string, unknown>): ChatKeyEnvelopeDto {
   return {
     chatId: row.chat_id as string,
     epoch: row.epoch as number,
@@ -318,7 +290,5 @@ function mapEnvelopeRow(
     ciphertext: row.ciphertext as string,
     mac: row.mac as string,
     vaultId: (row.vault_id as string | null | undefined) ?? null,
-    legacy: row.legacy === 1,
-    ...(row.legacy === 1 ? { recipientDeviceId: legacyDeviceId } : {}),
   };
 }

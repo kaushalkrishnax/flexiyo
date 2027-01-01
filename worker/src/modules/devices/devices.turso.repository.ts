@@ -12,14 +12,11 @@ function mapDeviceRow(d: DeviceRow): DeviceRecord {
     installationId: d.installation_id,
     jti: d.jti ?? null,
     status: d.status,
-    role: d.role ?? 'companion',
     deviceName: d.device_name ?? null,
     platform: d.platform ?? null,
     createdAt: d.created_at,
     lastSeenAt: d.last_seen_at ?? null,
     revokedAt: d.revoked_at,
-    identityPublicKey: d.identity_public_key,
-    sessionDeviceHash: d.session_device_hash ?? null,
   };
 }
 
@@ -39,10 +36,9 @@ export class DevicesTursoRepository implements DevicesRepository {
       .prepare(
         `SELECT * FROM user_sessions
          WHERE user_id = ?
-           AND installation_id NOT LIKE 'pending:%'
            AND status = 'active'
            AND revoked_at IS NULL
-         ORDER BY created_at ASC`,
+         ORDER BY COALESCE(last_seen_at, created_at) DESC, created_at DESC`,
       )
       .bind(userId)
       .all<DeviceRow>();
@@ -52,142 +48,17 @@ export class DevicesTursoRepository implements DevicesRepository {
   async findByInstallation(userId: string, installationId: string) {
     const row = await this.db
       .prepare(
-        `SELECT id, status, identity_public_key
+        `SELECT id, status, jti
          FROM user_sessions WHERE user_id = ? AND installation_id = ?`,
       )
       .bind(userId, installationId)
-      .first<Pick<DeviceRow, 'id' | 'status' | 'identity_public_key'>>();
+      .first<Pick<DeviceRow, 'id' | 'status' | 'jti'>>();
     if (!row) return null;
     return {
       id: row.id,
       status: row.status,
-      identityPublicKey: row.identity_public_key,
+      jti: row.jti ?? null,
     };
-  }
-
-  async touchAndClearPending(
-    deviceId: number,
-    userId: string,
-    jti: string,
-    pendingKey: string,
-  ): Promise<void> {
-    await this.db.batch([
-      this.db
-        .prepare('UPDATE user_sessions SET jti = COALESCE(?, jti) WHERE id = ? AND user_id = ?')
-        .bind(jti, deviceId, userId),
-      this.db
-        .prepare('DELETE FROM user_sessions WHERE user_id = ? AND installation_id = ?')
-        .bind(userId, pendingKey),
-    ]);
-  }
-
-  async reactivateLoggedOut(params: {
-    deviceId: number;
-    userId: string;
-    jti: string;
-    identityPublicKey: string;
-    sessionDeviceHash: string | null;
-    pendingKey: string;
-  }): Promise<number | null> {
-    const reactivated = await this.db
-      .prepare(
-        `UPDATE user_sessions
-         SET status = 'active',
-             revoked_at = NULL,
-             jti = ?,
-             identity_public_key = ?,
-             session_device_hash = COALESCE(?, session_device_hash)
-         WHERE id = ? AND user_id = ?
-           AND NOT EXISTS (
-             SELECT 1 FROM user_sessions
-             WHERE user_id = ? AND status = 'active' AND id <> ? AND installation_id NOT LIKE 'pending:%'
-           )
-         RETURNING id`,
-      )
-      .bind(
-        params.jti,
-        params.identityPublicKey,
-        params.sessionDeviceHash,
-        params.deviceId,
-        params.userId,
-        params.userId,
-        params.deviceId,
-      )
-      .first<{ id: number }>();
-
-    if (!reactivated) return null;
-
-    await this.db
-      .prepare('DELETE FROM user_sessions WHERE user_id = ? AND installation_id = ?')
-      .bind(params.userId, params.pendingKey)
-      .run();
-    return reactivated.id;
-  }
-
-  async claimPendingPlaceholder(params: {
-    userId: string;
-    pendingKey: string;
-    installationId: string;
-    identityPublicKey: string;
-    sessionDeviceHash: string | null;
-  }): Promise<number | null> {
-    const claimed = await this.db
-      .prepare(
-        `UPDATE user_sessions
-         SET installation_id = ?,
-             identity_public_key = ?,
-             session_device_hash = COALESCE(?, session_device_hash),
-             status = 'active',
-             revoked_at = NULL
-         WHERE user_id = ? AND installation_id = ?
-           AND NOT EXISTS (
-             SELECT 1 FROM user_sessions
-             WHERE user_id = ? AND status = 'active' AND installation_id NOT LIKE 'pending:%'
-           )
-         RETURNING id`,
-      )
-      .bind(
-        params.installationId,
-        params.identityPublicKey,
-        params.sessionDeviceHash,
-        params.userId,
-        params.pendingKey,
-        params.userId,
-      )
-      .first<{ id: number }>();
-    return claimed?.id ?? null;
-  }
-
-  async insertFirstActiveDevice(params: {
-    userId: string;
-    installationId: string;
-    jti: string;
-    createdAt: number;
-    identityPublicKey: string;
-    sessionDeviceHash: string | null;
-  }): Promise<number | null> {
-    const inserted = await this.db
-      .prepare(
-        `INSERT INTO user_sessions
-           (user_id, installation_id, jti, status, created_at, identity_public_key, session_device_hash)
-         SELECT ?, ?, ?, 'active', ?, ?, ?
-         WHERE NOT EXISTS (
-           SELECT 1 FROM user_sessions
-           WHERE user_id = ? AND status = 'active' AND installation_id NOT LIKE 'pending:%'
-         )
-         RETURNING id`,
-      )
-      .bind(
-        params.userId,
-        params.installationId,
-        params.jti,
-        params.createdAt,
-        params.identityPublicKey,
-        params.sessionDeviceHash,
-        params.userId,
-      )
-      .first<{ id: number }>();
-    return inserted?.id ?? null;
   }
 
   async resolveTargetUserId(identifier: string): Promise<string> {
@@ -249,127 +120,22 @@ export class DevicesTursoRepository implements DevicesRepository {
     return device ? mapDeviceRow(device) : null;
   }
 
-  async revokeDeviceEnvelopesAndListRooms(userId: string, deviceId: number): Promise<string[]> {
-    const profileIds = await this.profileIdsForUser(userId);
-    const placeholders = profileIds.map(() => '?').join(', ');
-    const [rooms] = await this.db.batch([
-      profileIds.length > 0
-        ? this.db
-            .prepare(
-              `SELECT id FROM chats
-               WHERE profile_a_id IN (${placeholders})
-                  OR profile_b_id IN (${placeholders})`,
-            )
-            .bind(...profileIds, ...profileIds)
-        : this.db.prepare('SELECT NULL AS id WHERE 0'),
-      this.db
-        .prepare('DELETE FROM legacy_chat_key_envelopes WHERE recipient_device_id = ?')
-        .bind(deviceId),
-    ]);
-    return ((rooms.results ?? []) as Array<{ id: string }>).map((r) => r.id);
-  }
-
-  async setDeviceStatus(deviceId: number, status: 'disabled'): Promise<void> {
-    await this.db
-      .prepare('UPDATE user_sessions SET status = ? WHERE id = ?')
-      .bind(status, deviceId)
-      .run();
-  }
-
-  async enableDeviceIfUnderLimit(
-    userId: string,
-    deviceId: number,
-    maxDevices: number,
-  ): Promise<boolean> {
-    const result = await this.db
-      .prepare(
-        `UPDATE user_sessions
-         SET status = 'active', revoked_at = NULL
-         WHERE id = ? AND user_id = ? AND status <> 'active'
-           AND (status = 'pending'
-                OR (
-                  SELECT COUNT(*) FROM user_sessions
-                  WHERE user_id = ? AND status IN ('active', 'pending') AND identity_public_key IS NOT NULL
-                ) < ?)`,
-      )
-      .bind(deviceId, userId, userId, maxDevices)
-      .run();
-    return result.meta.changes > 0;
-  }
-
-  async deleteDeviceRecord(params: {
-    userId: string;
-    deviceId: number;
-    jti: string | null;
-    expiresAt: number;
-  }): Promise<void> {
-    if (params.jti) {
-      await this.db
-        .prepare(
-          `INSERT OR IGNORE INTO token_revocations (jti, user_id, expires_at)
-           VALUES (?, ?, ?)`,
-        )
-        .bind(params.jti, params.userId, params.expiresAt)
-        .run();
-    }
-    await this.db
-      .prepare('DELETE FROM push_tokens WHERE session_id = ? AND user_id = ?')
-      .bind(params.deviceId, params.userId)
-      .run();
-    await this.db
-      .prepare('DELETE FROM user_sessions WHERE id = ? AND user_id = ?')
-      .bind(params.deviceId, params.userId)
-      .run();
-  }
-
-  async disableOtherDevices(
-    userId: string,
-    keepDeviceId: number | null,
-    nowSec: number,
-  ): Promise<number[]> {
-    const otherRows = await this.db
-      .prepare(
-        keepDeviceId != null
-          ? "SELECT id FROM user_sessions WHERE user_id = ? AND id <> ? AND status = 'active'"
-          : "SELECT id FROM user_sessions WHERE user_id = ? AND status = 'active'",
-      )
-      .bind(...(keepDeviceId != null ? [userId, keepDeviceId] : [userId]))
-      .all<{ id: number }>();
-    const otherDeviceIds = (otherRows.results ?? []).map((r) => r.id);
-    if (otherDeviceIds.length === 0) return [];
-
-    await this.db.batch([
-      ...otherDeviceIds.map((otherId) =>
-        this.db
-          .prepare(
-            `UPDATE user_sessions
-             SET status = 'disabled', revoked_at = ?
-             WHERE id = ? AND user_id = ?`,
-          )
-          .bind(nowSec, otherId, userId),
-      ),
-      ...otherDeviceIds.map((otherId) =>
-        this.db
-          .prepare('DELETE FROM legacy_chat_key_envelopes WHERE recipient_device_id = ?')
-          .bind(otherId),
-      ),
-      ...otherDeviceIds.map((otherId) =>
-        this.db
-          .prepare('DELETE FROM legacy_group_key_envelopes WHERE recipient_device_id = ?')
-          .bind(otherId),
-      ),
-      ...otherDeviceIds.map((otherId) =>
-        this.db
-          .prepare('DELETE FROM push_tokens WHERE session_id = ? AND user_id = ?')
-          .bind(otherId, userId),
-      ),
-    ]);
-    return otherDeviceIds;
+  async findSessionIdByJti(userId: string, jti: string): Promise<number | null> {
+    const row = await this.db
+      .prepare('SELECT id FROM user_sessions WHERE user_id = ? AND jti = ? LIMIT 1')
+      .bind(userId, jti)
+      .first<{ id: number }>();
+    return row?.id ?? null;
   }
 
   async revokeMatchingSessions(
     userId: string,
-    filter: { excludeDeviceId?: number; excludeJti?: string; sessionDeviceHash?: string },
+    filter: {
+      excludeJti?: string;
+      installationId?: string;
+      jti?: string;
+      sessionId?: number;
+    },
     nowSec: number,
   ): Promise<number> {
     const conditions = ['user_id = ?', "status <> 'logged_out'"];
@@ -379,13 +145,17 @@ export class DevicesTursoRepository implements DevicesRepository {
       conditions.push('(jti IS NULL OR jti <> ?)');
       args.push(filter.excludeJti);
     }
-    if (filter.excludeDeviceId != null) {
-      conditions.push('id <> ?');
-      args.push(filter.excludeDeviceId);
+    if (filter.sessionId != null) {
+      conditions.push('id = ?');
+      args.push(filter.sessionId);
     }
-    if (filter.sessionDeviceHash) {
-      conditions.push('session_device_hash = ?');
-      args.push(filter.sessionDeviceHash);
+    if (filter.installationId) {
+      conditions.push('installation_id = ?');
+      args.push(filter.installationId);
+    }
+    if (filter.jti) {
+      conditions.push('jti = ?');
+      args.push(filter.jti);
     }
 
     const rows = await this.db
@@ -416,6 +186,11 @@ export class DevicesTursoRepository implements DevicesRepository {
           )
           .bind(nowSec, s.id),
       ),
+      ...sessions.map((s) =>
+        this.db
+          .prepare('DELETE FROM push_tokens WHERE session_id = ? AND user_id = ?')
+          .bind(s.id, userId),
+      ),
     ]);
     return sessions.length;
   }
@@ -435,117 +210,183 @@ export class DevicesTursoRepository implements DevicesRepository {
     return (rooms.results ?? []).map((r) => r.id);
   }
 
-  async promoteOldestActiveToPrimary(userId: string): Promise<number | null> {
-    const nextPrimary = await this.db
-      .prepare(
-        `SELECT id FROM user_sessions
-         WHERE user_id = ? AND status = 'active' AND installation_id NOT LIKE 'pending:%'
-         ORDER BY created_at ASC, id ASC
-         LIMIT 1`,
-      )
-      .bind(userId)
-      .first<{ id: number }>();
-    if (!nextPrimary) return null;
-    await this.db
-      .prepare("UPDATE user_sessions SET role = 'primary' WHERE id = ? AND user_id = ?")
-      .bind(nextPrimary.id, userId)
-      .run();
-    return nextPrimary.id;
-  }
-
-  async transferPrimary(userId: string, targetDeviceId: number): Promise<void> {
-    await this.db.batch([
-      this.db
-        .prepare("UPDATE user_sessions SET role = 'companion' WHERE user_id = ? AND role = 'primary'")
-        .bind(userId),
-      this.db
-        .prepare("UPDATE user_sessions SET role = 'primary' WHERE id = ? AND user_id = ?")
-        .bind(targetDeviceId, userId),
-    ]);
-  }
-
   async createSession(params: {
     userId: string;
     jti: string;
-    deviceId?: number | null;
-    sessionDeviceHash: string;
-    isPaired?: boolean;
-    role?: 'primary' | 'companion';
-    deviceName?: string | null;
-    platform?: string | null;
+    installationId: string;
+    deviceName?: string;
+    platform?: string;
+    maxActiveSessions: number;
     nowSec: number;
-  }): Promise<void> {
-    const role = params.role ?? (params.isPaired ? 'companion' : 'primary');
-    if (params.deviceId != null) {
-      await this.db
-        .prepare(
-          `UPDATE user_sessions
-           SET jti = ?,
-               session_device_hash = COALESCE(?, session_device_hash),
-               status = 'active',
-               role = COALESCE(?, role),
-               device_name = COALESCE(?, device_name),
-               platform = COALESCE(?, platform),
-               last_seen_at = ?,
-               revoked_at = NULL
-           WHERE id = ? AND user_id = ?`,
-        )
-        .bind(
-          params.jti,
-          params.sessionDeviceHash,
-          role,
-          params.deviceName ?? null,
-          params.platform ?? null,
-          params.nowSec,
-          params.deviceId,
-          params.userId,
-        )
-        .run();
-      return;
-    }
-
-    await this.db
+  }): Promise<number | null> {
+    const row = await this.db
       .prepare(
         `INSERT INTO user_sessions
-           (user_id, installation_id, jti, session_device_hash, status, role, device_name, platform, created_at, last_seen_at)
-         VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?, ?)
+           (user_id, installation_id, jti, status, device_name, platform, created_at, last_seen_at)
+         SELECT ?, ?, ?, 'active', ?, ?, ?, ?
+         WHERE EXISTS (
+           SELECT 1 FROM user_sessions WHERE user_id = ? AND installation_id = ?
+         )
+         OR (
+           SELECT COUNT(*) FROM user_sessions
+           WHERE user_id = ? AND status = 'active' AND revoked_at IS NULL
+         ) < ?
          ON CONFLICT(user_id, installation_id) DO UPDATE SET
            jti = excluded.jti,
-           session_device_hash = excluded.session_device_hash,
            status = 'active',
-           role = excluded.role,
-           device_name = COALESCE(excluded.device_name, user_sessions.device_name),
-           platform = COALESCE(excluded.platform, user_sessions.platform),
+           device_name = excluded.device_name,
+           platform = excluded.platform,
            last_seen_at = excluded.last_seen_at,
-           revoked_at = NULL`,
+           revoked_at = NULL
+         RETURNING id`,
       )
       .bind(
         params.userId,
-        `pending:${params.jti}`,
+        params.installationId,
         params.jti,
-        params.sessionDeviceHash,
-        role,
         params.deviceName ?? null,
         params.platform ?? null,
         params.nowSec,
         params.nowSec,
+        params.userId,
+        params.installationId,
+        params.userId,
+        params.maxActiveSessions,
       )
-      .run();
+      .first<{ id: number }>();
+    return row?.id ?? null;
   }
 
-  async listActiveDeviceIds(userId: string, sessionDeviceHash?: string): Promise<number[]> {
-    const rows = sessionDeviceHash
-      ? await this.db
-          .prepare(
-            `SELECT id FROM user_sessions
-             WHERE user_id = ? AND session_device_hash = ? AND status = 'active'`,
-          )
-          .bind(userId, sessionDeviceHash)
-          .all<{ id: number }>()
-      : await this.db
-          .prepare("SELECT id FROM user_sessions WHERE user_id = ? AND status = 'active'")
-          .bind(userId)
-          .all<{ id: number }>();
+  async createSessionReplacing(params: {
+    userId: string;
+    jti: string;
+    installationId: string;
+    deviceName?: string;
+    platform?: string;
+    replaceSessionId: number;
+    maxActiveSessions: number;
+    nowSec: number;
+  }): Promise<number | null> {
+    const expiresAt = params.nowSec + SESSION_TTL_SECONDS;
+    const results = await this.db.batch([
+      this.db
+        .prepare(
+          `INSERT INTO user_sessions
+             (user_id, installation_id, jti, status, device_name, platform, created_at, last_seen_at)
+           SELECT ?, ?, ?, 'active', ?, ?, ?, ?
+           WHERE EXISTS (
+             SELECT 1 FROM user_sessions old
+             WHERE old.id = ?
+               AND old.user_id = ?
+               AND old.status = 'active'
+               AND old.revoked_at IS NULL
+               AND old.installation_id <> ?
+           )
+             AND (
+               SELECT COUNT(*) FROM user_sessions
+               WHERE user_id = ? AND status = 'active' AND revoked_at IS NULL
+             ) <= ?
+           ON CONFLICT(user_id, installation_id) DO UPDATE SET
+             jti = excluded.jti,
+             status = 'active',
+             device_name = excluded.device_name,
+             platform = excluded.platform,
+             last_seen_at = excluded.last_seen_at,
+             revoked_at = NULL
+           RETURNING id`,
+        )
+        .bind(
+          params.userId,
+          params.installationId,
+          params.jti,
+          params.deviceName ?? null,
+          params.platform ?? null,
+          params.nowSec,
+          params.nowSec,
+          params.replaceSessionId,
+          params.userId,
+          params.installationId,
+          params.userId,
+          params.maxActiveSessions,
+        ),
+      this.db
+        .prepare(
+          `INSERT OR IGNORE INTO token_revocations (jti, user_id, expires_at)
+           SELECT old.jti, old.user_id, ?
+           FROM user_sessions old
+           WHERE old.id = ? AND old.user_id = ? AND old.jti IS NOT NULL
+             AND EXISTS (
+               SELECT 1 FROM user_sessions created
+               WHERE created.user_id = ?
+                 AND created.installation_id = ?
+                 AND created.jti = ?
+                 AND created.status = 'active'
+                 AND created.revoked_at IS NULL
+             )`,
+        )
+        .bind(
+          expiresAt,
+          params.replaceSessionId,
+          params.userId,
+          params.userId,
+          params.installationId,
+          params.jti,
+        ),
+      this.db
+        .prepare(
+          `UPDATE user_sessions
+           SET status = 'logged_out', revoked_at = COALESCE(revoked_at, ?)
+           WHERE id = ? AND user_id = ? AND status = 'active' AND revoked_at IS NULL
+             AND EXISTS (
+               SELECT 1 FROM user_sessions created
+               WHERE created.user_id = ?
+                 AND created.installation_id = ?
+                 AND created.jti = ?
+                 AND created.status = 'active'
+                 AND created.revoked_at IS NULL
+             )`,
+        )
+        .bind(
+          params.nowSec,
+          params.replaceSessionId,
+          params.userId,
+          params.userId,
+          params.installationId,
+          params.jti,
+        ),
+      this.db
+        .prepare(
+          `DELETE FROM push_tokens
+           WHERE session_id = ? AND user_id = ?
+             AND EXISTS (
+               SELECT 1 FROM user_sessions created
+               WHERE created.user_id = ?
+                 AND created.installation_id = ?
+                 AND created.jti = ?
+                 AND created.status = 'active'
+                 AND created.revoked_at IS NULL
+             )`,
+        )
+        .bind(
+          params.replaceSessionId,
+          params.userId,
+          params.userId,
+          params.installationId,
+          params.jti,
+        ),
+    ]);
+    const row = results[0]?.results?.[0] as { id?: number } | undefined;
+    return row?.id ?? null;
+  }
+
+  async listActiveDeviceIds(userId: string): Promise<number[]> {
+    const rows = await this.db
+      .prepare(
+        `SELECT id FROM user_sessions
+         WHERE user_id = ? AND status = 'active' AND revoked_at IS NULL`,
+      )
+      .bind(userId)
+      .all<{ id: number }>();
     return (rows.results ?? []).map((r) => r.id);
   }
 }

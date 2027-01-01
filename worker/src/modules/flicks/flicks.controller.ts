@@ -8,7 +8,6 @@ import { isAppError } from '../../core/app-error.js';
 import { appErrorToResponse, jsonResponse } from '../../core/http.js';
 import { readJsonBody } from '../../core/validation.js';
 import { authMiddleware } from '../../middleware/auth.js';
-import { resolveRequestDevice } from '../../middleware/device.js';
 import { generateId } from '../../ports/crypto.port.js';
 import type { AuthenticatedRequest, Env } from '../../types.js';
 import type { FlicksService } from './flicks.service.js';
@@ -101,14 +100,11 @@ export function createFlicksRouter(getService: (request: Request, env: Env) => F
     (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
     async (request: IRequest, env: Env): Promise<Response> => {
       const authReq = request as unknown as AuthenticatedRequest;
-      const device = await resolveRequestDevice(request, env, authReq.user.sub);
-      if (!device) return jsonResponse({ error: 'Device registration required' }, 400);
       const rawScope = new URL(request.url).searchParams.get('scope');
       try {
         const result = await getService(request, env).getFeedKeyTargets(
           authReq.profileId,
           authReq.user.sub,
-          device.id,
           rawScope,
         );
         return jsonResponse(result, 200);
@@ -124,14 +120,15 @@ export function createFlicksRouter(getService: (request: Request, env: Env) => F
     (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
     async (request: IRequest, env: Env): Promise<Response> => {
       const authReq = request as unknown as AuthenticatedRequest;
-      const device = await resolveRequestDevice(request, env, authReq.user.sub);
-      if (!device) return jsonResponse({ error: 'Device registration required' }, 400);
+      if (authReq.sessionId == null) {
+        return jsonResponse({ error: 'Active login session required' }, 403);
+      }
       const parsed = await readJsonBody(request);
       if (!parsed.ok) return parsed.response;
       try {
         const result = await getService(request, env).publishFeedKey(
           authReq.profileId,
-          device.id,
+          authReq.sessionId,
           parsed.body as Record<string, unknown>,
         );
         return jsonResponse(result, 201);
@@ -147,10 +144,9 @@ export function createFlicksRouter(getService: (request: Request, env: Env) => F
     (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
     async (request: IRequest, env: Env): Promise<Response> => {
       const authReq = request as unknown as AuthenticatedRequest;
-      const device = await resolveRequestDevice(request, env, authReq.user.sub).catch(() => null);
       const result = await getService(request, env).listFlicks(
         authReq.profileId,
-        device?.id ?? -1,
+        authReq.user.sub,
       );
       const db = createSqlDatabase(env);
       const visibility = await getSessionVaultVisibility(
@@ -171,10 +167,9 @@ export function createFlicksRouter(getService: (request: Request, env: Env) => F
     (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
     async (request: IRequest, env: Env): Promise<Response> => {
       const authReq = request as unknown as AuthenticatedRequest;
-      const device = await resolveRequestDevice(request, env, authReq.user.sub).catch(() => null);
       const result = await getService(request, env).listMyFlicks(
         authReq.profileId,
-        device?.id ?? -1,
+        authReq.user.sub,
       );
       return jsonResponse(result, 200);
     },

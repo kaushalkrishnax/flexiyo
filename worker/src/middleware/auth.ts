@@ -84,11 +84,29 @@ export async function authMiddleware(
     );
   }
 
+  const sessionRow = installationId
+    ? (batchResults[2]?.results?.[0] as
+        | { id?: number; status?: string; jti?: string | null }
+        | undefined)
+    : undefined;
+  if (
+    installationId &&
+    (!sessionRow ||
+      sessionRow.status !== 'active' ||
+      (jti != null && sessionRow.jti !== jti))
+  ) {
+    return new Response(JSON.stringify({ error: 'Login session is no longer active' }), {
+      status: 401,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }
+
   const authRequest = request as unknown as Record<string, unknown>;
   authRequest['user'] = payload as unknown as JWTPayload;
   authRequest['profileId'] = profileId;
   if (installationId) {
-    authRequest['_resolvedDevice'] = batchResults[2]?.results?.[0] ?? null;
+    authRequest['_resolvedDevice'] = sessionRow ?? null;
+    authRequest['sessionId'] = sessionRow?.id;
   }
   return undefined;
 }

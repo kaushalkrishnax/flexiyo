@@ -96,28 +96,29 @@ export class FlicksTursoRepository implements FlicksRepository {
     const { results } = await this.db
       .prepare(
         `SELECT DISTINCT
-           us.id AS device_id,
-           us.user_id,
-           us.identity_public_key,
+             ik.user_id,
+             ik.vault_id,
+             ik.public_key AS identity_public_key,
            CASE WHEN fke.id IS NOT NULL THEN 1 ELSE 0 END AS has_envelope
-         FROM user_sessions us
+           FROM user_identity_keys ik
+           INNER JOIN user_key_vault kv
+             ON kv.user_id = ik.user_id AND kv.vault_id = ik.vault_id AND kv.purged_at IS NULL
          LEFT JOIN private_feed_key_envelopes fke
            ON fke.owner_profile_id = ?
           AND fke.scope = ?
           AND fke.epoch = ?
-          AND fke.recipient_device_id = us.id
-         WHERE us.status = 'active'
-           AND us.identity_public_key IS NOT NULL
-           AND (
-             us.user_id = ?
-             OR us.user_id IN (${audienceSubquery})
+            AND fke.recipient_user_id = ik.user_id
+            AND fke.vault_id = ik.vault_id
+         WHERE (
+               ik.user_id = ?
+               OR ik.user_id IN (${audienceSubquery})
            )
-         ORDER BY us.id ASC`,
+           ORDER BY ik.user_id ASC`,
       )
       .bind(...bindParams)
       .all<{
-        device_id: number;
         user_id: string;
+        vault_id: string;
         identity_public_key: string;
         has_envelope: number;
       }>();
@@ -146,16 +147,24 @@ export class FlicksTursoRepository implements FlicksRepository {
         this.db
           .prepare(
             `INSERT INTO private_feed_key_envelopes (
-               owner_profile_id, scope, epoch, recipient_device_id, sender_device_id,
-               ephemeral_public_key, nonce, ciphertext, mac, created_at
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-             ON CONFLICT(owner_profile_id, scope, epoch, recipient_device_id) DO NOTHING`,
+                 owner_profile_id, scope, epoch, recipient_user_id, vault_id, sender_device_id,
+                 ephemeral_public_key, nonce, ciphertext, mac, created_at
+               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT(owner_profile_id, scope, epoch, recipient_user_id) DO UPDATE SET
+                 vault_id = excluded.vault_id,
+                 sender_device_id = excluded.sender_device_id,
+                 ephemeral_public_key = excluded.ephemeral_public_key,
+                 nonce = excluded.nonce,
+                 ciphertext = excluded.ciphertext,
+                 mac = excluded.mac,
+                 created_at = excluded.created_at`,
           )
           .bind(
             params.ownerProfileId,
             params.scope,
             params.epoch,
-            item.recipientDeviceId,
+            item.recipientUserId,
+            item.vaultId,
             params.senderDeviceId,
             item.ephemeralPublicKey,
             item.nonce,
@@ -169,7 +178,7 @@ export class FlicksTursoRepository implements FlicksRepository {
 
   async listUnviewedFlicks(
     viewerProfileId: string,
-    deviceId: number,
+    viewerUserId: string,
     cutoffSec: number,
   ): Promise<FlickQueryRow[]> {
     const { results } = await this.db
@@ -178,7 +187,8 @@ export class FlicksTursoRepository implements FlicksRepository {
            fl.id, fl.profile_id, fl.scope, fl.camera_view, fl.caption, fl.flick_url, fl.created_at,
            fl.encryption_version, fl.key_epoch, fl.media_nonce, fl.media_auth_tag,
            fl.caption_ciphertext, fl.caption_nonce, fl.caption_auth_tag, fl.vault_id,
-           fke.sender_device_id AS env_sender_device_id,
+           fke.recipient_user_id AS env_recipient_user_id,
+           fke.vault_id AS env_vault_id,
            fke.ephemeral_public_key AS env_ephemeral_public_key,
            fke.nonce AS env_nonce, fke.ciphertext AS env_ciphertext, fke.mac AS env_mac,
            up.username, up.name, up.avatar_url
@@ -196,7 +206,14 @@ export class FlicksTursoRepository implements FlicksRepository {
            ON fke.owner_profile_id = fl.profile_id
           AND fke.scope = fl.scope
           AND fke.epoch = fl.key_epoch
-          AND fke.recipient_device_id = ?
+           AND fke.recipient_user_id = ?
+           AND fke.vault_id = (
+             SELECT ik.vault_id FROM user_identity_keys ik
+             INNER JOIN user_key_vault kv
+               ON kv.vault_id = ik.vault_id AND kv.user_id = ik.user_id
+             WHERE ik.user_id = ? AND kv.purged_at IS NULL
+             LIMIT 1
+           )
          WHERE fv.id IS NULL
            AND fl.created_at >= ?
            AND (up.data_hidden_before_at IS NULL OR fl.created_at > up.data_hidden_before_at)
@@ -208,14 +225,15 @@ export class FlicksTursoRepository implements FlicksRepository {
         viewerProfileId,
         viewerProfileId,
         viewerProfileId,
-        deviceId,
+        viewerUserId,
+        viewerUserId,
         cutoffSec,
       )
       .all<FlickQueryRow>();
     return results ?? [];
   }
 
-  async listMyFlicksAndReactions(profileId: string, deviceId: number) {
+  async listMyFlicksAndReactions(profileId: string, userId: string) {
     const [myFlicksRes, reactionRes] = await this.db.batch([
       this.db
         .prepare(
@@ -223,7 +241,8 @@ export class FlicksTursoRepository implements FlicksRepository {
              fl.id, fl.profile_id, fl.scope, fl.camera_view, fl.caption, fl.flick_url, fl.created_at,
              fl.encryption_version, fl.key_epoch, fl.media_nonce, fl.media_auth_tag,
              fl.caption_ciphertext, fl.caption_nonce, fl.caption_auth_tag, fl.vault_id,
-             fke.sender_device_id AS env_sender_device_id,
+             fke.recipient_user_id AS env_recipient_user_id,
+             fke.vault_id AS env_vault_id,
              fke.ephemeral_public_key AS env_ephemeral_public_key,
              fke.nonce AS env_nonce, fke.ciphertext AS env_ciphertext, fke.mac AS env_mac,
              up.username, up.name, up.avatar_url
@@ -233,12 +252,19 @@ export class FlicksTursoRepository implements FlicksRepository {
              ON fke.owner_profile_id = fl.profile_id
             AND fke.scope = fl.scope
             AND fke.epoch = fl.key_epoch
-            AND fke.recipient_device_id = ?
+            AND fke.recipient_user_id = ?
+            AND fke.vault_id = (
+              SELECT ik.vault_id FROM user_identity_keys ik
+              INNER JOIN user_key_vault kv
+                ON kv.vault_id = ik.vault_id AND kv.user_id = ik.user_id
+              WHERE ik.user_id = ? AND kv.purged_at IS NULL
+              LIMIT 1
+            )
            WHERE fl.profile_id = ?
              AND (up.data_hidden_before_at IS NULL OR fl.created_at > up.data_hidden_before_at)
            ORDER BY fl.created_at DESC`,
         )
-        .bind(deviceId, profileId),
+        .bind(userId, userId, profileId),
       this.db
         .prepare(
           `SELECT

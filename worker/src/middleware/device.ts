@@ -25,12 +25,10 @@ export async function resolveRequestDevice(
   return device ?? null;
 }
 
-export function isActiveV2Device(
+export function isActiveSession(
   device: DeviceRow | null,
-): device is DeviceRow & { identity_public_key: string } {
-  return Boolean(
-    device && device.status === 'active' && device.identity_public_key,
-  );
+): device is DeviceRow & { status: 'active' } {
+  return Boolean(device && device.status === 'active' && device.revoked_at == null);
 }
 
 export async function deviceIdsFor(
@@ -41,7 +39,7 @@ export async function deviceIdsFor(
   const db = createSqlDatabase(env);
   const placeholders = statuses.map(() => '?').join(', ');
   const rows = await db.prepare(
-    `SELECT id FROM user_sessions WHERE user_id = ? AND status IN (${placeholders}) AND identity_public_key IS NOT NULL ORDER BY id`,
+    `SELECT id FROM user_sessions WHERE user_id = ? AND status IN (${placeholders}) ORDER BY id`,
   )
     .bind(userId, ...statuses)
     .all<{ id: number }>();

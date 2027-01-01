@@ -25,8 +25,8 @@ export interface FlicksRepository {
     epoch: number,
   ): Promise<
     Array<{
-      device_id: number;
       user_id: string;
+      vault_id: string;
       identity_public_key: string;
       has_envelope: number;
     }>
@@ -41,12 +41,12 @@ export interface FlicksRepository {
   }): Promise<void>;
   listUnviewedFlicks(
     viewerProfileId: string,
-    deviceId: number,
+    viewerUserId: string,
     cutoffSec: number,
   ): Promise<FlickQueryRow[]>;
   listMyFlicksAndReactions(
     profileId: string,
-    deviceId: number,
+    userId: string,
   ): Promise<{ flicks: FlickQueryRow[]; reactions: MyFlickReactionRow[] }>;
   insertFlick(params: {
     id: string;

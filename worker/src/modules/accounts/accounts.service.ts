@@ -352,6 +352,24 @@ export class AccountsService {
 
     const now = this.clock.nowSeconds();
     let targetUserId = params.userId?.trim() ?? '';
+    const storedHashForInitialPassword =
+      targetUserId ? await this.accountsRepo.findPasswordHash(targetUserId) : null;
+    if (
+      targetUserId &&
+      !storedHashForInitialPassword &&
+      !params.emailVerificationProof &&
+      !params.currentPassword &&
+      !params.otp
+    ) {
+      const newPasswordHash = await hashPassword(params.newPassword);
+      await this.accountsRepo.changePasswordAndRevokeOthers({
+        userId: targetUserId,
+        newPasswordHash,
+        currentJti: params.currentJti ?? '',
+        nowSec: now,
+      });
+      return { changed: true, revokedCount: 0 };
+    }
 
     if (params.emailVerificationProof && params.emailVerificationProof.trim().length > 0) {
       if (!this.jwtSecret) {

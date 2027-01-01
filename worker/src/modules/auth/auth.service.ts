@@ -25,15 +25,19 @@ export interface AuthSessionCoordinator {
   createSession(params: {
     userId: string;
     jti: string;
-    sessionDeviceHash: string;
-    isPaired?: boolean;
-  }): Promise<void>;
+    installationId: string;
+    deviceName?: string;
+    platform?: string;
+  }): Promise<number>;
   enforceSingleSessionOnLogin(params: {
     userId: string;
     newJti: string;
-    sessionDeviceHash?: string | null;
-  }): Promise<void>;
-  revokeAllSessionsForUser(userId: string): Promise<void>;
+    installationId: string;
+    deviceName?: string;
+    platform?: string;
+    replaceSessionId?: number;
+  }): Promise<number>;
+  revokeSessionForUser(userId: string, jti: string): Promise<void>;
 }
 
 export class AuthService {
@@ -71,15 +75,17 @@ export class AuthService {
       this.config.jwtSecret,
       JWT_EXPIRES_SECONDS,
     );
-    await this.sessions.createSession({
+    const sessionId = await this.sessions.createSession({
       userId,
       jti,
-      sessionDeviceHash: input.sessionDeviceHash?.trim() || `legacy:${jti}`,
-      isPaired: false,
+      installationId: input.installationId,
+      deviceName: input.deviceName,
+      platform: input.platform,
     });
 
     return {
       token,
+      sessionId,
       profile_id: profileId,
       user: { id: userId, username: input.username, emailVerified: false, createdAt: now },
       hasKeyVault: false,
@@ -89,15 +95,12 @@ export class AuthService {
         : null,
       vaultVersion: null,
       primary_vault_id: null,
-      serverRecoveryEnabled: false,
-      isServerRecoveryEnabled: false,
-      recoveryNeedsRewrap: false,
-      requiresDeviceRegistration: true,
     };
   }
 
   async login(input: LoginInput) {
-    const user = await this.authRepo.findByUsername(input.username);
+    const identifier = input.emailOrUsername.trim();
+    const user = await this.authRepo.findByIdentifier(identifier);
     if (!user) {
       // Dummy hash keeps timing consistent when the username does not exist.
       await hashPassword(input.password);
@@ -119,15 +122,19 @@ export class AuthService {
       this.config.jwtSecret,
       JWT_EXPIRES_SECONDS,
     );
-    await this.sessions.enforceSingleSessionOnLogin({
+    const sessionId = await this.sessions.enforceSingleSessionOnLogin({
       userId: user.id,
       newJti: jti,
-      sessionDeviceHash: input.sessionDeviceHash,
+      installationId: input.installationId,
+      deviceName: input.deviceName,
+      platform: input.platform,
+      replaceSessionId: input.replaceSessionId,
     });
     const vaultSummary = await this.authRepo.findVaultSummary(user.id);
 
     return {
       token,
+      sessionId,
       profile_id: user.profileId,
       user: {
         id: user.id,
@@ -143,12 +150,12 @@ export class AuthService {
   async logout(params: { jti?: string; userId: string; exp: number }) {
     if (params.jti) {
       await this.authRepo.revokeToken(params.jti, params.userId, params.exp);
-      await this.sessions.revokeAllSessionsForUser(params.userId);
+      await this.sessions.revokeSessionForUser(params.userId, params.jti);
     }
     return { message: 'Logged out successfully' };
   }
 
-  async getMe(userId: string) {
+  async getMe(userId: string, sessionId?: number) {
     const user = await this.authRepo.findMe(userId);
     if (!user) {
       throw new AppError('USER_NOT_FOUND', 'User not found', 404);
@@ -156,6 +163,7 @@ export class AuthService {
     const vaultSummary = await this.authRepo.findVaultSummary(userId);
     return {
       id: user.id,
+      sessionId,
       profile_id: user.profileId,
       username: user.username ?? 'user',
       email: user.email ?? null,
@@ -325,15 +333,19 @@ export class AuthService {
       this.config.jwtSecret,
       JWT_EXPIRES_SECONDS,
     );
-    await this.sessions.enforceSingleSessionOnLogin({
+    const sessionId = await this.sessions.enforceSingleSessionOnLogin({
       userId,
       newJti: jti,
-      sessionDeviceHash: input.sessionDeviceHash,
+      installationId: input.installationId,
+      deviceName: input.deviceName,
+      platform: input.platform,
+      replaceSessionId: input.replaceSessionId,
     });
     const vaultSummary = await this.authRepo.findVaultSummary(userId);
 
     return {
       token,
+      sessionId,
       profile_id: profileId,
       user: {
         id: userId,

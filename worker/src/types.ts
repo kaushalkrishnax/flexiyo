@@ -26,6 +26,7 @@ export interface Env {
   RESET_DELETE_MONTHLY_READ_LIMIT?: string;
   RESET_DELETE_MONTHLY_WRITE_LIMIT?: string;
   RESET_DELETE_BATCH_SIZE?: string;
+  ADMIN_REPORT_PUBLIC_KEY?: string;
   SERVER_KEK_CURRENT?: string;
   SERVER_KEK_VERSION?: string;
   SERVER_KEK_PREVIOUS?: string;
@@ -86,6 +87,7 @@ export interface AuthenticatedRequest extends Request {
   user: JWTPayload;
   // * Active social identity; defaults to the account's primary profile.
   profileId: string;
+  sessionId?: number;
 }
 
 export interface UserRow {
@@ -148,54 +150,16 @@ export interface DeviceRow {
   installation_id: string;
   jti?: string | null;
   status: DeviceStatus;
-  role?: 'primary' | 'companion';
   device_name?: string | null;
   platform?: string | null;
   created_at: number;
   last_seen_at?: number | null;
   revoked_at: number | null;
-  identity_public_key: string | null;
-  session_device_hash?: string | null;
-}
-
-export interface CompanionPairingRequestRow {
-  id: string;
-  manual_code: string;
-  status: 'pending' | 'approved' | 'claimed' | 'cancelled' | 'expired';
-  installation_id: string;
-  identity_public_key: string;
-  ephemeral_public_key: string;
-  device_name: string | null;
-  platform: string | null;
-  user_id: string | null;
-  approver_device_id: number | null;
-  approver_ephemeral_public: string | null;
-  approved_device_id: number | null;
-  encrypted_session_nonce: string | null;
-  encrypted_session_ciphertext: string | null;
-  encrypted_session_mac: string | null;
-  history_r2_key: string | null;
-  history_uploaded_at: number | null;
-  created_at: number;
-  expires_at: number;
-  approved_at: number | null;
-  claimed_at: number | null;
 }
 
 export type DeviceStatus = 'active' | 'pending' | 'disabled' | 'logged_out';
 
 export type MessageEffectId = 'hearts' | 'fire' | 'water' | 'pet_fur' | 'sparkle';
-
-export interface PairingTokenRow {
-  id: string;
-  user_id: string;
-  initiator_device_id: number;
-  manual_code: string;
-  encrypted_key_bundle: string;
-  created_at: number;
-  expires_at: number;
-  claimed_at: number | null;
-}
 
 export interface ChatRow {
   id: string;
@@ -252,6 +216,11 @@ export interface MessageRow {
   is_sent_by_me?: number;
   is_forwarded?: number;
   is_pinned?: number;
+  v0_content?: string | null;
+  v1_content?: string | null;
+  v2_content?: string | null;
+  is_reported?: number;
+  updated_at?: number | null;
 }
 
 export interface MessageReactionRow {
@@ -301,32 +270,6 @@ export interface ChatKeyEditBody {
   authTag: string;
   keyEpoch: number;
   version: number;
-}
-
-export interface KeyEnvelopeBody {
-  recipientDeviceId: number;
-  ephemeralPublicKey: string;
-  nonce: string;
-  ciphertext: string;
-  mac: string;
-}
-
-export interface PairingSessionRow {
-  id: string;
-  user_id: string;
-  initiator_device_id: number;
-  initiator_ephemeral_public: string;
-  status: 'pending' | 'joined' | 'approved' | 'cancelled' | 'expired';
-  joined_installation_id: string | null;
-  joined_identity_public: string | null;
-  joined_ephemeral_public: string | null;
-  joined_nonce: string | null;
-  joined_ciphertext: string | null;
-  joined_mac: string | null;
-  approved_device_id: number | null;
-  created_at: number;
-  expires_at: number;
-  approved_at: number | null;
 }
 
 export interface AuthResponse {

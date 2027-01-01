@@ -19,7 +19,7 @@ export class MaintenanceTursoRepository implements MaintenanceRepository {
   async pruneOperationalBatch(params: {
     nowSec: number;
     bucketCutoffSec: number;
-    companionCutoffSec: number;
+    sessionCutoffSec: number;
     limit: number;
   }): Promise<void> {
     await this.db.batch([
@@ -50,11 +50,10 @@ export class MaintenanceTursoRepository implements MaintenanceRepository {
         .prepare(
           `UPDATE user_sessions
            SET status = 'logged_out', revoked_at = ?
-           WHERE role = 'companion'
-             AND status = 'active'
+           WHERE status = 'active'
              AND COALESCE(last_seen_at, created_at) <= ?`,
         )
-        .bind(params.nowSec, params.companionCutoffSec),
+        .bind(params.nowSec, params.sessionCutoffSec),
       this.db
         .prepare(
           `DELETE FROM user_profiles
@@ -89,6 +88,18 @@ export class MaintenanceTursoRepository implements MaintenanceRepository {
            )`,
         )
         .bind(params.limit),
+      this.db
+        .prepare(
+          `DELETE FROM messages
+           WHERE created_at <= ? AND is_reported = 0`,
+        )
+        .bind(params.nowSec - 30 * 86_400),
+      this.db
+        .prepare(
+          `DELETE FROM group_messages
+           WHERE created_at <= ? AND is_reported = 0`,
+        )
+        .bind(params.nowSec - 30 * 86_400),
     ]);
   }
 

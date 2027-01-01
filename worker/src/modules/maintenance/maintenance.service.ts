@@ -15,7 +15,7 @@ export class MaintenanceService {
   async pruneOperationalData(): Promise<void> {
     const nowSec = this.clock.nowSeconds();
     const bucketCutoffSec = nowSec - 60 * 60;
-    const companionCutoffSec = nowSec - 30 * 86_400;
+    const sessionCutoffSec = nowSec - 30 * 86_400;
     const transferCutoffSec = nowSec - 15 * 60;
 
     try {
@@ -34,7 +34,7 @@ export class MaintenanceService {
     await this.maintenanceRepo.pruneOperationalBatch({
       nowSec,
       bucketCutoffSec,
-      companionCutoffSec,
+      sessionCutoffSec,
       limit: PRUNE_LIMIT,
     });
   }

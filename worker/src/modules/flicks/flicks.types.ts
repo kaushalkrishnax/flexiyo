@@ -22,7 +22,8 @@ export interface FlickQueryRow {
   caption_nonce: string | null;
   caption_auth_tag: string | null;
   vault_id: string | null;
-  env_sender_device_id: number | null;
+  env_recipient_user_id: string | null;
+  env_vault_id: string | null;
   env_ephemeral_public_key: string | null;
   env_nonce: string | null;
   env_ciphertext: string | null;
@@ -43,7 +44,8 @@ export interface MyFlickReactionRow {
 }
 
 export interface FeedKeyEnvelopeItem {
-  recipientDeviceId: number;
+  recipientUserId: string;
+  vaultId: string;
   ephemeralPublicKey: string;
   nonce: string;
   ciphertext: string;
@@ -52,14 +54,16 @@ export interface FeedKeyEnvelopeItem {
 
 export function mapFlickEnvelope(row: {
   key_epoch: number;
-  env_sender_device_id: number | null;
+  env_recipient_user_id: string | null;
+  env_vault_id: string | null;
   env_ephemeral_public_key: string | null;
   env_nonce: string | null;
   env_ciphertext: string | null;
   env_mac: string | null;
 }) {
   if (
-    row.env_sender_device_id == null ||
+    !row.env_recipient_user_id ||
+    !row.env_vault_id ||
     !row.env_ephemeral_public_key ||
     !row.env_nonce ||
     !row.env_ciphertext ||
@@ -69,7 +73,8 @@ export function mapFlickEnvelope(row: {
   }
   return {
     epoch: row.key_epoch,
-    senderDeviceId: row.env_sender_device_id,
+    recipientUserId: row.env_recipient_user_id,
+    vaultId: row.env_vault_id,
     ephemeralPublicKey: row.env_ephemeral_public_key,
     nonce: row.env_nonce,
     ciphertext: row.env_ciphertext,

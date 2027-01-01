@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flexiyo/core/message_content.dart';
 
 import 'package:flexiyo/models/calls/call_signal_message.dart';
 import 'package:flexiyo/models/p2p_transfer/p2p_signal_message.dart';
@@ -23,6 +24,7 @@ class Message {
     required this.id,
     required this.chatId,
     required this.senderId,
+    this.senderLabel,
     this.senderDeviceId,
     required this.messageType,
     required this.version,
@@ -34,6 +36,9 @@ class Message {
     this.nonce,
     this.authTag,
     this.keyEpoch,
+    this.v0Content,
+    this.v1Content,
+    this.v2Content,
     this.isUnsent = false,
     this.isLocallyDeleted = false,
     this.isEdited = false,
@@ -50,6 +55,7 @@ class Message {
   final String id;
   final String chatId;
   final String senderId;
+  final String? senderLabel;
   final int? senderDeviceId;
 
   final String? decryptedText;
@@ -58,6 +64,9 @@ class Message {
   final String? nonce;
   final String? authTag;
   final int? keyEpoch;
+  final String? v0Content;
+  final String? v1Content;
+  final String? v2Content;
 
   final MessageType messageType;
   final int version;
@@ -95,7 +104,8 @@ class Message {
   MusicTrackRef? get musicRef => MusicTrackRef.tryParsePayload(decryptedText);
   LinkMessageRef? get linkRef => LinkMessageRef.tryParsePayload(decryptedText);
   P2pSignalMessage? get p2pSignal => P2pSignalMessage.tryParse(decryptedText);
-  CallSignalMessage? get callSignal => CallSignalMessage.tryParse(decryptedText);
+  CallSignalMessage? get callSignal =>
+      CallSignalMessage.tryParse(decryptedText);
   PrivateFeedReplyPayload? get privateFeedReply =>
       PrivateFeedReplyPayload.tryParse(decryptedText);
 
@@ -266,17 +276,30 @@ class Message {
                 ? 'delivered'
                 : 'sent');
 
+    final v0Raw = json['v0Content'] as String? ?? json['v0_content'] as String?;
+    final v1Raw = json['v1Content'] as String? ?? json['v1_content'] as String?;
+    final v2Raw = json['v2Content'] as String? ?? json['v2_content'] as String?;
+    final latest = MessageContent.parse(v2Raw) ??
+        MessageContent.parse(v1Raw) ??
+        MessageContent.parse(v0Raw);
+
     return Message(
       id: json['id'] as String,
       chatId: json['chatId'] as String? ?? '',
       senderId: json['senderId'] as String? ?? '',
+      senderLabel:
+          (json['senderLabel'] as String?) ?? (json['sender_label'] as String?),
       senderDeviceId: json['senderDeviceId'] as int?,
-      encryptedPayload: (json['ciphertext'] as String?) ??
+      encryptedPayload: latest?.ciphertext ??
+          (json['ciphertext'] as String?) ??
           json['encryptedPayload'] as String?,
       encryptionVersion: (json['encryptionVersion'] as num?)?.toInt() ?? 2,
-      nonce: json['nonce'] as String?,
-      authTag: json['authTag'] as String?,
-      keyEpoch: (json['keyEpoch'] as num?)?.toInt(),
+      nonce: latest?.nonce ?? json['nonce'] as String?,
+      authTag: latest?.authTag ?? json['authTag'] as String?,
+      keyEpoch: latest?.keyEpoch ?? (json['keyEpoch'] as num?)?.toInt(),
+      v0Content: v0Raw,
+      v1Content: v1Raw,
+      v2Content: v2Raw,
       messageType: MessageType.values.firstWhere(
         (e) => e.name == ((json['messageType'] as String?) ?? 'signal'),
         orElse: () => MessageType.signal,
@@ -304,17 +327,28 @@ class Message {
 
   factory Message.fromDbJson(Map<String, dynamic> json) {
     final status = json['status'] as String? ?? 'sent';
+    final v0Raw = json['v0_content'] as String?;
+    final v1Raw = json['v1_content'] as String?;
+    final v2Raw = json['v2_content'] as String?;
+    final latest = MessageContent.parse(v2Raw) ??
+        MessageContent.parse(v1Raw) ??
+        MessageContent.parse(v0Raw);
     return Message(
       id: json['id'] as String,
       chatId: json['chat_id'] as String,
       senderId: json['sender_id'] as String,
+      senderLabel: json['sender_label'] as String?,
       senderDeviceId: json['sender_device_id'] as int?,
       decryptedText: json['decrypted_text'] as String?,
-      encryptedPayload: json['encrypted_payload'] as String?,
+      encryptedPayload:
+          latest?.ciphertext ?? json['encrypted_payload'] as String?,
       encryptionVersion: (json['encryption_version'] as int?) ?? 2,
-      nonce: json['nonce'] as String?,
-      authTag: json['auth_tag'] as String?,
-      keyEpoch: json['key_epoch'] as int?,
+      nonce: latest?.nonce ?? json['nonce'] as String?,
+      authTag: latest?.authTag ?? json['auth_tag'] as String?,
+      keyEpoch: latest?.keyEpoch ?? json['key_epoch'] as int?,
+      v0Content: v0Raw,
+      v1Content: v1Raw,
+      v2Content: v2Raw,
       messageType: MessageType.values.firstWhere(
         (e) => e.name == (json['message_type'] as String? ?? 'signal'),
         orElse: () => MessageType.signal,
@@ -357,6 +391,7 @@ class Message {
         'id': id,
         'chat_id': chatId,
         'sender_id': senderId,
+        if (senderLabel != null) 'sender_label': senderLabel,
         if (senderDeviceId != null) 'sender_device_id': senderDeviceId,
         if (decryptedText != null) 'decrypted_text': decryptedText,
         if (encryptedPayload != null) 'encrypted_payload': encryptedPayload,
@@ -364,6 +399,9 @@ class Message {
         if (nonce != null) 'nonce': nonce,
         if (authTag != null) 'auth_tag': authTag,
         if (keyEpoch != null) 'key_epoch': keyEpoch,
+        if (v0Content != null) 'v0_content': v0Content,
+        if (v1Content != null) 'v1_content': v1Content,
+        if (v2Content != null) 'v2_content': v2Content,
         'message_type': messageType.name,
         'version': version,
         'is_unsent': isUnsent ? 1 : 0,
@@ -385,6 +423,7 @@ class Message {
     String? id,
     String? chatId,
     String? senderId,
+    String? senderLabel,
     int? senderDeviceId,
     String? decryptedText,
     String? encryptedPayload,
@@ -392,6 +431,9 @@ class Message {
     String? nonce,
     String? authTag,
     int? keyEpoch,
+    String? v0Content,
+    String? v1Content,
+    String? v2Content,
     MessageType? messageType,
     int? version,
     bool? isUnsent,
@@ -417,6 +459,7 @@ class Message {
       id: id ?? this.id,
       chatId: chatId ?? this.chatId,
       senderId: senderId ?? this.senderId,
+      senderLabel: senderLabel ?? this.senderLabel,
       senderDeviceId: senderDeviceId ?? this.senderDeviceId,
       decryptedText:
           clearDecryptedText ? null : (decryptedText ?? this.decryptedText),
@@ -425,6 +468,9 @@ class Message {
       nonce: nonce ?? this.nonce,
       authTag: authTag ?? this.authTag,
       keyEpoch: keyEpoch ?? this.keyEpoch,
+      v0Content: v0Content ?? this.v0Content,
+      v1Content: v1Content ?? this.v1Content,
+      v2Content: v2Content ?? this.v2Content,
       messageType: messageType ?? this.messageType,
       version: version ?? this.version,
       isUnsent: isUnsent ?? this.isUnsent,

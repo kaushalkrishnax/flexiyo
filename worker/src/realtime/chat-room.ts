@@ -11,6 +11,7 @@ import { PushTursoRepository } from '../modules/push/push.turso.repository.js';
 import { verifyJWT } from '../ports/crypto.port.js';
 import type { DOEvent, Env, JWTPayload, MessageEffectId } from '../types.js';
 import { consumeWindowBudget } from './window-budget.js';
+import { serializeMessageContent } from '../core/message-content.js';
 
 const VALID_EFFECT_IDS = new Set<string>(['hearts', 'fire', 'water', 'pet_fur', 'sparkle']);
 const ROOM_META_TTL_MS = 60_000;
@@ -68,7 +69,7 @@ const CALL_SIGNAL_BURST_LIMIT = 120;
 const CALL_SIGNAL_BURST_WINDOW_MS = 10_000;
 const CALL_SIGNAL_SUSTAINED_LIMIT = 600;
 const CALL_SIGNAL_SUSTAINED_WINDOW_MS = 60_000;
-const MAX_SESSIONS_PER_USER = 8;
+const MAX_SESSIONS_PER_USER = 5;
 const SOCKET_OPEN = 1;
 
 const PING_FRAME = '{"type":"ping"}';
@@ -205,9 +206,10 @@ export class ChatRoom {
         ? this.db
             .prepare(
               `SELECT id FROM user_sessions
-               WHERE id = ? AND user_id = ? AND status = 'active' AND identity_public_key IS NOT NULL`,
+               WHERE id = ? AND user_id = ? AND status = 'active'
+                 AND revoked_at IS NULL AND jti = ?`,
             )
-            .bind(parsedDeviceId, userId)
+            .bind(parsedDeviceId, userId, jwtPayload.jti)
         : this.db.prepare('SELECT NULL AS id WHERE 0'),
       requestedProfileId
         ? this.db
@@ -1106,8 +1108,8 @@ export class ChatRoom {
           `INSERT OR IGNORE INTO messages
              (id, chat_id, sender_profile_id, sender_device_id, type,
               reply_to_id, effect_id, created_at, expires_at,
-              ciphertext, nonce, auth_tag, key_epoch, vault_id)
-           VALUES (?, ?, ?, ?, 'signal', ?, ?, ?, ?, ?, ?, ?, ?,
+              v0_content, key_epoch, vault_id)
+           VALUES (?, ?, ?, ?, 'signal', ?, ?, ?, ?, ?,
              (SELECT vault_id FROM chat_key_epochs WHERE chat_id = ? AND epoch = ?))`,
         )
         .bind(
@@ -1119,9 +1121,7 @@ export class ChatRoom {
           effectId,
           now,
           expiresAt,
-          ciphertext,
-          nonce,
-          authTag,
+          serializeMessageContent(ciphertext, nonce, authTag, keyEpoch),
           keyEpoch,
           targetChatId,
           keyEpoch,

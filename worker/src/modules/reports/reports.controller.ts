@@ -31,6 +31,7 @@ export function createReportsRouter(getService: (request: Request, env: Env) => 
           authReq.user.sub,
           authReq.profileId,
           parsed.data,
+          authReq.sessionId ?? null,
         );
         return jsonResponse(result, 201);
       } catch (error) {

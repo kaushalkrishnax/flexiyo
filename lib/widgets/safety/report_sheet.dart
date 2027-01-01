@@ -1,4 +1,9 @@
 import 'package:flexiyo/services/api_service.dart';
+import 'package:flexiyo/features/key_vault/key_vault_service.dart';
+import 'package:flexiyo/providers/auth_provider.dart';
+import 'package:flexiyo/storage/secure_keys.dart';
+import 'package:crypto/crypto.dart';
+import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -114,18 +119,35 @@ class _ReportSheetContentState extends State<_ReportSheetContent> {
       _error = null;
     });
     try {
-      await widget.ref.read(apiServiceProvider).submitReport(
-            targetType: widget.targetType.name,
-            targetId: widget.targetId,
-            reason: reason.value,
-            details: _detailsController.text.trim(),
-            context: widget.reportContext,
+      final auth = widget.ref.read(authProvider);
+      String argon2idHash = 'A'.padRight(64, '0');
+      final userId = auth.user?.id;
+      if (userId != null && userId.isNotEmpty) {
+        final passphrase = await KeyVaultService(
+          widget.ref.read(secureKeysProvider),
+        ).readCachedPassphrase(
+          userId,
+          vaultId: auth.primaryVaultId,
+        );
+        if (passphrase != null && passphrase.isNotEmpty) {
+          argon2idHash = sha256.convert(utf8.encode(passphrase)).toString();
+        }
+      }
+      final result = await widget.ref.read(apiServiceProvider).submitReport(
+            type: widget.targetType.name,
+            contentId: widget.targetId,
+            argon2idHash: argon2idHash,
           );
       if (!mounted) return;
       Navigator.of(context).pop();
+      final reportId = result['reportId']?.toString();
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
         SnackBar(
-          content: Text('Report submitted for ${widget.targetLabel}. Thank you.'),
+          content: Text(
+            reportId == null
+                ? 'Report recorded. An admin will review it within 24 to 48 hours.'
+                : 'Report recorded: $reportId. An admin will review it within 24 to 48 hours.',
+          ),
         ),
       );
     } catch (e) {

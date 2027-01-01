@@ -5,7 +5,7 @@ import { createSqlDatabase } from '../../core/db.js';
 import { appErrorToResponse, jsonResponse } from '../../core/http.js';
 import { readJsonBody } from '../../core/validation.js';
 import { authMiddleware } from '../../middleware/auth.js';
-import { isActiveV2Device, resolveRequestDevice } from '../../middleware/device.js';
+import { isActiveSession, resolveRequestDevice } from '../../middleware/device.js';
 import type { AuthenticatedRequest, Env } from '../../types.js';
 import {
   filterByVaultVisibility,
@@ -48,7 +48,7 @@ export function createMessagesRouter(
         const result = await getService(request, env).listMessages({
           chatId,
           profileId: authReq.profileId,
-          hasDeviceKey: Boolean(requestDevice?.identity_public_key),
+          hasDeviceKey: isActiveSession(requestDevice),
           before: url.searchParams.get('before'),
           beforeCreatedAt: Number.isFinite(beforeCreatedAtValue) ? beforeCreatedAtValue : null,
           after: Number.isFinite(afterValue) ? afterValue : null,
@@ -105,7 +105,7 @@ export function createMessagesRouter(
           chatId,
           userId: authReq.user.sub,
           profileId: authReq.profileId,
-          deviceId: isActiveV2Device(device) ? device.id : null,
+          deviceId: isActiveSession(device) ? device.id : null,
           deviceRateLimitHash: request.headers.get('X-Device-Rate-Limit-Hash'),
           data: parsed.data,
         });
@@ -258,7 +258,7 @@ export function createMessagesRouter(
           chatId,
           messageId,
           authReq.profileId,
-          Boolean(requestDevice?.identity_public_key),
+          isActiveSession(requestDevice),
         );
         return jsonResponse(result, 200);
       } catch (error) {
@@ -328,7 +328,7 @@ export function createMessagesRouter(
         const result = await getService(request, env).forwardMessage({
           chatId,
           profileId: authReq.profileId,
-          deviceId: isActiveV2Device(device) ? device.id : null,
+          deviceId: isActiveSession(device) ? device.id : null,
           data: parsed.data,
         });
         return jsonResponse(result, 201);

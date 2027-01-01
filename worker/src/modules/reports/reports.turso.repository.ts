@@ -5,6 +5,169 @@ import type { CreateReportRecord, ReportTargetType } from './reports.types.js';
 export class ReportsTursoRepository implements ReportsRepository {
   constructor(private readonly db: SqlDatabase) {}
 
+  async findProfile(profileId: string): Promise<{ id: string; username: string; name: string | null } | null> {
+    const row = await this.db
+      .prepare('SELECT id, username, name FROM user_profiles WHERE id = ? LIMIT 1')
+      .bind(profileId)
+      .first<{ id: string; username: string; name: string | null }>();
+    return row;
+  }
+
+  async findFlick(flickId: string): Promise<{ id: string; profileId: string; flickUrl: string; captionCiphertext: string | null } | null> {
+    const row = await this.db
+      .prepare(
+        `SELECT f.id, f.profile_id, f.flick_url, f.caption_ciphertext
+         FROM flicks f
+         WHERE f.id = ?
+         LIMIT 1`,
+      )
+      .bind(flickId)
+      .first<{ id: string; profile_id: string; flick_url: string; caption_ciphertext: string | null }>();
+    return row ? {
+      id: row.id,
+      profileId: row.profile_id,
+      flickUrl: row.flick_url,
+      captionCiphertext: row.caption_ciphertext,
+    } : null;
+  }
+
+  async findMessageReportRow(
+    messageId: string,
+    chatId: string,
+  ): Promise<{
+    id: string;
+    createdAt: number;
+    vaultId: string | null;
+    v0Content: string | null;
+    v1Content: string | null;
+    v2Content: string | null;
+  } | null> {
+    return this.db
+      .prepare(
+        `SELECT id, created_at, vault_id, v0_content, v1_content, v2_content
+         FROM messages
+         WHERE id = ? AND chat_id = ?
+         LIMIT 1`,
+      )
+      .bind(messageId, chatId)
+      .first<{
+        id: string;
+        created_at: number;
+        vault_id: string | null;
+        v0_content: string | null;
+        v1_content: string | null;
+        v2_content: string | null;
+      }>()
+      .then((row) => row ? {
+        id: row.id,
+        createdAt: row.created_at,
+        vaultId: row.vault_id,
+        v0Content: row.v0_content,
+        v1Content: row.v1_content,
+v2Content: row.v2_content,
+      } : null);
+  }
+
+  async listMessageContext(
+    chatId: string,
+    anchorCreatedAt: number,
+    anchorId: string,
+  ): Promise<{ previousCursor: unknown[]; nextCursor: unknown[] }> {
+    const [previous, next] = await Promise.all([
+      this.db
+        .prepare(
+          `SELECT id, v0_content, v1_content, v2_content, vault_id
+           FROM messages
+           WHERE chat_id = ? AND is_reported = 0
+             AND (created_at < ? OR (created_at = ? AND id < ?))
+           ORDER BY created_at DESC, id DESC
+           LIMIT 10`,
+        )
+        .bind(chatId, anchorCreatedAt, anchorCreatedAt, anchorId)
+        .all(),
+      this.db
+        .prepare(
+          `SELECT id, v0_content, v1_content, v2_content, vault_id
+           FROM messages
+           WHERE chat_id = ? AND is_reported = 0
+             AND (created_at > ? OR (created_at = ? AND id > ?))
+           ORDER BY created_at ASC, id ASC
+           LIMIT 10`,
+        )
+        .bind(chatId, anchorCreatedAt, anchorCreatedAt, anchorId)
+        .all(),
+    ]);
+    return {
+      previousCursor: previous.results ?? [],
+      nextCursor: next.results ?? [],
+    };
+  }
+
+  async listChatContext(chatId: string): Promise<unknown[]> {
+    const result = await this.db
+      .prepare(
+        `SELECT id, v0_content, v1_content, v2_content, vault_id, created_at
+         FROM messages
+         WHERE chat_id = ?
+         ORDER BY created_at DESC, id DESC
+         LIMIT 20`,
+      )
+      .bind(chatId)
+      .all();
+    return (result.results ?? []).reverse();
+  }
+
+  async findChatTarget(
+    chatId: string,
+    reporterProfileId: string,
+  ): Promise<{ otherProfileId: string } | null> {
+    const row = await this.db
+      .prepare(
+        `SELECT CASE WHEN profile_a_id = ? THEN profile_b_id ELSE profile_a_id END AS other_profile_id
+         FROM chats
+         WHERE id = ? AND (profile_a_id = ? OR profile_b_id = ?)
+         LIMIT 1`,
+      )
+      .bind(reporterProfileId, chatId, reporterProfileId, reporterProfileId)
+      .first<{ other_profile_id: string }>();
+    return row ? { otherProfileId: row.other_profile_id } : null;
+  }
+
+  async findMessageTarget(
+    messageId: string,
+    reporterProfileId: string,
+  ): Promise<{ chatId: string; ownerProfileId: string | null; ownerUserId: string | null; vaultId: string | null } | null> {
+    const row = await this.db
+      .prepare(
+        `SELECT m.chat_id, m.sender_profile_id, up.user_id, m.vault_id
+         FROM messages m
+         JOIN chats c ON c.id = m.chat_id
+         LEFT JOIN user_profiles up ON up.id = m.sender_profile_id
+         WHERE m.id = ?
+           AND (c.profile_a_id = ? OR c.profile_b_id = ?)
+         LIMIT 1`,
+      )
+      .bind(messageId, reporterProfileId, reporterProfileId)
+      .first<{ chat_id: string; sender_profile_id: string; user_id: string | null; vault_id: string | null }>();
+    if (!row) return null;
+    return {
+      chatId: row.chat_id,
+      ownerProfileId: row.sender_profile_id,
+      ownerUserId: row.user_id,
+      vaultId: row.vault_id,
+    };
+  }
+
+  async holdMessage(messageId: string, chatId: string, isGroup: boolean): Promise<boolean> {
+    const updated = await this.db
+      .prepare(isGroup
+        ? 'UPDATE group_messages SET is_reported = 1, updated_at = unixepoch() WHERE id = ? AND group_id = ?'
+        : 'UPDATE messages SET is_reported = 1, updated_at = unixepoch() WHERE id = ? AND chat_id = ?')
+      .bind(messageId, chatId)
+      .run();
+    return (updated.meta.changes ?? 0) === 1;
+  }
+
   async resolveTarget(
     targetType: ReportTargetType,
     targetId: string,
@@ -48,35 +211,6 @@ export class ReportsTursoRepository implements ReportsRepository {
       return row ? { ownerUserId: row.other_user_id } : null;
     }
 
-    if (targetType === 'group') {
-      const row = await this.db
-        .prepare(
-          `SELECT up.user_id AS owner_user_id
-           FROM groups g
-           JOIN group_members gm ON gm.group_id = g.id AND gm.profile_id = ? AND gm.status = 'active'
-           JOIN user_profiles up ON up.id = g.owner_profile_id
-           WHERE g.id = ?
-           LIMIT 1`,
-        )
-        .bind(reporterProfileId, targetId)
-        .first<{ owner_user_id: string }>();
-      return row ? { ownerUserId: row.owner_user_id } : null;
-    }
-
-    if (targetType === 'group_message') {
-      const row = await this.db
-        .prepare(
-          `SELECT up.user_id
-           FROM group_messages gm_msg
-           JOIN group_members gm ON gm.group_id = gm_msg.group_id AND gm.profile_id = ? AND gm.status = 'active'
-           LEFT JOIN user_profiles up ON up.id = gm_msg.sender_profile_id
-           WHERE gm_msg.id = ?
-           LIMIT 1`,
-        )
-        .bind(reporterProfileId, targetId)
-        .first<{ user_id: string | null }>();
-      return row ? { ownerUserId: row.user_id ?? null } : null;
-    }
 
     const row = await this.db
       .prepare(
@@ -97,7 +231,7 @@ export class ReportsTursoRepository implements ReportsRepository {
       .prepare(
         `SELECT COUNT(*) AS cnt
          FROM ugc_reports
-         WHERE reporter_user_id = ? AND created_at >= ?`,
+         WHERE reporter_profile_id = ? AND created_at >= ?`,
       )
       .bind(reporterUserId, sinceSec)
       .first<{ cnt: number }>();
@@ -109,26 +243,24 @@ export class ReportsTursoRepository implements ReportsRepository {
       .prepare(
         `INSERT INTO ugc_reports (
            id,
-           reporter_user_id,
-           target_type,
-           target_id,
-           target_owner_user_id,
-           reason,
-           details,
-           context_json,
+           reporter_profile_id,
+           reported_profile_id,
+           reporter_session_id,
+           type,
            status,
-           created_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)`,
+           content,
+           created_at,
+           updated_at
+         ) VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?)`,
       )
       .bind(
         record.id,
-        record.reporterUserId,
-        record.targetType,
-        record.targetId,
-        record.targetOwnerUserId,
-        record.reason,
-        record.details,
-        record.contextJson ?? null,
+        record.reporterProfileId,
+        record.reportedProfileId,
+        record.reporterSessionId,
+        record.type,
+        record.content,
+        record.createdAt,
         record.createdAt,
       )
       .run();

@@ -451,6 +451,9 @@ export class MessagesService {
     if (editDenial === 'expired') {
       throw new AppError('EDIT_EXPIRED', 'Message edit window has expired', 409);
     }
+    if (message.v2_content) {
+      throw new AppError('EDIT_LIMIT_REACHED', 'A message can be edited at most twice', 409);
+    }
 
     const envelope = validateChatEnvelope(params.data as unknown as Record<string, unknown>);
     if (!envelope.ok) {
@@ -466,6 +469,8 @@ export class MessagesService {
       nonce: params.data.nonce,
       authTag: params.data.authTag,
       keyEpoch: params.data.keyEpoch,
+      version: params.data.version,
+      updatedAt: now,
     });
     if (!ok) {
       throw new AppError('message_version_conflict', 'message_version_conflict', 409);

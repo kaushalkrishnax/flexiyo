@@ -83,6 +83,8 @@ export interface MessagesRepository {
     nonce: string;
     authTag: string;
     keyEpoch: number;
+    version: number;
+    updatedAt: number;
   }): Promise<boolean>;
   deleteMessagesAndUpdateState(chatId: string, ids: string[]): Promise<string[]>;
   findReaction(

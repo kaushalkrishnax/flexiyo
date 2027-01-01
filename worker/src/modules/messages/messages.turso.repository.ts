@@ -1,4 +1,5 @@
 import { runBatched, type SqlDatabase, type SqlStatement } from '../../core/db.js';
+import { serializeMessageContent } from '../../core/message-content.js';
 import type { ChatRow, MessageRow } from '../../types.js';
 import type { ChatAccessRow } from '../chats/chats.types.js';
 import type { MessagesRepository } from './messages.repository.interface.js';
@@ -214,14 +215,20 @@ export class MessagesTursoRepository implements MessagesRepository {
     isForwardedInt: number;
     attachedMediaIds: string[];
   }): Promise<void> {
+    const v0Content = serializeMessageContent(
+      params.ciphertext,
+      params.nonce,
+      params.authTag,
+      params.keyEpoch,
+    );
     await this.db.batch([
       this.db
         .prepare(
           `INSERT INTO messages
              (id, chat_id, sender_profile_id, sender_device_id, type,
               reply_to_id, effect_id, created_at, expires_at,
-              ciphertext, nonce, auth_tag, key_epoch, is_forwarded, is_pinned, vault_id)
-           VALUES (?, ?, ?, ?, 'signal', ?, ?, ?, ?, ?, ?, ?, ?, ?, 0,
+              v0_content, key_epoch, is_forwarded, is_pinned, vault_id)
+           VALUES (?, ?, ?, ?, 'signal', ?, ?, ?, ?, ?, ?, 0,
              (SELECT vault_id FROM chat_key_epochs WHERE chat_id = ? AND epoch = ?))`,
         )
         .bind(
@@ -233,9 +240,7 @@ export class MessagesTursoRepository implements MessagesRepository {
           params.effectId,
           params.createdAt,
           params.expiresAt,
-          params.ciphertext,
-          params.nonce,
-          params.authTag,
+          v0Content,
           params.keyEpoch,
           params.isForwardedInt,
           params.chatId,
@@ -367,21 +372,29 @@ export class MessagesTursoRepository implements MessagesRepository {
     nonce: string;
     authTag: string;
     keyEpoch: number;
+    version: number;
+    updatedAt: number;
   }): Promise<boolean> {
+    const versionJson = serializeMessageContent(
+      params.ciphertext,
+      params.nonce,
+      params.authTag,
+      params.keyEpoch,
+    );
     const updated = await this.db
-      .prepare(
-        `UPDATE messages
-         SET ciphertext = ?, nonce = ?, auth_tag = ?, key_epoch = ?,
-             vault_id = (SELECT vault_id FROM chat_key_epochs WHERE chat_id = ? AND epoch = ?)
-         WHERE id = ? AND chat_id = ? AND sender_profile_id = ?`,
-      )
+      .prepare(params.version === 1
+        ? `UPDATE messages
+           SET v1_content = ?, updated_at = ?
+           WHERE id = ? AND chat_id = ? AND sender_profile_id = ?
+             AND v1_content IS NULL`
+        : `UPDATE messages
+           SET v2_content = ?, updated_at = ?
+           WHERE id = ? AND chat_id = ? AND sender_profile_id = ?
+             AND v1_content IS NOT NULL
+             AND v2_content IS NULL`)
       .bind(
-        params.ciphertext,
-        params.nonce,
-        params.authTag,
-        params.keyEpoch,
-        params.chatId,
-        params.keyEpoch,
+        versionJson,
+        params.updatedAt,
         params.messageId,
         params.chatId,
         params.senderProfileId,
@@ -641,13 +654,19 @@ export class MessagesTursoRepository implements MessagesRepository {
     authTag: string;
     keyEpoch: number;
   }): Promise<void> {
+    const v0Content = serializeMessageContent(
+      params.ciphertext,
+      params.nonce,
+      params.authTag,
+      params.keyEpoch,
+    );
     await this.db.batch([
       this.db
         .prepare(
           `INSERT INTO messages
              (id, chat_id, sender_profile_id, sender_device_id, type,
-              created_at, ciphertext, nonce, auth_tag, key_epoch, is_forwarded, is_pinned)
-           VALUES (?, ?, ?, ?, 'signal', ?, ?, ?, ?, ?, 1, 0)`,
+              created_at, v0_content, key_epoch, is_forwarded, is_pinned)
+           VALUES (?, ?, ?, ?, 'signal', ?, ?, ?, 1, 0)`,
         )
         .bind(
           params.id,
@@ -655,9 +674,7 @@ export class MessagesTursoRepository implements MessagesRepository {
           params.senderProfileId,
           params.senderDeviceId,
           params.createdAt,
-          params.ciphertext,
-          params.nonce,
-          params.authTag,
+          v0Content,
           params.keyEpoch,
         ),
       this.db
@@ -697,7 +714,7 @@ export class MessagesTursoRepository implements MessagesRepository {
     const expired = await this.db
       .prepare(
         `SELECT id, chat_id FROM messages
-         WHERE expires_at IS NOT NULL AND expires_at <= ?
+         WHERE expires_at IS NOT NULL AND expires_at <= ? AND is_reported = 0
          ORDER BY expires_at ASC
          LIMIT ?`,
       )

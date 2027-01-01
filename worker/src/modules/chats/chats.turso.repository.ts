@@ -2,6 +2,7 @@ import type { SqlDatabase } from '../../core/db.js';
 import type { ChatRow } from '../../types.js';
 import { uuidToBase62 } from '../../core/base62.js';
 import type { ChatsRepository } from './chats.repository.interface.js';
+import { parseMessageContent } from '../../core/message-content.js';
 import type {
   ChatAccessRow,
   ChatDetailRow,
@@ -309,9 +310,7 @@ export class ChatsTursoRepository implements ChatsRepository {
              m.expires_at,
              m.effect_id,
              m.sender_device_id,
-             m.ciphertext,
-             m.nonce,
-             m.auth_tag,
+             m.v0_content,
              m.key_epoch,
              m.delivered_at,
              m.read_at,
@@ -330,8 +329,8 @@ export class ChatsTursoRepository implements ChatsRepository {
          )
          SELECT
            id, chat_id, sender_profile_id, type, reply_to_id, created_at,
-           expires_at, effect_id, sender_device_id, ciphertext,
-           nonce, auth_tag, key_epoch, delivered_at, read_at,
+           expires_at, effect_id, sender_device_id, v0_content,
+           key_epoch, delivered_at, read_at,
            is_forwarded, is_pinned, reaction
          FROM ranked
          WHERE rn <= 5
@@ -342,6 +341,7 @@ export class ChatsTursoRepository implements ChatsRepository {
 
     for (const row of msgRs.results ?? []) {
       const cid = row['chat_id'] as string;
+      const v0 = parseMessageContent(row['v0_content'] as string | null);
       (initialMessages[cid] ??= []).push({
         id: row['id'],
         chatId: uuidToBase62(cid),
@@ -352,9 +352,9 @@ export class ChatsTursoRepository implements ChatsRepository {
         expiresAt: row['expires_at'] ?? null,
         effectId: row['effect_id'] ?? null,
         senderDeviceId: row['sender_device_id'] ?? null,
-        ciphertext: row['ciphertext'] ?? null,
-        nonce: row['nonce'] ?? null,
-        authTag: row['auth_tag'] ?? null,
+        ciphertext: v0?.c ?? null,
+        nonce: v0?.n ?? null,
+        authTag: v0?.t ?? null,
         keyEpoch: row['key_epoch'] ?? null,
         deliveredAt: row['delivered_at'] ?? null,
         readAt: row['read_at'] ?? null,
@@ -413,7 +413,7 @@ export class ChatsTursoRepository implements ChatsRepository {
         `SELECT
            m.id, m.chat_id, m.sender_profile_id, m.type, m.reply_to_id,
            m.created_at, m.expires_at, m.effect_id, m.sender_device_id,
-           m.ciphertext, m.nonce, m.auth_tag, m.key_epoch, m.delivered_at,
+           m.v0_content, m.key_epoch, m.delivered_at,
            m.read_at, m.is_forwarded, m.is_pinned, m.reaction
          FROM messages m
          INNER JOIN user_profiles msender ON msender.id = m.sender_profile_id
@@ -428,6 +428,7 @@ export class ChatsTursoRepository implements ChatsRepository {
       .bind(chatId, nowSec)
       .first<Record<string, unknown>>();
     if (!row) return null;
+    const v0 = parseMessageContent(row['v0_content'] as string | null);
     return {
       id: row['id'],
       chatId: uuidToBase62(row['chat_id'] as string),
@@ -438,9 +439,9 @@ export class ChatsTursoRepository implements ChatsRepository {
       expiresAt: row['expires_at'] ?? null,
       effectId: row['effect_id'] ?? null,
       senderDeviceId: row['sender_device_id'] ?? null,
-      ciphertext: row['ciphertext'] ?? null,
-      nonce: row['nonce'] ?? null,
-      authTag: row['auth_tag'] ?? null,
+      ciphertext: v0?.c ?? null,
+      nonce: v0?.n ?? null,
+      authTag: v0?.t ?? null,
       keyEpoch: row['key_epoch'] ?? null,
       deliveredAt: row['delivered_at'] ?? null,
       readAt: row['read_at'] ?? null,

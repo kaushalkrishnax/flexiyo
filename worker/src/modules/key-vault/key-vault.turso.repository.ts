@@ -4,6 +4,7 @@ import type {
   VaultOtpChallengeRecord,
   VaultPepperTicketRecord,
   VaultUserAuthInfo,
+  VaultIdentityKeyRecord,
   WrappedKeyUpsertEntry,
 } from './key-vault.repository.interface.js';
 import type {
@@ -17,7 +18,7 @@ import type {
 interface VaultRowRaw {
   vault_id: string;
   user_id: string;
-  is_primary?: number;
+  purged_at?: number | null;
   version: number;
   encrypted_mk: string;
   salt: string;
@@ -53,11 +54,11 @@ interface WrappedKeyRowRaw {
 
 import { parseUnlockedVaultIds } from './session-vault-visibility.js';
 
-function mapVaultRow(row: VaultRowRaw, isPrimaryOverride?: boolean): VaultRecord {
+function mapVaultRow(row: VaultRowRaw): VaultRecord {
   return {
     vaultId: row.vault_id,
     userId: row.user_id,
-    isPrimary: isPrimaryOverride !== undefined ? isPrimaryOverride : row.is_primary !== 0,
+    purgedAt: row.purged_at ?? null,
     version: row.version,
     encryptedMk: row.encrypted_mk,
     salt: row.salt,
@@ -101,13 +102,12 @@ export class KeyVaultTursoRepository implements KeyVaultRepository {
     const row = await this.db
       .prepare(
         `SELECT * FROM user_key_vault
-         WHERE user_id = ?
-         ORDER BY created_at DESC, vault_id DESC
+         WHERE user_id = ? AND purged_at IS NULL
          LIMIT 1`,
       )
       .bind(userId)
       .first<VaultRowRaw>();
-    return row ? mapVaultRow(row, true) : null;
+    return row ? mapVaultRow(row) : null;
   }
 
   async getVaultById(userId: string, vaultId: string): Promise<VaultRecord | null> {
@@ -120,19 +120,78 @@ export class KeyVaultTursoRepository implements KeyVaultRepository {
       .prepare(
         `SELECT * FROM user_key_vault
          WHERE user_id = ?
-         ORDER BY created_at DESC, vault_id DESC`,
+         ORDER BY CASE WHEN purged_at IS NULL THEN 0 ELSE 1 END ASC,
+                  purged_at DESC, created_at DESC, vault_id DESC
+         LIMIT 3`,
       )
       .bind(userId)
       .all<VaultRowRaw>();
-    return (rs.results ?? []).map((row, idx) => mapVaultRow(row, idx === 0));
+    return (rs.results ?? []).map(mapVaultRow);
   }
 
   async hasVault(userId: string): Promise<boolean> {
     const row = await this.db
-      .prepare('SELECT 1 AS ok FROM user_key_vault WHERE user_id = ? LIMIT 1')
+      .prepare('SELECT 1 AS ok FROM user_key_vault WHERE user_id = ? AND purged_at IS NULL LIMIT 1')
       .bind(userId)
       .first<{ ok: number }>();
     return row != null;
+  }
+
+  async getIdentityKey(userId: string, vaultId: string): Promise<VaultIdentityKeyRecord | null> {
+    const row = await this.db
+      .prepare(
+        `SELECT user_id, vault_id, public_key, private_key_envelope, created_at, updated_at
+         FROM user_identity_keys
+         WHERE user_id = ? AND vault_id = ?
+         LIMIT 1`,
+      )
+      .bind(userId, vaultId)
+      .first<{
+        user_id: string;
+        vault_id: string;
+        public_key: string;
+        private_key_envelope: string;
+        created_at: number;
+        updated_at: number;
+      }>();
+    return row
+      ? {
+          userId: row.user_id,
+          vaultId: row.vault_id,
+          publicKey: row.public_key,
+          privateKeyEnvelope: row.private_key_envelope,
+          createdAt: row.created_at,
+          updatedAt: row.updated_at,
+        }
+      : null;
+  }
+
+  async createIdentityKey(
+    identityKey: Omit<VaultIdentityKeyRecord, 'createdAt' | 'updatedAt'>,
+    nowSec: number,
+  ): Promise<boolean> {
+    const result = await this.db
+      .prepare(
+        `INSERT OR IGNORE INTO user_identity_keys
+           (user_id, vault_id, public_key, private_key_envelope, created_at, updated_at)
+         SELECT ?, ?, ?, ?, ?, ?
+         WHERE EXISTS (
+           SELECT 1 FROM user_key_vault
+           WHERE user_id = ? AND vault_id = ? AND purged_at IS NULL
+         )`,
+      )
+      .bind(
+        identityKey.userId,
+        identityKey.vaultId,
+        identityKey.publicKey,
+        identityKey.privateKeyEnvelope,
+        nowSec,
+        nowSec,
+        identityKey.userId,
+        identityKey.vaultId,
+      )
+      .run();
+    return (result.meta?.changes ?? 0) === 1;
   }
 
   async getUserAuthInfo(userId: string): Promise<VaultUserAuthInfo | null> {
@@ -161,19 +220,17 @@ export class KeyVaultTursoRepository implements KeyVaultRepository {
 
   async initializeVaultAtomic(params: {
     vault: VaultRecord;
+    identityKey?: Omit<VaultIdentityKeyRecord, 'createdAt' | 'updatedAt'>;
     wrappedKeys: WrappedKeyUpsertEntry[];
   }): Promise<boolean> {
-    const existing = await this.hasVault(params.vault.userId);
-    if (existing) return false;
-
     const statements: SqlStatement[] = [
       this.db
         .prepare(
-          `INSERT INTO user_key_vault (
-             vault_id, user_id, is_primary, version, encrypted_mk, salt, kdf_algo,
+          `INSERT OR IGNORE INTO user_key_vault (
+             vault_id, user_id, version, encrypted_mk, salt, kdf_algo,
              kdf_params_json, cipher_algo, server_recovery_enabled,
-             recovery_needs_rewrap, created_at, updated_at
-           ) VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)`,
+             recovery_needs_rewrap, created_at, updated_at, purged_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, NULL)`,
         )
         .bind(
           params.vault.vaultId,
@@ -188,14 +245,34 @@ export class KeyVaultTursoRepository implements KeyVaultRepository {
           params.vault.updatedAt,
         ),
     ];
-
-    try {
-      const results = await this.db.batch(statements);
-      const inserted = (results[0]?.meta?.changes ?? 0) === 1;
-      if (!inserted) return false;
-    } catch {
-      return false;
+    if (params.identityKey) {
+      statements.push(
+        this.db
+          .prepare(
+            `INSERT INTO user_identity_keys
+               (user_id, vault_id, public_key, private_key_envelope, created_at, updated_at)
+             SELECT ?, ?, ?, ?, ?, ?
+             WHERE EXISTS (
+               SELECT 1 FROM user_key_vault
+               WHERE user_id = ? AND vault_id = ? AND purged_at IS NULL
+             )`,
+          )
+          .bind(
+            params.identityKey.userId,
+            params.identityKey.vaultId,
+            params.identityKey.publicKey,
+            params.identityKey.privateKeyEnvelope,
+            params.vault.createdAt,
+            params.vault.updatedAt,
+            params.vault.userId,
+            params.vault.vaultId,
+          ),
+      );
     }
+
+    const results = await this.db.batch(statements);
+    const inserted = (results[0]?.meta?.changes ?? 0) === 1;
+    if (!inserted) return false;
 
     if (params.wrappedKeys.length > 0) {
       await this.upsertWrappedKeys(
@@ -207,62 +284,11 @@ export class KeyVaultTursoRepository implements KeyVaultRepository {
     return true;
   }
 
-  async renewVaultAtomic(params: {
-    vault: VaultRecord;
-    maxVaults: number;
-  }): Promise<{ vault: VaultRecord; deletedOldestVaultId: string | null }> {
-    const currentVaults = await this.listVaults(params.vault.userId);
-    let deletedOldestVaultId: string | null = null;
-    const toDeleteIds: string[] = [];
-
-    if (currentVaults.length >= params.maxVaults) {
-      const sortedOldestFirst = [...currentVaults].sort((a, b) => a.createdAt - b.createdAt);
-      const excessCount = currentVaults.length - params.maxVaults + 1;
-      for (let i = 0; i < excessCount && i < sortedOldestFirst.length; i += 1) {
-        toDeleteIds.push(sortedOldestFirst[i].vaultId);
-      }
-      deletedOldestVaultId = toDeleteIds[0] ?? null;
-    }
-
-    const statements: SqlStatement[] = [
-      ...toDeleteIds.map((vaultId) =>
-        this.db
-          .prepare('DELETE FROM user_key_vault WHERE user_id = ? AND vault_id = ?')
-          .bind(params.vault.userId, vaultId),
-      ),
-      this.db
-        .prepare(
-          `INSERT INTO user_key_vault (
-             vault_id, user_id, is_primary, version, encrypted_mk, salt, kdf_algo,
-             kdf_params_json, cipher_algo, server_recovery_enabled,
-             recovery_needs_rewrap, created_at, updated_at
-           ) VALUES (?, ?, 0, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?)`,
-        )
-        .bind(
-          params.vault.vaultId,
-          params.vault.userId,
-          params.vault.version,
-          params.vault.encryptedMk,
-          params.vault.salt,
-          params.vault.kdfAlgo,
-          params.vault.kdfParamsJson,
-          params.vault.cipherAlgo,
-          params.vault.createdAt,
-          params.vault.updatedAt,
-        ),
-    ];
-
-    await this.db.batch(statements);
-    return { vault: { ...params.vault, isPrimary: true }, deletedOldestVaultId };
-  }
-
   async deleteOlderVault(userId: string, vaultId: string): Promise<boolean> {
-    const vaults = await this.listVaults(userId);
-    if (vaults.length === 0 || vaults[0].vaultId === vaultId) {
-      return false;
-    }
     const res = await this.db
-      .prepare('DELETE FROM user_key_vault WHERE user_id = ? AND vault_id = ?')
+      .prepare(
+        'DELETE FROM user_key_vault WHERE user_id = ? AND vault_id = ? AND purged_at IS NOT NULL',
+      )
       .bind(userId, vaultId)
       .run();
     return (res.meta?.changes ?? 0) === 1;
@@ -350,6 +376,7 @@ export class KeyVaultTursoRepository implements KeyVaultRepository {
              cipher_algo = ?,
              updated_at = ?
          WHERE user_id = ? AND vault_id = ? AND version = ?
+           AND purged_at IS NULL
          RETURNING *`,
       )
       .bind(
@@ -594,7 +621,7 @@ export class KeyVaultTursoRepository implements KeyVaultRepository {
         primary.vaultId,
       )
       .first<VaultRowRaw>();
-    return row ? mapVaultRow(row, true) : null;
+    return row ? mapVaultRow(row) : null;
   }
 
   async disableServerRecovery(userId: string, updatedAt: number): Promise<VaultRecord | null> {
@@ -621,7 +648,7 @@ export class KeyVaultTursoRepository implements KeyVaultRepository {
       )
       .bind(updatedAt, updatedAt, userId, primary.vaultId)
       .first<VaultRowRaw>();
-    return row ? mapVaultRow(row, true) : null;
+    return row ? mapVaultRow(row) : null;
   }
 
   async recordRecoveryFailure(params: {
@@ -690,9 +717,80 @@ export class KeyVaultTursoRepository implements KeyVaultRepository {
 
   async resetVaultAtomic(params: {
     vault: VaultRecord;
-    maxVaults: number;
+    identityKey: Omit<VaultIdentityKeyRecord, 'createdAt' | 'updatedAt'>;
+    nowSec: number;
   }): Promise<{ vault: VaultRecord; deletedOldestVaultId: string | null }> {
-    return this.renewVaultAtomic(params);
+    const oldest = await this.db
+      .prepare(
+        `SELECT vault_id FROM user_key_vault
+         WHERE user_id = ? AND purged_at IS NOT NULL
+         ORDER BY purged_at ASC, vault_id ASC
+         LIMIT 1`,
+      )
+      .bind(params.vault.userId)
+      .first<{ vault_id: string }>();
+    const purgedCountRow = await this.db
+      .prepare(
+        'SELECT COUNT(*) AS count FROM user_key_vault WHERE user_id = ? AND purged_at IS NOT NULL',
+      )
+      .bind(params.vault.userId)
+      .first<{ count: number }>();
+    const deletedOldestVaultId = Number(purgedCountRow?.count ?? 0) >= 2
+      ? oldest?.vault_id ?? null
+      : null;
+    const statements: SqlStatement[] = [];
+    if (deletedOldestVaultId) {
+      statements.push(
+        this.db
+          .prepare('DELETE FROM user_key_vault WHERE user_id = ? AND vault_id = ? AND purged_at IS NOT NULL')
+          .bind(params.vault.userId, deletedOldestVaultId),
+      );
+    }
+    statements.push(
+      this.db
+        .prepare(
+          `UPDATE user_key_vault
+           SET purged_at = ?, updated_at = ?
+           WHERE user_id = ? AND purged_at IS NULL`,
+        )
+        .bind(params.nowSec, params.nowSec, params.vault.userId),
+      this.db
+        .prepare(
+          `INSERT INTO user_key_vault (
+             vault_id, user_id, version, encrypted_mk, salt, kdf_algo,
+             kdf_params_json, cipher_algo, server_recovery_enabled,
+             recovery_needs_rewrap, created_at, updated_at, purged_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, NULL)`,
+        )
+        .bind(
+          params.vault.vaultId,
+          params.vault.userId,
+          params.vault.version,
+          params.vault.encryptedMk,
+          params.vault.salt,
+          params.vault.kdfAlgo,
+          params.vault.kdfParamsJson,
+          params.vault.cipherAlgo,
+          params.vault.createdAt,
+          params.vault.updatedAt,
+        ),
+      this.db
+        .prepare(
+          `INSERT INTO user_identity_keys
+             (user_id, vault_id, public_key, private_key_envelope, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(
+          params.identityKey.userId,
+          params.identityKey.vaultId,
+          params.identityKey.publicKey,
+          params.identityKey.privateKeyEnvelope,
+          params.vault.createdAt,
+          params.vault.updatedAt,
+        ),
+    );
+    await this.db.batch(statements);
+    return { vault: params.vault, deletedOldestVaultId };
   }
 
   async getUnlockedVaultIds(userId: string, currentJti: string): Promise<string[]> {

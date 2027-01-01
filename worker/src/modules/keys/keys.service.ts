@@ -62,31 +62,30 @@ export class KeysService {
       throw new AppError('peer_profile_not_found', 'peer_profile_not_found', 409);
     }
 
-    const counts = await this.keysRepo.countActiveDevicesPair(senderUserId, peerUserId);
-    if (counts.ownCount < 1 || counts.peerCount < 1) {
+    const participantUserIds = [senderUserId, peerUserId];
+    const identities = new Set(await this.keysRepo.listIdentityUserIds(participantUserIds));
+    if (participantUserIds.some((id) => !identities.has(id))) {
       throw new AppError(
-        'both_participants_need_active_v2_devices',
-        'both_participants_need_active_v2_devices',
+        'key_vault_identity_required',
+        'Both participants must initialize a Key Vault identity',
         409,
       );
     }
 
-    const allowed = new Set(
-      await this.keysRepo.listActiveDeviceIds([senderUserId, peerUserId]),
-    );
+    const allowed = new Set(participantUserIds);
     for (const envelope of parsedEnvelopes.rows) {
-      if (!allowed.has(envelope.recipientDeviceId)) {
-        throw new AppError('unknown_device', 'unknown_device', 400, {
-          legacyBody: { error: 'unknown_device', deviceId: envelope.recipientDeviceId },
+      if (!allowed.has(envelope.recipientUserId)) {
+        throw new AppError('unknown_user', 'unknown_user', 400, {
+          legacyBody: { error: 'unknown_user', userId: envelope.recipientUserId },
         });
       }
     }
     const missing = [...allowed].filter(
-      (deviceId) => !parsedEnvelopes.rows.some((row) => row.recipientDeviceId === deviceId),
+      (recipientUserId) => !parsedEnvelopes.rows.some((row) => row.recipientUserId === recipientUserId),
     );
     if (missing.length > 0) {
-      throw new AppError('missing_device_envelopes', 'missing_device_envelopes', 409, {
-        legacyBody: { error: 'missing_device_envelopes', missingDeviceIds: missing },
+      throw new AppError('missing_user_envelopes', 'missing_user_envelopes', 409, {
+        legacyBody: { error: 'missing_user_envelopes', missingUserIds: missing },
       });
     }
 
@@ -144,11 +143,11 @@ export class KeysService {
       throw new AppError('epoch_not_found', 'epoch_not_found', 404);
     }
 
-    const allowed = new Set(await this.keysRepo.listActiveDeviceIds([params.userId]));
+    const allowed = new Set(await this.keysRepo.listIdentityUserIds([params.userId]));
     for (const envelope of parsedEnvelopes.rows) {
-      if (!allowed.has(envelope.recipientDeviceId)) {
-        throw new AppError('unknown_device', 'unknown_device', 400, {
-          legacyBody: { error: 'unknown_device', deviceId: envelope.recipientDeviceId },
+      if (!allowed.has(envelope.recipientUserId)) {
+        throw new AppError('unknown_user', 'unknown_user', 400, {
+          legacyBody: { error: 'unknown_user', userId: envelope.recipientUserId },
         });
       }
     }
@@ -168,17 +167,19 @@ export class KeysService {
   async listEnvelopes(params: {
     chatId: string;
     profileId: string;
-    deviceId: number;
+    userId: string;
+    legacyDeviceId: number;
     epoch: number | null;
   }) {
     const chat = await this.keysRepo.findChatForMember(params.chatId, params.profileId);
     if (!chat) {
       throw new AppError('CHAT_NOT_FOUND', 'Chat not found', 404);
     }
-    const storedEnvelopes = await this.keysRepo.listEnvelopesForDevice(
+    const storedEnvelopes = await this.keysRepo.listEnvelopesForUser(
       params.chatId,
-      params.deviceId,
+      params.userId,
       params.epoch,
+      params.legacyDeviceId,
     );
     return {
       chatId: uuidToBase62(params.chatId),
@@ -193,7 +194,8 @@ export class KeysService {
   async listEnvelopesBatch(params: {
     items: Array<{ chatId: string; epoch?: number | null }>;
     profileId: string;
-    deviceId: number;
+    userId: string;
+    legacyDeviceId: number;
   }) {
     const requestedChatIds = [...new Set(params.items.map((item) => item.chatId))];
     const chats = await this.keysRepo.findChatsForMember(requestedChatIds, params.profileId);
@@ -218,9 +220,10 @@ export class KeysService {
       }
     }
 
-    const allEnvelopes = await this.keysRepo.listEnvelopesBatchForDevice(
+    const allEnvelopes = await this.keysRepo.listEnvelopesBatchForUser(
       allowedChatIds,
-      params.deviceId,
+      params.userId,
+      params.legacyDeviceId,
     );
     const filtered = allEnvelopes.filter((env) => {
       const wanted = wantedEpochsByChat.get(env.chatId);

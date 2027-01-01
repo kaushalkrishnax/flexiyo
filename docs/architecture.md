@@ -47,7 +47,8 @@
 │                                     │  media,                  │  │
 │                                     │  media_views,            │  │
 │                                     │  chat_key_epochs,        │  │
-│                                     │  device_key_envelopes,   │  │
+│                                     │  chat_key_envelopes,     │  │
+│                                     │  group_key_envelopes,    │  │
 │                                     │  user_sessions,          │  │
 │                                     │  device_profile_mounts,  │  │
 │                                     │  pairing_tokens,         │  │
@@ -97,8 +98,8 @@ Sender device                   Worker (ChatRoom DO)          Recipient device
 ```
 
 The Worker never sees plaintext or conversation keys. It stores and forwards
-the ciphertext verbatim; each device obtains the conversation key from its own
-`device_key_envelopes` row. A message is marked sent only after the server
+the ciphertext verbatim; each user obtains the conversation key from its
+`chat_key_envelopes` row after unlocking the matching Key Vault. A message is marked sent only after the server
 `ack`; retries reuse the same message `id` and are idempotent.
 
 ---
@@ -155,12 +156,12 @@ Existing device (A)             Worker                       New device (B)
   │ 8. POST .../:id/approve        │                              │
   │───────────────────────────────►│ create/promote device        │
   │◄───────────────────────────────│ deviceId                     │
-  │ 9. Wrap current keys to B for  │                              │
-  │    each conversation           │                              │
-  │───────────────────────────────►│ device_key_envelopes         │
-  │                                │   10. GET .../:id (poll)     │
+  │ 9. Unlock the Key Vault        │                              │
+  │    on the new device           │                              │
+  │───────────────────────────────►│ read user identity key       │
+  │                                │   10. Fetch user envelopes   │
   │                                │◄─────────────────────────────│
-  │                                │      11. accept device id    │
+  │                                │      11. decrypt envelopes   │
 ```
 
 The pairing secret never reaches the Worker. Approval is restricted to the
@@ -269,10 +270,12 @@ messages               (id, chat_id, sender_profile_id, type, reply_to_id,
                         created_at, expires_at, effect_id, media_id,
                         sender_device_id, ciphertext, nonce, auth_tag,
                         key_epoch, delivered_at, read_at)
-conversation_key_epochs(conversation_id, epoch, created_by_device_id,
+user_identity_keys     (user_id, vault_id, public_key, private_key_envelope,
+                        created_at, updated_at)
+chat_key_epochs        (chat_id, epoch, created_by_device_id, vault_id,
                         created_at)
-device_key_envelopes   (id, conversation_id, epoch, recipient_device_id,
-                        sender_device_id, ephemeral_public_key, nonce,
+chat_key_envelopes     (id, chat_id, epoch, recipient_user_id, sender_device_id,
+                        ephemeral_public_key, nonce,
                         ciphertext, mac, created_at)
 user_sessions          (id, user_id, installation_id, status,
                         identity_public_key, created_at, last_seen_at,
@@ -283,9 +286,11 @@ pairing_tokens         (id, user_id, pairing_secret_encrypted, pairing_id,
 push_tokens            (user_id, push_recieve, push_show_content, created_at, updated_at)
 sticker_cutouts        (id, creator_id, image_data, created_at)
 user_limits            (user_id, scope, limit_value, period_start, period_end)
-chat_key_epochs        (chat_id, epoch, created_by_device_id, created_at)
-device_key_envelopes   (id, chat_id, epoch, recipient_device_id, sender_device_id,
+chat_key_epochs        (chat_id, epoch, created_by_device_id, vault_id, created_at)
+chat_key_envelopes     (id, chat_id, epoch, recipient_user_id, sender_device_id,
                         ephemeral_public_key, nonce, ciphertext, mac, created_at)
+group_key_envelopes    (id, group_id, epoch, recipient_user_id, sender_device_id,
+                        ephemeral_public_key, nonce, ciphertext, mac, vault_id, created_at)
 ```
 
 ---
@@ -328,7 +333,7 @@ Current 24 indexes created by `worker/src/database/indexes.ts`; 16 redundant/old
 - `idx_media_chat_id` on `media(chat_id)`
 - `idx_media_views_media` on `media_views(media_id)`
 - `idx_chat_user_state_profile` on `chat_user_state(profile_id, chat_id)`
-- `idx_device_key_envelopes_chat_epoch_recipient` on `device_key_envelopes(chat_id, epoch, recipient_device_id)`
+- `idx_chat_key_envelopes_chat_epoch` on `chat_key_envelopes(chat_id, epoch, recipient_user_id)`
 - `idx_followers_follower_profile` on `followers(follower_profile_id, created_at DESC)`
 - `idx_followers_following_profile` on `followers(following_profile_id, created_at DESC)`
 - `idx_pending_requests_receiver` on `pending_requests(receiver_id, type, is_declined, created_at DESC)`
@@ -367,11 +372,10 @@ Dropped indexes (idempotent): `idx_token_revocations_expires`, `idx_chats_profil
 
 ## Key Management & E2EE
 
-- **Conversation keys** (XChaCha20-Poly1305): One per epoch, wrapped per device via `device_key_envelopes` with AAD `["flexiyo-key-envelope-v2", chatId, epoch, recipientDeviceId]`.
+- **Conversation keys** (XChaCha20-Poly1305): One per epoch, wrapped per user via `chat_key_envelopes` with AAD `["flexiyo-key-envelope-v2", chatId, epoch, recipientUserId]`.
 - **Key epochs**: `chats.key_epoch` is the highest published epoch; `chat_key_epochs` records each published epoch. Publish is a compare-and-swap: `epoch = current + 1`, updated only when `key_epoch` still matches.
-- **Auto key rotation**: On `key_rotation_required = 1` or `chat_keys_not_provisioned`, a new epoch is published without the revoked device's envelope; sends fail until rotation.
-- **Device revocation**: `DELETE /api/devices/:id` closes sockets, deletes the device row (and its envelopes via foreign keys), and sets `key_rotation_required = 1` on all conversations of that account.
-- **New/re-activated devices**: Chats are marked `key_rotation_required = 1`; the next publish wraps keys to all active v2 devices.
+- **Session revocation**: `user_sessions` revocation prevents the affected session from accessing APIs; user envelopes are not rotated per device.
+- **New devices**: Any device that unlocks the user's Key Vault unwraps the shared identity private key and can decrypt the user's envelopes.
 - **Pairing**: Pre-login token flow (`POST /init` with encrypted key bundle, 3-min TTL, 8-char manual code, max 5 active tokens) and authenticated QR session flow (`create`/`join`/`approve`, 180s TTL, max 3 active sessions, proof `flexiyo-pairing-proof-v2`).
 
 ---

@@ -2,7 +2,7 @@ import 'package:flexiyo/core/back_handler.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/providers/chat/chat_provider.dart';
 import 'package:flexiyo/providers/flicks_badge_provider.dart';
-import 'package:flexiyo/screens/chats/responsive_chats_shell.dart';
+import 'package:flexiyo/screens/inbox/responsive_chats_shell.dart';
 import 'package:flexiyo/screens/flicks/flicks_overlay_screen.dart';
 import 'package:flexiyo/screens/profile/profile_screen.dart';
 import 'package:flexiyo/screens/search/search_screen.dart';
@@ -56,12 +56,13 @@ class _MainShellState extends ConsumerState<MainShell> {
   void _syncWebTabUrl(int index) {
     if (!mounted) return;
     if (index == 0) {
-      context.go('/chats');
+      context.go('/inbox');
     } else if (index == 1) {
       context.go('/search');
     } else {
       final username = ref.read(authProvider).activeProfile?.username;
-      context.go(username != null && username.isNotEmpty ? '/$username' : '/chats');
+      context.go(
+          username != null && username.isNotEmpty ? '/$username' : '/inbox');
     }
   }
 
@@ -127,7 +128,7 @@ class _MainShellState extends ConsumerState<MainShell> {
           if (context.canPop()) {
             context.pop();
           } else {
-            context.go('/chats');
+            context.go('/inbox');
           }
           return;
         }
@@ -135,7 +136,7 @@ class _MainShellState extends ConsumerState<MainShell> {
           if (mounted) {
             setState(() => _tabHistory.clear());
           }
-          context.go('/chats');
+          context.go('/inbox');
           return;
         }
         if (_tabHistory.isNotEmpty) {
@@ -180,7 +181,8 @@ class _MainShellState extends ConsumerState<MainShell> {
             Expanded(
               child: widget.viewingProfileId != null
                   ? ProfileScreen(
-                      key: ValueKey('viewing_profile_${widget.viewingProfileId}'),
+                      key: ValueKey(
+                          'viewing_profile_${widget.viewingProfileId}'),
                       profileId: widget.viewingProfileId,
                     )
                   : IndexedStack(

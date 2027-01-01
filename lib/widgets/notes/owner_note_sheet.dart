@@ -95,9 +95,10 @@ class _OwnerNoteSheetState extends ConsumerState<OwnerNoteSheet>
     if (_loadingLikes || _loadingMoreLikes || !_hasMoreLikes) return;
     setState(() => _loadingMoreLikes = true);
     try {
-      final page = await ref
-          .read(apiServiceProvider)
-          .getNoteLikesPage(widget.note.id, limit: 10, offset: _likesNextOffset);
+      final page = await ref.read(apiServiceProvider).getNoteLikesPage(
+          widget.note.id,
+          limit: 10,
+          offset: _likesNextOffset);
       if (!mounted) return;
       final existing = _likes.map((l) => l.userId).toSet();
       final incoming =
@@ -119,7 +120,7 @@ class _OwnerNoteSheetState extends ConsumerState<OwnerNoteSheet>
       final chatId = await ensureDirectChatId(ref, liker.userId);
       if (!mounted) return;
       Navigator.of(context).pop();
-      context.go('/chats/$chatId');
+      context.go('/c/$chatId');
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -219,99 +220,99 @@ class _OwnerNoteSheetState extends ConsumerState<OwnerNoteSheet>
                     return false;
                   },
                   child: ListView.builder(
-                  shrinkWrap: true,
-                  itemCount: _likes.length + (_loadingMoreLikes ? 1 : 0),
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  itemBuilder: (context, index) {
-                    if (index >= _likes.length) {
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        child: Center(
-                          child: SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: cs.onSurfaceVariant,
+                    shrinkWrap: true,
+                    itemCount: _likes.length + (_loadingMoreLikes ? 1 : 0),
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    itemBuilder: (context, index) {
+                      if (index >= _likes.length) {
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          child: Center(
+                            child: SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: cs.onSurfaceVariant,
+                              ),
                             ),
                           ),
-                        ),
-                      );
-                    }
-                    final liker = _likes[index];
-                    return Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 6),
-                      child: Row(
-                        children: [
-                          Stack(
-                            clipBehavior: Clip.none,
-                            children: [
-                              UserAvatar(
-                                username: liker.username,
-                                avatarUrl: liker.avatarUrl,
-                                radius: 22,
-                              ),
-                              Positioned(
-                                bottom: -2,
-                                right: -2,
-                                child: Container(
-                                  width: 18,
-                                  height: 18,
-                                  decoration: BoxDecoration(
-                                    color: sheetBg,
-                                    shape: BoxShape.circle,
-                                  ),
-                                  child: const Center(
-                                    child: Icon(
-                                      Icons.favorite_rounded,
-                                      size: 12,
-                                      color: Color(0xFFFF1E6E),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
+                        );
+                      }
+                      final liker = _likes[index];
+                      return Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        child: Row(
+                          children: [
+                            Stack(
+                              clipBehavior: Clip.none,
                               children: [
-                                Text(
-                                  liker.displayName,
-                                  style: TextStyle(
-                                    color: cs.onSurface,
-                                    fontSize: 14.5,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
+                                UserAvatar(
+                                  username: liker.username,
+                                  avatarUrl: liker.avatarUrl,
+                                  radius: 22,
                                 ),
-                                Text(
-                                  '@${liker.username}',
-                                  style: TextStyle(
-                                    color: cs.onSurfaceVariant,
-                                    fontSize: 12,
+                                Positioned(
+                                  bottom: -2,
+                                  right: -2,
+                                  child: Container(
+                                    width: 18,
+                                    height: 18,
+                                    decoration: BoxDecoration(
+                                      color: sheetBg,
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: const Center(
+                                      child: Icon(
+                                        Icons.favorite_rounded,
+                                        size: 12,
+                                        color: Color(0xFFFF1E6E),
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ],
                             ),
-                          ),
-                          IconButton(
-                            onPressed: () => _openDm(liker),
-                            tooltip: 'Message',
-                            icon: HugeIcon(
-                              icon: HugeIcons.strokeRoundedSent,
-                              size: 20,
-                              color: cs.onSurfaceVariant,
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    liker.displayName,
+                                    style: TextStyle(
+                                      color: cs.onSurface,
+                                      fontSize: 14.5,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  Text(
+                                    '@${liker.username}',
+                                    style: TextStyle(
+                                      color: cs.onSurfaceVariant,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
-                ),
+                            IconButton(
+                              onPressed: () => _openDm(liker),
+                              tooltip: 'Message',
+                              icon: HugeIcon(
+                                icon: HugeIcons.strokeRoundedSent,
+                                size: 20,
+                                color: cs.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
                 ),
               ),
             const SizedBox(height: 12),

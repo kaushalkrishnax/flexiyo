@@ -392,8 +392,9 @@ export class GroupRoom {
               `INSERT OR IGNORE INTO group_messages (
                  id, group_id, sender_profile_id, sender_device_id, type,
                  reply_to_id, effect_id, ciphertext, nonce, auth_tag, key_epoch,
-                 is_forwarded, is_pinned, created_at, expires_at
-               ) VALUES (?, ?, ?, ?, 'signal', ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+                 is_forwarded, is_pinned, created_at, expires_at, vault_id
+               ) VALUES (?, ?, ?, ?, 'signal', ?, ?, ?, ?, ?, ?, ?, 0, ?, ?,
+                 (SELECT vault_id FROM group_key_epochs WHERE group_id = ? AND epoch = ?))`,
             )
             .bind(
               msgId,
@@ -409,6 +410,8 @@ export class GroupRoom {
               msg.isForwarded === true ? 1 : 0,
               now,
               expiresAt,
+              session.groupId,
+              check.envelope.keyEpoch,
             ),
           this.db
             .prepare(

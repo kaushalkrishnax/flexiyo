@@ -97,6 +97,7 @@ export interface GroupMessageRow {
   nonce: string | null;
   auth_tag: string | null;
   key_epoch: number | null;
+  vault_id?: string | null;
   is_forwarded: number;
   is_pinned: number;
   reaction: string | null;
@@ -116,6 +117,7 @@ export function rowToGroupMessageResponse(row: GroupMessageRow) {
     nonce: row.nonce ?? null,
     authTag: row.auth_tag ?? null,
     keyEpoch: row.key_epoch ?? null,
+    vaultId: row.vault_id ?? null,
     messageType: row.type,
     replyToId: row.reply_to_id,
     effectId: row.effect_id ?? null,

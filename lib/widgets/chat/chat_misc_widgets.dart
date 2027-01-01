@@ -1,3 +1,4 @@
+import 'package:flexiyo/core/seen_status.dart';
 import 'package:flexiyo/widgets/chat/avatar.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:hugeicons/hugeicons.dart';
@@ -114,5 +115,92 @@ class ChatKeepAliveSlotState extends State<ChatKeepAliveSlot>
   Widget build(BuildContext context) {
     super.build(context);
     return widget.child;
+  }
+}
+
+/// Row of small profile avatars for a group "Seen by" status, aligned to the
+/// right. Tapping toggles an expanded "Seen by username, username, ..." line
+/// rendered directly underneath by the parent.
+class SeenByAvatarsRow extends StatefulWidget {
+  const SeenByAvatarsRow({
+    super.key,
+    required this.members,
+    this.maxAvatars = 6,
+    this.avatarRadius = 14,
+  });
+
+  final List<({String name, String? avatarUrl})> members;
+  final int maxAvatars;
+  final double avatarRadius;
+
+  @override
+  State<SeenByAvatarsRow> createState() => _SeenByAvatarsRowState();
+}
+
+class _SeenByAvatarsRowState extends State<SeenByAvatarsRow> {
+  bool _expanded = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final visible = widget.members.take(widget.maxAvatars).toList();
+    final overflow = widget.members.length > widget.maxAvatars;
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => setState(() => _expanded = !_expanded),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              for (final m in visible)
+                Padding(
+                  padding: const EdgeInsets.only(left: 6),
+                  child: GestureDetector(
+                    onTap: () {},
+                    child: UserAvatar(
+                      username: m.name,
+                      avatarUrl: m.avatarUrl,
+                      radius: widget.avatarRadius,
+                    ),
+                  ),
+                ),
+              if (overflow)
+                Padding(
+                  padding: const EdgeInsets.only(left: 6),
+                  child: CircleAvatar(
+                    radius: widget.avatarRadius,
+                    backgroundColor: Theme.of(context)
+                        .colorScheme
+                        .surfaceContainerHighest,
+                    child: Text(
+      '+${widget.members.length - widget.maxAvatars}',
+                      style: TextStyle(
+                        fontSize: widget.avatarRadius * 0.65,
+                        fontWeight: FontWeight.w600,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        if (_expanded)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              seenByLabel(widget.members.map((m) => m.name).toList()),
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    fontSize: 12,
+                  ),
+            ),
+          ),
+      ],
+    );
   }
 }

@@ -387,7 +387,7 @@ export class DataExportTursoRepository implements DataExportRepository {
 
   async hasVault(userId: string): Promise<boolean> {
     const row = await this.db
-      .prepare('SELECT 1 AS ok FROM user_key_vault WHERE user_id = ? LIMIT 1')
+      .prepare('SELECT 1 AS ok FROM user_key_vault WHERE user_id = ? AND purged_at IS NULL LIMIT 1')
       .bind(userId)
       .first<{ ok: number }>();
     return row != null;
@@ -396,17 +396,16 @@ export class DataExportTursoRepository implements DataExportRepository {
   async getVaultSnapshot(userId: string): Promise<VaultRecord | null> {
     const row = await this.db
       .prepare(
-        `SELECT vault_id, user_id, is_primary, version, encrypted_mk, salt, kdf_algo, kdf_params_json, cipher_algo, created_at, updated_at
+        `SELECT vault_id, user_id, version, encrypted_mk, salt, kdf_algo, kdf_params_json, cipher_algo, created_at, updated_at
          FROM user_key_vault
-         WHERE user_id = ?
-         ORDER BY is_primary DESC, created_at DESC
+         WHERE user_id = ? AND purged_at IS NULL
+         ORDER BY created_at DESC
          LIMIT 1`,
       )
       .bind(userId)
       .first<{
         vault_id: string;
         user_id: string;
-        is_primary?: number;
         version: number;
         encrypted_mk: string;
         salt: string;
@@ -420,7 +419,7 @@ export class DataExportTursoRepository implements DataExportRepository {
     return {
       vaultId: row.vault_id,
       userId: row.user_id,
-      isPrimary: row.is_primary !== 0,
+      purgedAt: null,
       version: row.version,
       encryptedMk: row.encrypted_mk,
       salt: row.salt,

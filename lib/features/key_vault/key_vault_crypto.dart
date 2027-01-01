@@ -147,6 +147,16 @@ class EncryptedRecoveryBlob {
       };
 }
 
+class VaultIdentityKeyMaterial {
+  const VaultIdentityKeyMaterial({
+    required this.identityPublicKey,
+    required this.privateKeyEnvelope,
+  });
+
+  final String identityPublicKey;
+  final String privateKeyEnvelope;
+}
+
 // Offline deterministic vault crypto using Argon2id, HKDF SHA 256, and AES 256 GCM.
 class KeyVaultCrypto {
   static const String kdfArgon2id = 'argon2id';
@@ -157,6 +167,67 @@ class KeyVaultCrypto {
   static final Hkdf _hkdfSha256 = Hkdf(hmac: Hmac.sha256(), outputLength: 32);
 
   static Uint8List generateMasterKey() => randomBytes(32);
+
+  static Future<VaultIdentityKeyMaterial> generateIdentityKey({
+    required String userId,
+    required Uint8List masterKey,
+  }) async {
+    final pair = await X25519().newKeyPair();
+    final publicKey = await pair.extractPublicKey();
+    final privateKey = Uint8List.fromList(await pair.extractPrivateKeyBytes());
+    try {
+      return VaultIdentityKeyMaterial(
+        identityPublicKey: encodeBase64UrlNoPad(
+          Uint8List.fromList(publicKey.bytes),
+        ),
+        privateKeyEnvelope: await wrapIdentityPrivateKey(
+          userId: userId,
+          masterKey: masterKey,
+          privateKey: privateKey,
+        ),
+      );
+    } finally {
+      zeroBytes(privateKey);
+    }
+  }
+
+  static Future<String> wrapIdentityPrivateKey({
+    required String userId,
+    required Uint8List masterKey,
+    required Uint8List privateKey,
+  }) async {
+    final nonce = randomBytes(12);
+    final aad = utf8.encode('flexiyo:identity:v1:$userId');
+    final box = await _aesGcm.encrypt(
+      privateKey,
+      secretKey: SecretKey(masterKey),
+      nonce: nonce,
+      aad: aad,
+    );
+    return jsonEncode({
+      'n': encodeBase64UrlNoPad(Uint8List.fromList(box.nonce)),
+      'c': encodeBase64UrlNoPad(Uint8List.fromList(box.cipherText)),
+      't': encodeBase64UrlNoPad(Uint8List.fromList(box.mac.bytes)),
+    });
+  }
+
+  static Future<Uint8List> unwrapIdentityPrivateKey({
+    required String userId,
+    required Uint8List masterKey,
+    required String privateKeyEnvelope,
+  }) async {
+    final envelope = jsonDecode(privateKeyEnvelope) as Map<String, dynamic>;
+    final nonce = decodeBase64Url(envelope['n'] as String);
+    final ciphertext = decodeBase64Url(envelope['c'] as String);
+    final tag = decodeBase64Url(envelope['t'] as String);
+    final aad = utf8.encode('flexiyo:identity:v1:$userId');
+    final clear = await _aesGcm.decrypt(
+      SecretBox(ciphertext, nonce: nonce, mac: Mac(tag)),
+      secretKey: SecretKey(masterKey),
+      aad: aad,
+    );
+    return Uint8List.fromList(clear);
+  }
 
   static Uint8List randomBytes(int length) {
     final rng = Random.secure();

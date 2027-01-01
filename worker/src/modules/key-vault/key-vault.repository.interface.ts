@@ -40,20 +40,31 @@ export interface VaultUserAuthInfo {
   passwordHash: string;
 }
 
+export interface VaultIdentityKeyRecord {
+  userId: string;
+  vaultId: string;
+  publicKey: string;
+  privateKeyEnvelope: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
 export interface KeyVaultRepository {
   getVault(userId: string): Promise<VaultRecord | null>;
   getVaultById(userId: string, vaultId: string): Promise<VaultRecord | null>;
   listVaults(userId: string): Promise<VaultRecord[]>;
   hasVault(userId: string): Promise<boolean>;
+  getIdentityKey(userId: string, vaultId: string): Promise<VaultIdentityKeyRecord | null>;
+  createIdentityKey(
+    identityKey: Omit<VaultIdentityKeyRecord, 'createdAt' | 'updatedAt'>,
+    nowSec: number,
+  ): Promise<boolean>;
   getUserAuthInfo(userId: string): Promise<VaultUserAuthInfo | null>;
   initializeVaultAtomic(params: {
     vault: VaultRecord;
+    identityKey?: Omit<VaultIdentityKeyRecord, 'createdAt' | 'updatedAt'>;
     wrappedKeys: WrappedKeyUpsertEntry[];
   }): Promise<boolean>;
-  renewVaultAtomic(params: {
-    vault: VaultRecord;
-    maxVaults: number;
-  }): Promise<{ vault: VaultRecord; deletedOldestVaultId: string | null }>;
   deleteOlderVault(userId: string, vaultId: string): Promise<boolean>;
   upsertWrappedKeys(
     userId: string,
@@ -131,7 +142,8 @@ export interface KeyVaultRepository {
   markRecoveryNeedsRewrap(userId: string, updatedAt: number): Promise<void>;
   resetVaultAtomic(params: {
     vault: VaultRecord;
-    maxVaults: number;
+    identityKey: Omit<VaultIdentityKeyRecord, 'createdAt' | 'updatedAt'>;
+    nowSec: number;
   }): Promise<{ vault: VaultRecord; deletedOldestVaultId: string | null }>;
   getUnlockedVaultIds(userId: string, currentJti: string): Promise<string[]>;
   appendUnlockedVaultId(userId: string, currentJti: string, vaultId: string): Promise<string[]>;

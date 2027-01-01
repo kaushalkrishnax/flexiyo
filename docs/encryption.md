@@ -2,7 +2,7 @@
 
 Flexiyo uses conversation-key encryption for all messages. It uses
 per-conversation keys, XChaCha20-Poly1305 authenticated encryption, and
-X25519-wrapped key distribution to each authorized device.
+X25519-wrapped key distribution to each participant user.
 
 The Worker never sees plaintext; Turso/libSQL stores one ciphertext per v2 message
 rather than one copy per device.
@@ -26,13 +26,13 @@ rather than one copy per device.
 | Key | Lifetime | Stored where |
 |---|---|---|
 | Conversation key (32 bytes) | One key epoch | Client secure storage, once per epoch |
-| Identity private seed (32 bytes) | Installation lifetime | Client secure storage (Keychain/Keystore) |
-| Identity public key | Installation lifetime | Turso `user_profiles` + sent to Worker per-chat |
+| Identity private seed (32 bytes) | Key Vault lifetime | Encrypted under the user's Key Vault Master Key |
+| Identity public key | Key Vault lifetime | Turso `user_identity_keys` |
 | Wrapping key | One envelope | Derived on demand, never stored |
 | Pairing secret (32 bytes) | One pairing session | Initiator secure storage only |
 | Pairing ephemeral private key | One pairing session | Initiator secure storage only |
 
-The Worker stores only public keys, opaque key envelopes, and epoch numbers.
+The Worker stores public identity keys, opaque key envelopes, and epoch numbers.
 
 ### Message format
 
@@ -63,22 +63,24 @@ A nonce is never reused with the same conversation key.
 
 ### Key envelopes
 
-A conversation key is wrapped once per authorized device:
+A conversation key is wrapped once per participant user:
 
 1. Generate an ephemeral X25519 key pair.
 2. Compute `shared = X25519(ephemeralPrivate, recipientIdentityPublic)`.
 3. Derive `wrappingKey = HKDF-SHA256(shared, salt = nonce, info = aad)`.
 4. Encrypt the 32-byte conversation key with XChaCha20-Poly1305.
 
-Envelope associated data is the JSON array:
+New envelope associated data is the JSON array:
 
 ```json
-["flexiyo-key-envelope-v2", conversationId, epoch, recipientDeviceId]
+["flexiyo-key-envelope-v2", chatId, epoch, recipientUserId]
 ```
 
-Binding the recipient device id prevents an envelope from being replayed to a
-different device. Envelopes are stored in `device_key_envelopes` and are only
-returned to the device they address.
+The user's X25519 identity public key is shared across their devices. Its
+private key is encrypted under the active Key Vault Master Key, so any device
+that unlocks that vault can open the user's envelope. Chat envelopes are stored
+in `chat_key_envelopes`; group envelopes are stored in `group_key_envelopes`.
+Legacy envelopes retain their original device-bound associated data.
 
 ### Epoch lifecycle
 
@@ -88,37 +90,31 @@ returned to the device they address.
   conversation row is updated only when its `key_epoch` still matches. Two
   concurrent creators therefore cannot fork an epoch; the loser re-reads and
   unwraps the winner's key.
-- A publish must contain exactly one envelope for every active v2 device of
-  both participants. Missing, duplicate, or foreign device ids are rejected.
+- A publish contains one envelope for each participant user. Duplicate or
+  foreign user ids are rejected.
 - A send is rejected with `key_epoch_conflict` when its epoch is not current.
-- When a device is revoked, `key_rotation_required` is set on every
-  conversation of that account. Sends fail with `key_rotation_required` until
-  a new epoch is published without the revoked device.
-- After rotation, remaining devices continue to read older messages through the
-  locally stored key for the old epoch.
+- Session revocation is enforced by `user_sessions`. It does not rotate
+  conversation keys because envelopes are addressed to users rather than
+  individual devices.
 
 Conversation keys are cached in memory and in secure storage per
 `userId + conversationId + epoch`. A missing unwrapped key triggers an envelope
 fetch; there is no plaintext or stale-key fallback.
 
-### Device bootstrap and pairing
+### Session bootstrap and pairing
 
-- `POST /api/devices/v2/register` creates the first conversation-key device
-  only when the account has no active device.
-- `POST /api/devices/v2/upgrade` converts a legacy (v1) installation in place.
-  It is only accepted while the account has **no** active v2 device; after
-  that, a silent upgrade is rejected with `pairing_required`.
-- Additional installations must be approved by an existing v2 device through
-  QR pairing. See [pairing.md](pairing.md).
+- Each installation registers its own revocable `user_sessions` row.
+- After a user unlocks the Key Vault, the client unwraps the shared identity
+  private key and can decrypt all per-user chat and group envelopes.
+- QR pairing remains available for session setup, but key envelopes are not
+  copied or rotated per device. See [pairing.md](pairing.md).
 
 ### Device revocation
 
-`DELETE /api/devices/:id` closes the device's sockets, deletes the device row
-(and its envelopes through foreign keys), and marks every conversation
-of that account as rotation-required. The next send publishes a new epoch whose
-envelopes omit the revoked device. A revoked device cannot receive new
-envelopes or messages. It may still hold keys for earlier epochs and therefore
-can read messages it already had access to.
+Revoking a session closes its sockets and prevents that session from accessing
+authenticated APIs. Since envelopes are addressed to users, revocation does not
+rotate conversation keys. A revoked device may still hold keys or plaintext it
+already received.
 
 ---
 
@@ -132,9 +128,8 @@ can read messages it already had access to.
   protocol does not provide post-compromise security.
 - **Revocation is forward-looking.** Revoking a device cannot erase keys or
   plaintext it already received.
-- **Provisioning requires the initiating device.** When a new device pairs, the
-  approving device must be online to wrap the current keys for every existing
-  conversation. Conversations created after pairing are handled automatically.
+- **Vault access is account-wide.** Any device with the user's passphrase can
+  unlock the shared identity key and access that user's envelopes.
 - **No independent audit.** The implementation has not been independently
   audited. Do not treat it as a replacement for a reviewed protocol in a
   high-risk deployment.

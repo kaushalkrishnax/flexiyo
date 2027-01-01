@@ -34,6 +34,7 @@ export const googleAuthSchema = z.object({
 export interface RegisterInput {
   username: string;
   password: string;
+  email?: string;
   sessionDeviceHash?: string;
 }
 

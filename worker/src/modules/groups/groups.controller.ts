@@ -374,6 +374,7 @@ export function createGroupsRouter(getGroupsService: GetGroupsService) {
       const result = await getGroupsService(req, env).listEnvelopes(
         req.params?.id ?? '',
         authReq.profileId,
+        authReq.user.sub,
         device.id,
         Number.isFinite(epoch) ? epoch : null,
       );
@@ -404,17 +405,18 @@ export function createGroupsRouter(getGroupsService: GetGroupsService) {
       );
       const filtered = filterByVaultVisibility(
         messages as unknown as Array<Record<string, unknown>>,
-        visibility.visibleSinceAt,
+        visibility.lockedVaultIds,
       );
       let hiddenReason = filtered.hiddenReason;
-      if (!hiddenReason && visibility.visibleSinceAt !== null) {
+      if (!hiddenReason && visibility.lockedVaultIds.length > 0) {
         const older = await db
           .prepare(
             `SELECT 1 AS ok FROM group_messages
-             WHERE group_id = ? AND created_at < ?
+             WHERE group_id = ?
+               AND vault_id IN (${visibility.lockedVaultIds.map(() => '?').join(', ')})
              LIMIT 1`,
           )
-          .bind(groupId, visibility.visibleSinceAt)
+          .bind(groupId, ...visibility.lockedVaultIds)
           .first<{ ok: number }>();
         if (older) hiddenReason = 'locked_key_vault';
       }

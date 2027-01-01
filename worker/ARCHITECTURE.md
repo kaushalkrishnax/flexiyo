@@ -113,7 +113,7 @@ worker/src/
 - Core tables:
   - Accounts & sessions: `users`, `user_sessions`, `token_revocations`, `email_verification_codes`, `pairing_sessions`, `companion_pairing_requests`, `user_limits`.
   - Profiles & social: `user_profiles`, `device_profile_mounts`, `followers`, `pending_requests`, `user_blocks`, `close_friends`.
-  - Messaging & keys: `chats`, `chat_user_state`, `messages`, `message_reactions`, `chat_key_epochs`, `device_key_envelopes`.
+  - Messaging & keys: `chats`, `chat_user_state`, `messages`, `message_reactions`, `chat_key_epochs`, `chat_key_envelopes`, `group_key_envelopes`, `user_identity_keys`.
   - Media, flicks, notes, stickers, push: `media`, `media_views`, `flicks`, `flick_views`, `feed_keys`, `notes`, `sticker_cutouts`, `push_tokens`.
 - Notable payload quirks:
   - Timestamps are Unix seconds (integer) everywhere except WS/rate-limit windows (milliseconds).

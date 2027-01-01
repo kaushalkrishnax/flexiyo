@@ -244,6 +244,7 @@ export interface MessageRow {
   nonce: string | null;
   auth_tag: string | null;
   key_epoch: number | null;
+  vault_id?: string | null;
   delivered_at: number | null;
   read_at: number | null;
   effect_id?: MessageEffectId | null;

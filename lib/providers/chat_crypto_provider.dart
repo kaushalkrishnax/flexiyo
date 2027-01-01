@@ -1,3 +1,4 @@
+import 'package:flexiyo/features/key_vault/key_vault_service.dart';
 import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/services/chat_crypto_service.dart';
 import 'package:flexiyo/services/flick_crypto_service.dart';
@@ -13,7 +14,12 @@ final chatCryptoProvider = Provider<ChatCryptoService>((ref) {
   return ChatCryptoService(
     api: ref.watch(apiServiceProvider),
     store: ref.watch(localChatKeyStoreProvider),
+    vault: ref.watch(keyVaultServiceProvider),
   );
+});
+
+final keyVaultServiceProvider = Provider<KeyVaultService>((ref) {
+  return KeyVaultService(ref.read(secureKeysProvider));
 });
 
 final flickCryptoProvider = Provider<FlickCryptoService>((ref) {

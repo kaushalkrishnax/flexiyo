@@ -1,6 +1,6 @@
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
-import 'package:flexiyo/features/calls/services/call_background_handler.dart';
+import 'package:flexiyo/services/calls/call_background_handler.dart';
 import 'package:flexiyo/services/local_notifications_service.dart';
 import 'package:flexiyo/services/web_push_bridge.dart';
 import 'package:flutter/foundation.dart';

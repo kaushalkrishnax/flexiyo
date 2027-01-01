@@ -13,7 +13,7 @@ export {
 } from './keys.validation.js';
 export type { KeysRepository } from './keys.repository.interface.js';
 export type {
-  DeviceKeyEnvelopeDto,
+  ChatKeyEnvelopeDto,
   KeyChatMember,
   KeyEpochRow,
 } from './keys.repository.interface.js';

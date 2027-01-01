@@ -25,6 +25,7 @@ export interface AuthExistingUser {
 export interface AuthVaultSummary {
   hasKeyVault: boolean;
   hasPassword: boolean;
+  emails: Array<{ type: 'primary' | 'recovery'; email: string; verified: boolean }> | null;
   vaultVersion: number | null;
   primary_vault_id: string | null;
   serverRecoveryEnabled: boolean;

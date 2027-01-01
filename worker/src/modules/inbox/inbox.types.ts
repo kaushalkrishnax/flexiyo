@@ -52,6 +52,7 @@ export interface InboxFlickRow {
   caption_ciphertext: string | null;
   caption_nonce: string | null;
   caption_auth_tag: string | null;
+  vault_id: string | null;
   username: string;
   name: string | null;
   avatar_url: string | null;

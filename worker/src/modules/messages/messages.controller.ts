@@ -63,17 +63,18 @@ export function createMessagesRouter(
         );
         const filtered = filterByVaultVisibility(
           result as unknown as Array<Record<string, unknown>>,
-          visibility.visibleSinceAt,
+          visibility.lockedVaultIds,
         );
         let hiddenReason = filtered.hiddenReason;
-        if (!hiddenReason && visibility.visibleSinceAt !== null) {
+        if (!hiddenReason && visibility.lockedVaultIds.length > 0) {
           const older = await db
             .prepare(
               `SELECT 1 AS ok FROM messages
-               WHERE chat_id = ? AND type != 'system' AND created_at < ?
+               WHERE chat_id = ? AND type != 'system'
+                 AND vault_id IN (${visibility.lockedVaultIds.map(() => '?').join(', ')})
                LIMIT 1`,
             )
-            .bind(chatId, visibility.visibleSinceAt)
+            .bind(chatId, ...visibility.lockedVaultIds)
             .first<{ ok: number }>();
           if (older) hiddenReason = 'locked_key_vault';
         }

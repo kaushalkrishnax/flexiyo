@@ -76,14 +76,15 @@ class Chat {
         otherUser['profile_id'] ??
         otherUser['id'] ??
         '') as String;
-    final isAvailable = json['isAvailable'] != false &&
-        otherUser['is_available'] != false;
+    final isAvailable =
+        json['isAvailable'] != false && otherUser['is_available'] != false;
     final otherUsername = isAvailable
         ? ((json['otherUsername'] ?? otherUser['username'] ?? 'Unknown')
             as String)
         : 'Unavailable user';
-    final otherName =
-        isAvailable ? (json['otherName'] ?? otherUser['name']) as String? : null;
+    final otherName = isAvailable
+        ? (json['otherName'] ?? otherUser['name']) as String?
+        : null;
     final otherAvatarUrl = isAvailable
         ? (json['otherAvatarUrl'] ?? otherUser['avatar_url']) as String?
         : null;
@@ -98,8 +99,7 @@ class Chat {
     }
 
     final isGroup = json['isGroup'] == true || json['type'] == 'group';
-    final groupMap =
-        json['group'] is Map ? json['group'] as Map : null;
+    final groupMap = json['group'] is Map ? json['group'] as Map : null;
     final memberCount = (groupMap?['memberCount'] as num?)?.toInt() ??
         (json['memberCount'] as num?)?.toInt() ??
         0;
@@ -136,9 +136,8 @@ class Chat {
       activeCallParticipantCount:
           (json['activeCallParticipantCount'] as num?)?.toInt() ?? 0,
       activeCallStartedAt: (json['activeCallStartedAt'] as num?)?.toInt(),
-      createdAt: json['createdAt'] != null
-          ? _parseTimestamp(json['createdAt'])
-          : null,
+      createdAt:
+          json['createdAt'] != null ? _parseTimestamp(json['createdAt']) : null,
     );
   }
 
@@ -152,10 +151,9 @@ class Chat {
   }
 
   factory Chat.fromGroupDetail(GroupDetail g) {
-    final canonicalId = g.shortId.isNotEmpty ? g.shortId : g.id;
     return Chat(
-      id: canonicalId,
-      otherProfileId: canonicalId,
+      id: g.id,
+      otherProfileId: g.id,
       otherUsername: g.name,
       otherName: g.name,
       otherAvatarUrl: g.avatarUrl,

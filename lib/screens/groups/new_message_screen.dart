@@ -185,7 +185,7 @@ class _NewMessageScreenState extends State<NewMessageScreen> {
                       color: cs.onSurface,
                     ),
                   ),
-                  onTap: () => context.push('/chats/new/group'),
+                  onTap: () => context.push('/inbox/new/group'),
                 ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(

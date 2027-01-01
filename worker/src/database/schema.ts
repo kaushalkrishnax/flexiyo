@@ -104,6 +104,54 @@ export const userSessions = sqliteTable(
   ],
 );
 
+export const userKeyVault = sqliteTable(
+  'user_key_vault',
+  {
+    vaultId: text('vault_id').primaryKey(),
+    userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    version: integer('version').notNull().default(1),
+    encryptedMk: text('encrypted_mk').notNull(),
+    salt: text('salt').notNull(),
+    kdfAlgo: text('kdf_algo').notNull(),
+    kdfParamsJson: text('kdf_params_json').notNull(),
+    cipherAlgo: text('cipher_algo').notNull(),
+    serverRecoveryEnabled: integer('server_recovery_enabled').notNull().default(0),
+    recoveryBlob: text('recovery_blob'),
+    recoverySalt: text('recovery_salt'),
+    recoveryKdfAlgo: text('recovery_kdf_algo'),
+    recoveryKdfParamsJson: text('recovery_kdf_params_json'),
+    recoveryCipherAlgo: text('recovery_cipher_algo'),
+    perUserPepperEnc: text('per_user_pepper_enc'),
+    serverKekVersion: integer('server_kek_version'),
+    recoveryUpdatedAt: integer('recovery_updated_at'),
+    recoveryFailedAttempts: integer('recovery_failed_attempts').notNull().default(0),
+    recoveryLockedUntil: integer('recovery_locked_until'),
+    recoveryNeedsRewrap: integer('recovery_needs_rewrap').notNull().default(0),
+    createdAt: integer('created_at').notNull().default(sql`(unixepoch())`),
+    updatedAt: integer('updated_at').notNull().default(sql`(unixepoch())`),
+    purgedAt: integer('purged_at'),
+  },
+  (table) => [
+    uniqueIndex('idx_user_key_vault_single_active')
+      .on(table.userId)
+      .where(sql`${table.purgedAt} IS NULL`),
+    index('idx_user_key_vault_user_purged').on(table.userId, table.purgedAt, table.createdAt),
+  ],
+);
+
+export const userIdentityKeys = sqliteTable(
+  'user_identity_keys',
+  {
+    userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    vaultId: text('vault_id').notNull().unique().references(() => userKeyVault.vaultId, { onDelete: 'cascade' }),
+    publicKey: text('public_key').notNull(),
+    privateKeyEnvelope: text('private_key_envelope').notNull(),
+    createdAt: integer('created_at').notNull().default(sql`(unixepoch())`),
+    updatedAt: integer('updated_at').notNull().default(sql`(unixepoch())`),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.vaultId] })],
+);
+
 export const tokenRevocations = sqliteTable(
   'token_revocations',
   {
@@ -211,6 +259,7 @@ export const chatKeyEpochs = sqliteTable(
     chatId: text('chat_id').notNull().references(() => chats.id, { onDelete: 'cascade' }),
     epoch: integer('epoch').notNull(),
     createdByDeviceId: integer('created_by_device_id').references(() => userSessions.id, { onDelete: 'set null' }),
+    vaultId: text('vault_id'),
     createdAt: integer('created_at').notNull().default(sql`(unixepoch())`),
   },
   (table) => [
@@ -220,8 +269,8 @@ export const chatKeyEpochs = sqliteTable(
   ],
 );
 
-export const deviceKeyEnvelopes = sqliteTable(
-  'device_key_envelopes',
+export const legacyChatKeyEnvelopes = sqliteTable(
+  'legacy_chat_key_envelopes',
   {
     id: text('id').primaryKey(),
     chatId: text('chat_id').notNull(),
@@ -234,10 +283,11 @@ export const deviceKeyEnvelopes = sqliteTable(
     nonce: text('nonce').notNull(),
     ciphertext: text('ciphertext').notNull(),
     mac: text('mac').notNull(),
+    vaultId: text('vault_id'),
     createdAt: integer('created_at').notNull().default(sql`(unixepoch())`),
   },
   (table) => [
-    unique('uq_device_key_envelopes_recipient').on(table.chatId, table.epoch, table.recipientDeviceId),
+    unique('uq_legacy_chat_key_envelopes_recipient').on(table.chatId, table.epoch, table.recipientDeviceId),
     foreignKey({
       columns: [table.chatId, table.epoch],
       foreignColumns: [chatKeyEpochs.chatId, chatKeyEpochs.epoch],
@@ -262,6 +312,7 @@ export const messages = sqliteTable(
     nonce: text('nonce'),
     authTag: text('auth_tag'),
     keyEpoch: integer('key_epoch'),
+    vaultId: text('vault_id'),
     deliveredAt: integer('delivered_at'),
     readAt: integer('read_at'),
     isForwarded: integer('is_forwarded').notNull().default(0),
@@ -275,6 +326,32 @@ export const messages = sqliteTable(
     check('chk_messages_type', sql`${table.type} IN ('signal', 'prekey', 'system')`),
     check('chk_messages_is_forwarded', sql`${table.isForwarded} IN (0, 1)`),
     check('chk_messages_is_pinned', sql`${table.isPinned} IN (0, 1)`),
+  ],
+);
+
+export const chatKeyEnvelopes = sqliteTable(
+  'chat_key_envelopes',
+  {
+    id: text('id').primaryKey(),
+    chatId: text('chat_id').notNull(),
+    epoch: integer('epoch').notNull(),
+    recipientUserId: text('recipient_user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    senderDeviceId: integer('sender_device_id').references(() => userSessions.id, { onDelete: 'set null' }),
+    ephemeralPublicKey: text('ephemeral_public_key').notNull(),
+    nonce: text('nonce').notNull(),
+    ciphertext: text('ciphertext').notNull(),
+    mac: text('mac').notNull(),
+    vaultId: text('vault_id'),
+    createdAt: integer('created_at').notNull().default(sql`(unixepoch())`),
+  },
+  (table) => [
+    unique('uq_chat_key_envelopes_recipient').on(table.chatId, table.epoch, table.recipientUserId),
+    foreignKey({
+      columns: [table.chatId, table.epoch],
+      foreignColumns: [chatKeyEpochs.chatId, chatKeyEpochs.epoch],
+    }).onDelete('cascade'),
+    index('idx_chat_key_envelopes_recipient').on(table.recipientUserId, table.chatId, table.epoch),
+    index('idx_chat_key_envelopes_chat_epoch').on(table.chatId, table.epoch, table.recipientUserId),
   ],
 );
 
@@ -542,6 +619,7 @@ export const flicks = sqliteTable(
     captionCiphertext: text('caption_ciphertext'),
     captionNonce: text('caption_nonce'),
     captionAuthTag: text('caption_auth_tag'),
+    vaultId: text('vault_id'),
     createdAt: integer('created_at').notNull(),
   },
   (table) => [
@@ -802,6 +880,7 @@ export const groupMessages = sqliteTable(
     nonce: text('nonce'),
     authTag: text('auth_tag'),
     keyEpoch: integer('key_epoch'),
+    vaultId: text('vault_id'),
     isForwarded: integer('is_forwarded').notNull().default(0),
     isPinned: integer('is_pinned').notNull().default(0),
     reaction: text('reaction'),
@@ -856,8 +935,8 @@ export const groupKeyEpochs = sqliteTable(
   ],
 );
 
-export const groupDeviceKeyEnvelopes = sqliteTable(
-  'group_device_key_envelopes',
+export const legacyGroupKeyEnvelopes = sqliteTable(
+  'legacy_group_key_envelopes',
   {
     id: text('id').primaryKey(),
     groupId: text('group_id').notNull(),
@@ -874,7 +953,7 @@ export const groupDeviceKeyEnvelopes = sqliteTable(
     createdAt: integer('created_at').notNull().default(sql`(unixepoch())`),
   },
   (table) => [
-    unique('uq_group_device_key_envelopes_recipient').on(table.groupId, table.epoch, table.recipientDeviceId),
+    unique('uq_legacy_group_key_envelopes_recipient').on(table.groupId, table.epoch, table.recipientDeviceId),
     foreignKey({
       columns: [table.groupId, table.epoch],
       foreignColumns: [groupKeyEpochs.groupId, groupKeyEpochs.epoch],
@@ -884,6 +963,31 @@ export const groupDeviceKeyEnvelopes = sqliteTable(
   ],
 );
 
+export const groupKeyEnvelopes = sqliteTable(
+  'group_key_envelopes',
+  {
+    id: text('id').primaryKey(),
+    groupId: text('group_id').notNull(),
+    epoch: integer('epoch').notNull(),
+    recipientUserId: text('recipient_user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    senderDeviceId: integer('sender_device_id').references(() => userSessions.id, { onDelete: 'set null' }),
+    ephemeralPublicKey: text('ephemeral_public_key').notNull(),
+    nonce: text('nonce').notNull(),
+    ciphertext: text('ciphertext').notNull(),
+    mac: text('mac').notNull(),
+    vaultId: text('vault_id'),
+    createdAt: integer('created_at').notNull().default(sql`(unixepoch())`),
+  },
+  (table) => [
+    unique('uq_group_key_envelopes_recipient').on(table.groupId, table.epoch, table.recipientUserId),
+    foreignKey({
+      columns: [table.groupId, table.epoch],
+      foreignColumns: [groupKeyEpochs.groupId, groupKeyEpochs.epoch],
+    }).onDelete('cascade'),
+    index('idx_group_key_envelopes_recipient').on(table.recipientUserId, table.groupId, table.epoch),
+    index('idx_group_key_envelopes_group_epoch').on(table.groupId, table.epoch, table.recipientUserId),
+  ],
+);
 export const workerMeta = sqliteTable('worker_meta', {
   key: text('key').primaryKey(),
   value: text('value').notNull(),

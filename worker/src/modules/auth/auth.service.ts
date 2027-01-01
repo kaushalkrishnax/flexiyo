@@ -61,6 +61,7 @@ export class AuthService {
       profileId,
       username: input.username,
       passwordHash,
+      email: input.email?.trim() || undefined,
       nowSec: now,
     });
 
@@ -83,6 +84,9 @@ export class AuthService {
       user: { id: userId, username: input.username, emailVerified: false, createdAt: now },
       hasKeyVault: false,
       hasPassword: true,
+      emails: input.email?.trim()
+        ? [{ type: 'primary' as const, email: input.email.trim(), verified: false }]
+        : null,
       vaultVersion: null,
       primary_vault_id: null,
       serverRecoveryEnabled: false,

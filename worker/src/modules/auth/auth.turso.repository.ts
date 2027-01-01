@@ -148,72 +148,61 @@ export class AuthTursoRepository implements AuthRepository {
   }
 
   async findVaultSummary(userId: string): Promise<AuthVaultSummary> {
-    let hasPassword = false;
-    try {
-      const userRow = await this.db
-        .prepare('SELECT password_hash FROM users WHERE id = ? LIMIT 1')
-        .bind(userId)
-        .first<{ password_hash: string | null }>();
-      hasPassword = Boolean(userRow?.password_hash && userRow.password_hash.length > 0);
-    } catch {
-      hasPassword = false;
-    }
-
-    try {
-      const row = await this.db
-        .prepare(
-          `SELECT vault_id, version, server_recovery_enabled, recovery_blob, per_user_pepper_enc, recovery_needs_rewrap
-           FROM user_key_vault
-           WHERE user_id = ?
-           ORDER BY created_at DESC, vault_id DESC
-           LIMIT 1`,
-        )
-        .bind(userId)
-        .first<{
-          vault_id?: string | null;
-          version: number;
-          server_recovery_enabled?: number;
-          recovery_blob?: string | null;
-          per_user_pepper_enc?: string | null;
-          recovery_needs_rewrap?: number;
-        }>();
-      if (!row) {
-        return {
-          hasKeyVault: false,
-          hasPassword,
-          vaultVersion: null,
-          primary_vault_id: null,
-          serverRecoveryEnabled: false,
-          isServerRecoveryEnabled: false,
-          recoveryNeedsRewrap: false,
-          requiresDeviceRegistration: true,
-        };
-      }
-      const recoveryOn = Boolean(
-        row.server_recovery_enabled === 1 && row.recovery_blob && row.per_user_pepper_enc,
-      );
-      return {
-        hasKeyVault: true,
-        hasPassword,
-        vaultVersion: row.version,
-        primary_vault_id: row.vault_id ?? null,
-        serverRecoveryEnabled: recoveryOn,
-        isServerRecoveryEnabled: recoveryOn,
-        recoveryNeedsRewrap: row.recovery_needs_rewrap === 1,
-        requiresDeviceRegistration: true,
-      };
-    } catch {
-      return {
-        hasKeyVault: false,
-        hasPassword,
-        vaultVersion: null,
-        primary_vault_id: null,
-        serverRecoveryEnabled: false,
-        isServerRecoveryEnabled: false,
-        recoveryNeedsRewrap: false,
-        requiresDeviceRegistration: true,
-      };
-    }
+    const userRow = await this.db
+      .prepare(
+        `SELECT password_hash, email, recovery_email, recovery_email_verified
+         FROM users WHERE id = ? LIMIT 1`,
+      )
+      .bind(userId)
+      .first<{
+        password_hash: string | null;
+        email: string | null;
+        recovery_email: string | null;
+        recovery_email_verified: number | null;
+      }>();
+    const hasPassword = Boolean(userRow?.password_hash?.length);
+    const emails = [
+      ...(userRow?.email?.trim()
+        ? [{ type: 'primary' as const, email: userRow.email.trim(), verified: true }]
+        : []),
+      ...(userRow?.recovery_email?.trim()
+        ? [{
+            type: 'recovery' as const,
+            email: userRow.recovery_email.trim(),
+            verified: userRow.recovery_email_verified === 1,
+          }]
+        : []),
+    ];
+    const row = await this.db
+      .prepare(
+        `SELECT vault_id, version, server_recovery_enabled, recovery_blob, per_user_pepper_enc, recovery_needs_rewrap
+         FROM user_key_vault
+         WHERE user_id = ? AND purged_at IS NULL
+         LIMIT 1`,
+      )
+      .bind(userId)
+      .first<{
+        vault_id: string;
+        version: number;
+        server_recovery_enabled?: number;
+        recovery_blob?: string | null;
+        per_user_pepper_enc?: string | null;
+        recovery_needs_rewrap?: number;
+      }>();
+    const recoveryOn = Boolean(
+      row?.server_recovery_enabled === 1 && row.recovery_blob && row.per_user_pepper_enc,
+    );
+    return {
+      hasKeyVault: row != null,
+      hasPassword,
+      emails: emails.length > 0 ? emails : null,
+      vaultVersion: row?.version ?? null,
+      primary_vault_id: row?.vault_id ?? null,
+      serverRecoveryEnabled: recoveryOn,
+      isServerRecoveryEnabled: recoveryOn,
+      recoveryNeedsRewrap: row?.recovery_needs_rewrap === 1,
+      requiresDeviceRegistration: true,
+    };
   }
 
   async findByGoogleId(googleId: string): Promise<AuthExistingUser | null> {

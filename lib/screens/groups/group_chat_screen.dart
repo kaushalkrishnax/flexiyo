@@ -2,18 +2,21 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:flexiyo/core/exceptions.dart';
 import 'package:flexiyo/core/theme/flexiyo_tokens.dart';
+import 'package:flexiyo/storage/secure_keys.dart';
 import 'package:flexiyo/models/chat_update_caption.dart';
 import 'package:flexiyo/models/group.dart';
 import 'package:flexiyo/models/message.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/providers/chat_crypto_provider.dart';
-import 'package:flexiyo/screens/chats/chat_info_screen.dart';
+import 'package:flexiyo/screens/chat/chat_info_screen.dart';
 import 'package:flexiyo/screens/groups/group_add_people_screen.dart';
 import 'package:flexiyo/screens/groups/group_edit_info_screen.dart';
 import 'package:flexiyo/screens/groups/group_invite_link_screen.dart';
 import 'package:flexiyo/services/group_api_service.dart';
 import 'package:flexiyo/services/group_crypto_service.dart';
+import 'package:flexiyo/features/key_vault/key_vault_service.dart';
 import 'package:flexiyo/widgets/chat/chat_composer_bar.dart';
 import 'package:flexiyo/widgets/chat/message_bubble.dart';
 import 'package:flexiyo/widgets/common/compact_profile_item.dart';
@@ -25,8 +28,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:uuid/uuid.dart';
 
-/// Group chat room screen with real E2EE key epoch management, message send/fetch,
-/// `ChatComposerBar`, `MessageBubble`, and `GroupAvatar`.
+/// Group chat room screen with real E2EE key epoch management
 class GroupChatScreen extends ConsumerStatefulWidget {
   const GroupChatScreen({
     super.key,
@@ -75,7 +77,10 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
     final userId = ref.read(authProvider).user?.id ?? '';
     final store = ref.read(localChatKeyStoreProvider);
     final chatCrypto = ref.read(chatCryptoProvider);
-    final groupCrypto = GroupCryptoService(store);
+    final groupCrypto = GroupCryptoService(
+      store,
+      KeyVaultService(ref.read(secureKeysProvider)),
+    );
 
     final deviceId = await chatCrypto.ensureDeviceRegistered(userId: userId);
     final installationId = await store.getOrCreateInstallationId();
@@ -103,7 +108,6 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
           userId: userId,
           groupId: _group.id,
           epoch: currentEpoch,
-          recipientDeviceId: deviceId,
           envelope: envs.first,
         );
         _epochKeys[currentEpoch] = key;
@@ -124,15 +128,16 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
     }
     final newKey = groupCrypto.generateGroupKey();
     final envelopes = <Map<String, dynamic>>[];
-    final seenDevices = <int>{};
+    final seenUsers = <String>{};
     for (final dev in devices) {
-      final devId = (dev['deviceId'] as num).toInt();
-      if (!seenDevices.add(devId)) continue;
+      final recipientUserId = dev['recipientUserId'] as String;
+      if (!seenUsers.add(recipientUserId)) continue;
       final pub = dev['identityPublicKey'] as String;
-      envelopes.add(await groupCrypto.sealGroupKeyForDevice(
+      envelopes.add(await groupCrypto.sealGroupKeyForUser(
         groupId: _group.id,
         epoch: nextEpoch,
-        recipientDeviceId: devId,
+        recipientUserId: recipientUserId,
+        vaultId: dev['vaultId'] as String,
         recipientPublicKey: pub,
         groupKey: newKey,
       ));
@@ -156,10 +161,12 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
     try {
       final userId = ref.read(authProvider).user?.id ?? '';
       final store = ref.read(localChatKeyStoreProvider);
-      final chatCrypto = ref.read(chatCryptoProvider);
-      final groupCrypto = GroupCryptoService(store);
+      final groupCrypto = GroupCryptoService(
+        store,
+        KeyVaultService(ref.read(secureKeysProvider)),
+      );
       final rawList = await widget.groupApi.listMessages(_group.id, limit: 50);
-      final deviceId = await chatCrypto.ensureDeviceRegistered(userId: userId);
+      await ref.read(chatCryptoProvider).ensureDeviceRegistered(userId: userId);
       final installationId = await store.getOrCreateInstallationId();
 
       final decoded = <Message>[];
@@ -184,7 +191,6 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
               userId: userId,
               groupId: _group.id,
               epoch: epoch,
-              recipientDeviceId: deviceId,
               envelope: envs.first,
             );
             _epochKeys[epoch] = key;
@@ -287,7 +293,10 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
     Future<void> attempt() async {
       final keyCtx = await _ensureGroupKey();
       final groupCrypto =
-          GroupCryptoService(ref.read(localChatKeyStoreProvider));
+          GroupCryptoService(
+            ref.read(localChatKeyStoreProvider),
+            KeyVaultService(ref.read(secureKeysProvider)),
+          );
       final enc = await groupCrypto.encryptGroupMessage(
         groupId: _group.id,
         messageId: msgId,
@@ -337,7 +346,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
       if (!mounted) return;
       if (showError) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not send message: $e')),
+          SnackBar(content: Text('Could not send message: ${_describe(e)}')),
         );
       }
     }
@@ -552,6 +561,10 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
                                   actor: ownerUsername,
                                 ),
                               ],
+                              collapseInitially: false,
+                              onUsernameTap: (username) =>
+                                  Navigator.of(context).pushNamed('/$username'),
+                              onUpdateAction: (_) => _openEditInfo(),
                             ),
                           ),
                         ],
@@ -569,6 +582,9 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
                             return ChatUpdateGroupWidget(
                               viewerUsername: myUsername,
                               updates: [caption],
+                              onUsernameTap: (username) =>
+                                  Navigator.of(context).pushNamed('/$username'),
+                              onUpdateAction: (_) => _openEditInfo(),
                             );
                           }
                           final isMine = m.senderId == widget.myProfileId;
@@ -601,6 +617,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
                             isLast: isLast,
                             isLatestMessage: index == _messages.length - 1,
                             showAvatar: !isMine && isLast,
+                            senderDisplayName: member?.displayName,
                             otherUsername: member?.username ?? _group.name,
                             speakerAvatarUrl: member?.avatarUrl,
                             isSelected: false,
@@ -678,4 +695,13 @@ class _EmptyAction extends StatelessWidget {
       ),
     );
   }
+}
+
+String _describe(Object error) {
+  if (error is FlexiyoException) return error.message;
+  final text = error.toString();
+  for (final prefix in ['Exception: ', 'Bad state: ']) {
+    if (text.startsWith(prefix)) return text.substring(prefix.length);
+  }
+  return text;
 }

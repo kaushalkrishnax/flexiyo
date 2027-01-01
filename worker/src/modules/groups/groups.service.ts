@@ -547,8 +547,14 @@ export class GroupsService {
     const groupId = this.resolveGroupId(rawGroupId);
     const member = await this.repo.findMember(groupId, profileId);
     if (!member || member.status !== 'active') throw new AppError('GROUP_NOT_FOUND', 'Group not found', 404);
-    const devices = await this.repo.listActiveDeviceIdsForGroup(groupId);
-    return { groupId, devices };
+    const identities = await this.repo.listActiveDeviceIdsForGroup(groupId);
+    const recipients = identities.map((identity) => ({
+      recipientUserId: identity.userId,
+      profileId: identity.profileId,
+      identityPublicKey: identity.identityPublicKey,
+      vaultId: identity.vaultId,
+    }));
+    return { groupId, devices: recipients };
   }
 
   async listKeyEpochs(rawGroupId: string, profileId: string) {
@@ -590,18 +596,31 @@ export class GroupsService {
         legacyBody: { error: 'epoch_conflict', currentEpoch: group.key_epoch },
       });
     }
-    const activeDevices = await this.repo.listActiveDeviceIdsForGroup(groupId);
-    const allowed = new Set(activeDevices.map((d) => d.deviceId));
-    const uniqueEnvelopes = new Map<number, GroupKeyEnvelopeInput>();
+    const [activeUsers, identities] = await Promise.all([
+      this.repo.listActiveUserIdsForGroup(groupId),
+      this.repo.listActiveDeviceIdsForGroup(groupId),
+    ]);
+    const allowed = new Set(activeUsers);
+    if (identities.length !== activeUsers.length) {
+      throw new AppError(
+        'group_member_key_vault_required',
+        'Every group member must initialize a Key Vault identity',
+        409,
+      );
+    }
+    const uniqueEnvelopes = new Map<string, GroupKeyEnvelopeInput>();
     for (const env of params.envelopes) {
-      if (!allowed.has(env.recipientDeviceId)) {
-        throw new AppError('unknown_device', 'unknown_device', 400);
+      if (!allowed.has(env.recipientUserId)) {
+        throw new AppError('unknown_user', 'unknown_user', 400);
       }
-      if (!uniqueEnvelopes.has(env.recipientDeviceId)) {
-        uniqueEnvelopes.set(env.recipientDeviceId, env);
+      if (!uniqueEnvelopes.has(env.recipientUserId)) {
+        uniqueEnvelopes.set(env.recipientUserId, env);
       }
     }
     const envelopes = [...uniqueEnvelopes.values()];
+    if (envelopes.length !== allowed.size) {
+      throw new AppError('missing_user_envelopes', 'Every group member needs an envelope', 409);
+    }
     const ok = await this.repo.publishEpoch({
       groupId,
       expectedEpoch: group.key_epoch,
@@ -620,7 +639,13 @@ export class GroupsService {
     return { groupId, epoch: params.epoch, envelopes: envelopes.length };
   }
 
-  async listEnvelopes(rawGroupId: string, profileId: string, deviceId: number, epoch: number | null) {
+  async listEnvelopes(
+    rawGroupId: string,
+    profileId: string,
+    userId: string,
+    legacyDeviceId: number,
+    epoch: number | null,
+  ) {
     const groupId = this.resolveGroupId(rawGroupId);
     const [group, member] = await Promise.all([
       this.repo.findGroupById(groupId),
@@ -629,7 +654,12 @@ export class GroupsService {
     if (!group || !member || member.status !== 'active') {
       throw new AppError('GROUP_NOT_FOUND', 'Group not found', 404);
     }
-    const envelopes = await this.repo.listEnvelopesForDevice(groupId, deviceId, epoch);
+    const envelopes = await this.repo.listEnvelopesForUser(
+      groupId,
+      userId,
+      legacyDeviceId,
+      epoch,
+    );
     return { groupId, currentEpoch: group.key_epoch, envelopes };
   }
 

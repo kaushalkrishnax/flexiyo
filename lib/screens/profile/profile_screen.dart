@@ -382,7 +382,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen>
       final conv = await api.createChatWithProfile(p.id);
       await ref.read(chatsProvider.notifier).upsertChat(conv);
       if (!mounted) return;
-      context.go('/chats/${conv.id}');
+      context.go('/c/${conv.id}');
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(

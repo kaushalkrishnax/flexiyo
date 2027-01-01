@@ -2,7 +2,6 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
-import 'package:flexiyo/core/base62_uuid.dart';
 import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/services/chat_crypto_service.dart';
 import 'package:flexiyo/storage/local_chat_key_store.dart';
@@ -42,65 +41,9 @@ class _EnvelopeApi extends ApiService {
 }
 
 void main() {
-  test('decrypts messages authenticated with the legacy UUID chat ID',
-      () async {
-    const userId = 'user-1';
-    const legacyChatId = '0562850d-cc02-480b-ae2e-c50352d55fc7';
-    final publicChatId = Base62Uuid.encode(legacyChatId);
-    const messageId = 'message-1';
-    const epoch = 1;
-    final key = Uint8List.fromList(List<int>.generate(32, (index) => index));
-    final store = LocalChatKeyStore(_MemorySecureStore());
-    await store.saveChatKey(
-      userId: userId,
-      chatId: legacyChatId,
-      epoch: epoch,
-      key: key,
-    );
-
-    final nonce = Xchacha20.poly1305Aead().newNonce();
-    final aad = utf8.encode(jsonEncode([
-      'flexiyo-message-v2',
-      legacyChatId,
-      messageId,
-      epoch,
-    ]));
-    final encrypted = await Xchacha20.poly1305Aead().encrypt(
-      utf8.encode('offline history decrypts'),
-      secretKey: SecretKey(key),
-      nonce: nonce,
-      aad: aad,
-    );
-    final crypto = ChatCryptoService(
-      api: ApiService(SecureKeys.instance),
-      store: store,
-    );
-
-    final plaintext = await crypto.decryptMessage(
-      userId: userId,
-      chatId: publicChatId,
-      messageId: messageId,
-      keyEpoch: epoch,
-      ciphertext: base64Encode(encrypted.cipherText),
-      nonce: base64Encode(nonce),
-      authTag: base64Encode(encrypted.mac.bytes),
-    );
-    expect(plaintext, 'offline history decrypts');
-    expect(
-      await store.readChatKey(
-        userId: userId,
-        chatId: publicChatId,
-        epoch: epoch,
-      ),
-      key,
-    );
-  });
-
-  test('decrypts new-format messages from history returning a UUID chat ID',
-      () async {
+  test('uses the base62 chat ID directly for messages from history', () async {
     const userId = 'user-2';
-    const legacyChatId = '0562850d-cc02-480b-ae2e-c50352d55fc7';
-    final publicChatId = Base62Uuid.encode(legacyChatId);
+    const chatId = '0123456789abcdefghijAB';
     const messageId = 'message-2';
     const epoch = 3;
     const deviceId = 7;
@@ -124,7 +67,7 @@ void main() {
     final envelopeNonce = Xchacha20.poly1305Aead().newNonce();
     final envelopeAad = utf8.encode(jsonEncode([
       'flexiyo-key-envelope-v2',
-      publicChatId,
+      chatId,
       epoch,
       deviceId,
     ]));
@@ -159,7 +102,7 @@ void main() {
     final messageNonce = Xchacha20.poly1305Aead().newNonce();
     final messageAad = utf8.encode(jsonEncode([
       'flexiyo-message-v2',
-      publicChatId,
+      chatId,
       messageId,
       epoch,
     ]));
@@ -172,7 +115,7 @@ void main() {
 
     final plaintext = await service.decryptMessage(
       userId: userId,
-      chatId: legacyChatId,
+      chatId: chatId,
       messageId: messageId,
       keyEpoch: epoch,
       ciphertext: base64Encode(encryptedMessage.cipherText),

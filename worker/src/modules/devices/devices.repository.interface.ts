@@ -30,12 +30,18 @@ export interface DevicesRepository {
     identityPublicKey: string;
     sessionDeviceHash: string | null;
   }): Promise<number | null>;
-  markUserChatsForRotation(userId: string): Promise<void>;
   resolveTargetUserId(identifier: string): Promise<string>;
   isBlockedEitherWay(userAId: string, userBId: string): Promise<boolean>;
   listIdentityKeys(
     targetUserId: string,
-  ): Promise<Array<{ deviceId: number; installationId: string; identityPublicKey: string }>>;
+  ): Promise<Array<{
+    deviceId?: number;
+    installationId?: string;
+    recipientUserId?: string;
+    vaultId?: string;
+    identityPublicKey: string;
+    legacy?: boolean;
+  }>>;
   findOwnDevice(userId: string, deviceId: number): Promise<DeviceRecord | null>;
   revokeDeviceEnvelopesAndListRooms(userId: string, deviceId: number): Promise<string[]>;
   setDeviceStatus(deviceId: number, status: 'disabled'): Promise<void>;

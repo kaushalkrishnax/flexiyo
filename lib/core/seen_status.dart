@@ -10,6 +10,12 @@ String seenStatusLabel(DateTime? seenAt) {
   return 'Seen';
 }
 
+/// "Seen by username, username, ..." subtitle for the inbox / expanded view.
+String seenByLabel(List<String> usernames) {
+  if (usernames.isEmpty) return 'Seen by';
+  return 'Seen by ${usernames.join(', ')}';
+}
+
 // Relative label for a sent message
 String sentStatusLabel(DateTime? sentAt) {
   if (sentAt == null) return 'Sent';

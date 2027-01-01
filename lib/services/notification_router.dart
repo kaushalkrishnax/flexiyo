@@ -29,9 +29,8 @@ class NotificationRouter {
         unawaited(
           FlicksOverlayScreen.show(
             context,
-            initialFlickId: (entityId != null && entityId.isNotEmpty)
-                ? entityId
-                : null,
+            initialFlickId:
+                (entityId != null && entityId.isNotEmpty) ? entityId : null,
           ),
         );
         return;
@@ -41,9 +40,8 @@ class NotificationRouter {
           Navigator.of(context, rootNavigator: true).push<void>(
             MaterialPageRoute<void>(
               builder: (_) => YourFlicksScreen(
-                initialFlickId: (entityId != null && entityId.isNotEmpty)
-                    ? entityId
-                    : null,
+                initialFlickId:
+                    (entityId != null && entityId.isNotEmpty) ? entityId : null,
               ),
             ),
           ),
@@ -51,7 +49,7 @@ class NotificationRouter {
         return;
 
       case 'note_liked':
-        context.go('/chats');
+        context.go('/inbox');
         final activeId = ref.read(authProvider).activeProfile?.id ??
             ref.read(authProvider).user?.id;
         final notes = ref.read(notesProvider).notes;
@@ -59,7 +57,9 @@ class NotificationRouter {
           if (entityId != null && entityId.isNotEmpty && n.id == entityId) {
             return true;
           }
-          return activeId != null && activeId.isNotEmpty && n.userId == activeId;
+          return activeId != null &&
+              activeId.isNotEmpty &&
+              n.userId == activeId;
         }).firstOrNull;
         if (match != null) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -70,15 +70,13 @@ class NotificationRouter {
         return;
 
       case 'note_shared':
-        context.go('/chats');
+        context.go('/inbox');
         final notes = ref.read(notesProvider).notes;
         final match = notes.where((n) {
           if (entityId != null && entityId.isNotEmpty && n.id == entityId) {
             return true;
           }
-          if (actorId != null &&
-              actorId.isNotEmpty &&
-              n.userId == actorId) {
+          if (actorId != null && actorId.isNotEmpty && n.userId == actorId) {
             return true;
           }
           return false;

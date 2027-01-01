@@ -3,7 +3,7 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:flexiyo/core/exceptions.dart';
-import 'package:flexiyo/features/p2p_transfer/providers/p2p_transfer_provider.dart';
+import 'package:flexiyo/providers/p2p_transfer/p2p_transfer_provider.dart';
 import 'package:flexiyo/models/chat.dart';
 import 'package:flexiyo/models/chat_update_caption.dart';
 import 'package:flexiyo/models/message.dart';
@@ -16,6 +16,7 @@ import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/services/chat_crypto_service.dart';
 import 'package:flexiyo/services/group_api_service.dart';
 import 'package:flexiyo/services/group_crypto_service.dart';
+import 'package:flexiyo/features/key_vault/key_vault_service.dart';
 import 'package:flexiyo/services/link_preview_service.dart';
 import 'package:flexiyo/services/media/media_service.dart';
 import 'package:flexiyo/services/push_service.dart';
@@ -671,7 +672,10 @@ class ChatNotifier extends StateNotifier<ChatState> {
       _ensureGroupKey() async {
     final store = _ref.read(localChatKeyStoreProvider);
     final chatCrypto = _ref.read(chatCryptoProvider);
-    final groupCrypto = GroupCryptoService(store);
+    final groupCrypto = GroupCryptoService(
+      store,
+      KeyVaultService(_ref.read(secureKeysProvider)),
+    );
 
     final deviceId = await chatCrypto.ensureDeviceRegistered(userId: _myUserId);
     final installationId = await store.getOrCreateInstallationId();
@@ -699,7 +703,6 @@ class ChatNotifier extends StateNotifier<ChatState> {
           userId: _myUserId,
           groupId: chatId,
           epoch: currentEpoch,
-          recipientDeviceId: deviceId,
           envelope: envs.first,
         );
         _groupEpochKeys[currentEpoch] = key;
@@ -719,15 +722,16 @@ class ChatNotifier extends StateNotifier<ChatState> {
     }
     final newKey = groupCrypto.generateGroupKey();
     final envelopes = <Map<String, dynamic>>[];
-    final seenDevices = <int>{};
+    final seenUsers = <String>{};
     for (final dev in devices) {
-      final devId = (dev['deviceId'] as num).toInt();
-      if (!seenDevices.add(devId)) continue;
+      final recipientUserId = dev['recipientUserId'] as String;
+      if (!seenUsers.add(recipientUserId)) continue;
       final pub = dev['identityPublicKey'] as String;
-      envelopes.add(await groupCrypto.sealGroupKeyForDevice(
+      envelopes.add(await groupCrypto.sealGroupKeyForUser(
         groupId: chatId,
         epoch: nextEpoch,
-        recipientDeviceId: devId,
+        recipientUserId: recipientUserId,
+        vaultId: dev['vaultId'] as String,
         recipientPublicKey: pub,
         groupKey: newKey,
       ));
@@ -762,11 +766,13 @@ class ChatNotifier extends StateNotifier<ChatState> {
     try {
       final store = _ref.read(localChatKeyStoreProvider);
       final chatCrypto = _ref.read(chatCryptoProvider);
-      final groupCrypto = GroupCryptoService(store);
+      final groupCrypto = GroupCryptoService(
+        store,
+        KeyVaultService(_ref.read(secureKeysProvider)),
+      );
       var key = _groupEpochKeys[epoch];
       if (key == null) {
-        final deviceId =
-            await chatCrypto.ensureDeviceRegistered(userId: _myUserId);
+        await chatCrypto.ensureDeviceRegistered(userId: _myUserId);
         final installationId = await store.getOrCreateInstallationId();
         final envs = await _groupApi.getEnvelopes(
           groupId: chatId,
@@ -778,7 +784,6 @@ class ChatNotifier extends StateNotifier<ChatState> {
             userId: _myUserId,
             groupId: chatId,
             epoch: epoch,
-            recipientDeviceId: deviceId,
             envelope: envs.first,
           );
           _groupEpochKeys[epoch] = key;
@@ -1576,7 +1581,10 @@ class ChatNotifier extends StateNotifier<ChatState> {
         Future<void> sendGroupAttempt() async {
           final keyCtx = await _ensureGroupKey();
           final groupCrypto =
-              GroupCryptoService(_ref.read(localChatKeyStoreProvider));
+              GroupCryptoService(
+                _ref.read(localChatKeyStoreProvider),
+                KeyVaultService(_ref.read(secureKeysProvider)),
+              );
           final encrypted = await groupCrypto.encryptGroupMessage(
             groupId: chatId,
             messageId: msgId,

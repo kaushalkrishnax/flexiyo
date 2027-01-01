@@ -387,32 +387,47 @@ export class GroupsTursoRepository {
       .run();
   }
 
-  async listActiveDeviceIdsForGroup(groupId: string): Promise<Array<{ deviceId: number; userId: string; profileId: string; identityPublicKey: string }>> {
+  async listActiveDeviceIdsForGroup(groupId: string): Promise<Array<{ userId: string; profileId: string; identityPublicKey: string; vaultId: string }>> {
     const res = await this.db
       .prepare(
-        `SELECT DISTINCT us.id AS device_id, us.user_id, gm.profile_id, us.identity_public_key
+        `SELECT DISTINCT ik.user_id, gm.profile_id, ik.public_key, ik.vault_id
          FROM group_members gm
          JOIN user_profiles up ON up.id = gm.profile_id
-         JOIN user_sessions us ON us.user_id = up.user_id
+         JOIN user_identity_keys ik ON ik.user_id = up.user_id
+         JOIN user_key_vault v
+           ON v.user_id = ik.user_id AND v.vault_id = ik.vault_id
          WHERE gm.group_id = ? AND gm.status = 'active'
-           AND us.status = 'active' AND us.identity_public_key IS NOT NULL
-         ORDER BY us.id ASC`,
+           AND v.purged_at IS NULL
+         ORDER BY ik.user_id ASC`,
       )
       .bind(groupId)
-      .all<{ device_id: number; user_id: string; profile_id: string; identity_public_key: string }>();
-    const seen = new Set<number>();
-    const devices: Array<{ deviceId: number; userId: string; profileId: string; identityPublicKey: string }> = [];
+      .all<{ user_id: string; profile_id: string; public_key: string; vault_id: string }>();
+    const seen = new Set<string>();
+    const devices: Array<{ userId: string; profileId: string; identityPublicKey: string; vaultId: string }> = [];
     for (const r of res.results ?? []) {
-      if (seen.has(r.device_id)) continue;
-      seen.add(r.device_id);
+      if (seen.has(r.user_id)) continue;
+      seen.add(r.user_id);
       devices.push({
-        deviceId: r.device_id,
         userId: r.user_id,
         profileId: r.profile_id,
-        identityPublicKey: r.identity_public_key,
+        identityPublicKey: r.public_key,
+        vaultId: r.vault_id,
       });
     }
     return devices;
+  }
+
+  async listActiveUserIdsForGroup(groupId: string): Promise<string[]> {
+    const rows = await this.db
+      .prepare(
+        `SELECT DISTINCT up.user_id
+         FROM group_members gm
+         JOIN user_profiles up ON up.id = gm.profile_id
+         WHERE gm.group_id = ? AND gm.status = 'active'`,
+      )
+      .bind(groupId)
+      .all<{ user_id: string }>();
+    return (rows.results ?? []).map((row) => row.user_id);
   }
 
   async listEpochs(groupId: string) {
@@ -461,8 +476,8 @@ export class GroupsTursoRepository {
       ...params.envelopes.map((env) =>
         this.db
           .prepare(
-            `INSERT INTO group_device_key_envelopes (
-               id, group_id, epoch, recipient_device_id, sender_device_id,
+            `INSERT INTO group_key_envelopes (
+               id, group_id, epoch, recipient_user_id, sender_device_id,
                ephemeral_public_key, nonce, ciphertext, mac, vault_id, created_at
              )
              SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
@@ -472,7 +487,7 @@ export class GroupsTursoRepository {
             env.id,
             params.groupId,
             params.newEpoch,
-            env.recipientDeviceId,
+            env.recipientUserId,
             params.senderDeviceId,
             env.ephemeralPublicKey,
             env.nonce,
@@ -494,34 +509,42 @@ export class GroupsTursoRepository {
     }
   }
 
-  async listEnvelopesForDevice(groupId: string, deviceId: number, epoch: number | null) {
-    const res =
-      epoch == null
-        ? await this.db
-            .prepare(
-              `SELECT group_id, epoch, ephemeral_public_key, nonce, ciphertext, mac, vault_id
-               FROM group_device_key_envelopes
-               WHERE group_id = ? AND recipient_device_id = ?
-               ORDER BY epoch ASC`,
-            )
-            .bind(groupId, deviceId)
-            .all<any>()
-        : await this.db
-            .prepare(
-              `SELECT group_id, epoch, ephemeral_public_key, nonce, ciphertext, mac, vault_id
-               FROM group_device_key_envelopes
-               WHERE group_id = ? AND recipient_device_id = ? AND epoch = ?`,
-            )
-            .bind(groupId, deviceId, epoch)
-            .all<any>();
+  async listEnvelopesForUser(
+    groupId: string,
+    userId: string,
+    legacyDeviceId: number,
+    epoch: number | null,
+  ) {
+    const epochClause = epoch == null ? '' : ' AND epoch = ?';
+    const epochBind = epoch == null ? [] : [Number.isInteger(epoch) ? epoch : -1];
+    const res = await this.db
+      .prepare(
+        `SELECT group_id, epoch, recipient_user_id, ephemeral_public_key, nonce, ciphertext, mac, vault_id, 0 AS legacy
+         FROM group_key_envelopes
+         WHERE group_id = ? AND recipient_user_id = ?${epochClause}
+         UNION ALL
+         SELECT e.group_id, e.epoch, ? AS recipient_user_id, e.ephemeral_public_key, e.nonce, e.ciphertext, e.mac, e.vault_id, 1 AS legacy
+         FROM legacy_group_key_envelopes e
+         WHERE e.group_id = ? AND e.recipient_device_id = ?${epochClause}
+           AND NOT EXISTS (
+             SELECT 1 FROM group_key_envelopes n
+             WHERE n.group_id = e.group_id AND n.epoch = e.epoch AND n.recipient_user_id = ?
+           )
+         ORDER BY epoch ASC`,
+      )
+      .bind(groupId, userId, ...epochBind, userId, groupId, legacyDeviceId, ...epochBind, userId)
+      .all<Record<string, unknown>>();
     return (res.results ?? []).map((row) => ({
       groupId: row.group_id as string,
       epoch: row.epoch as number,
+      recipientUserId: row.recipient_user_id as string,
+      ...(row.legacy === 1 ? { recipientDeviceId: legacyDeviceId } : {}),
       ephemeralPublicKey: row.ephemeral_public_key as string,
       nonce: row.nonce as string,
       ciphertext: row.ciphertext as string,
       mac: row.mac as string,
       vaultId: (row.vault_id as string | null) ?? null,
+      legacy: row.legacy === 1,
     }));
   }
 
@@ -630,8 +653,9 @@ export class GroupsTursoRepository {
           `INSERT INTO group_messages (
              id, group_id, sender_profile_id, sender_device_id, type,
              reply_to_id, effect_id, ciphertext, nonce, auth_tag, key_epoch,
-             is_forwarded, is_pinned, created_at, expires_at
-           ) VALUES (?, ?, ?, ?, 'signal', ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+             is_forwarded, is_pinned, created_at, expires_at, vault_id
+           ) VALUES (?, ?, ?, ?, 'signal', ?, ?, ?, ?, ?, ?, ?, 0, ?, ?,
+             (SELECT vault_id FROM group_key_epochs WHERE group_id = ? AND epoch = ?))`,
         )
         .bind(
           params.id,
@@ -647,6 +671,8 @@ export class GroupsTursoRepository {
           params.isForwarded ? 1 : 0,
           params.nowSec,
           params.expiresAt,
+          params.groupId,
+          params.keyEpoch,
         ),
       this.db
         .prepare(
@@ -683,13 +709,16 @@ export class GroupsTursoRepository {
     const res = await this.db
       .prepare(
         `UPDATE group_messages
-         SET ciphertext = ?, nonce = ?, auth_tag = ?, key_epoch = ?
+         SET ciphertext = ?, nonce = ?, auth_tag = ?, key_epoch = ?,
+             vault_id = (SELECT vault_id FROM group_key_epochs WHERE group_id = ? AND epoch = ?)
          WHERE id = ? AND group_id = ? AND sender_profile_id = ?`,
       )
       .bind(
         params.ciphertext,
         params.nonce,
         params.authTag,
+        params.keyEpoch,
+        params.groupId,
         params.keyEpoch,
         params.messageId,
         params.groupId,
@@ -848,27 +877,4 @@ export class GroupsTursoRepository {
     return res.results ?? [];
   }
 
-  async checkGroupKeyCoverage(groupId: string, keyEpoch: number): Promise<{ activeCount: number; envelopeCount: number }> {
-    const row = await this.db
-      .prepare(
-        `SELECT
-           (SELECT COUNT(DISTINCT us.id)
-            FROM group_members gm
-            JOIN user_profiles up ON up.id = gm.profile_id
-            JOIN user_sessions us ON us.user_id = up.user_id
-            WHERE gm.group_id = ? AND gm.status = 'active'
-              AND us.status = 'active' AND us.identity_public_key IS NOT NULL) AS active_count,
-           (SELECT COUNT(*)
-            FROM group_device_key_envelopes e
-            JOIN user_sessions us ON us.id = e.recipient_device_id
-            WHERE e.group_id = ? AND e.epoch = ?
-              AND us.status = 'active' AND us.identity_public_key IS NOT NULL) AS envelope_count`,
-      )
-      .bind(groupId, groupId, keyEpoch)
-      .first<{ active_count: number; envelope_count: number }>();
-    return {
-      activeCount: Number(row?.active_count ?? 0),
-      envelopeCount: Number(row?.envelope_count ?? 0),
-    };
-  }
 }

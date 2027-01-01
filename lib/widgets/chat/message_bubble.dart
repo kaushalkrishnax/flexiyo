@@ -4,12 +4,14 @@ import 'dart:ui';
 
 import 'package:flexiyo/core/constants.dart';
 import 'package:flexiyo/core/seen_status.dart';
+import 'package:flexiyo/core/theme/flexiyo_tokens.dart';
 import 'package:flexiyo/models/message.dart';
 import 'package:flexiyo/services/cutout/local_sticker_store.dart';
 import 'package:flexiyo/services/cutout/sticker_cutout_service.dart';
 import 'package:flexiyo/services/klipy_service.dart';
 import 'package:flexiyo/services/link_preview_service.dart';
 import 'package:flexiyo/widgets/chat/avatar.dart';
+import 'package:flexiyo/widgets/chat/chat_misc_widgets.dart';
 import 'package:flexiyo/widgets/chat/link_preview_card.dart';
 import 'package:flexiyo/widgets/chat/message_effects.dart';
 import 'package:flexiyo/widgets/chat/private_feed_reply_bubble.dart';
@@ -35,6 +37,8 @@ class MessageBubble extends StatelessWidget {
     this.bottomPad,
     required this.showAvatar,
     required this.otherUsername,
+    this.senderDisplayName,
+    this.seenBy,
     this.onLongPress,
     this.onLongPressStart,
     this.onSecondaryTapUp,
@@ -73,6 +77,14 @@ class MessageBubble extends StatelessWidget {
   final double? topPad;
   final double? bottomPad;
   final bool showAvatar;
+
+  // Group chat sender display name (nickname > name > username) shown above
+  // received bubbles. Null hides the label (1:1 chats).
+  final String? senderDisplayName;
+
+  // Group "Seen by" members shown as an avatar row (right aligned) in place of
+  // the plain seen text for own read messages. Null keeps the plain text.
+  final List<({String name, String? avatarUrl})>? seenBy;
 
   // Username of the other participant (used for avatar + reply labels).
   final String otherUsername;
@@ -295,12 +307,15 @@ class MessageBubble extends StatelessWidget {
     final showFailed =
         isMine && isLast && message.status == MessageStatus.failed;
 
-    final maxBubbleWidth = screenWidth *
-        (isMediaMessage
-            ? 0.78
-            : isMusicMessage
-                ? 0.8
-                : 0.7);
+    final maxBubbleWidth = math.min(
+      screenWidth *
+          (isMediaMessage
+              ? 0.78
+              : isMusicMessage
+                  ? 0.8
+                  : 0.7),
+      640.0,
+    );
 
     final links = (!isTransparentVisual &&
             linkRef == null &&
@@ -740,6 +755,24 @@ class MessageBubble extends StatelessWidget {
     final showSeenLabel =
         isMine && isLatestMessage && message.status == MessageStatus.read;
 
+    // Group chat sender label shown directly above received bubbles.
+    final showSenderLabel = !isMine && senderDisplayName != null;
+    final senderLabel = showSenderLabel
+        ? Padding(
+            padding: const EdgeInsets.only(left: 16 , bottom: 2),
+            child: Text(
+              senderDisplayName!,
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    fontSize: 12.0,
+                    fontWeight: FontWeight.normal,
+                    color: isDark
+                        ? FlexiyoColors.textDarkSecondary
+                        : FlexiyoColors.textLightSecondary,
+                  ),
+            ),
+          )
+        : null;
+
     final bubbleWithSending = showSendingIcon
         ? Row(
             mainAxisSize: MainAxisSize.min,
@@ -765,18 +798,28 @@ class MessageBubble extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               bubbleWithSending,
-              Padding(
-                padding: const EdgeInsets.only(top: 3),
-                child: Text(
-                  seenStatusLabel(message.readAt),
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: Colors.grey[500],
-                      ),
+              if (seenBy != null && seenBy!.isNotEmpty)
+                SeenByAvatarsRow(members: seenBy!)
+              else
+                Padding(
+                  padding: const EdgeInsets.only(top: 3),
+                  child: Text(
+                    seenStatusLabel(message.readAt),
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: Colors.grey[500],
+                        ),
+                  ),
                 ),
-              ),
             ],
           )
-        : bubbleWithSending;
+        : Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (senderLabel != null) senderLabel,
+              bubbleWithSending,
+            ],
+          );
 
     return _BubbleRow(
       isMine: isMine,

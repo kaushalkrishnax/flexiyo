@@ -78,7 +78,7 @@ export const updateGroupUserStateSchema = z.object({
 });
 
 export const groupKeyEnvelopeSchema = z.object({
-  recipientDeviceId: z.number().int().positive(),
+  recipientUserId: z.string().min(1).max(128),
   ephemeralPublicKey: z.string().min(1),
   nonce: z.string().min(1),
   ciphertext: z.string().min(1),

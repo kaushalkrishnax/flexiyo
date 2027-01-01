@@ -1,9 +1,10 @@
 import 'package:dio/dio.dart';
 import 'package:flexiyo/core/exceptions.dart';
 import 'package:flexiyo/core/theme.dart';
-import 'package:flexiyo/features/key_vault/bip39_service.dart';
 import 'package:flexiyo/features/key_vault/key_vault_crypto.dart';
 import 'package:flexiyo/features/key_vault/key_vault_service.dart';
+import 'package:flexiyo/features/key_vault/vault_screens.dart'
+    show showNewPassphraseModal;
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/providers/chat_crypto_provider.dart';
 import 'package:flexiyo/providers/update_provider.dart';
@@ -116,11 +117,18 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             password: password,
           );
       if (!mounted) return;
+      final generatedPhrase =
+          ref.read(authProvider).pendingGeneratedPassphrase;
+      if (generatedPhrase != null) {
+        await showNewPassphraseModal(context, mnemonic: generatedPhrase);
+        if (!mounted) return;
+        ref.read(authProvider.notifier).clearPendingGeneratedPassphrase();
+      }
       if (needsRecoveryUnlock) {
         final proceed = await _promptPassphraseAndRegisterDevice();
         if (!mounted || !proceed) return;
       }
-      context.go('/chats');
+      context.go('/inbox');
     } catch (error) {
       if (!mounted) return;
       _passwordController.clear();
@@ -151,11 +159,18 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               );
 
       if (!mounted) return;
+      final generatedPhrase =
+          ref.read(authProvider).pendingGeneratedPassphrase;
+      if (generatedPhrase != null) {
+        await showNewPassphraseModal(context, mnemonic: generatedPhrase);
+        if (!mounted) return;
+        ref.read(authProvider.notifier).clearPendingGeneratedPassphrase();
+      }
       if (needsRecoveryUnlock) {
         final proceed = await _promptPassphraseAndRegisterDevice();
         if (!mounted || !proceed) return;
       }
-      context.go('/chats');
+      context.go('/inbox');
     } catch (e) {
       if (!mounted) return;
       setState(() => _error = _formatError(e));
@@ -163,98 +178,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       if (mounted) {
         setState(() => _googleSubmitting = false);
       }
-    }
-  }
-
-  Future<bool> _confirmCreateNewVault({required bool willRemoveOldest}) async {
-    final confirmed = await showAppPopup<bool>(
-      context: context,
-      barrierDismissible: false,
-      maxWidth: 420,
-      builder: (ctx) => AppPopup(
-        title: willRemoveOldest
-            ? 'Replace oldest Key Vault?'
-            : 'Start a new Key Vault?',
-        showCloseButton: false,
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            style: willRemoveOldest
-                ? FilledButton.styleFrom(
-                    backgroundColor: Theme.of(ctx).colorScheme.error,
-                    foregroundColor: Theme.of(ctx).colorScheme.onError,
-                  )
-                : null,
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text(willRemoveOldest ? 'Remove oldest & continue' : 'Create new'),
-          ),
-        ],
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
-          child: Text(
-            willRemoveOldest
-                ? 'You already have 3 saved Key Vaults. Creating a new one will permanently remove your oldest saved vault.'
-                : 'A new Key Vault will protect your future chats. You can keep up to 2 older vaults in Settings to unlock past messages later.',
-            style: const TextStyle(height: 1.45),
-          ),
-        ),
-      ),
-    );
-    return confirmed == true;
-  }
-
-  Future<bool> _skipAndCreateNewVault(String userId) async {
-    final confirmed = await _confirmCreateNewVault(willRemoveOldest: false);
-    if (!confirmed || !mounted) return false;
-
-    final vaultService = KeyVaultService(ref.read(secureKeysProvider));
-    final mk = KeyVaultCrypto.generateMasterKey();
-    try {
-      final bip39 = await Bip39Service.loadFromAsset();
-      final mnemonic = bip39.generateMnemonic();
-      final blob = await KeyVaultCrypto.wrapMasterKey(
-        userId: userId,
-        masterKey: mk,
-        mnemonic: mnemonic,
-      );
-      Map<String, dynamic> created;
-      try {
-        created = await vaultService.renewVault(blob: blob);
-      } on DioException catch (e) {
-        final data = e.response?.data;
-        final code = data is Map<String, dynamic> ? data['code'] : null;
-        if (e.response?.statusCode == 409 && code == 'VAULT_LIMIT_REACHED') {
-          if (!mounted) return false;
-          final confirmDelete =
-              await _confirmCreateNewVault(willRemoveOldest: true);
-          if (!confirmDelete) return false;
-          created = await vaultService.renewVault(
-            blob: blob,
-            confirmDeleteOldest: true,
-          );
-        } else {
-          rethrow;
-        }
-      }
-      final vaultId = created['vaultId'] as String?;
-      final version = (created['version'] as num?)?.toInt() ?? 1;
-      await vaultService.storeMasterKey(mk, userId: userId, vaultId: vaultId);
-      await vaultService.storePassphraseCache(
-        userId: userId,
-        mnemonic: mnemonic,
-        vaultVersion: version,
-        vaultId: vaultId,
-      );
-      await ref.read(chatCryptoProvider).ensureDeviceRegistered(userId: userId);
-      ref
-          .read(authProvider.notifier)
-          .clearVaultUnlockRequired(primaryVaultId: vaultId);
-      return true;
-    } finally {
-      KeyVaultCrypto.zeroBytes(mk);
     }
   }
 
@@ -303,6 +226,23 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 );
                 final vaultId = vault['vaultId'] as String?;
                 try {
+                  if (vaultId == null || vaultId.isEmpty) {
+                    throw StateError('The active Key Vault did not include an ID.');
+                  }
+                  try {
+                    await vaultService.getIdentityKey(vaultId);
+                  } on DioException catch (error) {
+                    if (error.response?.statusCode != 404) rethrow;
+                    final identity = await KeyVaultCrypto.generateIdentityKey(
+                      userId: userId,
+                      masterKey: mk,
+                    );
+                    await vaultService.createIdentityKey(
+                      vaultId: vaultId,
+                      identityPublicKey: identity.identityPublicKey,
+                      privateKeyEnvelope: identity.privateKeyEnvelope,
+                    );
+                  }
                   await vaultService.storeMasterKey(
                     mk,
                     userId: userId,
@@ -395,35 +335,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       ),
                     ],
                     const SizedBox(height: 8),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: TextButton(
-                        onPressed: busy
-                            ? null
-                            : () async {
-                                setDialogState(() {
-                                  busy = true;
-                                  dialogError = null;
-                                });
-                                try {
-                                  final created =
-                                      await _skipAndCreateNewVault(userId);
-                                  if (created && ctx.mounted) {
-                                    Navigator.of(ctx).pop(true);
-                                  }
-                                } catch (e) {
-                                  setDialogState(
-                                    () => dialogError = _formatError(e),
-                                  );
-                                } finally {
-                                  if (ctx.mounted) {
-                                    setDialogState(() => busy = false);
-                                  }
-                                }
-                              },
-                        child: const Text('Skip & create new Key Vault'),
-                      ),
-                    ),
                   ],
                 ),
               ),
@@ -447,7 +358,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final isAuthenticated =
         ref.watch(authProvider.select((s) => s.isAuthenticated));
     if (isAuthenticated) {
-      WidgetsBinding.instance.addPostFrameCallback((_) => context.go('/chats'));
+      WidgetsBinding.instance.addPostFrameCallback((_) => context.go('/inbox'));
     }
 
     final isDark = Theme.of(context).brightness == Brightness.dark;
@@ -722,7 +633,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       onPressed: () async {
                         final selected = await showFlexiyoContextMenu(
                           context: context,
-                          anchor: FlexiyoContextMenuAnchor.fromContext(menuContext),
+                          anchor:
+                              FlexiyoContextMenuAnchor.fromContext(menuContext),
                           align: FlexiyoContextMenuAlign.right,
                           items: const [
                             FlexiyoContextMenuItem(

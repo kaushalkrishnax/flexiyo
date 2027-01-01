@@ -2,13 +2,14 @@ import 'dart:async';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flexiyo/core/back_handler.dart';
-import 'package:flexiyo/features/calls/models/call_models.dart';
-import 'package:flexiyo/features/calls/providers/call_provider.dart';
-import 'package:flexiyo/features/calls/widgets/call_chat_card.dart';
+import 'package:flexiyo/core/exceptions.dart';
+import 'package:flexiyo/models/calls/call_models.dart';
+import 'package:flexiyo/providers/calls/call_provider.dart';
+import 'package:flexiyo/widgets/calls/call_chat_card.dart';
 import 'package:flexiyo/core/image_picker/platform_image_picker.dart';
-import 'package:flexiyo/features/p2p_transfer/providers/p2p_transfer_provider.dart';
-import 'package:flexiyo/features/p2p_transfer/widgets/p2p_chat_card.dart';
-import 'package:flexiyo/features/p2p_transfer/widgets/p2p_file_preview_strip.dart';
+import 'package:flexiyo/providers/p2p_transfer/p2p_transfer_provider.dart';
+import 'package:flexiyo/widgets/p2p_transfer/p2p_chat_card.dart';
+import 'package:flexiyo/widgets/p2p_transfer/p2p_file_preview_strip.dart';
 import 'package:flexiyo/models/chat.dart';
 import 'package:flexiyo/models/chat_update_caption.dart';
 import 'package:flexiyo/models/group.dart';
@@ -16,10 +17,10 @@ import 'package:flexiyo/models/message.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/providers/chat/chat_provider.dart';
 import 'package:flexiyo/providers/chat/chat_room_provider.dart';
-import 'package:flexiyo/screens/chats/chat_info_screen.dart';
-import 'package:flexiyo/screens/groups/forward_sheet.dart';
+import 'package:flexiyo/screens/chat/chat_info_screen.dart';
+import 'package:flexiyo/widgets/forward_sheet.dart';
 import 'package:flexiyo/screens/media/camera_screen.dart';
-import 'package:flexiyo/screens/conversation/scroll_metrics.dart';
+import 'package:flexiyo/screens/chat/scroll_metrics.dart';
 import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/services/group_api_service.dart';
 import 'package:flexiyo/storage/secure_keys.dart';
@@ -105,6 +106,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
   String? _anchorMessageId;
   double _lastKeyboardInset = 0;
   late final ChatsNotifier _chatsNotifier;
+  final Map<String, ({String name, String? avatarUrl})> _groupMembers =
+      <String, ({String name, String? avatarUrl})>{};
+  bool _groupMembersLoaded = false;
 
   static const double _swipeMax = kMessageSwipeMaxOffset;
   static const double _swipeReplyThreshold = 0.6;
@@ -311,6 +315,27 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
 
   Future<void> _initChat() async {
     unawaited(ref.read(chatProvider(widget.chatId).notifier).initialize());
+    _loadGroupMembers();
+  }
+
+  Future<void> _loadGroupMembers() async {
+    if (_groupMembersLoaded) return;
+    final conv = ref.read(chatProvider(widget.chatId)).chat;
+    if (conv == null || !conv.isGroup) return;
+    _groupMembersLoaded = true;
+    try {
+      final detail = await GroupApiService(ref.read(secureKeysProvider))
+          .getGroup(widget.chatId);
+      if (!mounted) return;
+      setState(() {
+        for (final m in detail.members) {
+          _groupMembers[m.profileId] = (
+            name: m.displayName,
+            avatarUrl: m.avatarUrl,
+          );
+        }
+      });
+    } catch (_) {}
   }
 
   void _revealAtBottomIfNeeded(List<Message> messages) {
@@ -692,7 +717,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
         } catch (e) {
           if (!mounted) return;
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('$e')),
+            SnackBar(
+                content: Text('Could not upload sticker: ${_describe(e)}')),
           );
         } finally {
           _inFlightStickerIds.remove(dedupeKey);
@@ -825,11 +851,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
         await ref.read(chatsProvider.notifier).load(forceRefresh: true);
       }
       if (!mounted) return;
-      context.go(accept ? '/chats/${widget.chatId}' : '/chats');
+      context.go(accept ? '/c/${widget.chatId}' : '/inbox');
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not update request: $error')),
+        SnackBar(
+            content: Text('Could not update request: ${_describe(error)}')),
       );
     }
   }
@@ -901,9 +928,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                 ),
               );
             },
-      onForward: message.isForwardable
-          ? () => _openForwardSheet(message)
-          : null,
+      onForward:
+          message.isForwardable ? () => _openForwardSheet(message) : null,
       onPin: () async {
         final messenger = ScaffoldMessenger.of(context);
         final wasPinned = message.isPinned;
@@ -937,7 +963,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
       });
     }
     _lastKeyboardInset = keyboardInset;
-    // Re initialize if auth finishes loading after direct /chats/:id navigation on Web.
+    // Re initialize if auth finishes loading after direct /c/:id navigation on Web.
     ref.listen<String?>(
       authProvider.select((a) => a.activeProfileId ?? a.user?.id),
       (prev, next) {
@@ -1306,8 +1332,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                                           .selectedMessageIds
                                           .contains(message.id);
 
-                                      final updateCaption = ChatUpdateCaption
-                                          .tryParse(message.decryptedText);
+                                      final updateCaption =
+                                          ChatUpdateCaption.tryParse(
+                                              message.decryptedText);
                                       if (updateCaption != null) {
                                         final allMsgs = chatState.messages;
                                         final msgPos = allMsgs.indexOf(message);
@@ -1348,6 +1375,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                                               updates: consecutive,
                                               viewerUsername: viewerUsername,
                                               collapseInitially: true,
+                                              onUsernameTap: (username) =>
+                                                  context.push('/$username'),
+                                              onUpdateAction: (_) =>
+                                                  context.push(
+                                                '/c/${widget.chatId}/info',
+                                              ),
                                             ),
                                           ],
                                         );
@@ -1455,6 +1488,17 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                                                           ),
                                                   speakerAvatarUrl:
                                                       conv?.otherAvatarUrl,
+                                                  senderDisplayName:
+                                                      conv?.isGroup == true
+                                                          ? _groupMembers[
+                                                                  message
+                                                                      .senderId]
+                                                              ?.name
+                                                          : null,
+                                                  seenBy: conv?.isGroup == true
+                                                      ? _groupMembers.values
+                                                          .toList()
+                                                      : null,
                                                   customContent: (() {
                                                     final invite =
                                                         GroupInviteRef.tryParse(
@@ -1477,7 +1521,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                                                         isJoined: isJoined,
                                                         onSeeChat: () =>
                                                             context.push(
-                                                          '/chats/${invite.groupId}',
+                                                          '/c/${invite.groupId}',
                                                         ),
                                                         onJoinGroup: () async {
                                                           try {
@@ -1490,8 +1534,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                                                             final res =
                                                                 await groupApi
                                                                     .joinByInvite(
-                                                              invite
-                                                                  .inviteCode,
+                                                              invite.inviteCode,
                                                             );
                                                             if (!context
                                                                 .mounted) {
@@ -1500,10 +1543,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                                                             final status =
                                                                 res['status']
                                                                     as String?;
-                                                            final shortId =
-                                                                (res['shortId'] ??
-                                                                        res['groupId'] ??
-                                                                        '')
+                                                            final groupId =
+                                                                res['groupId']
                                                                     as String;
                                                             if (status ==
                                                                 'active') {
@@ -1519,10 +1560,11 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                                                                     ),
                                                               );
                                                               context.push(
-                                                                '/chats/${shortId.isNotEmpty ? shortId : invite.groupId}',
+                                                                '/c/$groupId',
                                                               );
                                                             } else {
-                                                              ScaffoldMessenger.of(
+                                                              ScaffoldMessenger
+                                                                  .of(
                                                                 context,
                                                               ).showSnackBar(
                                                                 const SnackBar(
@@ -1535,7 +1577,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                                                           } catch (_) {
                                                             if (context
                                                                 .mounted) {
-                                                              ScaffoldMessenger.of(
+                                                              ScaffoldMessenger
+                                                                  .of(
                                                                 context,
                                                               ).showSnackBar(
                                                                 const SnackBar(
@@ -1552,59 +1595,61 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                                                     return message.callSignal !=
                                                             null
                                                         ? CallChatCard(
-                                                          chatId: widget.chatId,
-                                                          peerProfileId: conv
-                                                                  ?.otherProfileId ??
-                                                              '',
-                                                          peerUsername: conv
-                                                                  ?.otherUsername ??
-                                                              'peer',
-                                                          peerDisplayName:
-                                                              conv?.otherName,
-                                                          peerAvatarUrl:
-                                                              AvatarUrlResolver
-                                                                  .getCached(conv
-                                                                          ?.otherUsername ??
-                                                                      ''),
-                                                          signal: message
-                                                              .callSignal!,
-                                                          createdAt:
-                                                              message.createdAt,
-                                                          isMine: isMine,
-                                                        )
-                                                      : message.p2pSignal !=
-                                                              null
-                                                          ? P2pChatCard(
-                                                          chatId: widget.chatId,
-                                                          messageId: message.id,
-                                                          peerLabel: conv
-                                                                      ?.otherName
-                                                                      ?.isNotEmpty ==
-                                                                  true
-                                                              ? conv!.otherName!
-                                                              : '@${conv?.otherUsername ?? 'peer'}',
-                                                          signal: message
-                                                              .p2pSignal!,
-                                                          isMine: isMine,
-                                                        )
-                                                      : photoStackGroup == null
-                                                          ? null
-                                                          : MediaPhotoStack(
-                                                              messages:
-                                                                  photoStackGroup,
-                                                              isMine: isMine,
-                                                              chatGalleryMessages:
-                                                                  messages
-                                                                      .where((m) =>
-                                                                          m.isMedia &&
-                                                                          !m.isVoiceMedia &&
-                                                                          !m.isUnsent)
-                                                                      .expand(
-                                                                        MediaPhotoStack
-                                                                            .expandGroupMessage,
-                                                                      )
-                                                                      .toList(),
-                                                            );
+                                                            chatId:
+                                                                widget.chatId,
+                                                            peerProfileId:
+                                                                conv?.otherProfileId ??
+                                                                    '',
+                                                            peerUsername:
+                                                                conv?.otherUsername ??
+                                                                    'peer',
+                                                            peerDisplayName:
+                                                                conv?.otherName,
+                                                            peerAvatarUrl:
+                                                                AvatarUrlResolver
+                                                                    .getCached(
+                                                                        conv?.otherUsername ??
+                                                                            ''),
+                                                            signal: message
+                                                                .callSignal!,
+                                                            createdAt: message
+                                                                .createdAt,
+                                                            isMine: isMine,
+                                                          )
+                                                        : message.p2pSignal !=
+                                                                null
+                                                            ? P2pChatCard(
+                                                                chatId: widget
+                                                                    .chatId,
+                                                                messageId:
+                                                                    message.id,
+                                                                peerLabel: conv
+                                                                            ?.otherName
+                                                                            ?.isNotEmpty ==
+                                                                        true
+                                                                    ? conv!
+                                                                        .otherName!
+                                                                    : '@${conv?.otherUsername ?? 'peer'}',
+                                                                signal: message
+                                                                    .p2pSignal!,
+                                                                isMine: isMine,
+                                                              )
+                                                            : photoStackGroup ==
+                                                                    null
+                                                                ? null
+                                                                : MediaPhotoStack(
+                                                                    messages:
+                                                                        photoStackGroup,
+                                                                    isMine:
+                                                                        isMine,
+                                                                    chatGalleryMessages: messages
+                                                                        .where((m) => m.isMedia && !m.isVoiceMedia && !m.isUnsent)
+                                                                        .expand(
+                                                                          MediaPhotoStack
+                                                                              .expandGroupMessage,
+                                                                        )
+                                                                        .toList(),
+                                                                  );
                                                   })(),
                                                   isMine: isMine,
                                                   isFirst: isFirst,
@@ -1744,15 +1789,15 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                                       );
                                     }
 
-                                    final showInitialHeader =
-                                        conv != null &&
+                                    final showInitialHeader = conv != null &&
                                         !showFirstMessagePrompt &&
                                         messages.length <= 10;
 
                                     if (showInitialHeader) {
                                       return CustomScrollView(
                                         controller: _scrollController,
-                                        dragStartBehavior: DragStartBehavior.down,
+                                        dragStartBehavior:
+                                            DragStartBehavior.down,
                                         slivers: [
                                           if (chatState.isLoadingOlderMessages)
                                             const SliverToBoxAdapter(
@@ -1760,7 +1805,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                                                 padding: EdgeInsets.symmetric(
                                                     vertical: 20),
                                                 child: Center(
-                                                  child: FlexiyoSpinner(size: 26),
+                                                  child:
+                                                      FlexiyoSpinner(size: 26),
                                                 ),
                                               ),
                                             ),
@@ -1768,7 +1814,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                                             hasScrollBody: false,
                                             child: Column(
                                               mainAxisAlignment:
-                                                  MainAxisAlignment.spaceBetween,
+                                                  MainAxisAlignment
+                                                      .spaceBetween,
                                               crossAxisAlignment:
                                                   CrossAxisAlignment.stretch,
                                               children: [
@@ -2256,7 +2303,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                       if (conv.isGroup) {
                         unawaited(_openGroupInfo());
                       } else {
-                        context.push('/chats/${widget.chatId}/info');
+                        context.push('/c/${widget.chatId}/info');
                       }
                     },
                     child: Padding(
@@ -2415,7 +2462,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
             groupApi: groupApi,
             onLeftGroup: () {
               Navigator.of(context).pop();
-              if (mounted) context.go('/chats');
+              if (mounted) context.go('/inbox');
             },
           ),
         ),
@@ -2545,8 +2592,7 @@ class _PinnedMessageBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bannerColor =
-        isDark ? cs.surfaceContainerHigh : cs.surfaceContainer;
+    final bannerColor = isDark ? cs.surfaceContainerHigh : cs.surfaceContainer;
     return Material(
       color: bannerColor,
       child: InkWell(
@@ -2556,9 +2602,7 @@ class _PinnedMessageBanner extends StatelessWidget {
           decoration: BoxDecoration(
             border: Border(
               bottom: BorderSide(
-                color: isDark
-                    ? Colors.grey.shade800
-                    : Colors.grey.shade300,
+                color: isDark ? Colors.grey.shade800 : Colors.grey.shade300,
                 width: 0.75,
               ),
             ),
@@ -2607,4 +2651,13 @@ class _PinnedMessageBanner extends StatelessWidget {
       ),
     );
   }
+}
+
+String _describe(Object error) {
+  if (error is FlexiyoException) return error.message;
+  final text = error.toString();
+  for (final prefix in ['Exception: ', 'Bad state: ']) {
+    if (text.startsWith(prefix)) return text.substring(prefix.length);
+  }
+  return text;
 }

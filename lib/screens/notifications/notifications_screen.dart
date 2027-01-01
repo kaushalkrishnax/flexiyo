@@ -85,11 +85,11 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
     final order = <String>[];
     for (final item in raw) {
       final type = item['type']?.toString() ?? 'unknown';
-      final emoji = type == 'flick_reacted' ? (item['emoji']?.toString() ?? '') : '';
-      final entityId =
-          (type == 'note_liked' || type == 'flick_reacted')
-              ? (item['entityId']?.toString() ?? '')
-              : '';
+      final emoji =
+          type == 'flick_reacted' ? (item['emoji']?.toString() ?? '') : '';
+      final entityId = (type == 'note_liked' || type == 'flick_reacted')
+          ? (item['entityId']?.toString() ?? '')
+          : '';
       final key = '$type|$entityId|$emoji';
       if (!grouped.containsKey(key)) {
         grouped[key] = [];
@@ -224,7 +224,7 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
       canPop: context.canPop(),
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) {
-          context.go('/chats');
+          context.go('/inbox');
         }
       },
       child: Scaffold(
@@ -237,120 +237,121 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
           maxWidth: 720,
           child: RefreshIndicator(
             onRefresh: _loadAll,
-          child: CustomScrollView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            slivers: [
-              SliverToBoxAdapter(
-                child: Material(
-                  color: bgColor,
-                  child: ListTile(
-                    contentPadding:
-                        const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                    leading:
-                        const HugeIcon(icon: HugeIcons.strokeRoundedUserAdd01),
-                    title: const Text(
-                      'Follow Requests',
-                      style: TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                    subtitle: Text(
-                      _pendingFollowCount > 0
-                          ? 'Approve or decline pending requests'
-                          : 'Manage incoming follow requests',
-                    ),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (_pendingFollowCount > 0) ...[
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: cs.primary,
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                            child: Text(
-                              '$_pendingFollowCount',
-                              style: TextStyle(
-                                color: cs.onPrimary,
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
+            child: CustomScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              slivers: [
+                SliverToBoxAdapter(
+                  child: Material(
+                    color: bgColor,
+                    child: ListTile(
+                      contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 16, vertical: 6),
+                      leading: const HugeIcon(
+                          icon: HugeIcons.strokeRoundedUserAdd01),
+                      title: const Text(
+                        'Follow Requests',
+                        style: TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      subtitle: Text(
+                        _pendingFollowCount > 0
+                            ? 'Approve or decline pending requests'
+                            : 'Manage incoming follow requests',
+                      ),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (_pendingFollowCount > 0) ...[
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: cs.primary,
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Text(
+                                '$_pendingFollowCount',
+                                style: TextStyle(
+                                  color: cs.onPrimary,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
                             ),
+                            const SizedBox(width: 8),
+                          ],
+                          HugeIcon(
+                            icon: HugeIcons.strokeRoundedArrowRight01,
+                            size: 20,
+                            color: cs.onSurfaceVariant,
                           ),
-                          const SizedBox(width: 8),
                         ],
-                        HugeIcon(
-                          icon: HugeIcons.strokeRoundedArrowRight01,
-                          size: 20,
-                          color: cs.onSurfaceVariant,
-                        ),
-                      ],
+                      ),
+                      onTap: () async {
+                        await context.push('/follow-requests');
+                        if (mounted) unawaited(_loadAll());
+                      },
                     ),
-                    onTap: () async {
-                      await context.push('/follow-requests');
-                      if (mounted) unawaited(_loadAll());
-                    },
                   ),
                 ),
-              ),
-              SliverToBoxAdapter(
-                child: Divider(
-                  height: 1,
-                  color: cs.outlineVariant.withValues(alpha: 0.4),
+                SliverToBoxAdapter(
+                  child: Divider(
+                    height: 1,
+                    color: cs.outlineVariant.withValues(alpha: 0.4),
+                  ),
                 ),
-              ),
-              if (_loading)
-                const SliverFillRemaining(
-                  hasScrollBody: false,
-                  child: Center(child: CircularProgressIndicator()),
-                )
-              else if (_error != null)
-                SliverFillRemaining(
-                  hasScrollBody: false,
-                  child: Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
+                if (_loading)
+                  const SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: Center(child: CircularProgressIndicator()),
+                  )
+                else if (_error != null)
+                  SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Text(
+                          _error!,
+                          textAlign: TextAlign.center,
+                          style:
+                              Theme.of(context).textTheme.bodyMedium?.copyWith(
+                                    color: cs.onSurfaceVariant,
+                                  ),
+                        ),
+                      ),
+                    ),
+                  )
+                else if (_items.isEmpty)
+                  SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: Center(
                       child: Text(
-                        _error!,
-                        textAlign: TextAlign.center,
+                        'No notifications available',
                         style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                               color: cs.onSurfaceVariant,
                             ),
                       ),
                     ),
+                  )
+                else
+                  Builder(
+                    builder: (context) {
+                      final merged = _mergeNotifications(_items);
+                      return SliverList.separated(
+                        itemCount: merged.length,
+                        itemBuilder: (context, index) =>
+                            _buildNotificationTile(context, merged[index]),
+                        separatorBuilder: (context, index) => Divider(
+                          height: 1,
+                          color: cs.outlineVariant.withValues(alpha: 0.2),
+                        ),
+                      );
+                    },
                   ),
-                )
-              else if (_items.isEmpty)
-                SliverFillRemaining(
-                  hasScrollBody: false,
-                  child: Center(
-                    child: Text(
-                      'No notifications available',
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                            color: cs.onSurfaceVariant,
-                          ),
-                    ),
-                  ),
-                )
-              else
-                Builder(
-                  builder: (context) {
-                    final merged = _mergeNotifications(_items);
-                    return SliverList.separated(
-                      itemCount: merged.length,
-                      itemBuilder: (context, index) =>
-                          _buildNotificationTile(context, merged[index]),
-                      separatorBuilder: (context, index) => Divider(
-                        height: 1,
-                        color: cs.outlineVariant.withValues(alpha: 0.2),
-                      ),
-                    );
-                  },
-                ),
-            ],
-          ),
+              ],
+            ),
           ),
         ),
       ),

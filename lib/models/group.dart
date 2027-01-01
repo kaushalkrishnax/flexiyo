@@ -136,10 +136,9 @@ class GroupMember {
   final bool isFollowing;
   final int joinedAt;
 
-  String get displayName =>
-      (nickname != null && nickname!.trim().isNotEmpty)
-          ? nickname!.trim()
-          : (name != null && name!.trim().isNotEmpty ? name!.trim() : username);
+  String get displayName => (nickname != null && nickname!.trim().isNotEmpty)
+      ? nickname!.trim()
+      : (name != null && name!.trim().isNotEmpty ? name!.trim() : username);
 
   String get subtitleWithRole => role == GroupRole.admin
       ? 'Admin • $username'
@@ -163,7 +162,6 @@ class GroupMember {
 class GroupSummary {
   const GroupSummary({
     required this.id,
-    required this.shortId,
     required this.name,
     this.description,
     this.avatarUrl,
@@ -181,7 +179,6 @@ class GroupSummary {
   });
 
   final String id;
-  final String shortId;
   final String name;
   final String? description;
   final String? avatarUrl;
@@ -198,8 +195,7 @@ class GroupSummary {
   final int? lastMessageAt;
 
   factory GroupSummary.fromJson(Map<String, dynamic> json) => GroupSummary(
-        id: (json['id'] as String?) ?? '',
-        shortId: (json['shortId'] as String?) ?? '',
+        id: json['id'] as String,
         name: (json['name'] as String?) ?? '',
         description: json['description'] as String?,
         avatarUrl: json['avatarUrl'] as String?,
@@ -220,7 +216,6 @@ class GroupSummary {
 class GroupDetail {
   const GroupDetail({
     required this.id,
-    required this.shortId,
     required this.ownerProfileId,
     required this.name,
     this.description,
@@ -241,7 +236,6 @@ class GroupDetail {
   });
 
   final String id;
-  final String shortId;
   final String ownerProfileId;
   final String name;
   final String? description;
@@ -275,7 +269,6 @@ class GroupDetail {
   }) =>
       GroupDetail(
         id: id,
-        shortId: shortId,
         ownerProfileId: ownerProfileId,
         name: name ?? this.name,
         description: description ?? this.description,
@@ -296,8 +289,7 @@ class GroupDetail {
       );
 
   factory GroupDetail.fromJson(Map<String, dynamic> json) => GroupDetail(
-        id: (json['id'] as String?) ?? '',
-        shortId: (json['shortId'] as String?) ?? '',
+        id: json['id'] as String,
         ownerProfileId: (json['ownerProfileId'] as String?) ?? '',
         name: (json['name'] as String?) ?? '',
         description: json['description'] as String?,
@@ -348,15 +340,15 @@ class GroupInviteRef {
   final bool requireApproval;
 
   String toEnvelopeString() => '$prefix${jsonEncode({
-        'v': v,
-        'groupId': groupId,
-        'inviteCode': inviteCode,
-        'name': name,
-        'avatarUrl': avatarUrl,
-        'memberCount': memberCount,
-        'followedCount': followedCount,
-        'description': description,
-      })}';
+            'v': v,
+            'groupId': groupId,
+            'inviteCode': inviteCode,
+            'name': name,
+            'avatarUrl': avatarUrl,
+            'memberCount': memberCount,
+            'followedCount': followedCount,
+            'description': description,
+          })}';
 
   static GroupInviteRef? tryParse(String? raw) {
     if (raw == null || !raw.startsWith(prefix)) return null;

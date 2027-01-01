@@ -94,7 +94,6 @@ export class DevicesService {
       sessionDeviceHash,
     });
     if (claimedId != null) {
-      await this.devicesRepo.markUserChatsForRotation(params.userId);
       return {
         status: 201,
         body: { deviceId: claimedId, status: 'active', encryptionVersion: 2 },
@@ -122,7 +121,6 @@ export class DevicesService {
         },
       );
     }
-    await this.devicesRepo.markUserChatsForRotation(params.userId);
     return {
       status: 201,
       body: { deviceId: insertedId, status: 'active', encryptionVersion: 2 },

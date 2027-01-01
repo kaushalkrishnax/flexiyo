@@ -53,6 +53,7 @@ export function rowToMessageResponse(row: MessageRow) {
     nonce: row.nonce ?? null,
     authTag: row.auth_tag ?? null,
     keyEpoch: row.key_epoch ?? null,
+    vaultId: row.vault_id ?? null,
     messageType: row.type,
     replyToId: row.reply_to_id,
     createdAt: row.created_at,

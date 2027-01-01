@@ -42,7 +42,8 @@ export function createKeysRouter(getService: (request: Request, env: Env) => Key
             chatId: decodeChatId(item.chatId),
           })),
           profileId: authReq.profileId,
-          deviceId: device.id,
+          userId,
+          legacyDeviceId: device.id,
         });
         return jsonResponse(result, 200);
       } catch (error) {
@@ -168,7 +169,8 @@ export function createKeysRouter(getService: (request: Request, env: Env) => Key
         const result = await getService(request, env).listEnvelopes({
           chatId: id,
           profileId: authReq.profileId,
-          deviceId: device.id,
+          userId,
+          legacyDeviceId: device.id,
           epoch,
         });
         return jsonResponse(result, 200);

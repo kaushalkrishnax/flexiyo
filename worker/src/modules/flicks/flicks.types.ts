@@ -21,6 +21,7 @@ export interface FlickQueryRow {
   caption_ciphertext: string | null;
   caption_nonce: string | null;
   caption_auth_tag: string | null;
+  vault_id: string | null;
   env_sender_device_id: number | null;
   env_ephemeral_public_key: string | null;
   env_nonce: string | null;

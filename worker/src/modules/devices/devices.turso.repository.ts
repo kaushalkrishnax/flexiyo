@@ -190,20 +190,6 @@ export class DevicesTursoRepository implements DevicesRepository {
     return inserted?.id ?? null;
   }
 
-  async markUserChatsForRotation(userId: string): Promise<void> {
-    const profileIds = await this.profileIdsForUser(userId);
-    if (profileIds.length === 0) return;
-    const placeholders = profileIds.map(() => '?').join(', ');
-    await this.db
-      .prepare(
-        `UPDATE chats SET key_rotation_required = 1
-         WHERE key_epoch > 0
-           AND (profile_a_id IN (${placeholders}) OR profile_b_id IN (${placeholders}))`,
-      )
-      .bind(...profileIds, ...profileIds)
-      .run();
-  }
-
   async resolveTargetUserId(identifier: string): Promise<string> {
     const targetProfile = await this.db
       .prepare('SELECT id, user_id FROM user_profiles WHERE id = ? LIMIT 1')
@@ -234,20 +220,25 @@ export class DevicesTursoRepository implements DevicesRepository {
   }
 
   async listIdentityKeys(targetUserId: string) {
-    const rows = await this.db
+    const identity = await this.db
       .prepare(
-        `SELECT id, installation_id, identity_public_key
-         FROM user_sessions
-         WHERE user_id = ? AND status = 'active' AND identity_public_key IS NOT NULL
-         ORDER BY id`,
+        `SELECT ik.vault_id, ik.public_key
+         FROM user_identity_keys ik
+         JOIN user_key_vault v
+           ON v.user_id = ik.user_id AND v.vault_id = ik.vault_id
+         WHERE ik.user_id = ? AND v.purged_at IS NULL
+         LIMIT 1`,
       )
       .bind(targetUserId)
-      .all<{ id: number; installation_id: string; identity_public_key: string }>();
-    return (rows.results ?? []).map((row) => ({
-      deviceId: row.id,
-      installationId: row.installation_id,
-      identityPublicKey: row.identity_public_key,
-    }));
+      .first<{ vault_id: string; public_key: string }>();
+    if (identity) {
+      return [{
+        recipientUserId: targetUserId,
+        vaultId: identity.vault_id,
+        identityPublicKey: identity.public_key,
+      }];
+    }
+    return [];
   }
 
   async findOwnDevice(userId: string, deviceId: number): Promise<DeviceRecord | null> {
@@ -272,15 +263,7 @@ export class DevicesTursoRepository implements DevicesRepository {
             .bind(...profileIds, ...profileIds)
         : this.db.prepare('SELECT NULL AS id WHERE 0'),
       this.db
-        .prepare(
-          `UPDATE chats SET key_rotation_required = 1
-           WHERE key_epoch > 0 AND id IN (
-             SELECT chat_id FROM device_key_envelopes WHERE recipient_device_id = ?
-           )`,
-        )
-        .bind(deviceId),
-      this.db
-        .prepare('DELETE FROM device_key_envelopes WHERE recipient_device_id = ?')
+        .prepare('DELETE FROM legacy_chat_key_envelopes WHERE recipient_device_id = ?')
         .bind(deviceId),
     ]);
     return ((rooms.results ?? []) as Array<{ id: string }>).map((r) => r.id);
@@ -367,7 +350,12 @@ export class DevicesTursoRepository implements DevicesRepository {
       ),
       ...otherDeviceIds.map((otherId) =>
         this.db
-          .prepare('DELETE FROM device_key_envelopes WHERE recipient_device_id = ?')
+          .prepare('DELETE FROM legacy_chat_key_envelopes WHERE recipient_device_id = ?')
+          .bind(otherId),
+      ),
+      ...otherDeviceIds.map((otherId) =>
+        this.db
+          .prepare('DELETE FROM legacy_group_key_envelopes WHERE recipient_device_id = ?')
           .bind(otherId),
       ),
       ...otherDeviceIds.map((otherId) =>

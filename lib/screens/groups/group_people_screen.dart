@@ -53,7 +53,7 @@ class _GroupPeopleScreenState extends ConsumerState<GroupPeopleScreen> {
       if (existing == null) {
         await ref.read(chatsProvider.notifier).upsertChat(conv);
       }
-      if (mounted) context.push('/chats/${conv.id}');
+      if (mounted) context.push('/c/${conv.id}');
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -113,7 +113,8 @@ class _GroupPeopleScreenState extends ConsumerState<GroupPeopleScreen> {
     } catch (_) {}
   }
 
-  Future<void> _showMemberActions(BuildContext anchorCtx, GroupMember member) async {
+  Future<void> _showMemberActions(
+      BuildContext anchorCtx, GroupMember member) async {
     final isAdmin = member.role == GroupRole.admin;
     final chatsState = ref.read(chatsProvider);
     final isRestricted = chatsState.restrictedChats
@@ -166,11 +167,13 @@ class _GroupPeopleScreenState extends ConsumerState<GroupPeopleScreen> {
         final updated = await widget.groupApi.getGroup(_group.id);
         if (mounted) setState(() => _group = updated);
       } else if (action == 'make_admin') {
-        await widget.groupApi.updateMemberRole(_group.id, member.profileId, 'admin');
+        await widget.groupApi
+            .updateMemberRole(_group.id, member.profileId, 'admin');
         final updated = await widget.groupApi.getGroup(_group.id);
         if (mounted) setState(() => _group = updated);
       } else if (action == 'remove_admin') {
-        await widget.groupApi.updateMemberRole(_group.id, member.profileId, 'rookie');
+        await widget.groupApi
+            .updateMemberRole(_group.id, member.profileId, 'rookie');
         final updated = await widget.groupApi.getGroup(_group.id);
         if (mounted) setState(() => _group = updated);
       } else if (action == 'restrict' || action == 'block') {
@@ -209,7 +212,8 @@ class _GroupPeopleScreenState extends ConsumerState<GroupPeopleScreen> {
               : 'Blocked @${member.username}',
           _ => 'Updated',
         };
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(label)));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(label)));
       }
     } catch (e) {
       if (mounted) {
@@ -226,11 +230,13 @@ class _GroupPeopleScreenState extends ConsumerState<GroupPeopleScreen> {
     final active = _group.members.where((m) => m.status == 'active').toList();
     final me = active.where((m) => m.profileId == widget.myProfileId).toList();
     final following = active
-        .where((m) => m.profileId != widget.myProfileId && _isFollowingMember(m))
+        .where(
+            (m) => m.profileId != widget.myProfileId && _isFollowingMember(m))
         .toList();
     final visibleFollowing = following.take(3).toList();
     final others = active
-        .where((m) => m.profileId != widget.myProfileId && !_isFollowingMember(m))
+        .where(
+            (m) => m.profileId != widget.myProfileId && !_isFollowingMember(m))
         .toList();
 
     return Scaffold(
@@ -269,10 +275,12 @@ class _GroupPeopleScreenState extends ConsumerState<GroupPeopleScreen> {
         children: [
           SwitchListTile(
             value: _group.requireApproval,
-            onChanged: _group.myRole == GroupRole.admin ? _toggleApproval : null,
+            onChanged:
+                _group.myRole == GroupRole.admin ? _toggleApproval : null,
             title: Text(
               'Require approval to join',
-              style: TextStyle(color: cs.onSurface, fontWeight: FontWeight.w600),
+              style:
+                  TextStyle(color: cs.onSurface, fontWeight: FontWeight.w600),
             ),
           ),
           if (me.isNotEmpty) ...[
@@ -402,11 +410,13 @@ class _GroupPeopleScreenState extends ConsumerState<GroupPeopleScreen> {
     );
   }
 
-  Widget _memberTile(ColorScheme cs, GroupMember m, {required Widget trailing}) {
+  Widget _memberTile(ColorScheme cs, GroupMember m,
+      {required Widget trailing}) {
     return CompactProfileItem(
       username: m.username,
       displayName: m.displayName,
-      subtitle: m.role == GroupRole.admin ? 'Admin • ${m.username}' : m.username,
+      subtitle:
+          m.role == GroupRole.admin ? 'Admin • ${m.username}' : m.username,
       avatarUrl: m.avatarUrl,
       avatarRadius: 23,
       actions: [trailing],
@@ -446,8 +456,9 @@ class _GroupFollowingScreen extends StatelessWidget {
           return CompactProfileItem(
             username: m.username,
             displayName: m.displayName,
-            subtitle:
-                m.role == GroupRole.admin ? 'Admin • ${m.username}' : m.username,
+            subtitle: m.role == GroupRole.admin
+                ? 'Admin • ${m.username}'
+                : m.username,
             avatarUrl: m.avatarUrl,
             avatarRadius: 23,
             actions: [

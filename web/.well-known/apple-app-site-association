@@ -5,8 +5,9 @@
       {
         "appID": "TEAMID.com.flexiyo.flexiyo",
         "paths": [
-          "/chats",
-          "/chats/*",
+          "/inbox",
+          "/inbox/*",
+          "/c/*",
           "/settings",
           "/login",
           "/register"

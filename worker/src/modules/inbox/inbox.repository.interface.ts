@@ -5,5 +5,5 @@ export interface InboxRepository {
   listUnviewedFlicks(profileId: string, cutoffSec: number, limit: number): Promise<InboxFlickRow[]>;
   findLatestFlickReactionAt(profileId: string): Promise<number>;
   hasPendingNotifications(profileId: string): Promise<boolean>;
-  findPrimaryVaultId(userId: string): Promise<string | null>;
+  findActiveVaultId(userId: string): Promise<string | null>;
 }

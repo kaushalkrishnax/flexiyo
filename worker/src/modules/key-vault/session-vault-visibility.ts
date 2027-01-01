@@ -3,11 +3,8 @@ import type { SqlDatabase } from '../../core/db.js';
 export type HiddenReason = 'locked_key_vault' | null;
 
 export interface SessionVaultVisibility {
-  /** Oldest created_at (Unix seconds) visible in this session, or null when no vault exists or all are unlocked. */
-  visibleSinceAt: number | null;
-  /** Whether the user has at least one locked older vault that is not unlocked in this session. */
-  hasLockedOlderVault: boolean;
-  /** Vault IDs unlocked in this session. */
+  activeVaultId: string | null;
+  lockedVaultIds: string[];
   unlockedVaultIds: string[];
 }
 
@@ -16,41 +13,28 @@ export function parseUnlockedVaultIds(raw: string | null | undefined): string[] 
   try {
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter((v): v is string => typeof v === 'string' && v.length > 0);
+    return parsed.filter((value): value is string => typeof value === 'string' && value.length > 0);
   } catch {
     return [];
   }
 }
 
-export function toUnixSeconds(value: unknown): number | null {
-  if (typeof value === 'number' && Number.isFinite(value)) {
-    return value > 1e12 ? Math.floor(value / 1000) : Math.floor(value);
-  }
-  if (typeof value === 'string' && value.length > 0) {
-    const parsed = Date.parse(value);
-    if (Number.isFinite(parsed)) return Math.floor(parsed / 1000);
-  }
-  return null;
-}
-
 export function filterByVaultVisibility<T extends Record<string, unknown>>(
   items: T[],
-  visibleSinceAt: number | null,
+  lockedVaultIds: string[],
 ): { items: T[]; hiddenReason: HiddenReason } {
-  if (visibleSinceAt === null) {
-    return { items, hiddenReason: null };
-  }
-  const filtered: T[] = [];
+  const locked = new Set(lockedVaultIds);
+  const visible: T[] = [];
   let hidden = false;
   for (const item of items) {
-    const ts = toUnixSeconds(item['createdAt'] ?? item['created_at']);
-    if (ts !== null && ts < visibleSinceAt) {
+    const vaultId = item['vaultId'] ?? item['vault_id'];
+    if (typeof vaultId === 'string' && locked.has(vaultId)) {
       hidden = true;
-      continue;
+    } else {
+      visible.push(item);
     }
-    filtered.push(item);
   }
-  return { items: filtered, hiddenReason: hidden ? 'locked_key_vault' : null };
+  return { items: visible, hiddenReason: hidden ? 'locked_key_vault' : null };
 }
 
 export async function getSessionVaultVisibility(
@@ -58,25 +42,16 @@ export async function getSessionVaultVisibility(
   userId: string,
   jti: string | null | undefined,
 ): Promise<SessionVaultVisibility> {
-  const vaultRs = await db
+  const vaultRows = await db
     .prepare(
-      `SELECT vault_id, created_at
+      `SELECT vault_id, purged_at
        FROM user_key_vault
        WHERE user_id = ?
-       ORDER BY created_at DESC, vault_id DESC`,
+       ORDER BY CASE WHEN purged_at IS NULL THEN 0 ELSE 1 END, purged_at DESC`,
     )
     .bind(userId)
-    .all<{ vault_id: string; created_at: number }>();
-  const vaults = vaultRs.results ?? [];
-  if (vaults.length <= 1) {
-    return {
-      visibleSinceAt: null,
-      hasLockedOlderVault: false,
-      unlockedVaultIds: [],
-    };
-  }
-
-  let unlockedIds: string[] = [];
+    .all<{ vault_id: string; purged_at: number | null }>();
+  let unlockedVaultIds: string[] = [];
   if (jti) {
     const sessionRow = await db
       .prepare(
@@ -87,28 +62,13 @@ export async function getSessionVaultVisibility(
       )
       .bind(userId, jti)
       .first<{ unlocked_vault_ids: string | null }>();
-    unlockedIds = parseUnlockedVaultIds(sessionRow?.unlocked_vault_ids);
+    unlockedVaultIds = parseUnlockedVaultIds(sessionRow?.unlocked_vault_ids);
   }
-
-  const unlockedSet = new Set(unlockedIds);
-  // Newest vault is primary and always visible.
-  let visibleSinceAt = vaults[0].created_at;
-  let hasLockedOlderVault = false;
-
-  for (let i = 1; i < vaults.length; i += 1) {
-    const v = vaults[i];
-    if (unlockedSet.has(v.vault_id)) {
-      if (v.created_at < visibleSinceAt) {
-        visibleSinceAt = v.created_at;
-      }
-    } else {
-      hasLockedOlderVault = true;
-    }
-  }
-
-  return {
-    visibleSinceAt: hasLockedOlderVault ? visibleSinceAt : null,
-    hasLockedOlderVault,
-    unlockedVaultIds: unlockedIds,
-  };
+  const unlocked = new Set(unlockedVaultIds);
+  const vaults = vaultRows.results ?? [];
+  const activeVaultId = vaults.find((vault) => vault.purged_at === null)?.vault_id ?? null;
+  const lockedVaultIds = vaults
+    .filter((vault) => vault.purged_at !== null && !unlocked.has(vault.vault_id))
+    .map((vault) => vault.vault_id);
+  return { activeVaultId, lockedVaultIds, unlockedVaultIds };
 }

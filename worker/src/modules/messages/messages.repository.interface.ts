@@ -43,12 +43,6 @@ export interface MessagesRepository {
   }): Promise<{
     existingMessage: { id: string; sender_profile_id: string; chat_id: string } | null;
     validMediaCount: number;
-    coverage: {
-      active_count: number;
-      sender_count: number;
-      recipient_count: number;
-      envelope_count: number;
-    } | null;
   }>;
   insertMessageBatch(params: {
     id: string;

@@ -12,4 +12,5 @@ export interface MaintenanceRepository {
     companionCutoffSec: number;
     limit: number;
   }): Promise<void>;
+  deleteExpiredPurgedVaults(cutoffSec: number): Promise<void>;
 }

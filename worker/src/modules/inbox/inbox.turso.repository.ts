@@ -49,6 +49,7 @@ export class InboxTursoRepository implements InboxRepository {
            fl.caption_ciphertext,
            fl.caption_nonce,
            fl.caption_auth_tag,
+           fl.vault_id,
            up.username,
            up.name,
            up.avatar_url
@@ -136,20 +137,15 @@ export class InboxTursoRepository implements InboxRepository {
     }
   }
 
-  async findPrimaryVaultId(userId: string): Promise<string | null> {
-    try {
-      const row = await this.db
-        .prepare(
-          `SELECT vault_id FROM user_key_vault
-           WHERE user_id = ?
-           ORDER BY is_primary DESC, created_at DESC
-           LIMIT 1`,
-        )
-        .bind(userId)
-        .first<{ vault_id?: string | null }>();
-      return row?.vault_id ?? null;
-    } catch {
-      return null;
-    }
+  async findActiveVaultId(userId: string): Promise<string | null> {
+    const row = await this.db
+      .prepare(
+        `SELECT vault_id FROM user_key_vault
+         WHERE user_id = ? AND purged_at IS NULL
+         LIMIT 1`,
+      )
+      .bind(userId)
+      .first<{ vault_id?: string | null }>();
+    return row?.vault_id ?? null;
   }
 }

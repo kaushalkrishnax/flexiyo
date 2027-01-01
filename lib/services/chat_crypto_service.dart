@@ -4,8 +4,9 @@ import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flexiyo/core/base62_uuid.dart';
 import 'package:flexiyo/core/exceptions.dart';
+import 'package:flexiyo/features/key_vault/key_vault_crypto.dart';
+import 'package:flexiyo/features/key_vault/key_vault_service.dart';
 import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/services/chat_key_repository.dart';
 import 'package:flexiyo/services/device_fingerprint_service.dart';
@@ -15,12 +16,15 @@ class ChatCryptoService {
   ChatCryptoService({
     required ApiService api,
     required LocalChatKeyStore store,
+    KeyVaultService? vault,
   })  : _api = api,
         _store = store,
-        _keys = ChatKeyRepository(api);
+        _keys = ChatKeyRepository(api),
+        _vault = vault;
 
   final ApiService _api;
   final LocalChatKeyStore _store;
+  final KeyVaultService? _vault;
   final ChatKeyRepository _keys;
 
   static final Xchacha20 _aead = Xchacha20.poly1305Aead();
@@ -33,11 +37,17 @@ class ChatCryptoService {
   String _cacheId(String userId, String chatId, int epoch) =>
       '$userId:$chatId:$epoch';
 
-  String? _alternateChatId(String chatId) {
-    final uuid = Base62Uuid.resolve(chatId);
-    if (uuid == null) return null;
-    final shortId = Base62Uuid.encode(uuid);
-    return chatId == shortId ? uuid : shortId;
+  /// Resolves the primary vault id for the user, if a vault exists.
+  Future<({Uint8List masterKey, String vaultId})?> _primaryVaultCredentials(
+    String userId,
+  ) async {
+    if (_vault == null) return null;
+    final vaultId = await _vault.readPrimaryVaultId(userId);
+    if (vaultId == null || vaultId.isEmpty) return null;
+    final masterKey =
+        await _vault.readMasterKey(userId: userId, vaultId: vaultId);
+    if (masterKey == null) return null;
+    return (masterKey: masterKey, vaultId: vaultId);
   }
 
   Uint8List _randomBytes(int length) {
@@ -190,20 +200,15 @@ class ChatCryptoService {
     required String myUserId,
     required String peerUserId,
   }) async {
-    await ensureDeviceRegistered(userId: myUserId);
     var state = await _keys.getEpochs(chatId);
     var currentEpoch = (state['currentEpoch'] as num?)?.toInt() ?? 0;
     var rotationRequired = state['keyRotationRequired'] == true;
 
     if (currentEpoch > 0 && !rotationRequired) {
-      try {
-        final cached = await _readKey(myUserId, chatId, currentEpoch);
-        final key =
-            cached ?? await _fetchAndUnwrapKey(myUserId, chatId, currentEpoch);
-        return (key: key, epoch: currentEpoch);
-      } on StateError {
-        // Current device lacks an envelope for currentEpoch (e.g. fresh login or reinstall); rotate to currentEpoch + 1 below.
-      }
+      final cached = await _readKey(myUserId, chatId, currentEpoch);
+      final key =
+          cached ?? await _fetchAndUnwrapKey(myUserId, chatId, currentEpoch);
+      return (key: key, epoch: currentEpoch);
     }
 
     return _rotateFromEpoch(
@@ -219,7 +224,6 @@ class ChatCryptoService {
     required String myUserId,
     required String peerUserId,
   }) async {
-    await ensureDeviceRegistered(userId: myUserId);
     final state = await _keys.getEpochs(chatId);
     final currentEpoch = (state['currentEpoch'] as num?)?.toInt() ?? 0;
     return _rotateFromEpoch(
@@ -268,22 +272,27 @@ class ChatCryptoService {
     final myDevices = await _keys.getDeviceKeys(myUserId);
     final peerDevices = await _keys.getDeviceKeys(peerUserId);
     if (myDevices.isEmpty || peerDevices.isEmpty) {
-      throw StateError('Both participants need an active chat-key device');
+      throw StateError('Both participants need a Key Vault identity');
     }
 
     final key = _randomBytes(32);
     final envelopes = <Map<String, dynamic>>[];
-    final seen = <int>{};
-    for (final device in [...myDevices, ...peerDevices]) {
-      final deviceId = (device['deviceId'] as num?)?.toInt();
-      final publicKey = device['identityPublicKey'] as String?;
-      if (deviceId == null || publicKey == null || !seen.add(deviceId)) {
-        throw StateError('Invalid or duplicate active device identity');
+    final seen = <String>{};
+    for (final identity in [...myDevices, ...peerDevices]) {
+      final recipientUserId = identity['recipientUserId'] as String?;
+      final vaultId = identity['vaultId'] as String?;
+      final publicKey = identity['identityPublicKey'] as String?;
+      if (recipientUserId == null ||
+          vaultId == null ||
+          publicKey == null ||
+          !seen.add(recipientUserId)) {
+        throw StateError('Invalid or duplicate user Key Vault identity');
       }
       envelopes.add(await _sealChatKey(
         chatId: chatId,
         epoch: epoch,
-        recipientDeviceId: deviceId,
+        recipientUserId: recipientUserId,
+        vaultId: vaultId,
         recipientPublicKey: publicKey,
         chatKey: key,
       ));
@@ -295,17 +304,52 @@ class ChatCryptoService {
       envelopes: envelopes,
     );
     await _saveKey(myUserId, chatId, epoch, key);
+    await _wrapKeyForVault(
+      userId: myUserId,
+      chatId: chatId,
+      epoch: epoch,
+      key: key,
+    );
     return key;
+  }
+
+  Future<void> _wrapKeyForVault({
+    required String userId,
+    required String chatId,
+    required int epoch,
+    required Uint8List key,
+  }) async {
+    final creds = await _primaryVaultCredentials(userId);
+    if (creds == null) return;
+    try {
+      final wrapped = await KeyVaultCrypto.wrapScopedKey(
+        masterKey: creds.masterKey,
+        scopeType: 'chat_epoch',
+        scopeId: chatId,
+        epoch: epoch,
+        keyBytes: key,
+      );
+      await _vault?.upsertWrappedKeys([
+        {
+          'scopeType': 'chat_epoch',
+          'scopeId': chatId,
+          'epoch': epoch,
+          'wrappedKey': wrapped,
+          'vaultId': creds.vaultId,
+        }
+      ]);
+    } catch (_) {}
   }
 
   Future<Map<String, dynamic>> _sealChatKey({
     required String chatId,
     required int epoch,
-    required int recipientDeviceId,
+    required String recipientUserId,
+    required String vaultId,
     required String recipientPublicKey,
     required Uint8List chatKey,
   }) async {
-    final recipientBytes = base64Decode(recipientPublicKey);
+    final recipientBytes = KeyVaultCrypto.decodeBase64Url(recipientPublicKey);
     if (recipientBytes.length != 32) {
       throw StateError('Invalid recipient X25519 public key');
     }
@@ -323,10 +367,10 @@ class ChatCryptoService {
     // A fresh AEAD nonce is used once as the HKDF salt and once as the XChaCha20 Poly1305 nonce. These are separate algorithm domains.
     final nonce = _aead.newNonce();
     final aad = utf8.encode(jsonEncode([
-      'flexiyo-key-envelope-v2',
+      'flexiyo-key-envelope-v3',
       chatId,
       epoch,
-      recipientDeviceId,
+      recipientUserId,
     ]));
     final wrappingKey = await _hkdf.deriveKey(
       secretKey: sharedSecret,
@@ -341,7 +385,8 @@ class ChatCryptoService {
     );
 
     return {
-      'recipientDeviceId': recipientDeviceId,
+      'recipientUserId': recipientUserId,
+      'vaultId': vaultId,
       'ephemeralPublicKey': base64Encode(ephemeralPublic.bytes),
       'nonce': base64Encode(nonce),
       'ciphertext': base64Encode(box.cipherText),
@@ -353,12 +398,35 @@ class ChatCryptoService {
     required String userId,
     required String chatId,
     required int epoch,
-    required int recipientDeviceId,
     required Map<String, dynamic> envelope,
   }) async {
-    final privateSeed = await _store.readIdentityPrivateSeed(userId);
+    final legacy = envelope['legacy'] == true;
+    final recipientUserId = envelope['recipientUserId'] as String?;
+    final vaultId = envelope['vaultId'] as String?;
+    Uint8List? privateSeed;
+    Uint8List? masterKey;
+    if (!legacy && recipientUserId != null) {
+      if (recipientUserId != userId || _vault == null) {
+        throw StateError('Key envelope is addressed to another account');
+      }
+      if (vaultId == null) {
+        throw StateError('Unlock the matching Key Vault to read this chat');
+      }
+      masterKey = await _vault.readMasterKey(userId: userId, vaultId: vaultId);
+      if (masterKey == null) {
+        throw StateError('Unlock the matching Key Vault to read this chat');
+      }
+      final identity = await _vault.getIdentityKey(vaultId);
+      privateSeed = await KeyVaultCrypto.unwrapIdentityPrivateKey(
+        userId: userId,
+        masterKey: masterKey,
+        privateKeyEnvelope: identity['privateKeyEnvelope'] as String,
+      );
+    } else {
+      privateSeed = await _store.readIdentityPrivateSeed(userId);
+    }
     if (privateSeed == null || privateSeed.length != 32) {
-      throw StateError('This device identity key is unavailable');
+      throw StateError('This Key Vault identity is unavailable');
     }
     final localPair = await _x25519.newKeyPairFromSeed(privateSeed);
     final ephemeral = base64Decode(envelope['ephemeralPublicKey'] as String);
@@ -377,10 +445,12 @@ class ChatCryptoService {
     );
     Future<List<int>> decryptWithChatId(String associatedChatId) async {
       final aad = utf8.encode(jsonEncode([
-        'flexiyo-key-envelope-v2',
+        legacy
+            ? 'flexiyo-key-envelope-v2'
+            : 'flexiyo-key-envelope-v3',
         associatedChatId,
         epoch,
-        recipientDeviceId,
+        legacy ? envelope['recipientDeviceId'] : recipientUserId,
       ]));
       final wrappingKey = await _hkdf.deriveKey(
         secretKey: sharedSecret,
@@ -394,15 +464,10 @@ class ChatCryptoService {
       );
     }
 
-    List<int> clear;
-    try {
-      clear = await decryptWithChatId(chatId);
-    } on SecretBoxAuthenticationError {
-      final alternateChatId = _alternateChatId(chatId);
-      if (alternateChatId == null) rethrow;
-      clear = await decryptWithChatId(alternateChatId);
-    }
+    final clear = await decryptWithChatId(chatId);
     if (clear.length != 32) throw StateError('Invalid chat key length');
+    if (privateSeed.isNotEmpty) KeyVaultCrypto.zeroBytes(privateSeed);
+    if (masterKey != null) KeyVaultCrypto.zeroBytes(masterKey);
     return Uint8List.fromList(clear);
   }
 
@@ -424,16 +489,7 @@ class ChatCryptoService {
       return stored;
     }
 
-    final alternateChatId = _alternateChatId(chatId);
-    if (alternateChatId == null) return null;
-    final alternateStored = await _store.readChatKey(
-      userId: userId,
-      chatId: alternateChatId,
-      epoch: epoch,
-    );
-    if (alternateStored == null) return null;
-    await _saveKey(userId, chatId, epoch, alternateStored);
-    return alternateStored;
+    return null;
   }
 
   Future<void> _saveKey(
@@ -456,11 +512,12 @@ class ChatCryptoService {
     String chatId,
     int epoch,
   ) async {
-    final deviceId = await ensureDeviceRegistered(userId: userId);
     final response = await _keys.getEnvelopes(chatId, epoch: epoch);
     final envelopes = (response['envelopes'] as List<dynamic>?) ?? const [];
     final envelope = envelopes.cast<Map<String, dynamic>>().firstWhere(
-          (item) => (item['epoch'] as num?)?.toInt() == epoch,
+          (item) =>
+              (item['epoch'] as num?)?.toInt() == epoch &&
+              (item['recipientUserId'] == userId || item['legacy'] == true),
           orElse: () => throw StateError(
             'Chat key for epoch $epoch has not been provisioned to this device',
           ),
@@ -469,7 +526,6 @@ class ChatCryptoService {
       userId: userId,
       chatId: chatId,
       epoch: epoch,
-      recipientDeviceId: deviceId,
       envelope: envelope,
     );
     await _saveKey(userId, chatId, epoch, key);
@@ -490,7 +546,6 @@ class ChatCryptoService {
     }
     if (missing.isEmpty) return;
 
-    final deviceId = await ensureDeviceRegistered(userId: userId);
     final response = await _keys.getEnvelopesBatch(
       missing.map((p) => (chatId: p.chatId, epoch: p.epoch as int?)).toList(),
     );
@@ -501,18 +556,55 @@ class ChatCryptoService {
       final envelopeChatId = env['chatId'] as String?;
       final epoch = (env['epoch'] as num?)?.toInt();
       if (envelopeChatId == null || epoch == null) continue;
-      final chatId = _toPublicChatId(envelopeChatId);
-      if (chatId == null) continue;
+      final chatId = envelopeChatId;
       try {
         final key = await _unwrapChatKey(
           userId: userId,
           chatId: chatId,
           epoch: epoch,
-          recipientDeviceId: deviceId,
           envelope: env,
         );
         await _saveKey(userId, chatId, epoch, key);
       } catch (_) {}
+    }
+  }
+
+  /// Recovers a conversation key from the primary Key Vault using the account
+  /// master key. Returns null when the vault is locked or the key was never
+  /// wrapped into the vault. Used as a fallback when no device envelope exists
+  /// for the current device (second device login with the same passphrase).
+  Future<Uint8List?> _unwrapKeyFromVault({
+    required String userId,
+    required String chatId,
+    required int epoch,
+  }) async {
+    final creds = await _primaryVaultCredentials(userId);
+    if (creds == null || _vault == null) return null;
+    try {
+      final list = await _vault.listWrappedKeys(
+        scopeType: 'chat_epoch',
+        limit: 200,
+      );
+      final keys = (list['keys'] as List<dynamic>?) ?? const [];
+      String? wrappedKeyJson;
+      for (final raw in keys) {
+        if (raw is! Map<String, dynamic>) continue;
+        if (raw['scopeType'] != 'chat_epoch') continue;
+        if (raw['scopeId'] != chatId) continue;
+        if ((raw['epoch'] as num?)?.toInt() != epoch) continue;
+        wrappedKeyJson = raw['wrappedKey'] as String?;
+        break;
+      }
+      if (wrappedKeyJson == null || wrappedKeyJson.isEmpty) return null;
+      return await KeyVaultCrypto.unwrapScopedKey(
+        masterKey: creds.masterKey,
+        scopeType: 'chat_epoch',
+        scopeId: chatId,
+        epoch: epoch,
+        wrappedKeyJson: wrappedKeyJson,
+      );
+    } catch (_) {
+      return null;
     }
   }
 
@@ -559,8 +651,21 @@ class ChatCryptoService {
     required String nonce,
     required String authTag,
   }) async {
-    final key = await _readKey(userId, chatId, keyEpoch) ??
-        await _fetchAndUnwrapKey(userId, chatId, keyEpoch);
+    Uint8List? key;
+    try {
+      key = await _readKey(userId, chatId, keyEpoch) ??
+          await _fetchAndUnwrapKey(userId, chatId, keyEpoch);
+    } on StateError {
+      key = await _unwrapKeyFromVault(
+          userId: userId, chatId: chatId, epoch: keyEpoch);
+    }
+    if (key == null) {
+      throw StateError(
+        'Chat key for epoch $keyEpoch has not been provisioned to this device',
+      );
+    }
+    final Uint8List resolvedKey = key;
+
     final box = SecretBox(
       base64Decode(ciphertext),
       nonce: base64Decode(nonce),
@@ -576,58 +681,13 @@ class ChatCryptoService {
       ]));
       return _aead.decrypt(
         box,
-        secretKey: SecretKey(key),
+        secretKey: SecretKey(resolvedKey),
         aad: aad,
       );
     }
 
-    List<int> clear;
-    try {
-      clear = await decryptWithChatId(chatId);
-    } on SecretBoxAuthenticationError {
-      final alternateChatId = _alternateChatId(chatId);
-      if (alternateChatId == null) rethrow;
-      clear = await decryptWithChatId(alternateChatId);
-    }
+    final clear = await decryptWithChatId(chatId);
     return utf8.decode(clear);
   }
 
-  String? _toPublicChatId(String chatId) {
-    final uuid = Base62Uuid.resolve(chatId);
-    return uuid == null ? null : Base62Uuid.encode(uuid);
-  }
-
-  Future<void> provisionCurrentEpochForDevice({
-    required String chatId,
-    required String myUserId,
-    required String peerUserId,
-    required int newDeviceId,
-    required String newIdentityPublicKey,
-  }) async {
-    final epochs = await _keys.getEpochs(chatId);
-    final currentEpoch = (epochs['currentEpoch'] as num?)?.toInt() ?? 0;
-    if (currentEpoch < 1) return;
-    if (epochs['keyRotationRequired'] == true) {
-      await ensureChatKey(
-        chatId: chatId,
-        myUserId: myUserId,
-        peerUserId: peerUserId,
-      );
-      return;
-    }
-    final key = await _readKey(myUserId, chatId, currentEpoch) ??
-        await _fetchAndUnwrapKey(myUserId, chatId, currentEpoch);
-    final envelope = await _sealChatKey(
-      chatId: chatId,
-      epoch: currentEpoch,
-      recipientDeviceId: newDeviceId,
-      recipientPublicKey: newIdentityPublicKey,
-      chatKey: key,
-    );
-    await _keys.addEnvelopes(
-      chatId: chatId,
-      epoch: currentEpoch,
-      envelopes: [envelope],
-    );
-  }
 }

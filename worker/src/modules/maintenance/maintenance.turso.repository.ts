@@ -91,4 +91,14 @@ export class MaintenanceTursoRepository implements MaintenanceRepository {
         .bind(params.limit),
     ]);
   }
+
+  async deleteExpiredPurgedVaults(cutoffSec: number): Promise<void> {
+    await this.db
+      .prepare(
+        `DELETE FROM user_key_vault
+         WHERE purged_at IS NOT NULL AND purged_at <= ?`,
+      )
+      .bind(cutoffSec)
+      .run();
+  }
 }

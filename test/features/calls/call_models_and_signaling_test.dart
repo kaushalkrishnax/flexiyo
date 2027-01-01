@@ -1,5 +1,5 @@
-import 'package:flexiyo/features/calls/models/call_models.dart';
-import 'package:flexiyo/features/calls/models/call_signal_message.dart';
+import 'package:flexiyo/models/calls/call_models.dart';
+import 'package:flexiyo/models/calls/call_signal_message.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

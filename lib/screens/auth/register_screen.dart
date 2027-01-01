@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'package:flexiyo/core/exceptions.dart';
 import 'package:flexiyo/core/theme.dart';
+import 'package:flexiyo/features/key_vault/vault_screens.dart'
+    show showNewPassphraseModal;
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/services/google_auth_service.dart';
@@ -193,7 +195,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
       if (needsUnlock) {
         context.go('/settings/vault');
       } else {
-        context.go('/chats');
+        context.go('/inbox');
       }
     } catch (e) {
       if (!mounted) return;
@@ -246,6 +248,13 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
           );
 
       if (!mounted) return;
+      final generatedPhrase =
+          ref.read(authProvider).pendingGeneratedPassphrase;
+      if (generatedPhrase != null) {
+        await showNewPassphraseModal(context, mnemonic: generatedPhrase);
+        if (!mounted) return;
+        ref.read(authProvider.notifier).clearPendingGeneratedPassphrase();
+      }
       // Account is created! Proceed to Step 3 (Optional Email)
       setState(() {
         _isCreatingAccount = false;
@@ -296,7 +305,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
 
   void _finishOnboarding() {
     ref.read(authProvider.notifier).completeOnboarding();
-    context.go('/chats');
+    context.go('/inbox');
   }
 
   // Navigation & Helpers

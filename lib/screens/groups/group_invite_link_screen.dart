@@ -1,6 +1,6 @@
 import 'package:flexiyo/core/theme/flexiyo_tokens.dart';
 import 'package:flexiyo/models/group.dart';
-import 'package:flexiyo/screens/groups/forward_sheet.dart';
+import 'package:flexiyo/widgets/forward_sheet.dart';
 import 'package:flexiyo/services/group_api_service.dart';
 import 'package:flexiyo/widgets/app_popup.dart';
 import 'package:flutter/services.dart';

@@ -7,7 +7,7 @@ class FlexiyoAppBar extends StatelessWidget implements PreferredSizeWidget {
     super.key,
     required this.title,
     this.onBack,
-    this.fallbackRoute = '/chats',
+    this.fallbackRoute = '/inbox',
     this.actions,
     this.backgroundColor,
     this.centerTitle = false,

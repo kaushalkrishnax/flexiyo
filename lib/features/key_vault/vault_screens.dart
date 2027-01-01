@@ -4,7 +4,6 @@ import 'package:flexiyo/core/screen_security.dart';
 import 'package:flexiyo/features/key_vault/bip39_service.dart';
 import 'package:flexiyo/features/key_vault/key_vault_crypto.dart';
 import 'package:flexiyo/features/key_vault/key_vault_service.dart';
-import 'package:flexiyo/providers/accounts_provider.dart';
 import 'package:flexiyo/providers/app_lock_provider.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/widgets/settings/app_lock_keypad.dart';
@@ -13,6 +12,7 @@ import 'package:flexiyo/storage/secure_keys.dart';
 import 'package:flexiyo/widgets/app_popup.dart';
 import 'package:flexiyo/widgets/auth/password_visibility_toggle.dart';
 import 'package:flexiyo/widgets/common/flexiyo_top_bar.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -35,7 +35,8 @@ Future<bool> showNewPassphraseModal(
       builder: (context, setState) => PopScope(
         canPop: false,
         child: AlertDialog(
-          insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+          insetPadding:
+              const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
           title: Text(title),
           content: SingleChildScrollView(
             child: Column(
@@ -50,7 +51,8 @@ Future<bool> showNewPassphraseModal(
                   width: double.infinity,
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                    color:
+                        Theme.of(context).colorScheme.surfaceContainerHighest,
                     borderRadius: BorderRadius.circular(12),
                   ),
                   child: Column(
@@ -99,8 +101,9 @@ Future<bool> showNewPassphraseModal(
           ),
           actions: [
             FilledButton(
-              onPressed:
-                  savedChecked ? () => Navigator.of(dialogContext).pop(true) : null,
+              onPressed: savedChecked
+                  ? () => Navigator.of(dialogContext).pop(true)
+                  : null,
               child: const Text('Confirm'),
             ),
           ],
@@ -184,7 +187,8 @@ Future<void> showHowToFindPassphraseModal(BuildContext context) {
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: Theme.of(ctx).colorScheme.outlineVariant),
+              border:
+                  Border.all(color: Theme.of(ctx).colorScheme.outlineVariant),
             ),
             child: const Text(
               'Screenshot slot 1: Open Settings -> Flexiyo Accounts -> Key Vault',
@@ -197,7 +201,8 @@ Future<void> showHowToFindPassphraseModal(BuildContext context) {
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: Theme.of(ctx).colorScheme.outlineVariant),
+              border:
+                  Border.all(color: Theme.of(ctx).colorScheme.outlineVariant),
             ),
             child: const Text(
               'Screenshot slot 2: Tap Show Passphrase and copy',
@@ -275,7 +280,15 @@ class _InitializeVaultScreenState extends ConsumerState<InitializeVaultScreen> {
         masterKey: mk,
         mnemonic: mnemonic,
       );
-      final vault = await vaultService.initializeVault(blob: blob);
+      final identity = await KeyVaultCrypto.generateIdentityKey(
+        userId: userId,
+        masterKey: mk,
+      );
+      final vault = await vaultService.initializeVault(
+        blob: blob,
+        identityPublicKey: identity.identityPublicKey,
+        privateKeyEnvelope: identity.privateKeyEnvelope,
+      );
       await vaultService.storeMasterKey(mk, userId: userId);
       await vaultService.storePassphraseCache(
         userId: userId,
@@ -447,6 +460,23 @@ class _SetupKeyVaultScreenState extends ConsumerState<SetupKeyVaultScreen> {
       );
       final version = (vaultJson['version'] as num?)?.toInt() ?? 1;
       final vaultId = vaultJson['vaultId'] as String?;
+      if (vaultId == null || vaultId.isEmpty) {
+        throw StateError('The active Key Vault did not include an ID.');
+      }
+      try {
+        await vaultService.getIdentityKey(vaultId);
+      } on DioException catch (error) {
+        if (error.response?.statusCode != 404) rethrow;
+        final identity = await KeyVaultCrypto.generateIdentityKey(
+          userId: userId,
+          masterKey: mk,
+        );
+        await vaultService.createIdentityKey(
+          vaultId: vaultId,
+          identityPublicKey: identity.identityPublicKey,
+          privateKeyEnvelope: identity.privateKeyEnvelope,
+        );
+      }
       await vaultService.storeMasterKey(mk, userId: userId, vaultId: vaultId);
       await vaultService.storePassphraseCache(
         userId: userId,
@@ -465,59 +495,32 @@ class _SetupKeyVaultScreenState extends ConsumerState<SetupKeyVaultScreen> {
         context.go('/');
       }
     } catch (_) {
-      setState(() => _error = 'Unable to unlock Key Vault with that passphrase.');
+      setState(
+          () => _error = 'Unable to unlock Key Vault with that passphrase.');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
   Future<void> _confirmAndResetVaultKey() async {
-    final confirmed = await showAppPopup<bool>(
-      context: context,
-      maxWidth: 400,
-      builder: (ctx) => AppPopup(
-        title: 'Reset Vault Key?',
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Continue'),
-          ),
-        ],
-        child: const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 20),
-          child: Text(
-            'A new Key Vault will be created with a fresh passphrase. '
-            'If you already have 3 Key Vaults, the earliest Key Vault will '
-            'be removed to make room. Do you want to continue?',
-            style: TextStyle(height: 1.45),
-          ),
-        ),
-      ),
-    );
-    if (confirmed == true && mounted) {
-      await _openResetPassphrasePopup();
-    }
+    await _openResetPassphrasePopup();
   }
 
   Future<void> _openResetPassphrasePopup() async {
     final user = ref.read(authProvider).user;
     if (user == null || user.id.isEmpty) return;
     final vaultService = KeyVaultService(ref.read(secureKeysProvider));
-    final account = ref.read(accountsProvider).account;
-    final primaryEmail = (account['email'] as String?)?.trim().isNotEmpty == true
-        ? (account['email'] as String).trim()
-        : (user.email?.trim() ?? '');
-    final recoveryEmail = (account['recovery_email'] as String?)?.trim() ?? '';
-    final recoveryVerified = account['recovery_email_verified'] == 1 ||
-        account['recovery_email_verified'] == true;
+    final vaultList = await vaultService.listVaults();
+    if (!mounted) return;
+    final configuredEmails =
+        (vaultList['emails'] as List<dynamic>?)?.whereType<Map>() ?? const [];
     final emailOptions = <({String target, String label})>[
-      if (primaryEmail.isNotEmpty) (target: 'primary', label: primaryEmail),
-      if (recoveryVerified && recoveryEmail.isNotEmpty)
-        (target: 'recovery', label: recoveryEmail),
+      for (final rawEmail in configuredEmails)
+        if ((rawEmail['email'] as String?)?.trim().isNotEmpty == true)
+          (
+            target: rawEmail['type'] == 'recovery' ? 'recovery' : 'primary',
+            label: (rawEmail['email'] as String).trim(),
+          ),
     ];
     var selectedTarget =
         emailOptions.isNotEmpty ? emailOptions.first.target : 'primary';
@@ -535,7 +538,7 @@ class _SetupKeyVaultScreenState extends ConsumerState<SetupKeyVaultScreen> {
       maxWidth: 420,
       builder: (ctx) => StatefulBuilder(
         builder: (context, setModalState) => AppPopup(
-          title: 'Reset Passphrase',
+          title: 'Reset Key Vault',
           showCloseButton: false,
           actions: [
             TextButton(
@@ -543,11 +546,11 @@ class _SetupKeyVaultScreenState extends ConsumerState<SetupKeyVaultScreen> {
               child: const Text('Cancel'),
             ),
             FilledButton(
-              onPressed: busy || !otpSent || emailOptions.isEmpty
+              onPressed: busy || (emailOptions.isNotEmpty && !otpSent)
                   ? null
                   : () async {
                       final code = otpCtrl.text.trim();
-                      if (code.length != 6) {
+                      if (emailOptions.isNotEmpty && code.length != 6) {
                         setModalState(
                           () => modalError =
                               'Enter the 6-digit code from your email.',
@@ -560,10 +563,12 @@ class _SetupKeyVaultScreenState extends ConsumerState<SetupKeyVaultScreen> {
                       });
                       final newMk = KeyVaultCrypto.generateMasterKey();
                       try {
-                        final token = await vaultService.verifyVaultOtp(
-                          purpose: 'reset',
-                          code: code,
-                        );
+                        final token = emailOptions.isEmpty
+                            ? null
+                            : await vaultService.verifyVaultOtp(
+                                purpose: 'reset',
+                                code: code,
+                              );
                         final bip39 = await Bip39Service.loadFromAsset();
                         final newPhrase = bip39.generateMnemonic();
                         final blob = await KeyVaultCrypto.wrapMasterKey(
@@ -571,9 +576,16 @@ class _SetupKeyVaultScreenState extends ConsumerState<SetupKeyVaultScreen> {
                           masterKey: newMk,
                           mnemonic: newPhrase,
                         );
+                        final identity =
+                            await KeyVaultCrypto.generateIdentityKey(
+                          userId: user.id,
+                          masterKey: newMk,
+                        );
                         final updated = await vaultService.resetVault(
                           vaultOtpToken: token,
                           blob: blob,
+                          identityPublicKey: identity.identityPublicKey,
+                          privateKeyEnvelope: identity.privateKeyEnvelope,
                         );
                         final newVaultId = updated['vaultId'] as String?;
                         await vaultService.storeMasterKey(
@@ -607,7 +619,7 @@ class _SetupKeyVaultScreenState extends ConsumerState<SetupKeyVaultScreen> {
                       height: 18,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
-                  : const Text('Reset Passphrase'),
+                  : const Text('Reset key vault'),
             ),
           ],
           child: Padding(
@@ -617,7 +629,7 @@ class _SetupKeyVaultScreenState extends ConsumerState<SetupKeyVaultScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 const Text(
-                  'We\'ll send a 6-digit code to your email to verify and reset your Key Vault passphrase.',
+                  'Resetting will purge your current primary key vault; you can still unlock older chats using the purged vault, and it will be permanently deleted after 15 days.',
                   style: TextStyle(height: 1.4),
                 ),
                 const SizedBox(height: 12),
@@ -666,7 +678,10 @@ class _SetupKeyVaultScreenState extends ConsumerState<SetupKeyVaultScreen> {
                                   modalError = null;
                                 });
                                 try {
-                                  await vaultService.sendVaultOtp('reset');
+                                  await vaultService.sendVaultOtp(
+                                    'reset',
+                                    emailTarget: selectedTarget,
+                                  );
                                   setModalState(() => otpSent = true);
                                   WidgetsBinding.instance
                                       .addPostFrameCallback((_) {
@@ -686,10 +701,8 @@ class _SetupKeyVaultScreenState extends ConsumerState<SetupKeyVaultScreen> {
                         child: Text(otpSent ? 'Resend' : 'Send OTP'),
                       ),
                     ],
-                  )
-                else
-                  const Text('Add an email address in Flexiyo Accounts first.'),
-                if (otpSent) ...[
+                  ),
+                if (emailOptions.isNotEmpty && otpSent) ...[
                   const SizedBox(height: 12),
                   TextField(
                     controller: otpCtrl,
@@ -720,17 +733,17 @@ class _SetupKeyVaultScreenState extends ConsumerState<SetupKeyVaultScreen> {
     otpCtrl.dispose();
     otpFocus.dispose();
 
-    if (resetDone == true && createdMnemonic != null && mounted) {
+    if (!mounted) return;
+    if (resetDone == true && createdMnemonic != null) {
       ref
           .read(authProvider.notifier)
           .clearVaultUnlockRequired(primaryVaultId: createdVaultId);
       await showNewPassphraseModal(context, mnemonic: createdMnemonic!);
-      if (mounted) {
-        if (Navigator.of(context).canPop()) {
-          Navigator.of(context).pop(true);
-        } else {
-          context.go('/chats');
-        }
+      if (!mounted) return;
+      if (Navigator.of(context).canPop()) {
+        Navigator.of(context).pop(true);
+      } else {
+        context.go('/inbox');
       }
     }
   }
@@ -818,8 +831,8 @@ class _SetupKeyVaultScreenState extends ConsumerState<SetupKeyVaultScreen> {
                 return TextButton(
                   onPressed: (!_busy && recoveryEnabled)
                       ? () async {
-                          final recovered =
-                              await context.push<bool>('/settings/vault/recover');
+                          final recovered = await context
+                              .push<bool>('/settings/vault/recover');
                           if (recovered == true && context.mounted) {
                             Navigator.of(context).maybePop(true);
                           }
@@ -854,10 +867,30 @@ String _formatVaultDate(dynamic rawSeconds) {
   if (seconds <= 0) return 'Unknown date';
   final dt = DateTime.fromMillisecondsSinceEpoch(seconds * 1000).toLocal();
   const months = [
-    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
   ];
   return '${months[dt.month - 1]} ${dt.day}, ${dt.year}';
+}
+
+String _formatVaultRetention(dynamic purgedAt) {
+  final seconds = purgedAt is num ? purgedAt.toInt() : 0;
+  final remaining = seconds + 15 * 86400 -
+      DateTime.now().millisecondsSinceEpoch ~/ 1000;
+  if (remaining <= 0) return 'Permanent deletion is due';
+  final days = (remaining / 86400).ceil();
+  final hours = (remaining % 86400 / 3600).ceil();
+  return '$days days and $hours hours until permanent deletion';
 }
 
 class KeyVaultPassphraseScreen extends ConsumerStatefulWidget {
@@ -872,8 +905,6 @@ class _KeyVaultPassphraseScreenState
     extends ConsumerState<KeyVaultPassphraseScreen>
     with WidgetsBindingObserver {
   bool _loading = true;
-  bool _initializing = false;
-  bool _hasVault = false;
   bool _hasPassword = true;
   bool _serverRecoveryEnabled = false;
   bool _passphraseCacheStale = false;
@@ -947,8 +978,7 @@ class _KeyVaultPassphraseScreenState
   }
 
   Future<void> _loadStatus() async {
-    final userId = ref.read(authProvider).user?.id;
-    if (userId == null || userId.isEmpty) {
+    if (ref.read(authProvider).user?.id == null) {
       setState(() => _loading = false);
       return;
     }
@@ -958,32 +988,25 @@ class _KeyVaultPassphraseScreenState
     });
     try {
       final vaultService = KeyVaultService(ref.read(secureKeysProvider));
-      var listRes = await vaultService.listVaults();
-      var vaults = ((listRes['keyVaults'] ?? listRes['vaults']) as List<dynamic>? ?? const [])
-          .cast<Map<String, dynamic>>();
+      final listRes = await vaultService.listVaults();
+      final vaults =
+          ((listRes['keyVaults'] ?? listRes['vaults']) as List<dynamic>? ??
+                  const [])
+              .cast<Map<String, dynamic>>();
       final hasPassword = listRes['hasPassword'] is bool
           ? listRes['hasPassword'] as bool
           : (ref.read(authProvider).user?.hasPassword ?? true);
-      final serverUnlocked = ((listRes['unlockedVaultIds'] as List<dynamic>?) ?? const [])
-          .map((e) => e.toString())
-          .toSet();
-      if (vaults.isEmpty) {
-        if (_initializing) return;
-        _initializing = true;
-        try {
-          final created = await _autoInitializeVault(vaultService, userId);
-          if (created != null) {
-            vaults = [created];
-          }
-        } finally {
-          _initializing = false;
-        }
-      }
-      final primary = vaults.isNotEmpty ? vaults.first : null;
+      final serverUnlocked =
+          ((listRes['unlockedVaultIds'] as List<dynamic>?) ?? const [])
+              .map((e) => e.toString())
+              .toSet();
+      final primary = vaults.cast<Map<String, dynamic>?>().firstWhere(
+            (vault) => vault?['purgedAt'] == null,
+            orElse: () => null,
+          );
       if (!mounted) return;
       setState(() {
         _vaults = vaults;
-        _hasVault = vaults.isNotEmpty;
         _hasPassword = hasPassword;
         _serverRecoveryEnabled = listRes['serverRecoveryEnabled'] is bool
             ? listRes['serverRecoveryEnabled'] as bool
@@ -1012,41 +1035,15 @@ class _KeyVaultPassphraseScreenState
     }
   }
 
-  Future<Map<String, dynamic>?> _autoInitializeVault(
-    KeyVaultService vaultService,
-    String userId,
-  ) async {
-    final mk = KeyVaultCrypto.generateMasterKey();
-    try {
-      final bip39 = await Bip39Service.loadFromAsset();
-      final mnemonic = bip39.generateMnemonic();
-      final blob = await KeyVaultCrypto.wrapMasterKey(
-        userId: userId,
-        masterKey: mk,
-        mnemonic: mnemonic,
-      );
-      Map<String, dynamic> created;
-      try {
-        created = await vaultService.initializeVault(blob: blob);
-      } catch (_) {
-        // Re fetch if another device or retry created the vault concurrently.
-        final existing = await vaultService.getVault();
-        if (existing != null) return existing;
-        rethrow;
-      }
-      final vaultId = created['vaultId'] as String?;
-      await vaultService.storeMasterKey(mk, userId: userId, vaultId: vaultId);
-      await vaultService.storePassphraseCache(
-        userId: userId,
-        mnemonic: mnemonic,
-        vaultVersion: (created['version'] as num?)?.toInt() ?? 1,
-        vaultId: vaultId,
-      );
-      return created;
-    } finally {
-      KeyVaultCrypto.zeroBytes(mk);
+  Map<String, dynamic>? get _activeVault {
+    for (final vault in _vaults) {
+      if (vault['purgedAt'] == null) return vault;
     }
+    return null;
   }
+
+  List<Map<String, dynamic>> get _purgedVaults =>
+      _vaults.where((vault) => vault['purgedAt'] != null).take(2).toList();
 
   Future<bool> _verifyLocalOwner() async {
     final lock = ref.read(appLockProvider);
@@ -1095,7 +1092,8 @@ class _KeyVaultPassphraseScreenState
     return notifier.authenticateSystem(reason: 'Verify identity for Key Vault');
   }
 
-  Future<void> _showPassphraseForVault(String vaultId, {bool isPrimary = false}) async {
+  Future<void> _showPassphraseForVault(String vaultId,
+      {bool isPrimary = false}) async {
     final userId = ref.read(authProvider).user?.id;
     if (userId == null || userId.isEmpty) return;
     final verified = await _verifyLocalOwner();
@@ -1106,7 +1104,8 @@ class _KeyVaultPassphraseScreenState
       userId,
       vaultId: vaultId,
     );
-    final stale = isPrimary ? await vaultService.isPassphraseCacheStale(userId) : false;
+    final stale =
+        isPrimary ? await vaultService.isPassphraseCacheStale(userId) : false;
     if (!mounted) return;
     setState(() {
       if (phrase != null && phrase.isNotEmpty) {
@@ -1129,13 +1128,18 @@ class _KeyVaultPassphraseScreenState
   Future<void> _unlockOlderVault(Map<String, dynamic> vault) async {
     final userId = ref.read(authProvider).user?.id;
     final vaultId = vault['vaultId'] as String?;
-    if (userId == null || userId.isEmpty || vaultId == null || vaultId.isEmpty) {
+    if (userId == null ||
+        userId.isEmpty ||
+        vaultId == null ||
+        vaultId.isEmpty) {
       return;
     }
-    final ctrl = _unlockControllers.putIfAbsent(vaultId, TextEditingController.new);
+    final ctrl =
+        _unlockControllers.putIfAbsent(vaultId, TextEditingController.new);
     final phrase = Bip39Service.normalizeMnemonic(ctrl.text);
     if (phrase.isEmpty) {
-      setState(() => _unlockErrors[vaultId] = 'Enter the passphrase for this vault.');
+      setState(() =>
+          _unlockErrors[vaultId] = 'Enter the passphrase for this vault.');
       return;
     }
     setState(() {
@@ -1169,7 +1173,8 @@ class _KeyVaultPassphraseScreenState
       }
       ctrl.clear();
       try {
-        final updatedUnlocked = await vaultService.unlockVaultForSession(vaultId);
+        final updatedUnlocked =
+            await vaultService.unlockVaultForSession(vaultId);
         if (mounted) {
           setState(() {
             _unlockedVaultIds
@@ -1189,7 +1194,8 @@ class _KeyVaultPassphraseScreenState
         _unlockErrors.remove(vaultId);
       });
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Older Key Vault unlocked on this device.')),
+        const SnackBar(
+            content: Text('Older Key Vault unlocked on this device.')),
       );
     } catch (_) {
       if (mounted) {
@@ -1207,14 +1213,14 @@ class _KeyVaultPassphraseScreenState
   Future<void> _showDeleteOlderVaultDialog(Map<String, dynamic> vault) async {
     final userId = ref.read(authProvider).user?.id;
     final vaultId = vault['vaultId'] as String?;
-    if (userId == null || userId.isEmpty || vaultId == null || vaultId.isEmpty) {
+    if (userId == null ||
+        userId.isEmpty ||
+        vaultId == null ||
+        vaultId.isEmpty) {
       return;
     }
     final dateLabel = _formatVaultDate(vault['createdAt']);
     final vaultService = KeyVaultService(ref.read(secureKeysProvider));
-    final otpCtrl = TextEditingController();
-    final otpFocus = FocusNode();
-    var otpSent = false;
     var busy = false;
     String? dialogError;
 
@@ -1236,28 +1242,16 @@ class _KeyVaultPassphraseScreenState
                 backgroundColor: Theme.of(ctx).colorScheme.error,
                 foregroundColor: Theme.of(ctx).colorScheme.onError,
               ),
-              onPressed: busy || !otpSent
+              onPressed: busy
                   ? null
                   : () async {
-                      final code = otpCtrl.text.trim();
-                      if (code.length != 6) {
-                        setModalState(
-                          () => dialogError = 'Enter the 6-digit code from your email.',
-                        );
-                        return;
-                      }
                       setModalState(() {
                         busy = true;
                         dialogError = null;
                       });
                       try {
-                        final token = await vaultService.verifyVaultOtp(
-                          purpose: 'key_vault',
-                          code: code,
-                        );
                         await vaultService.deleteOlderVault(
                           vaultId: vaultId,
-                          vaultOtpToken: token,
                         );
                         await vaultService.deleteVaultCache(
                           userId: userId,
@@ -1266,7 +1260,8 @@ class _KeyVaultPassphraseScreenState
                         if (ctx.mounted) Navigator.of(ctx).pop(true);
                       } catch (_) {
                         setModalState(
-                          () => dialogError = 'Could not verify code or delete this vault.',
+                          () => dialogError =
+                              'Could not verify code or delete this vault.',
                         );
                       } finally {
                         if (ctx.mounted) setModalState(() => busy = false);
@@ -1288,51 +1283,9 @@ class _KeyVaultPassphraseScreenState
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  'This permanently removes your Key Vault created on $dateLabel. Any older messages locked with it will no longer be readable.',
+                  'This permanently deletes your purged Key Vault created on $dateLabel. Messages that require it will no longer be readable.',
                   style: const TextStyle(height: 1.4),
                 ),
-                const SizedBox(height: 12),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: OutlinedButton(
-                    onPressed: busy
-                        ? null
-                        : () async {
-                            setModalState(() {
-                              busy = true;
-                              dialogError = null;
-                            });
-                            try {
-                              await vaultService.sendVaultOtp('key_vault');
-                              setModalState(() => otpSent = true);
-                              WidgetsBinding.instance.addPostFrameCallback((_) {
-                                otpFocus.requestFocus();
-                              });
-                            } catch (_) {
-                              setModalState(
-                                () => dialogError = 'Could not send a verification code.',
-                              );
-                            } finally {
-                              if (ctx.mounted) setModalState(() => busy = false);
-                            }
-                          },
-                    child: Text(otpSent ? 'Resend code' : 'Send verification code'),
-                  ),
-                ),
-                if (otpSent) ...[
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: otpCtrl,
-                    focusNode: otpFocus,
-                    keyboardType: TextInputType.number,
-                    maxLength: 6,
-                    decoration: const InputDecoration(
-                      labelText: '6-digit email code',
-                      counterText: '',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                ],
                 if (dialogError != null) ...[
                   const SizedBox(height: 8),
                   Text(
@@ -1346,8 +1299,6 @@ class _KeyVaultPassphraseScreenState
         ),
       ),
     );
-    otpCtrl.dispose();
-    otpFocus.dispose();
     if (deleted == true && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Older Key Vault removed.')),
@@ -1373,22 +1324,23 @@ class _KeyVaultPassphraseScreenState
   Future<void> _showChangePassphraseModal() async {
     final user = ref.read(authProvider).user;
     if (user == null || user.id.isEmpty) return;
+    final verified = await _verifyLocalOwner();
+    if (!verified || !mounted) return;
     final vaultService = KeyVaultService(ref.read(secureKeysProvider));
-    final account = ref.read(accountsProvider).account;
-    final primaryEmail = (account['email'] as String?)?.trim().isNotEmpty == true
-        ? (account['email'] as String).trim()
-        : (user.email?.trim() ?? '');
-    final recoveryEmail = (account['recovery_email'] as String?)?.trim() ?? '';
-    final recoveryVerified = account['recovery_email_verified'] == 1 ||
-        account['recovery_email_verified'] == true;
+    final vaultList = await vaultService.listVaults();
+    final configuredEmails =
+        (vaultList['emails'] as List<dynamic>?)?.whereType<Map>() ?? const [];
     final emailOptions = <({String target, String label})>[
-      if (primaryEmail.isNotEmpty) (target: 'primary', label: primaryEmail),
-      if (recoveryVerified && recoveryEmail.isNotEmpty)
-        (target: 'recovery', label: recoveryEmail),
+      for (final rawEmail in configuredEmails)
+        if ((rawEmail['email'] as String?)?.trim().isNotEmpty == true)
+          (
+            target: rawEmail['type'] == 'recovery' ? 'recovery' : 'primary',
+            label: (rawEmail['email'] as String).trim(),
+          ),
     ];
     var selectedTarget =
         emailOptions.isNotEmpty ? emailOptions.first.target : 'primary';
-    final primaryVault = _vaults.isNotEmpty ? _vaults.first : null;
+    final primaryVault = _activeVault;
     final primaryVaultId = primaryVault?['vaultId'] as String?;
     final currentPhraseProof = await vaultService.readCachedPassphrase(
       user.id,
@@ -1408,7 +1360,7 @@ class _KeyVaultPassphraseScreenState
       maxWidth: 420,
       builder: (ctx) => StatefulBuilder(
         builder: (context, setModalState) => AppPopup(
-          title: 'Reset Passphrase',
+          title: 'Change Passphrase',
           showCloseButton: false,
           actions: [
             TextButton(
@@ -1416,13 +1368,14 @@ class _KeyVaultPassphraseScreenState
               child: const Text('Cancel'),
             ),
             FilledButton(
-              onPressed: busy || !otpSent || emailOptions.isEmpty
+              onPressed: busy || (emailOptions.isNotEmpty && !otpSent)
                   ? null
                   : () async {
                       final code = otpCtrl.text.trim();
-                      if (code.length != 6) {
+                      if (emailOptions.isNotEmpty && code.length != 6) {
                         setModalState(
-                          () => modalError = 'Enter the 6-digit code from your email.',
+                          () => modalError =
+                              'Enter the 6-digit code from your email.',
                         );
                         return;
                       }
@@ -1431,10 +1384,12 @@ class _KeyVaultPassphraseScreenState
                         modalError = null;
                       });
                       try {
-                        final token = await vaultService.verifyVaultOtp(
-                          purpose: 'key_vault',
-                          code: code,
-                        );
+                        final token = emailOptions.isEmpty
+                            ? null
+                            : await vaultService.verifyVaultOtp(
+                                purpose: 'change',
+                                code: code,
+                              );
                         final existingVault = await vaultService.getVault();
                         if (existingVault == null) {
                           setModalState(() {
@@ -1443,11 +1398,9 @@ class _KeyVaultPassphraseScreenState
                           });
                           return;
                         }
-                        var mk = await vaultService.readMasterKey(
-                          userId: user.id,
-                          vaultId: primaryVaultId,
-                        );
-                        if (mk == null && currentPhraseProof != null && currentPhraseProof.isNotEmpty) {
+                        Uint8List? mk;
+                        if (currentPhraseProof != null &&
+                            currentPhraseProof.isNotEmpty) {
                           mk = await KeyVaultCrypto.unwrapMasterKey(
                             userId: user.id,
                             mnemonic: currentPhraseProof,
@@ -1456,9 +1409,14 @@ class _KeyVaultPassphraseScreenState
                           await vaultService.storeMasterKey(
                             mk,
                             userId: user.id,
-                            vaultId: (existingVault['vaultId'] as String?) ?? primaryVaultId,
+                            vaultId: (existingVault['vaultId'] as String?) ??
+                                primaryVaultId,
                           );
                         }
+                        mk ??= await vaultService.readMasterKey(
+                          userId: user.id,
+                          vaultId: primaryVaultId,
+                        );
                         if (mk == null) {
                           setModalState(() {
                             busy = false;
@@ -1478,7 +1436,8 @@ class _KeyVaultPassphraseScreenState
                         final expectedVersion =
                             (existingVault['version'] as num?)?.toInt() ?? 1;
                         final targetVaultId =
-                            (existingVault['vaultId'] as String?) ?? primaryVaultId;
+                            (existingVault['vaultId'] as String?) ??
+                                primaryVaultId;
                         final updated = await vaultService.changePassphrase(
                           vaultId: targetVaultId,
                           expectedVersion: expectedVersion,
@@ -1495,7 +1454,8 @@ class _KeyVaultPassphraseScreenState
                         if (ctx.mounted) Navigator.of(ctx).pop(true);
                       } catch (_) {
                         setModalState(
-                          () => modalError = 'Could not update your passphrase. Try again.',
+                          () => modalError =
+                              'Could not update your passphrase. Try again.',
                         );
                       } finally {
                         if (ctx.mounted) setModalState(() => busy = false);
@@ -1507,7 +1467,7 @@ class _KeyVaultPassphraseScreenState
                       height: 18,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
-                  : const Text('Reset Passphrase'),
+                  : const Text('Change passphrase'),
             ),
           ],
           child: Padding(
@@ -1517,7 +1477,7 @@ class _KeyVaultPassphraseScreenState
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 const Text(
-                  'We\'ll send a 6-digit code to your email. Your other logged-in devices will keep working.',
+                  'Your active Key Vault will be updated in place. Other logged-in devices will keep working.',
                   style: TextStyle(height: 1.4),
                 ),
                 const SizedBox(height: 12),
@@ -1566,7 +1526,10 @@ class _KeyVaultPassphraseScreenState
                                   modalError = null;
                                 });
                                 try {
-                                  await vaultService.sendVaultOtp('key_vault');
+                                  await vaultService.sendVaultOtp(
+                                    'change',
+                                    emailTarget: selectedTarget,
+                                  );
                                   setModalState(() => otpSent = true);
                                   WidgetsBinding.instance
                                       .addPostFrameCallback((_) {
@@ -1587,10 +1550,8 @@ class _KeyVaultPassphraseScreenState
                       ),
                     ],
                   ),
-                ]
-                else
-                  const Text('Add an email address in Flexiyo Accounts first.'),
-                if (otpSent) ...[
+                ],
+                if (emailOptions.isNotEmpty && otpSent) ...[
                   const SizedBox(height: 12),
                   TextField(
                     controller: otpCtrl,
@@ -1608,7 +1569,8 @@ class _KeyVaultPassphraseScreenState
                   const SizedBox(height: 8),
                   Text(
                     modalError!,
-                    style: TextStyle(color: Theme.of(context).colorScheme.error),
+                    style:
+                        TextStyle(color: Theme.of(context).colorScheme.error),
                   ),
                 ],
               ],
@@ -1639,7 +1601,8 @@ class _KeyVaultPassphraseScreenState
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (context, setModalState) => AlertDialog(
-          insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+          insetPadding:
+              const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
           title: const Text('Turn off Server Recovery?'),
           content: SingleChildScrollView(
             child: Column(
@@ -1759,7 +1722,8 @@ class _KeyVaultPassphraseScreenState
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (context, setModalState) => AlertDialog(
-          insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+          insetPadding:
+              const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
           title: const Text('Turn on Server Recovery'),
           content: SingleChildScrollView(
             child: Column(
@@ -1899,20 +1863,23 @@ class _KeyVaultPassphraseScreenState
     }
   }
 
-  Widget _buildVaultCard(BuildContext context, Map<String, dynamic> vault, int index) {
+  Widget _buildVaultCard(
+      BuildContext context, Map<String, dynamic> vault, int index) {
     final cs = Theme.of(context).colorScheme;
     final vaultId = (vault['vaultId'] as String?) ?? 'vault_$index';
-    final isPrimary = vault['isPrimary'] == true || index == 0;
+    final isPrimary = vault['purgedAt'] == null;
     final createdLabel = _formatVaultDate(vault['createdAt']);
     final cachedPhrase = _cachedVaultPhrases[vaultId] ??
         (isPrimary && !_passphraseCacheStale ? _cachedPhrase : null);
-    final isUnlockedInSession = isPrimary || _unlockedVaultIds.contains(vaultId);
+    final isUnlockedInSession =
+        isPrimary || _unlockedVaultIds.contains(vaultId);
     final isMissingKeychain = _missingKeychainVaultIds.contains(vaultId);
     final hasCachedPhrase = cachedPhrase != null && cachedPhrase.isNotEmpty;
-    final showPassphraseBox =
-        isPrimary ? !isMissingKeychain : (isUnlockedInSession && !isMissingKeychain);
-    final isRevealed = _revealedVaultIds.contains(vaultId) ||
-        (isPrimary && _revealed);
+    final showPassphraseBox = isPrimary
+        ? !isMissingKeychain
+        : (isUnlockedInSession && !isMissingKeychain);
+    final isRevealed =
+        _revealedVaultIds.contains(vaultId) || (isPrimary && _revealed);
     final isCopied = _copiedVaultId == vaultId || (isPrimary && _copied);
     final unlockCtrl = _unlockControllers.putIfAbsent(
       vaultId,
@@ -1941,7 +1908,7 @@ class _KeyVaultPassphraseScreenState
                       borderRadius: BorderRadius.circular(999),
                     ),
                     child: Text(
-                      'Primary · Active',
+                      'Active Key Vault',
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
@@ -1960,7 +1927,7 @@ class _KeyVaultPassphraseScreenState
                       borderRadius: BorderRadius.circular(999),
                     ),
                     child: Text(
-                      'Older vault',
+                      'Purged Key Vault',
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
@@ -1979,6 +1946,17 @@ class _KeyVaultPassphraseScreenState
                 ),
               ],
             ),
+            if (!isPrimary)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  _formatVaultRetention(vault['purgedAt']),
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: cs.onSurfaceVariant,
+                  ),
+                ),
+              ),
             const SizedBox(height: 12),
             if (showPassphraseBox) ...[
               Container(
@@ -2109,13 +2087,12 @@ class _KeyVaultPassphraseScreenState
                     onPressed: isUnlocking
                         ? null
                         : () => _showDeleteOlderVaultDialog(vault),
-                    child: const Text('Delete'),
+                    child: const Text('Delete permanently'),
                   ),
                   if (!isUnlockedInSession)
                     FilledButton(
-                      onPressed: isUnlocking
-                          ? null
-                          : () => _unlockOlderVault(vault),
+                      onPressed:
+                          isUnlocking ? null : () => _unlockOlderVault(vault),
                       child: isUnlocking
                           ? const SizedBox(
                               width: 16,
@@ -2160,7 +2137,7 @@ class _KeyVaultPassphraseScreenState
                   style: TextStyle(height: 1.4),
                 ),
                 const SizedBox(height: 16),
-                if (!_hasVault)
+                if (_activeVault == null)
                   Card(
                     child: Padding(
                       padding: const EdgeInsets.all(16),
@@ -2185,7 +2162,7 @@ class _KeyVaultPassphraseScreenState
                     ),
                   )
                 else ...[
-                  _buildVaultCard(context, _vaults.first, 0),
+                  _buildVaultCard(context, _activeVault!, 0),
                   const SizedBox(height: 8),
                   Card(
                     child: Column(
@@ -2193,7 +2170,8 @@ class _KeyVaultPassphraseScreenState
                       children: [
                         SwitchListTile(
                           value: _hasPassword ? _serverRecoveryEnabled : false,
-                          onChanged: _hasPassword ? _toggleServerRecovery : null,
+                          onChanged:
+                              _hasPassword ? _toggleServerRecovery : null,
                           title: const Text('Server Recovery'),
                           subtitle: const Text(
                             'Let yourself recover chats with your account password and email code.',
@@ -2232,39 +2210,38 @@ class _KeyVaultPassphraseScreenState
                       ],
                     ),
                   ),
-                  const SizedBox(height: 20),
-                  const Text(
-                    'Secondary Key Vaults',
-                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                ],
+                const SizedBox(height: 20),
+                const Text(
+                  'Purged key vaults',
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Purged vaults are decrypt only and permanently deleted after 15 days.',
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    height: 1.4,
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'After unlocking these key vaults, please back up your old chats to avoid losing access in the future.',
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      height: 1.4,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  if (_vaults.length <= 1)
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Text(
-                          'No secondary key vaults yet.',
-                          style: TextStyle(
-                            fontSize: 13,
-                            color:
-                                Theme.of(context).colorScheme.onSurfaceVariant,
-                          ),
+                ),
+                const SizedBox(height: 12),
+                if (_purgedVaults.isEmpty)
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Text(
+                        'No purged key vaults. Two slots are available.',
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
                         ),
                       ),
-                    )
-                  else
-                    for (var i = 1; i < _vaults.length; i += 1)
-                      _buildVaultCard(context, _vaults[i], i),
-                ],
+                    ),
+                  )
+                else
+                  for (var i = 0; i < _purgedVaults.length; i += 1)
+                    _buildVaultCard(context, _purgedVaults[i], i + 1),
                 if (_error != null) ...[
                   const SizedBox(height: 12),
                   Row(
@@ -2411,7 +2388,8 @@ class _ChangePassphraseScreenState
       await vaultService.storePassphraseCache(
         userId: userId,
         mnemonic: newMnemonic,
-        vaultVersion: (updated['version'] as num?)?.toInt() ?? expectedVersion + 1,
+        vaultVersion:
+            (updated['version'] as num?)?.toInt() ?? expectedVersion + 1,
       );
       if (mounted) {
         await showNewPassphraseModal(context, mnemonic: newMnemonic);
@@ -2446,8 +2424,7 @@ class _ChangePassphraseScreenState
                 child: Text(_otpSent ? 'Resend OTP' : 'Send OTP'),
               ),
               const SizedBox(width: 12),
-              if (_otpToken != null)
-                const Chip(label: Text('Verified')),
+              if (_otpToken != null) const Chip(label: Text('Verified')),
             ],
           ),
           const SizedBox(height: 10),
@@ -2517,16 +2494,14 @@ class RecoverOrResetVaultScreen extends ConsumerStatefulWidget {
 class _RecoverOrResetVaultScreenState
     extends ConsumerState<RecoverOrResetVaultScreen> {
   final _recoverOtpCtrl = TextEditingController();
-  final _resetOtpCtrl = TextEditingController();
+  final _recoveryPasswordCtrl = TextEditingController();
   String _selectedEmailTarget = 'primary';
   bool _loading = true;
   String? _loadError;
   List<Map<String, dynamic>> _devices = const [];
+  List<Map<String, dynamic>> _emails = const [];
   bool _serverRecoveryEnabled = false;
-  bool _showResetSection = false;
   bool _recoverOtpSent = false;
-  bool _resetOtpSent = false;
-  bool _resetAcknowledged = false;
   bool _busy = false;
   String? _error;
 
@@ -2539,7 +2514,7 @@ class _RecoverOrResetVaultScreenState
   @override
   void dispose() {
     _recoverOtpCtrl.dispose();
-    _resetOtpCtrl.dispose();
+    _recoveryPasswordCtrl.dispose();
     super.dispose();
   }
 
@@ -2551,13 +2526,16 @@ class _RecoverOrResetVaultScreenState
     try {
       final vaultService = KeyVaultService(ref.read(secureKeysProvider));
       final devices = await vaultService.listOtherDevices();
-      final vault = await vaultService.getVault();
+      final vault = await vaultService.listVaults();
+      final emails =
+          (vault['emails'] as List<dynamic>?)?.whereType<Map<String, dynamic>>().toList() ??
+              const <Map<String, dynamic>>[];
       if (!mounted) return;
-      final recoveryEnabled = vault?['serverRecoveryEnabled'] == true;
+      final recoveryEnabled = vault['serverRecoveryEnabled'] == true;
       setState(() {
         _devices = devices;
+        _emails = emails;
         _serverRecoveryEnabled = recoveryEnabled;
-        _showResetSection = devices.isEmpty && !recoveryEnabled;
         _loading = false;
       });
     } catch (e) {
@@ -2572,8 +2550,9 @@ class _RecoverOrResetVaultScreenState
   Future<void> _recoverWithEmailOtp() async {
     final userId = ref.read(authProvider).user?.id;
     if (userId == null || userId.isEmpty) return;
+    final password = _recoveryPasswordCtrl.text;
     final code = _recoverOtpCtrl.text.trim();
-    if (code.length != 6) {
+    if (password.isEmpty || code.length != 6) {
       setState(() => _error = 'Enter the 6-digit code from your email.');
       return;
     }
@@ -2581,25 +2560,45 @@ class _RecoverOrResetVaultScreenState
       _busy = true;
       _error = null;
     });
-    final mk = KeyVaultCrypto.generateMasterKey();
+    Uint8List? mk;
+    Uint8List? pepper;
     try {
       final bip39 = await Bip39Service.loadFromAsset();
       final newMnemonic = bip39.generateMnemonic();
       final vaultService = KeyVaultService(ref.read(secureKeysProvider));
       final otpToken = await vaultService.verifyVaultOtp(
-        purpose: 'reset',
+        purpose: 'recover',
         code: code,
       );
+      final recovery = await vaultService.unlockRecovery(
+        vaultOtpToken: otpToken,
+        password: password,
+      );
+      pepper = KeyVaultCrypto.decodeBase64Url(
+        recovery['perUserPepper'] as String,
+      );
+      mk = await KeyVaultCrypto.unwrapMasterKeyFromRecovery(
+        userId: userId,
+        password: password,
+        perUserPepper: pepper,
+        recoveryBlob: recovery['recoveryBlob'] as String,
+        recoverySalt: recovery['recoverySalt'] as String,
+        recoveryKdfAlgo: recovery['recoveryKdfAlgo'] as String,
+        recoveryKdfParams:
+            recovery['recoveryKdfParams'] as Map<String, dynamic>? ?? const {},
+      );
       final blob = await KeyVaultCrypto.wrapMasterKey(
         userId: userId,
         masterKey: mk,
         mnemonic: newMnemonic,
       );
-      final updated = await vaultService.resetVault(
-        vaultOtpToken: otpToken,
+      final updated = await vaultService.recoverPassphrase(
+        recoveryTicket: recovery['recoveryTicket'] as String,
+        expectedVersion: (recovery['vaultVersion'] as num).toInt(),
         blob: blob,
       );
-      final newVaultId = updated['vaultId'] as String?;
+      final newVaultId = updated['vaultId'] as String? ??
+          recovery['vaultId'] as String?;
       await vaultService.storeMasterKey(
         mk,
         userId: userId,
@@ -2616,64 +2615,13 @@ class _RecoverOrResetVaultScreenState
           .clearVaultUnlockRequired(primaryVaultId: newVaultId);
       if (mounted) {
         await showNewPassphraseModal(context, mnemonic: newMnemonic);
-        if (mounted) context.go('/chats');
+        if (mounted) context.go('/inbox');
       }
     } catch (e) {
-      if (mounted) setState(() => _error = 'Reset failed: $e');
+      if (mounted) setState(() => _error = 'Recovery failed: $e');
     } finally {
-      KeyVaultCrypto.zeroBytes(mk);
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _resetKeyVault() async {
-    final userId = ref.read(authProvider).user?.id;
-    if (userId == null || userId.isEmpty || !_resetAcknowledged) return;
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    final mk = KeyVaultCrypto.generateMasterKey();
-    try {
-      final bip39 = await Bip39Service.loadFromAsset();
-      final newMnemonic = bip39.generateMnemonic();
-      final vaultService = KeyVaultService(ref.read(secureKeysProvider));
-      final otpToken = await vaultService.verifyVaultOtp(
-        purpose: 'reset',
-        code: _resetOtpCtrl.text,
-      );
-      final blob = await KeyVaultCrypto.wrapMasterKey(
-        userId: userId,
-        masterKey: mk,
-        mnemonic: newMnemonic,
-      );
-      final updated = await vaultService.resetVault(
-        vaultOtpToken: otpToken,
-        blob: blob,
-      );
-      final newVaultId = updated['vaultId'] as String?;
-      await vaultService.storeMasterKey(
-        mk,
-        userId: userId,
-        vaultId: newVaultId,
-      );
-      await vaultService.storePassphraseCache(
-        userId: userId,
-        mnemonic: newMnemonic,
-        vaultVersion: (updated['version'] as num?)?.toInt() ?? 1,
-        vaultId: newVaultId,
-      );
-      ref
-          .read(authProvider.notifier)
-          .clearVaultUnlockRequired(primaryVaultId: newVaultId);
-      if (mounted) {
-        await showNewPassphraseModal(context, mnemonic: newMnemonic);
-        if (mounted) context.go('/chats');
-      }
-    } catch (e) {
-      if (mounted) setState(() => _error = 'Reset failed: $e');
-    } finally {
-      KeyVaultCrypto.zeroBytes(mk);
+      if (mk != null) KeyVaultCrypto.zeroBytes(mk);
+      if (pepper != null) KeyVaultCrypto.zeroBytes(pepper);
       if (mounted) setState(() => _busy = false);
     }
   }
@@ -2751,25 +2699,16 @@ class _RecoverOrResetVaultScreenState
                     if (_serverRecoveryEnabled) ...[
                       Builder(
                         builder: (context) {
-                          final user = ref.read(authProvider).user;
-                          final account = ref.read(accountsProvider).account;
-                          final primaryEmail =
-                              (account['email'] as String?)?.trim().isNotEmpty ==
-                                      true
-                                  ? (account['email'] as String).trim()
-                                  : (user?.email?.trim() ?? '');
-                          final recoveryEmail =
-                              (account['recovery_email'] as String?)?.trim() ??
-                                  '';
-                          final recoveryVerified =
-                              account['recovery_email_verified'] == 1 ||
-                                  account['recovery_email_verified'] == true;
-                          final emailOptions =
-                              <({String target, String label})>[
-                            if (primaryEmail.isNotEmpty)
-                              (target: 'primary', label: primaryEmail),
-                            if (recoveryVerified && recoveryEmail.isNotEmpty)
-                              (target: 'recovery', label: recoveryEmail),
+                          final emailOptions = <({String target, String label})>[
+                            for (final email in _emails)
+                              if ((email['email'] as String?)?.trim().isNotEmpty ==
+                                  true)
+                                (
+                                  target: email['type'] == 'recovery'
+                                      ? 'recovery'
+                                      : 'primary',
+                                  label: (email['email'] as String).trim(),
+                                ),
                           ];
                           if (emailOptions.isNotEmpty &&
                               !emailOptions.any(
@@ -2784,13 +2723,13 @@ class _RecoverOrResetVaultScreenState
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
                                   const Text(
-                                    'Reset Passphrase via Email OTP',
+                                    'Recover forgotten passphrase',
                                     style:
                                         TextStyle(fontWeight: FontWeight.w700),
                                   ),
                                   const SizedBox(height: 6),
                                   const Text(
-                                    'Verify your email to automatically reset your Key Vault passphrase on this device.',
+                                    'Verify your email and login password to replace the passphrase wrapper without changing your Key Vault or chat keys.',
                                   ),
                                   const SizedBox(height: 10),
                                   if (emailOptions.isNotEmpty) ...[
@@ -2838,7 +2777,11 @@ class _RecoverOrResetVaultScreenState
                                                     ref.read(
                                                       secureKeysProvider,
                                                     ),
-                                                  ).sendVaultOtp('reset');
+                                                  ).sendVaultOtp(
+                                                    'recover',
+                                                    emailTarget:
+                                                        _selectedEmailTarget,
+                                                  );
                                                   if (mounted) {
                                                     setState(
                                                       () => _recoverOtpSent =
@@ -2867,10 +2810,17 @@ class _RecoverOrResetVaultScreenState
                                         ),
                                       ),
                                     ),
-                                  ] else
-                                    const Text(
-                                      'Add an email address in Flexiyo Accounts first.',
+                                  ],
+                                  const SizedBox(height: 8),
+                                  TextField(
+                                    controller: _recoveryPasswordCtrl,
+                                    obscureText: true,
+                                    enabled: !_busy,
+                                    decoration: const InputDecoration(
+                                      labelText: 'Login password',
+                                      border: OutlineInputBorder(),
                                     ),
+                                  ),
                                   if (_recoverOtpSent) ...[
                                     const SizedBox(height: 8),
                                     TextField(
@@ -2886,10 +2836,12 @@ class _RecoverOrResetVaultScreenState
                                   ],
                                   const SizedBox(height: 10),
                                   FilledButton(
-                                    onPressed: _busy || !_recoverOtpSent
+                                    onPressed: _busy ||
+                                            !_recoverOtpSent ||
+                                            emailOptions.isEmpty
                                         ? null
                                         : _recoverWithEmailOtp,
-                                    child: const Text('Verify & Reset'),
+                                    child: const Text('Recover passphrase'),
                                   ),
                                 ],
                               ),
@@ -2899,99 +2851,6 @@ class _RecoverOrResetVaultScreenState
                       ),
                       const SizedBox(height: 12),
                     ],
-                    if (!_showResetSection)
-                      TextButton(
-                        onPressed: () =>
-                            setState(() => _showResetSection = true),
-                        child: const Text("Still can't unlock my account"),
-                      ),
-                    if (_showResetSection)
-                      Card(
-                        color: Theme.of(context).colorScheme.errorContainer,
-                        child: Padding(
-                          padding: const EdgeInsets.all(14),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                'Reset Key Vault (Last Resort)',
-                                style: TextStyle(fontWeight: FontWeight.w700),
-                              ),
-                              const SizedBox(height: 6),
-                              const Text(
-                                'Resetting creates a new Key Vault, signs out any other logged-in devices, and permanently cuts off access to old encrypted chats and Flicks. Relationships and other users\' own messages are kept.',
-                              ),
-                              CheckboxListTile(
-                                contentPadding: EdgeInsets.zero,
-                                value: _resetAcknowledged,
-                                onChanged: (v) => setState(
-                                  () => _resetAcknowledged = v ?? false,
-                                ),
-                                title: const Text(
-                                  'I understand resetting will make my old encrypted chats and Flicks inaccessible.',
-                                ),
-                              ),
-                              OutlinedButton(
-                                onPressed: _busy || !_resetAcknowledged
-                                    ? null
-                                    : () async {
-                                        setState(() {
-                                          _busy = true;
-                                          _error = null;
-                                        });
-                                        try {
-                                          await KeyVaultService(
-                                            ref.read(secureKeysProvider),
-                                          ).sendVaultOtp('reset');
-                                          if (mounted) {
-                                            setState(
-                                              () => _resetOtpSent = true,
-                                            );
-                                          }
-                                        } catch (e) {
-                                          if (mounted) {
-                                            setState(
-                                              () => _error =
-                                                  'Failed to send code: $e',
-                                            );
-                                          }
-                                        } finally {
-                                          if (mounted) {
-                                            setState(() => _busy = false);
-                                          }
-                                        }
-                                      },
-                                child: Text(
-                                  _resetOtpSent
-                                      ? 'Resend Reset OTP'
-                                      : 'Send Reset OTP',
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              TextField(
-                                controller: _resetOtpCtrl,
-                                enabled: _resetAcknowledged && _resetOtpSent,
-                                keyboardType: TextInputType.number,
-                                decoration: const InputDecoration(
-                                  labelText: '6-digit Email OTP',
-                                  border: OutlineInputBorder(),
-                                ),
-                              ),
-                              const SizedBox(height: 10),
-                              FilledButton(
-                                onPressed: _busy ||
-                                        !_resetAcknowledged ||
-                                        !_resetOtpSent
-                                    ? null
-                                    : _resetKeyVault,
-                                child: const Text(
-                                  'Reset & Create New Passphrase',
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
                     if (_error != null) ...[
                       const SizedBox(height: 12),
                       Text(

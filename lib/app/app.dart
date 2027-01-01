@@ -2,9 +2,9 @@ import 'dart:async';
 
 import 'package:flexiyo/app/router.dart';
 import 'package:flexiyo/core/theme.dart';
-import 'package:flexiyo/features/calls/models/call_models.dart';
-import 'package:flexiyo/features/calls/providers/call_provider.dart';
-import 'package:flexiyo/features/calls/screens/call_screen.dart';
+import 'package:flexiyo/models/calls/call_models.dart';
+import 'package:flexiyo/providers/calls/call_provider.dart';
+import 'package:flexiyo/screens/calls/call_screen.dart';
 import 'package:flexiyo/providers/app_theme_provider.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/providers/chat/chat_provider.dart';
@@ -104,7 +104,7 @@ class _FlexiyoAppState extends ConsumerState<FlexiyoApp> {
 
     final currentPath =
         ref.read(routerProvider).routerDelegate.currentConfiguration.uri.path;
-    if (currentPath == '/chats/$chatId') {
+    if (currentPath == '/c/$chatId') {
       _fgUnreadByConv.remove(chatId);
       return;
     }
@@ -128,16 +128,14 @@ class _FlexiyoAppState extends ConsumerState<FlexiyoApp> {
             : body;
 
     final chatsState = ref.read(chatsProvider);
-    final senderChat = chatsState.chats
-            .where((c) => c.id == chatId)
-            .firstOrNull ??
-        chatsState.restrictedChats.where((c) => c.id == chatId).firstOrNull;
-    final senderTitle =
-        (senderChat?.otherName?.trim().isNotEmpty == true)
-            ? senderChat!.otherName!
-            : (senderChat?.otherUsername.isNotEmpty == true
-                ? senderChat!.otherUsername
-                : title);
+    final senderChat =
+        chatsState.chats.where((c) => c.id == chatId).firstOrNull ??
+            chatsState.restrictedChats.where((c) => c.id == chatId).firstOrNull;
+    final senderTitle = (senderChat?.otherName?.trim().isNotEmpty == true)
+        ? senderChat!.otherName!
+        : (senderChat?.otherUsername.isNotEmpty == true
+            ? senderChat!.otherUsername
+            : title);
 
     _bannerTimer?.cancel();
     setState(() {
@@ -189,7 +187,7 @@ class _FlexiyoAppState extends ConsumerState<FlexiyoApp> {
 
   void _openChatFromPush(String chatId) {
     _fgUnreadByConv.remove(chatId);
-    final path = '/chats/$chatId';
+    final path = '/c/$chatId';
     if (!ref.read(authProvider).isAuthenticated) {
       // Session not ready yet (cold start): let the redirect pick it up.
       ref.read(routerNotifierProvider).queueDeepLink(path);
@@ -240,84 +238,86 @@ class _FlexiyoAppState extends ConsumerState<FlexiyoApp> {
         return AppLockGate(
           child: Stack(
             children: [
-            if (child != null) child,
-            const AppUpdateDialog(),
-            const CallOverlayHost(),
-            if (banner != null)
-              Positioned(
-                top: MediaQuery.paddingOf(context).top + 8,
-                left: 12,
-                right: 12,
-                child: Material(
-                  color: Colors.transparent,
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(14),
-                    onTap: () {
-                      _bannerTimer?.cancel();
-                      setState(() => _banner = null);
-                      _openChatFromPush(banner.chatId);
-                    },
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 12,
-                      ),
-                      decoration: BoxDecoration(
-                        color: isDark ? const Color(0xFF1F2128) : Colors.white,
-                        borderRadius: BorderRadius.circular(14),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.22),
-                            blurRadius: 14,
-                            offset: const Offset(0, 4),
-                          ),
-                        ],
-                      ),
-                      child: Row(
-                        children: [
-                          UserAvatar(
-                            username: banner.username ?? banner.title,
-                            avatarUrl: banner.avatarUrl,
-                            radius: 19,
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  banner.title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w700,
-                                    color: isDark ? Colors.white : Colors.black,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  banner.body,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 12.5,
-                                    color: isDark
-                                        ? Colors.white70
-                                        : Colors.black54,
-                                  ),
-                                ),
-                              ],
+              if (child != null) child,
+              const AppUpdateDialog(),
+              const CallOverlayHost(),
+              if (banner != null)
+                Positioned(
+                  top: MediaQuery.paddingOf(context).top + 8,
+                  left: 12,
+                  right: 12,
+                  child: Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(14),
+                      onTap: () {
+                        _bannerTimer?.cancel();
+                        setState(() => _banner = null);
+                        _openChatFromPush(banner.chatId);
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
+                        decoration: BoxDecoration(
+                          color:
+                              isDark ? const Color(0xFF1F2128) : Colors.white,
+                          borderRadius: BorderRadius.circular(14),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.22),
+                              blurRadius: 14,
+                              offset: const Offset(0, 4),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
+                        child: Row(
+                          children: [
+                            UserAvatar(
+                              username: banner.username ?? banner.title,
+                              avatarUrl: banner.avatarUrl,
+                              radius: 19,
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    banner.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w700,
+                                      color:
+                                          isDark ? Colors.white : Colors.black,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    banner.body,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      color: isDark
+                                          ? Colors.white70
+                                          : Colors.black54,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-          ],
+            ],
           ),
         );
       },

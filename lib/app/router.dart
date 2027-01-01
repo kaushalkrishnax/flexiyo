@@ -7,15 +7,15 @@ import 'package:flexiyo/screens/auth/login_screen.dart';
 import 'package:flexiyo/screens/auth/register_screen.dart';
 import 'package:flexiyo/models/group.dart';
 import 'package:flexiyo/providers/chat/chat_provider.dart';
-import 'package:flexiyo/screens/chats/chat_info_screen.dart';
+import 'package:flexiyo/screens/chat/chat_info_screen.dart';
 import 'package:flexiyo/models/chat.dart';
 import 'package:flexiyo/screens/groups/new_group_chat_screen.dart';
 import 'package:flexiyo/screens/groups/new_message_screen.dart';
 import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/services/group_api_service.dart';
 import 'package:flexiyo/storage/secure_keys.dart';
-import 'package:flexiyo/screens/chats/chat_state_lists_screen.dart';
-import 'package:flexiyo/screens/chats/message_requests_screen.dart';
+import 'package:flexiyo/screens/inbox/chat_state_lists_screen.dart';
+import 'package:flexiyo/screens/inbox/message_requests_screen.dart';
 import 'package:flexiyo/screens/notifications/notifications_screen.dart';
 import 'package:flexiyo/screens/profile/follow_requests_screen.dart';
 import 'package:flexiyo/screens/settings/account_data_screen.dart';
@@ -70,11 +70,12 @@ class AppRouterNotifier extends ChangeNotifier {
         location == '/register' ||
         location == '/signup' ||
         location == '/forgot-password';
-    final isPublicSettingsRoute = location == '/settings' ||
-        location == '/settings/time-machine';
+    final isPublicSettingsRoute =
+        location == '/settings' || location == '/settings/time-machine';
     final segments = Uri.parse(location).pathSegments;
     const reservedRoots = {
-      'chats',
+      'inbox',
+      'c',
       'search',
       'notifications',
       'settings',
@@ -92,7 +93,7 @@ class AppRouterNotifier extends ChangeNotifier {
     final isPublicProfileRoute =
         segments.length == 1 && !reservedRoots.contains(segments.first);
 
-    // Normalize custom scheme deep links like flexiyo://chats/123
+    // Normalize custom scheme deep links like flexiyo://c/123
     if (state.uri.scheme == 'flexiyo' &&
         state.uri.host.isNotEmpty &&
         state.uri.host != 'flexiyo.kkrx.dev') {
@@ -133,7 +134,7 @@ class AppRouterNotifier extends ChangeNotifier {
         if (target != null && target != '/' && !target.startsWith('/login')) {
           return target;
         }
-        return '/chats';
+        return '/inbox';
       }
       return '/login';
     }
@@ -158,7 +159,7 @@ class AppRouterNotifier extends ChangeNotifier {
           !target.startsWith('/signup')) {
         return target;
       }
-      return '/chats';
+      return '/inbox';
     }
     if (auth.isAuthenticated &&
         auth.requiresVaultUnlock &&
@@ -197,7 +198,7 @@ final routerProvider = Provider<GoRouter>((ref) {
   GoRouter.optionURLReflectsImperativeAPIs = true;
 
   return GoRouter(
-    initialLocation: kIsWeb ? null : (hasSession ? '/chats' : '/login'),
+    initialLocation: kIsWeb ? null : (hasSession ? '/inbox' : '/login'),
     refreshListenable: notifier,
     redirect: notifier.redirect,
     routes: [
@@ -208,9 +209,9 @@ final routerProvider = Provider<GoRouter>((ref) {
           final auth = ref.read(authProvider);
           if (!auth.isInitialized) {
             final hasSession = ref.read(initialSessionProvider);
-            return hasSession ? '/chats' : '/login';
+            return hasSession ? '/inbox' : '/login';
           }
-          return auth.isAuthenticated ? '/chats' : '/login';
+          return auth.isAuthenticated ? '/inbox' : '/login';
         },
       ),
       GoRoute(
@@ -234,8 +235,8 @@ final routerProvider = Provider<GoRouter>((ref) {
         builder: (context, state) => const ChangePasswordScreen(),
       ),
       GoRoute(
-        path: '/chats',
-        name: 'chats',
+        path: '/inbox',
+        name: 'inbox',
         pageBuilder: (context, state) => _tabPage(
           state,
           const MainShell(initialTab: 0),
@@ -272,9 +273,10 @@ final routerProvider = Provider<GoRouter>((ref) {
                     final conv = await ref
                         .read(apiServiceProvider)
                         .createChatWithProfile(p.id);
-                    unawaited(ref.read(chatsProvider.notifier).upsertChat(conv));
+                    unawaited(
+                        ref.read(chatsProvider.notifier).upsertChat(conv));
                     if (context.mounted) {
-                      context.pushReplacement('/chats/${conv.id}');
+                      context.pushReplacement('/c/${conv.id}');
                     }
                   },
                   onGroupCreated: (group) {
@@ -282,7 +284,7 @@ final routerProvider = Provider<GoRouter>((ref) {
                         .read(chatsProvider.notifier)
                         .upsertChat(Chat.fromGroupDetail(group));
                     context.pushReplacement(
-                      '/chats/${group.shortId.isNotEmpty ? group.shortId : group.id}',
+                      '/c/${group.id}',
                       extra: group,
                     );
                   },
@@ -306,7 +308,7 @@ final routerProvider = Provider<GoRouter>((ref) {
                             .read(chatsProvider.notifier)
                             .upsertChat(Chat.fromGroupDetail(group));
                         context.pushReplacement(
-                          '/chats/${group.shortId.isNotEmpty ? group.shortId : group.id}',
+                          '/c/${group.id}',
                           extra: group,
                         );
                       },
@@ -316,58 +318,57 @@ final routerProvider = Provider<GoRouter>((ref) {
               ),
             ],
           ),
+        ],
+      ),
+      GoRoute(
+        path: '/c/:chatId',
+        name: 'chat',
+        pageBuilder: (context, state) {
+          final chatId = state.pathParameters['chatId']!;
+          return _subPage(
+            context,
+            state,
+            MainShell(
+              initialTab: 0,
+              chatId: chatId,
+              isMessageRequest: state.uri.queryParameters['request'] == 'true',
+              browseMode: state.uri.queryParameters['browse'],
+            ),
+          );
+        },
+        routes: [
           GoRoute(
-            path: ':chatId',
-            name: 'chat',
-            pageBuilder: (context, state) {
+            path: 'info',
+            name: 'chat-info',
+            builder: (context, state) {
               final chatId = state.pathParameters['chatId']!;
-              return _subPage(
-                context,
-                state,
-                MainShell(
-                  initialTab: 0,
-                  chatId: chatId,
-                  isMessageRequest:
-                      state.uri.queryParameters['request'] == 'true',
-                  browseMode: state.uri.queryParameters['browse'],
-                ),
-              );
+              final extraGroup = state.extra is GroupDetail
+                  ? state.extra as GroupDetail
+                  : null;
+              final auth = ref.read(authProvider);
+              if (extraGroup != null) {
+                return ChatInfoScreen.forGroup(
+                  group: extraGroup,
+                  myProfileId: auth.activeProfile?.id ?? '',
+                  groupApi: GroupApiService(ref.read(secureKeysProvider)),
+                  onLeftGroup: () => context.go('/inbox'),
+                );
+              }
+              final knownChat = ref
+                  .read(chatsProvider)
+                  .chats
+                  .where((c) => c.id == chatId)
+                  .firstOrNull;
+              if (knownChat?.isGroup == true) {
+                return _GroupInfoLoaderScreen(
+                  groupId: chatId,
+                  myProfileId: auth.activeProfile?.id ?? '',
+                  groupApi: GroupApiService(ref.read(secureKeysProvider)),
+                  onLeftGroup: () => context.go('/inbox'),
+                );
+              }
+              return ChatInfoScreen(chatId: chatId);
             },
-            routes: [
-              GoRoute(
-                path: 'info',
-                name: 'chat-info',
-                builder: (context, state) {
-                  final chatId = state.pathParameters['chatId']!;
-                  final extraGroup = state.extra is GroupDetail
-                      ? state.extra as GroupDetail
-                      : null;
-                  final auth = ref.read(authProvider);
-                  if (extraGroup != null) {
-                    return ChatInfoScreen.forGroup(
-                      group: extraGroup,
-                      myProfileId: auth.activeProfile?.id ?? '',
-                      groupApi: GroupApiService(ref.read(secureKeysProvider)),
-                      onLeftGroup: () => context.go('/chats'),
-                    );
-                  }
-                  final knownChat = ref
-                      .read(chatsProvider)
-                      .chats
-                      .where((c) => c.id == chatId)
-                      .firstOrNull;
-                  if (knownChat?.isGroup == true) {
-                    return _GroupInfoLoaderScreen(
-                      groupId: chatId,
-                      myProfileId: auth.activeProfile?.id ?? '',
-                      groupApi: GroupApiService(ref.read(secureKeysProvider)),
-                      onLeftGroup: () => context.go('/chats'),
-                    );
-                  }
-                  return ChatInfoScreen(chatId: chatId);
-                },
-              ),
-            ],
           ),
         ],
       ),

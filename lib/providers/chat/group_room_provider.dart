@@ -6,6 +6,7 @@ import 'package:flexiyo/providers/chat_crypto_provider.dart';
 import 'package:flexiyo/services/chat_crypto_service.dart';
 import 'package:flexiyo/services/group_api_service.dart';
 import 'package:flexiyo/services/group_crypto_service.dart';
+import 'package:flexiyo/features/key_vault/key_vault_service.dart';
 import 'package:flexiyo/storage/local_chat_key_store.dart';
 import 'package:flexiyo/storage/secure_keys.dart';
 import 'package:flutter_riverpod/legacy.dart';
@@ -66,6 +67,7 @@ class GroupRoomNotifier extends StateNotifier<GroupRoomState> {
     required this.api,
     required this.store,
     required this.chatCrypto,
+    required this.vaultService,
     required this.userId,
     required this.myProfileId,
   }) : super(const GroupRoomState()) {
@@ -77,6 +79,7 @@ class GroupRoomNotifier extends StateNotifier<GroupRoomState> {
   final GroupApiService api;
   final LocalChatKeyStore store;
   final ChatCryptoService chatCrypto;
+  final KeyVaultService vaultService;
   final String userId;
   final String myProfileId;
   final Map<int, Uint8List> _epochKeys = {};
@@ -88,7 +91,7 @@ class GroupRoomNotifier extends StateNotifier<GroupRoomState> {
 
   Future<({Uint8List key, int epoch, String installationId, int deviceId})>
       _ensureGroupKey() async {
-    final groupCrypto = GroupCryptoService(store);
+    final groupCrypto = GroupCryptoService(store, vaultService);
     final deviceId = await chatCrypto.ensureDeviceRegistered(userId: userId);
     final installationId = await store.getOrCreateInstallationId();
     final epochState = await api.getKeyEpochs(groupId);
@@ -115,7 +118,6 @@ class GroupRoomNotifier extends StateNotifier<GroupRoomState> {
           userId: userId,
           groupId: groupId,
           epoch: currentEpoch,
-          recipientDeviceId: deviceId,
           envelope: envs.first,
         );
         _epochKeys[currentEpoch] = key;
@@ -136,10 +138,11 @@ class GroupRoomNotifier extends StateNotifier<GroupRoomState> {
     final newKey = groupCrypto.generateGroupKey();
     final envelopes = <Map<String, dynamic>>[];
     for (final dev in devices) {
-      envelopes.add(await groupCrypto.sealGroupKeyForDevice(
+      envelopes.add(await groupCrypto.sealGroupKeyForUser(
         groupId: groupId,
         epoch: nextEpoch,
-        recipientDeviceId: (dev['deviceId'] as num).toInt(),
+        recipientUserId: dev['recipientUserId'] as String,
+        vaultId: dev['vaultId'] as String,
         recipientPublicKey: dev['identityPublicKey'] as String,
         groupKey: newKey,
       ));
@@ -162,12 +165,12 @@ class GroupRoomNotifier extends StateNotifier<GroupRoomState> {
   Future<void> loadLatest() async {
     state = state.copyWith(loading: true, error: null);
     try {
-      final groupCrypto = GroupCryptoService(store);
+      final groupCrypto = GroupCryptoService(store, vaultService);
       final rawList = await api.listMessages(
         groupId,
         limit: kMaxInMemoryChatMessages,
       );
-      final deviceId = await chatCrypto.ensureDeviceRegistered(userId: userId);
+      await chatCrypto.ensureDeviceRegistered(userId: userId);
       final installationId = await store.getOrCreateInstallationId();
       final decoded = <GroupRoomMessage>[];
       for (final raw in rawList.reversed) {
@@ -191,7 +194,6 @@ class GroupRoomNotifier extends StateNotifier<GroupRoomState> {
               userId: userId,
               groupId: groupId,
               epoch: epoch,
-              recipientDeviceId: deviceId,
               envelope: envs.first,
             );
             _epochKeys[epoch] = key;
@@ -235,7 +237,7 @@ class GroupRoomNotifier extends StateNotifier<GroupRoomState> {
     state = state.copyWith(sending: true, error: null);
     try {
       final ctx = await _ensureGroupKey();
-      final groupCrypto = GroupCryptoService(store);
+      final groupCrypto = GroupCryptoService(store, vaultService);
       final msgId = _uuid.v4();
       final enc = await groupCrypto.encryptGroupMessage(
         groupId: groupId,
@@ -277,6 +279,7 @@ final groupRoomProvider = StateNotifierProvider.autoDispose
     api: GroupApiService(ref.watch(secureKeysProvider)),
     store: ref.watch(localChatKeyStoreProvider),
     chatCrypto: ref.watch(chatCryptoProvider),
+    vaultService: KeyVaultService(ref.watch(secureKeysProvider)),
     userId: auth.user?.id ?? '',
     myProfileId: auth.activeProfile?.id ?? '',
   );

@@ -173,7 +173,7 @@ export class MessagesTursoRepository implements MessagesRepository {
     keyEpoch: number;
     attachedMediaIds: string[];
   }) {
-    const [existingResult, mediaResult, coverageResult] = await this.db.batch([
+    const [existingResult, mediaResult] = await this.db.batch([
       this.db
         .prepare('SELECT id, sender_profile_id, chat_id FROM messages WHERE id = ?')
         .bind(params.messageId),
@@ -186,31 +186,6 @@ export class MessagesTursoRepository implements MessagesRepository {
             )
             .bind(...params.attachedMediaIds, params.chatId, params.profileId)
         : this.db.prepare('SELECT NULL AS id WHERE 0'),
-      this.db
-        .prepare(
-          `SELECT
-             (SELECT COUNT(*) FROM user_sessions
-              WHERE user_id IN (?, ?) AND status = 'active' AND identity_public_key IS NOT NULL) AS active_count,
-             (SELECT COUNT(*) FROM user_sessions
-              WHERE user_id = ? AND status = 'active' AND identity_public_key IS NOT NULL) AS sender_count,
-             (SELECT COUNT(*) FROM user_sessions
-              WHERE user_id = ? AND status = 'active' AND identity_public_key IS NOT NULL) AS recipient_count,
-             (SELECT COUNT(*) FROM device_key_envelopes e
-              JOIN user_sessions d ON d.id = e.recipient_device_id
-              WHERE e.chat_id = ? AND e.epoch = ?
-                AND d.user_id IN (?, ?) AND d.status = 'active'
-                AND d.identity_public_key IS NOT NULL) AS envelope_count`,
-        )
-        .bind(
-          params.senderUserId,
-          params.recipientUserId,
-          params.senderUserId,
-          params.recipientUserId,
-          params.chatId,
-          params.keyEpoch,
-          params.senderUserId,
-          params.recipientUserId,
-        ),
     ]);
 
     return {
@@ -218,14 +193,6 @@ export class MessagesTursoRepository implements MessagesRepository {
         | { id: string; sender_profile_id: string; chat_id: string }
         | undefined) ?? null,
       validMediaCount: mediaResult.results?.length ?? 0,
-      coverage: (coverageResult.results?.[0] as
-        | {
-            active_count: number;
-            sender_count: number;
-            recipient_count: number;
-            envelope_count: number;
-          }
-        | undefined) ?? null,
     };
   }
 
@@ -253,8 +220,9 @@ export class MessagesTursoRepository implements MessagesRepository {
           `INSERT INTO messages
              (id, chat_id, sender_profile_id, sender_device_id, type,
               reply_to_id, effect_id, created_at, expires_at,
-              ciphertext, nonce, auth_tag, key_epoch, is_forwarded, is_pinned)
-           VALUES (?, ?, ?, ?, 'signal', ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)`,
+              ciphertext, nonce, auth_tag, key_epoch, is_forwarded, is_pinned, vault_id)
+           VALUES (?, ?, ?, ?, 'signal', ?, ?, ?, ?, ?, ?, ?, ?, ?, 0,
+             (SELECT vault_id FROM chat_key_epochs WHERE chat_id = ? AND epoch = ?))`,
         )
         .bind(
           params.id,
@@ -270,6 +238,8 @@ export class MessagesTursoRepository implements MessagesRepository {
           params.authTag,
           params.keyEpoch,
           params.isForwardedInt,
+          params.chatId,
+          params.keyEpoch,
         ),
       this.db
         .prepare(
@@ -401,13 +371,16 @@ export class MessagesTursoRepository implements MessagesRepository {
     const updated = await this.db
       .prepare(
         `UPDATE messages
-         SET ciphertext = ?, nonce = ?, auth_tag = ?, key_epoch = ?
+         SET ciphertext = ?, nonce = ?, auth_tag = ?, key_epoch = ?,
+             vault_id = (SELECT vault_id FROM chat_key_epochs WHERE chat_id = ? AND epoch = ?)
          WHERE id = ? AND chat_id = ? AND sender_profile_id = ?`,
       )
       .bind(
         params.ciphertext,
         params.nonce,
         params.authTag,
+        params.keyEpoch,
+        params.chatId,
         params.keyEpoch,
         params.messageId,
         params.chatId,

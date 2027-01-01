@@ -15,25 +15,23 @@ export interface KeyEpochRow {
   vault_id?: string | null;
 }
 
-export interface DeviceKeyEnvelopeDto {
+export interface ChatKeyEnvelopeDto {
   chatId: string;
   epoch: number;
+  recipientUserId?: string;
   ephemeralPublicKey: string;
   nonce: string;
   ciphertext: string;
   mac: string;
   vaultId?: string | null;
+  legacy?: boolean;
 }
 
 export interface KeysRepository {
   findChatForMember(chatId: string, profileId: string): Promise<KeyChatMember | null>;
   listEpochs(chatId: string): Promise<KeyEpochRow[]>;
   findProfileUserIds(profileIds: string[]): Promise<Map<string, string>>;
-  countActiveDevicesPair(
-    senderUserId: string,
-    peerUserId: string,
-  ): Promise<{ ownCount: number; peerCount: number }>;
-  listActiveDeviceIds(userIds: string[]): Promise<number[]>;
+  listIdentityUserIds(userIds: string[]): Promise<string[]>;
   publishEpoch(params: {
     chatId: string;
     expectedEpoch: number;
@@ -53,14 +51,16 @@ export interface KeysRepository {
     envelopes: Array<KeyEnvelopeInput & { id: string }>;
     nowSec: number;
   }): Promise<number>;
-  listEnvelopesForDevice(
+  listEnvelopesForUser(
     chatId: string,
-    deviceId: number,
+    userId: string,
     epoch: number | null,
-  ): Promise<DeviceKeyEnvelopeDto[]>;
+    legacyDeviceId: number,
+  ): Promise<ChatKeyEnvelopeDto[]>;
   findChatsForMember(chatIds: string[], profileId: string): Promise<KeyChatMember[]>;
-  listEnvelopesBatchForDevice(
+  listEnvelopesBatchForUser(
     chatIds: string[],
-    deviceId: number,
-  ): Promise<DeviceKeyEnvelopeDto[]>;
+    userId: string,
+    legacyDeviceId: number,
+  ): Promise<ChatKeyEnvelopeDto[]>;
 }

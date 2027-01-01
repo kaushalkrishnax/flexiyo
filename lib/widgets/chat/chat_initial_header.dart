@@ -263,6 +263,45 @@ class _ChatInitialHeaderState extends ConsumerState<ChatInitialHeader> {
               child: const Text('View profile'),
             ),
           ],
+          const SizedBox(height: FlexiyoSpacing.s16),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            decoration: BoxDecoration(
+              color: cs.surfaceContainerHighest,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Wrap(
+              alignment: WrapAlignment.center,
+              children: [
+                Text(
+                  'Messages are end-to-end encrypted. Check your ',
+                  style: TextStyle(
+                    fontSize: FlexiyoText.size2xs,
+                    color: cs.onSurfaceVariant,
+                  ),
+                ),
+                InkWell(
+                  onTap: () => context.push('/settings/vault/passphrase'),
+                  child: Text(
+                    'key vaults',
+                    style: TextStyle(
+                      fontSize: FlexiyoText.size2xs,
+                      color: cs.primary,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                Text(
+                  ' now.',
+                  style: TextStyle(
+                    fontSize: FlexiyoText.size2xs,
+                    color: cs.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ],
       ),
     );

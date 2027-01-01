@@ -160,7 +160,7 @@ export function createFlicksRouter(getService: (request: Request, env: Env) => F
       );
       const filtered = filterByVaultVisibility(
         result.flicks as unknown as Array<Record<string, unknown>>,
-        visibility.visibleSinceAt,
+        visibility.lockedVaultIds,
       );
       return jsonResponse({ flicks: filtered.items, hiddenReason: filtered.hiddenReason }, 200);
     },

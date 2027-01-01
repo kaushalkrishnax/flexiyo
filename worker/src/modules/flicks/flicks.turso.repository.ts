@@ -177,7 +177,7 @@ export class FlicksTursoRepository implements FlicksRepository {
         `SELECT
            fl.id, fl.profile_id, fl.scope, fl.camera_view, fl.caption, fl.flick_url, fl.created_at,
            fl.encryption_version, fl.key_epoch, fl.media_nonce, fl.media_auth_tag,
-           fl.caption_ciphertext, fl.caption_nonce, fl.caption_auth_tag,
+           fl.caption_ciphertext, fl.caption_nonce, fl.caption_auth_tag, fl.vault_id,
            fke.sender_device_id AS env_sender_device_id,
            fke.ephemeral_public_key AS env_ephemeral_public_key,
            fke.nonce AS env_nonce, fke.ciphertext AS env_ciphertext, fke.mac AS env_mac,
@@ -222,7 +222,7 @@ export class FlicksTursoRepository implements FlicksRepository {
           `SELECT
              fl.id, fl.profile_id, fl.scope, fl.camera_view, fl.caption, fl.flick_url, fl.created_at,
              fl.encryption_version, fl.key_epoch, fl.media_nonce, fl.media_auth_tag,
-             fl.caption_ciphertext, fl.caption_nonce, fl.caption_auth_tag,
+             fl.caption_ciphertext, fl.caption_nonce, fl.caption_auth_tag, fl.vault_id,
              fke.sender_device_id AS env_sender_device_id,
              fke.ephemeral_public_key AS env_ephemeral_public_key,
              fke.nonce AS env_nonce, fke.ciphertext AS env_ciphertext, fke.mac AS env_mac,
@@ -281,8 +281,13 @@ export class FlicksTursoRepository implements FlicksRepository {
         `INSERT INTO flicks (
            id, profile_id, scope, camera_view, caption, flick_url, created_at,
            encryption_version, key_epoch, media_nonce, media_auth_tag,
-           caption_ciphertext, caption_nonce, caption_auth_tag
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           caption_ciphertext, caption_nonce, caption_auth_tag, vault_id
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+           (SELECT kv.vault_id
+            FROM user_profiles up
+            INNER JOIN user_key_vault kv ON kv.user_id = up.user_id
+            WHERE up.id = ? AND kv.purged_at IS NULL
+            LIMIT 1))`,
       )
       .bind(
         params.id,
@@ -299,6 +304,7 @@ export class FlicksTursoRepository implements FlicksRepository {
         params.captionCiphertext,
         params.captionNonce,
         params.captionAuthTag,
+        params.profileId,
       )
       .run();
   }

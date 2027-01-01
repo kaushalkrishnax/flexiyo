@@ -1,8 +1,8 @@
 import 'dart:typed_data';
 
-import 'package:flexiyo/features/p2p_transfer/models/p2p_signal_message.dart';
-import 'package:flexiyo/features/p2p_transfer/services/p2p_chunk_protocol.dart';
-import 'package:flexiyo/features/p2p_transfer/services/p2p_ice_diagnostics.dart';
+import 'package:flexiyo/models/p2p_transfer/p2p_signal_message.dart';
+import 'package:flexiyo/services/p2p_transfer/p2p_chunk_protocol.dart';
+import 'package:flexiyo/services/p2p_transfer/p2p_ice_diagnostics.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

@@ -1,4 +1,4 @@
-import 'package:flexiyo/screens/conversation/scroll_metrics.dart';
+import 'package:flexiyo/screens/chat/scroll_metrics.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

@@ -2,9 +2,9 @@ import 'dart:convert';
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
-import 'package:flexiyo/features/calls/services/call_background_handler.dart';
-import 'package:flexiyo/features/calls/models/call_signal_message.dart';
-import 'package:flexiyo/features/p2p_transfer/services/p2p_background_handler.dart';
+import 'package:flexiyo/services/calls/call_background_handler.dart';
+import 'package:flexiyo/models/calls/call_signal_message.dart';
+import 'package:flexiyo/services/p2p_transfer/p2p_background_handler.dart';
 import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/services/chat_crypto_service.dart';
 import 'package:flexiyo/services/local_notifications_service.dart';

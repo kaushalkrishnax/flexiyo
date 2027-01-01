@@ -861,45 +861,15 @@ export class ChatRoom {
 
     if (!row) return null;
 
-    const [devicesRes, coverageRes] = await this.db.batch([
-      this.db
-        .prepare(
-          `SELECT id, user_id FROM user_sessions
-           WHERE user_id IN (?, ?) AND status = 'active' AND identity_public_key IS NOT NULL`,
-        )
-        .bind(row.user_a_id, row.user_b_id),
-      this.db
-        .prepare(
-          `SELECT
-             (SELECT COUNT(*) FROM user_sessions
-              WHERE user_id = ? AND status = 'active' AND identity_public_key IS NOT NULL) AS a_count,
-             (SELECT COUNT(*) FROM user_sessions
-              WHERE user_id = ? AND status = 'active' AND identity_public_key IS NOT NULL) AS b_count,
-             (SELECT COUNT(*) FROM device_key_envelopes e
-              JOIN user_sessions d ON d.id = e.recipient_device_id
-              WHERE e.chat_id = ? AND e.epoch = ?
-                AND d.user_id IN (?, ?) AND d.status = 'active'
-                AND d.identity_public_key IS NOT NULL) AS envelope_count`,
-        )
-        .bind(
-          row.user_a_id,
-          row.user_b_id,
-          chatId,
-          row.key_epoch,
-          row.user_a_id,
-          row.user_b_id,
-        ),
-    ]);
+    const devicesRes = await this.db
+      .prepare(
+        `SELECT id, user_id FROM user_sessions
+         WHERE user_id IN (?, ?) AND status = 'active'`,
+      )
+      .bind(row.user_a_id, row.user_b_id);
 
-    const activeDevices = (devicesRes?.results ?? []) as Array<{ id: number; user_id: string }>;
-    const coverage = coverageRes?.results?.[0] as
-      | { a_count: number; b_count: number; envelope_count: number }
-      | undefined;
-
-    const provisioned =
-      coverage != null &&
-      activeDevices.length >= 1 &&
-      activeDevices.length === coverage.envelope_count;
+    const activeDevices = ((await devicesRes.all()).results ?? []) as Array<{ id: number; user_id: string }>;
+    const provisioned = row.key_epoch > 0;
 
     const meta: CachedRoomMeta = {
       chatId,
@@ -1136,8 +1106,9 @@ export class ChatRoom {
           `INSERT OR IGNORE INTO messages
              (id, chat_id, sender_profile_id, sender_device_id, type,
               reply_to_id, effect_id, created_at, expires_at,
-              ciphertext, nonce, auth_tag, key_epoch)
-           VALUES (?, ?, ?, ?, 'signal', ?, ?, ?, ?, ?, ?, ?, ?)`,
+              ciphertext, nonce, auth_tag, key_epoch, vault_id)
+           VALUES (?, ?, ?, ?, 'signal', ?, ?, ?, ?, ?, ?, ?, ?,
+             (SELECT vault_id FROM chat_key_epochs WHERE chat_id = ? AND epoch = ?))`,
         )
         .bind(
           msgId,
@@ -1151,6 +1122,8 @@ export class ChatRoom {
           ciphertext,
           nonce,
           authTag,
+          keyEpoch,
+          targetChatId,
           keyEpoch,
         ),
       this.db

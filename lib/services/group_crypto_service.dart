@@ -4,16 +4,17 @@ import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:flexiyo/features/key_vault/key_vault_crypto.dart';
+import 'package:flexiyo/features/key_vault/key_vault_service.dart';
 import 'package:flexiyo/storage/local_chat_key_store.dart';
 
 /// Group E2EE helper mirroring `ChatCryptoService` with domain-separated AADs:
 /// - Message AAD: `['flexiyo-group-message-v1', groupId, messageId, keyEpoch]`
-/// - Envelope AAD: `['flexiyo-group-key-envelope-v1', groupId, epoch, recipientDeviceId]`
 /// - Vault wrap AAD: `'flexiyo:wk:v1:group_epoch:$groupId:$epoch'`
 class GroupCryptoService {
-  GroupCryptoService(this._store);
+  GroupCryptoService(this._store, this._vault);
 
   final LocalChatKeyStore _store;
+  final KeyVaultService _vault;
 
   static final Xchacha20 _aead = Xchacha20.poly1305Aead();
   static final X25519 _x25519 = X25519();
@@ -28,14 +29,15 @@ class GroupCryptoService {
     return Uint8List.fromList(List<int>.generate(32, (_) => rng.nextInt(256)));
   }
 
-  Future<Map<String, dynamic>> sealGroupKeyForDevice({
+  Future<Map<String, dynamic>> sealGroupKeyForUser({
     required String groupId,
     required int epoch,
-    required int recipientDeviceId,
+    required String recipientUserId,
+    required String vaultId,
     required String recipientPublicKey,
     required Uint8List groupKey,
   }) async {
-    final recipientBytes = base64Decode(recipientPublicKey);
+    final recipientBytes = KeyVaultCrypto.decodeBase64Url(recipientPublicKey);
     if (recipientBytes.length != 32) {
       throw StateError('Invalid recipient X25519 public key');
     }
@@ -47,10 +49,10 @@ class GroupCryptoService {
     );
     final nonce = _aead.newNonce();
     final aad = utf8.encode(jsonEncode([
-      'flexiyo-group-key-envelope-v1',
+      'flexiyo-group-key-envelope-v2',
       groupId,
       epoch,
-      recipientDeviceId,
+      recipientUserId,
     ]));
     final wrappingKey = await _hkdf.deriveKey(
       secretKey: sharedSecret,
@@ -64,7 +66,8 @@ class GroupCryptoService {
       aad: aad,
     );
     return {
-      'recipientDeviceId': recipientDeviceId,
+      'recipientUserId': recipientUserId,
+      'vaultId': vaultId,
       'ephemeralPublicKey': base64Encode(ephemeralPublic.bytes),
       'nonce': base64Encode(nonce),
       'ciphertext': base64Encode(box.cipherText),
@@ -76,12 +79,32 @@ class GroupCryptoService {
     required String userId,
     required String groupId,
     required int epoch,
-    required int recipientDeviceId,
     required Map<String, dynamic> envelope,
   }) async {
-    final privateSeed = await _store.readIdentityPrivateSeed(userId);
+    final legacy = envelope['legacy'] == true;
+    final recipientUserId = envelope['recipientUserId'] as String?;
+    final vaultId = envelope['vaultId'] as String?;
+    Uint8List? privateSeed;
+    Uint8List? masterKey;
+    if (legacy) {
+      privateSeed = await _store.readIdentityPrivateSeed(userId);
+    } else {
+      if (recipientUserId != userId || vaultId == null || vaultId.isEmpty) {
+        throw StateError('Group key envelope is addressed to another Key Vault');
+      }
+      masterKey = await _vault.readMasterKey(userId: userId, vaultId: vaultId);
+      if (masterKey == null) {
+        throw StateError('Unlock the matching Key Vault to read this group');
+      }
+      final identity = await _vault.getIdentityKey(vaultId);
+      privateSeed = await KeyVaultCrypto.unwrapIdentityPrivateKey(
+        userId: userId,
+        masterKey: masterKey,
+        privateKeyEnvelope: identity['privateKeyEnvelope'] as String,
+      );
+    }
     if (privateSeed == null || privateSeed.length != 32) {
-      throw StateError('Device identity key is unavailable');
+      throw StateError('Key Vault identity key is unavailable');
     }
     final localPair = await _x25519.newKeyPairFromSeed(privateSeed);
     final ephemeral = base64Decode(envelope['ephemeralPublicKey'] as String);
@@ -95,12 +118,19 @@ class GroupCryptoService {
       keyPair: localPair,
       remotePublicKey: SimplePublicKey(ephemeral, type: KeyPairType.x25519),
     );
-    final aad = utf8.encode(jsonEncode([
-      'flexiyo-group-key-envelope-v1',
-      groupId,
-      epoch,
-      recipientDeviceId,
-    ]));
+    final aad = utf8.encode(jsonEncode(legacy
+        ? [
+            'flexiyo-group-key-envelope-v1',
+            groupId,
+            epoch,
+            envelope['recipientDeviceId'],
+          ]
+        : [
+            'flexiyo-group-key-envelope-v2',
+            groupId,
+            epoch,
+            recipientUserId,
+          ]));
     final wrappingKey = await _hkdf.deriveKey(
       secretKey: sharedSecret,
       nonce: nonce,
@@ -116,6 +146,8 @@ class GroupCryptoService {
     }
     final key = Uint8List.fromList(clear);
     _keyCache[_cacheKey(userId, groupId, epoch)] = key;
+    if (privateSeed.isNotEmpty) KeyVaultCrypto.zeroBytes(privateSeed);
+    if (masterKey != null) KeyVaultCrypto.zeroBytes(masterKey);
     return key;
   }
 

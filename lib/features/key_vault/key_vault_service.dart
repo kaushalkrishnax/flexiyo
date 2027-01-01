@@ -186,36 +186,19 @@ class KeyVaultService {
     return res.data as Map<String, dynamic>;
   }
 
-  Future<Map<String, dynamic>> renewVault({
-    required EncryptedVaultBlob blob,
-    bool confirmDeleteOldest = false,
-  }) async {
-    final dio = await _dio();
-    final res = await dio.post(
-      '/api/v1/vault/renew',
-      data: {
-        ...blob.toJson(),
-        if (confirmDeleteOldest) 'confirmDeleteOldest': true,
-      },
-    );
-    return res.data as Map<String, dynamic>;
-  }
-
   Future<Map<String, dynamic>> deleteOlderVault({
     required String vaultId,
-    required String vaultOtpToken,
   }) async {
     final dio = await _dio();
-    final res = await dio.delete(
-      '/api/v1/vault/$vaultId',
-      data: {'vaultOtpToken': vaultOtpToken},
-    );
+    final res = await dio.delete('/api/v1/vault/$vaultId');
     return res.data as Map<String, dynamic>;
   }
 
   Future<Map<String, dynamic>> initializeVault({
     required EncryptedVaultBlob blob,
     List<Map<String, dynamic>> wrappedKeys = const [],
+    String? identityPublicKey,
+    String? privateKeyEnvelope,
   }) async {
     final dio = await _dio();
     final res = await dio.post(
@@ -223,6 +206,8 @@ class KeyVaultService {
       data: {
         ...blob.toJson(),
         'wrappedKeys': wrappedKeys,
+        if (identityPublicKey != null) 'identityPublicKey': identityPublicKey,
+        if (privateKeyEnvelope != null) 'privateKeyEnvelope': privateKeyEnvelope,
       },
     );
     return res.data as Map<String, dynamic>;
@@ -282,7 +267,7 @@ class KeyVaultService {
     final res = await dio.post(
       '/api/v1/vault/recovery/prepare',
       data: {
-        if (vaultOtpToken != null) 'vaultOtpToken': vaultOtpToken,
+        'vaultOtpToken': vaultOtpToken,
         if (password != null) 'password': password,
         if (isFreshInit) 'isFreshInit': true,
       },
@@ -326,6 +311,23 @@ class KeyVaultService {
     return res.data as Map<String, dynamic>;
   }
 
+  Future<Map<String, dynamic>> recoverPassphrase({
+    required String recoveryTicket,
+    required int expectedVersion,
+    required EncryptedVaultBlob blob,
+  }) async {
+    final dio = await _dio();
+    final res = await dio.put(
+      '/api/v1/vault/recovery/passphrase',
+      data: {
+        'recoveryTicket': recoveryTicket,
+        'expectedVersion': expectedVersion,
+        ...blob.toJson(),
+      },
+    );
+    return res.data as Map<String, dynamic>;
+  }
+
   Future<Map<String, dynamic>> disableRecovery({
     required String vaultOtpToken,
   }) async {
@@ -343,6 +345,29 @@ class KeyVaultService {
   Future<void> upsertWrappedKeys(List<Map<String, dynamic>> keys) async {
     final dio = await _dio();
     await dio.put('/api/v1/vault/wrapped-keys', data: {'keys': keys});
+  }
+
+  Future<Map<String, dynamic>> getIdentityKey(String vaultId) async {
+    final dio = await _dio();
+    final res = await dio.get('/api/v1/vault/identity/$vaultId');
+    return res.data as Map<String, dynamic>;
+  }
+
+  Future<Map<String, dynamic>> createIdentityKey({
+    required String vaultId,
+    required String identityPublicKey,
+    required String privateKeyEnvelope,
+  }) async {
+    final dio = await _dio();
+    final res = await dio.put(
+      '/api/v1/vault/identity',
+      data: {
+        'vaultId': vaultId,
+        'identityPublicKey': identityPublicKey,
+        'privateKeyEnvelope': privateKeyEnvelope,
+      },
+    );
+    return res.data as Map<String, dynamic>;
   }
 
   Future<Map<String, dynamic>> listWrappedKeys({
@@ -365,7 +390,7 @@ class KeyVaultService {
   Future<Map<String, dynamic>> changePassphrase({
     String? vaultId,
     required int expectedVersion,
-    required String vaultOtpToken,
+    String? vaultOtpToken,
     required EncryptedVaultBlob blob,
   }) async {
     final dio = await _dio();
@@ -382,17 +407,19 @@ class KeyVaultService {
   }
 
   Future<Map<String, dynamic>> resetVault({
-    required String vaultOtpToken,
+    String? vaultOtpToken,
     required EncryptedVaultBlob blob,
-    bool confirmDeleteOldest = false,
+    required String identityPublicKey,
+    required String privateKeyEnvelope,
   }) async {
     final dio = await _dio();
     final res = await dio.post(
       '/api/v1/vault/reset',
       data: {
-        'vaultOtpToken': vaultOtpToken,
+        if (vaultOtpToken != null) 'vaultOtpToken': vaultOtpToken,
         'acknowledgedDataLoss': true,
-        if (confirmDeleteOldest) 'confirmDeleteOldest': true,
+        'identityPublicKey': identityPublicKey,
+        'privateKeyEnvelope': privateKeyEnvelope,
         ...blob.toJson(),
       },
     );

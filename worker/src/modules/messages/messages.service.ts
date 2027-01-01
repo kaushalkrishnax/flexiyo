@@ -237,14 +237,6 @@ export class MessagesService {
         legacyBody: { error: 'key_epoch_conflict', currentEpoch: conv.key_epoch },
       });
     }
-    if (
-      !preflight.coverage ||
-      preflight.coverage.sender_count < 1 ||
-      preflight.coverage.active_count !== preflight.coverage.envelope_count
-    ) {
-      throw new AppError('chat_keys_not_provisioned', 'chat_keys_not_provisioned', 409);
-    }
-
     const now = this.clock.nowSeconds();
     const expiresAt = null;
     const isForwardedInt = v2.isForwarded === true ? 1 : 0;

@@ -5,3 +5,9 @@ export function runPruneOperationalDataJob(
 ): Promise<void> {
   return maintenanceService.pruneOperationalData();
 }
+
+export function runDeleteExpiredPurgedVaultsJob(
+  maintenanceService: MaintenanceService,
+): Promise<void> {
+  return maintenanceService.deleteExpiredPurgedVaults();
+}

@@ -10,7 +10,7 @@ export type VaultOtpPurpose =
 export interface VaultRecord {
   vaultId: string;
   userId: string;
-  isPrimary: boolean;
+  purgedAt: number | null;
   version: number;
   encryptedMk: string;
   salt: string;
@@ -35,7 +35,7 @@ export interface VaultRecord {
 
 export interface KeyVaultOverviewItem {
   vaultId: string;
-  isPrimary: boolean;
+  purgedAt: number | null;
   version: number;
   encryptedMk: string;
   salt: string;
@@ -51,7 +51,7 @@ export interface VaultDto {
   vaultId: string;
   primary_vault_id: string | null;
   userId: string;
-  isPrimary: boolean;
+  purgedAt: number | null;
   version: number;
   encryptedMk: string;
   salt: string;
@@ -110,12 +110,12 @@ export function parseKdfParams(raw: string): Record<string, unknown> {
 
 export function toVaultDto(record: VaultRecord, primaryVaultId?: string | null): VaultDto {
   const resolvedPrimary =
-    primaryVaultId !== undefined ? primaryVaultId : record.isPrimary ? record.vaultId : null;
+    primaryVaultId !== undefined ? primaryVaultId : record.purgedAt === null ? record.vaultId : null;
   return {
     vaultId: record.vaultId,
     primary_vault_id: resolvedPrimary,
     userId: record.userId,
-    isPrimary: record.isPrimary,
+    purgedAt: record.purgedAt,
     version: record.version,
     encryptedMk: record.encryptedMk,
     salt: record.salt,
@@ -135,7 +135,7 @@ export function toVaultDto(record: VaultRecord, primaryVaultId?: string | null):
 export function toKeyVaultOverviewItem(record: VaultRecord): KeyVaultOverviewItem {
   return {
     vaultId: record.vaultId,
-    isPrimary: record.isPrimary,
+    purgedAt: record.purgedAt,
     version: record.version,
     encryptedMk: record.encryptedMk,
     salt: record.salt,

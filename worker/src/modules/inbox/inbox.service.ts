@@ -119,7 +119,7 @@ export class InboxService {
           ? this.inboxRepo.findLatestFlickReactionAt(profileId)
           : Promise.resolve(0),
         this.inboxRepo.hasPendingNotifications(profileId),
-        this.inboxRepo.findPrimaryVaultId(userId),
+        this.inboxRepo.findActiveVaultId(userId),
       ]);
 
     const groupChats = groupsResult
@@ -172,6 +172,7 @@ export class InboxService {
         captionCiphertext: row.caption_ciphertext,
         captionNonce: row.caption_nonce,
         captionAuthTag: row.caption_auth_tag,
+        vaultId: row.vault_id,
       }),
     );
 
@@ -236,14 +237,14 @@ export class InboxService {
         ...((chatsResult?.initialMessages ?? {}) as Record<string, unknown[]>),
         ...groupMessages,
       };
-      const visibleSinceAt = vaultVisibility?.visibleSinceAt ?? null;
+      const lockedVaultIds = vaultVisibility?.lockedVaultIds ?? [];
       const filteredMessages: Record<string, unknown[]> = {};
       const hiddenReasonByThread: Record<string, HiddenReason> = {};
       for (const [threadId, msgs] of Object.entries(rawMessages)) {
         const shortThreadId = uuidToBase62(threadId);
         const filtered = filterByVaultVisibility(
           msgs as Array<Record<string, unknown>>,
-          visibleSinceAt,
+          lockedVaultIds,
         );
         filteredMessages[shortThreadId] = filtered.items;
         hiddenReasonByThread[shortThreadId] = filtered.hiddenReason;

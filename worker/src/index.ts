@@ -23,7 +23,10 @@ import { createHealthRouter } from './modules/health/index.js';
 import { createInboxRouter } from './modules/inbox/index.js';
 import { createKeyVaultRouter } from './modules/key-vault/index.js';
 import { createKeysRouter } from './modules/keys/index.js';
-import { runPruneOperationalDataJob } from './modules/maintenance/index.js';
+import {
+  runDeleteExpiredPurgedVaultsJob,
+  runPruneOperationalDataJob,
+} from './modules/maintenance/index.js';
 import { createMediaRouter, runPurgeExpiredMediaJob } from './modules/media/index.js';
 import { createMessagesRouter, runCleanExpiredMessagesJob } from './modules/messages/index.js';
 import { createNotesRouter, runCleanExpiredNotesJob } from './modules/notes/index.js';
@@ -386,6 +389,7 @@ export default {
       () => runCleanExpiredNotesJob(container.notesService),
       () => runPurgeExpiredMediaJob(container.mediaService),
       () => runPruneOperationalDataJob(container.maintenanceService),
+      () => runDeleteExpiredPurgedVaultsJob(container.maintenanceService),
       () => runBuildExportsJob(container.dataExportService),
       () => runCleanupExpiredExportsJob(container.dataExportService),
       () => runAdvanceResetsJob(container.accountResetService),

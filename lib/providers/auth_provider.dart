@@ -27,6 +27,7 @@ class AuthState {
     this.requiresVaultUnlock = false,
     this.isServerRecoveryEnabled = true,
     this.primaryVaultId,
+    this.pendingGeneratedPassphrase,
   });
 
   final String? token;
@@ -39,6 +40,7 @@ class AuthState {
   final bool requiresVaultUnlock;
   final bool isServerRecoveryEnabled;
   final String? primaryVaultId;
+  final String? pendingGeneratedPassphrase;
 
   bool get isAuthenticated => token != null && token!.isNotEmpty;
 
@@ -63,6 +65,8 @@ class AuthState {
     bool? requiresVaultUnlock,
     bool? isServerRecoveryEnabled,
     String? primaryVaultId,
+    String? pendingGeneratedPassphrase,
+    bool clearPendingGeneratedPassphrase = false,
   }) {
     return AuthState(
       token: token ?? this.token,
@@ -76,6 +80,9 @@ class AuthState {
       isServerRecoveryEnabled:
           isServerRecoveryEnabled ?? this.isServerRecoveryEnabled,
       primaryVaultId: primaryVaultId ?? this.primaryVaultId,
+      pendingGeneratedPassphrase: clearPendingGeneratedPassphrase
+          ? null
+          : pendingGeneratedPassphrase ?? this.pendingGeneratedPassphrase,
     );
   }
 }
@@ -123,7 +130,11 @@ class AuthController extends StateNotifier<AuthState> {
       unawaited(_syncOwnProfiles(preferredProfileId: savedProfileId));
       unawaited(_registerForPush());
       if (me.hasKeyVault != true) {
-        unawaited(_ensureVaultInBackground(userId: me.id));
+        unawaited(_ensureVaultInBackground(userId: me.id).then((phrase) {
+          if (phrase != null && state.user?.id == me.id) {
+            state = state.copyWith(pendingGeneratedPassphrase: phrase);
+          }
+        }));
       }
     } on UnauthorizedException {
       await invalidateSession();
@@ -195,10 +206,13 @@ class AuthController extends StateNotifier<AuthState> {
       unawaited(_syncOwnProfiles(preferredProfileId: profileId));
       unawaited(_registerForPush());
       if (!hasKeyVault) {
-        unawaited(_ensureVaultInBackground(
+        final phrase = await _ensureVaultInBackground(
           userId: user.id,
           password: hasPassword ? password : null,
-        ));
+        );
+        if (phrase != null) {
+          state = state.copyWith(pendingGeneratedPassphrase: phrase);
+        }
       }
       return needsUnlock;
     } catch (error) {
@@ -262,10 +276,13 @@ class AuthController extends StateNotifier<AuthState> {
       unawaited(_syncOwnProfiles(preferredProfileId: profileId));
       unawaited(_registerForPush());
       if (!hasKeyVault) {
-        unawaited(_ensureVaultInBackground(
+        final phrase = await _ensureVaultInBackground(
           userId: user.id,
           password: hasPassword ? password : null,
-        ));
+        );
+        if (phrase != null) {
+          state = state.copyWith(pendingGeneratedPassphrase: phrase);
+        }
       }
     } catch (error) {
       state = state.copyWith(isLoading: false);
@@ -273,17 +290,17 @@ class AuthController extends StateNotifier<AuthState> {
     }
   }
 
-  Future<void> _ensureVaultInBackground({
+  Future<String?> _ensureVaultInBackground({
     required String userId,
     String? password,
   }) async {
     if (userId.isEmpty || userId == 'local-user' || userId == 'google-user') {
-      return;
+      return null;
     }
     try {
       final vaultService = KeyVaultService(_secureKeys);
       final existing = await vaultService.getVault();
-      if (existing != null) return;
+      if (existing != null) return null;
 
       final mk = KeyVaultCrypto.generateMasterKey();
       try {
@@ -294,7 +311,15 @@ class AuthController extends StateNotifier<AuthState> {
           masterKey: mk,
           mnemonic: mnemonic,
         );
-        final vault = await vaultService.initializeVault(blob: blob);
+        final identity = await KeyVaultCrypto.generateIdentityKey(
+          userId: userId,
+          masterKey: mk,
+        );
+        final vault = await vaultService.initializeVault(
+          blob: blob,
+          identityPublicKey: identity.identityPublicKey,
+          privateKeyEnvelope: identity.privateKeyEnvelope,
+        );
         final version = (vault['version'] as num?)?.toInt() ?? 1;
         final vaultId = vault['vaultId'] as String?;
         await vaultService.storeMasterKey(mk, userId: userId, vaultId: vaultId);
@@ -339,10 +364,13 @@ class AuthController extends StateNotifier<AuthState> {
             isServerRecoveryEnabled: recoveryEnabled,
           );
         }
+        return mnemonic;
       } finally {
         KeyVaultCrypto.zeroBytes(mk);
       }
-    } catch (_) {}
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<bool> loginWithGoogle({
@@ -408,7 +436,10 @@ class AuthController extends StateNotifier<AuthState> {
       unawaited(_syncOwnProfiles(preferredProfileId: profileId));
       unawaited(_registerForPush());
       if (!hasKeyVault) {
-        unawaited(_ensureVaultInBackground(userId: user.id));
+        final phrase = await _ensureVaultInBackground(userId: user.id);
+        if (phrase != null) {
+          state = state.copyWith(pendingGeneratedPassphrase: phrase);
+        }
       }
       return needsUnlock;
     } catch (error) {
@@ -446,6 +477,10 @@ class AuthController extends StateNotifier<AuthState> {
       requiresVaultUnlock: false,
       primaryVaultId: primaryVaultId ?? state.primaryVaultId,
     );
+  }
+
+  void clearPendingGeneratedPassphrase() {
+    state = state.copyWith(clearPendingGeneratedPassphrase: true);
   }
 
   Future<void> syncPrimaryVaultIdFromServer(String? serverPrimaryVaultId) async {

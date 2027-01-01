@@ -38,4 +38,9 @@ export class MaintenanceService {
       limit: PRUNE_LIMIT,
     });
   }
+
+  async deleteExpiredPurgedVaults(): Promise<void> {
+    const cutoffSec = this.clock.nowSeconds() - 15 * 86_400;
+    await this.maintenanceRepo.deleteExpiredPurgedVaults(cutoffSec);
+  }
 }

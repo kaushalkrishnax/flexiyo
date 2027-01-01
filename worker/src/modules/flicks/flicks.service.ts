@@ -167,6 +167,7 @@ export class FlicksService {
         captionCiphertext: row.caption_ciphertext,
         captionNonce: row.caption_nonce,
         captionAuthTag: row.caption_auth_tag,
+        vaultId: row.vault_id,
         keyEnvelope: mapFlickEnvelope(row),
       })),
     };

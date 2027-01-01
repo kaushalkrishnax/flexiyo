@@ -10,11 +10,11 @@ import type { AuthenticatedRequest, Env } from '../../types.js';
 import {
   changePassphraseSchema,
   commitRecoverySchema,
-  deleteVaultSchema,
   disableRecoverySchema,
   initializeVaultSchema,
+  identityKeySchema,
   prepareRecoverySchema,
-  renewVaultSchema,
+  recoverPassphraseSchema,
   resetVaultSchema,
   unlockRecoverySchema,
   upsertWrappedKeysSchema,
@@ -67,6 +67,57 @@ export function createKeyVaultRouter(
     },
   );
 
+  router.get(
+    '/identity/:vaultId',
+    rateLimitMiddleware({ limit: 30, windowMs: 60_000 }) as never,
+    (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
+    async (request: IRequest, env: Env): Promise<Response> => {
+      const authReq = request as unknown as AuthenticatedRequest;
+      const vaultId = request.params?.vaultId?.trim();
+      if (!vaultId) return jsonResponse({ error: 'Vault ID is required' }, 400);
+      try {
+        const identityKey = await getService(request, env).getIdentityKey(authReq.user.sub, vaultId);
+        return jsonResponse({
+          vaultId: identityKey.vaultId,
+          identityPublicKey: identityKey.publicKey,
+          privateKeyEnvelope: identityKey.privateKeyEnvelope,
+        }, 200);
+      } catch (error) {
+        if (isAppError(error)) return appErrorToResponse(error);
+        throw error;
+      }
+    },
+  );
+
+  router.put(
+    '/identity',
+    rateLimitMiddleware({ limit: 10, windowMs: 60_000 }) as never,
+    (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
+    async (request: IRequest, env: Env): Promise<Response> => {
+      const authReq = request as unknown as AuthenticatedRequest;
+      const bodyResult = await readJsonBody(request);
+      if (!bodyResult.ok) return bodyResult.response;
+      const parsed = identityKeySchema.safeParse(bodyResult.body);
+      if (!parsed.success) {
+        return jsonResponse({ error: 'Validation failed', details: parsed.error.flatten() }, 400);
+      }
+      try {
+        const result = await getService(request, env).createIdentityKey(authReq.user.sub, parsed.data);
+        return jsonResponse({
+          created: result.created,
+          identityKey: {
+            vaultId: result.identityKey.vaultId,
+            identityPublicKey: result.identityKey.publicKey,
+            privateKeyEnvelope: result.identityKey.privateKeyEnvelope,
+          },
+        }, result.created ? 201 : 200);
+      } catch (error) {
+        if (isAppError(error)) return appErrorToResponse(error);
+        throw error;
+      }
+    },
+  );
+
   router.post(
     '/:vaultId/unlock',
     rateLimitMiddleware({ limit: 30, windowMs: 60_000 }) as never,
@@ -91,28 +142,6 @@ export function createKeyVaultRouter(
     },
   );
 
-  router.post(
-    '/renew',
-    rateLimitMiddleware({ limit: 10, windowMs: 60_000 }) as never,
-    (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
-    async (request: IRequest, env: Env): Promise<Response> => {
-      const authReq = request as unknown as AuthenticatedRequest;
-      const bodyResult = await readJsonBody(request);
-      if (!bodyResult.ok) return bodyResult.response;
-      const parsed = renewVaultSchema.safeParse(bodyResult.body);
-      if (!parsed.success) {
-        return jsonResponse({ error: 'Validation failed', details: parsed.error.flatten() }, 400);
-      }
-      try {
-        const vault = await getService(request, env).renewVault(authReq.user.sub, parsed.data);
-        return jsonResponse(vault, 201);
-      } catch (error) {
-        if (isAppError(error)) return appErrorToResponse(error);
-        throw error;
-      }
-    },
-  );
-
   router.delete(
     '/:vaultId',
     rateLimitMiddleware({ limit: 10, windowMs: 60_000 }) as never,
@@ -123,17 +152,10 @@ export function createKeyVaultRouter(
       if (!vaultId) {
         return jsonResponse({ error: 'Vault ID is required' }, 400);
       }
-      const bodyResult = await readJsonBody(request);
-      if (!bodyResult.ok) return bodyResult.response;
-      const parsed = deleteVaultSchema.safeParse(bodyResult.body);
-      if (!parsed.success) {
-        return jsonResponse({ error: 'Validation failed', details: parsed.error.flatten() }, 400);
-      }
       try {
         const res = await getService(request, env).deleteOlderVault(
           authReq.user.sub,
           vaultId,
-          parsed.data,
         );
         return jsonResponse(res, 200);
       } catch (error) {
@@ -359,6 +381,31 @@ export function createKeyVaultRouter(
           parsed.data,
         );
         return jsonResponse(res, 200);
+      } catch (error) {
+        if (isAppError(error)) return appErrorToResponse(error);
+        throw error;
+      }
+    },
+  );
+
+  router.put(
+    '/recovery/passphrase',
+    rateLimitMiddleware({ limit: 5, windowMs: 60_000 }) as never,
+    (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
+    async (request: IRequest, env: Env): Promise<Response> => {
+      const authReq = request as unknown as AuthenticatedRequest;
+      const bodyResult = await readJsonBody(request);
+      if (!bodyResult.ok) return bodyResult.response;
+      const parsed = recoverPassphraseSchema.safeParse(bodyResult.body);
+      if (!parsed.success) {
+        return jsonResponse({ error: 'Validation failed', details: parsed.error.flatten() }, 400);
+      }
+      try {
+        const vault = await getService(request, env).recoverPassphrase(
+          authReq.user.sub,
+          parsed.data,
+        );
+        return jsonResponse(vault, 200);
       } catch (error) {
         if (isAppError(error)) return appErrorToResponse(error);
         throw error;

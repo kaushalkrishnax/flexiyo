@@ -1,7 +1,7 @@
 import 'dart:convert';
 
-import 'package:flexiyo/features/calls/models/call_signal_message.dart';
-import 'package:flexiyo/features/p2p_transfer/models/p2p_signal_message.dart';
+import 'package:flexiyo/models/calls/call_signal_message.dart';
+import 'package:flexiyo/models/p2p_transfer/p2p_signal_message.dart';
 import 'package:flexiyo/models/private_feed_reply.dart';
 import 'package:flexiyo/services/cutout/sticker_cutout_service.dart';
 import 'package:flexiyo/services/klipy_service.dart';

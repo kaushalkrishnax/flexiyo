@@ -1,3 +1,4 @@
+import { parseMessageContent } from '../../core/message-content.js';
 export type GroupRole = 'admin' | 'staff' | 'regular' | 'rookie';
 export type GroupMemberStatus = 'pending' | 'active' | 'rejected' | 'banned';
 
@@ -93,9 +94,6 @@ export interface GroupMessageRow {
   type: string;
   reply_to_id: string | null;
   effect_id: string | null;
-  ciphertext: string | null;
-  nonce: string | null;
-  auth_tag: string | null;
   key_epoch: number | null;
   vault_id?: string | null;
   is_forwarded: number;
@@ -104,18 +102,27 @@ export interface GroupMessageRow {
   created_at: number;
   expires_at: number | null;
   is_sent_by_me?: number;
+  sender_label?: string | null;
+  v0_content?: string | null;
+  v1_content?: string | null;
+  v2_content?: string | null;
 }
 
 export function rowToGroupMessageResponse(row: GroupMessageRow) {
+  const v0 = parseMessageContent(row.v0_content ?? null);
   return {
     id: row.id,
     groupId: row.group_id,
     senderId: row.sender_profile_id,
+    senderLabel: row.sender_label ?? null,
     senderDeviceId: row.sender_device_id ?? null,
     encryptionVersion: 2 as const,
-    ciphertext: row.ciphertext ?? null,
-    nonce: row.nonce ?? null,
-    authTag: row.auth_tag ?? null,
+    ciphertext: v0?.c ?? null,
+    nonce: v0?.n ?? null,
+    authTag: v0?.t ?? null,
+    v0Content: row.v0_content ?? null,
+    v1Content: row.v1_content ?? null,
+    v2Content: row.v2_content ?? null,
     keyEpoch: row.key_epoch ?? null,
     vaultId: row.vault_id ?? null,
     messageType: row.type,

@@ -31,17 +31,18 @@ class ChatUpdateCaption {
   final String actor;
   final String? target;
   final String? value;
+
   /// When not null, an inline "Update" action is offered for this caption.
   final String? updateAction;
 
   String toEnvelopeString() => '$prefix${jsonEncode({
-        'v': v,
-        'kind': kind,
-        'actor': actor,
-        if (target != null) 'target': target,
-        if (value != null) 'value': value,
-        if (updateAction != null) 'updateAction': updateAction,
-      })}';
+            'v': v,
+            'kind': kind,
+            'actor': actor,
+            if (target != null) 'target': target,
+            if (value != null) 'value': value,
+            if (updateAction != null) 'updateAction': updateAction,
+          })}';
 
   static ChatUpdateCaption? tryParse(String? raw) {
     if (raw == null || !raw.startsWith(prefix)) return null;
@@ -64,7 +65,8 @@ class ChatUpdateCaption {
     }
   }
 
-  bool get hasUpdateAction => updateKinds.contains(kind) && updateAction != null;
+  bool get hasUpdateAction =>
+      updateKinds.contains(kind) && updateAction != null;
 
   /// Builds the caption as a list of `(text, isUsername)` segments so the widget
   /// can style usernames in the primary theme preset color and make them tappable.
@@ -72,8 +74,8 @@ class ChatUpdateCaption {
   List<({String text, bool isUsername})> segments(String viewerUsername) {
     final isMe = actor.toLowerCase() == viewerUsername.toLowerCase();
     final actorLabel = isMe ? 'You' : actor;
-    final targetIsMe = target != null &&
-        target!.toLowerCase() == viewerUsername.toLowerCase();
+    final targetIsMe =
+        target != null && target!.toLowerCase() == viewerUsername.toLowerCase();
     final targetLabel = targetIsMe ? 'you' : (target ?? '');
     final valueText = value ?? '';
 
@@ -84,6 +86,14 @@ class ChatUpdateCaption {
           const (text: ' created this group chat.', isUsername: false),
         ];
       case 'nickname_self':
+        if (valueText.isEmpty) {
+          return isMe
+              ? [const (text: 'You removed your nickname.', isUsername: false)]
+              : [
+                  (text: actorLabel, isUsername: true),
+                  const (text: ' removed their nickname.', isUsername: false),
+                ];
+        }
         return isMe
             ? [
                 const (text: 'You set your nickname to ', isUsername: false),
@@ -97,6 +107,14 @@ class ChatUpdateCaption {
                 const (text: '.', isUsername: false),
               ];
       case 'nickname_other':
+        if (valueText.isEmpty) {
+          return [
+            (text: actorLabel, isUsername: true),
+            const (text: ' removed ', isUsername: false),
+            (text: targetLabel, isUsername: targetIsMe),
+            const (text: '\'s nickname.', isUsername: false),
+          ];
+        }
         return [
           (text: actorLabel, isUsername: true),
           const (text: ' set ', isUsername: false),
@@ -177,8 +195,10 @@ class ChatUpdateGroupWidget extends StatefulWidget {
   final List<ChatUpdateCaption> updates;
   final String viewerUsername;
   final bool collapseInitially;
+
   /// Invoked when a styled username is tapped, with the username to navigate to.
   final void Function(String username)? onUsernameTap;
+
   /// Invoked when an inline "Update" button is tapped, receives the caption.
   final void Function(ChatUpdateCaption caption)? onUpdateAction;
 
@@ -196,48 +216,16 @@ class _ChatUpdateGroupWidgetState extends State<ChatUpdateGroupWidget> {
     if (widget.updates.isEmpty) return const SizedBox.shrink();
 
     if (!_expanded && widget.updates.length >= 2) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: FlexiyoSpacing.s6),
-          child: GestureDetector(
-            onTap: () => setState(() => _expanded = true),
-            child: Text(
-              'See ${widget.updates.length} updates',
-              style: TextStyle(
-                fontSize: FlexiyoText.size2xs,
-                fontWeight: FontWeight.w600,
-                color: cs.onSurfaceVariant,
-              ),
-            ),
-          ),
-        ),
-      );
-    }
-
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (final u in widget.updates) ...[
-          Padding(
-            padding: const EdgeInsets.symmetric(
-              vertical: FlexiyoSpacing.s2,
-              horizontal: FlexiyoSpacing.s16,
-            ),
-            child: _UpdateCaptionLine(
-              caption: u,
-              viewerUsername: widget.viewerUsername,
-              onUsernameTap: widget.onUsernameTap,
-              onUpdateAction: widget.onUpdateAction,
-            ),
-          ),
-        ],
-        if (widget.updates.length >= 2)
-          GestureDetector(
-            onTap: () => setState(() => _expanded = false),
-            child: Padding(
-              padding: const EdgeInsets.only(top: FlexiyoSpacing.s2),
+      return SizedBox(
+        width: double.infinity,
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: FlexiyoSpacing.s6),
+            child: GestureDetector(
+              onTap: () => setState(() => _expanded = true),
               child: Text(
-                'Hide ${widget.updates.length} updates',
+                'See ${widget.updates.length} updates',
+                textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: FlexiyoText.size2xs,
                   fontWeight: FontWeight.w600,
@@ -246,7 +234,54 @@ class _ChatUpdateGroupWidgetState extends State<ChatUpdateGroupWidget> {
               ),
             ),
           ),
-      ],
+        ),
+      );
+    }
+
+    return SizedBox(
+      width: double.infinity,
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            vertical: FlexiyoSpacing.s6,
+            horizontal: FlexiyoSpacing.s16,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              for (final u in widget.updates)
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    vertical: FlexiyoSpacing.s2,
+                  ),
+                  child: _UpdateCaptionLine(
+                    caption: u,
+                    viewerUsername: widget.viewerUsername,
+                    onUsernameTap: widget.onUsernameTap,
+                    onUpdateAction: widget.onUpdateAction,
+                  ),
+                ),
+              if (widget.updates.length >= 2)
+                GestureDetector(
+                  onTap: () => setState(() => _expanded = false),
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: FlexiyoSpacing.s4),
+                    child: Text(
+                      'Hide ${widget.updates.length} updates',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: FlexiyoText.size2xs,
+                        fontWeight: FontWeight.w600,
+                        color: cs.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -271,28 +306,25 @@ class _UpdateCaptionLine extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final usernameColor = cs.primary;
-    final baseColor = isDark
-        ? FlexiyoColors.textDarkMuted
-        : FlexiyoColors.textLightMuted;
+    final baseColor =
+        isDark ? FlexiyoColors.textDarkMuted : FlexiyoColors.textLightMuted;
 
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
+    return Wrap(
+      alignment: WrapAlignment.center,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: 8,
       children: [
-        Expanded(
-          child: _CaptionSegments(
-            segments: caption.segments(viewerUsername),
-            usernameColor: usernameColor,
-            baseColor: baseColor,
-            onUsernameTap: onUsernameTap,
-          ),
+        _CaptionSegments(
+          segments: caption.segments(viewerUsername),
+          usernameColor: usernameColor,
+          baseColor: baseColor,
+          onUsernameTap: onUsernameTap,
         ),
-        if (caption.hasUpdateAction && onUpdateAction != null) ...[
-          const SizedBox(width: 8),
+        if (caption.hasUpdateAction && onUpdateAction != null)
           _UpdateButton(
             caption: caption,
             onTap: () => onUpdateAction!(caption),
           ),
-        ],
       ],
     );
   }
@@ -338,6 +370,7 @@ class _CaptionSegments extends StatelessWidget {
     }
     return RichText(
       text: TextSpan(children: spans),
+      textAlign: TextAlign.center,
       softWrap: true,
     );
   }

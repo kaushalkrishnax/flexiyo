@@ -1,6 +1,7 @@
 export interface PushNotification {
   title: string;
   body: string;
+  image?: string;
   data?: Record<string, string>;
   tag?: string;
 }

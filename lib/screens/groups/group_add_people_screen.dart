@@ -118,7 +118,8 @@ class _GroupAddPeopleScreenState extends State<GroupAddPeopleScreen> {
             ),
             title: Text(
               'Invite link',
-              style: TextStyle(color: cs.onSurface, fontWeight: FontWeight.w600),
+              style:
+                  TextStyle(color: cs.onSurface, fontWeight: FontWeight.w600),
             ),
             subtitle: Text(
               widget.group.inviteUrl,
@@ -222,7 +223,8 @@ class _GroupAddPeopleScreenState extends State<GroupAddPeopleScreen> {
                               'AI',
                               style: TextStyle(color: cs.onSurfaceVariant),
                             ),
-                            trailing: const Checkbox(value: false, onChanged: null),
+                            trailing:
+                                const Checkbox(value: false, onChanged: null),
                           ),
                         );
                       }

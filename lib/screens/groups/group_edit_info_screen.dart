@@ -106,7 +106,8 @@ class _GroupEditInfoScreenState extends State<GroupEditInfoScreen> {
   }
 
   Future<void> _openEmojiBuilder() async {
-    final result = await showModalBottomSheet<({String emoji, int gradientIndex})>(
+    final result =
+        await showModalBottomSheet<({String emoji, int gradientIndex})>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,

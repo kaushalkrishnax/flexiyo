@@ -1,4 +1,5 @@
 import type { SqlDatabase } from '../../core/db.js';
+import { serializeMessageContent } from '../../core/message-content.js';
 import type { GroupKeyEnvelopeInput } from './groups.dto.js';
 import type {
   GroupMemberRow,
@@ -512,39 +513,28 @@ export class GroupsTursoRepository {
   async listEnvelopesForUser(
     groupId: string,
     userId: string,
-    legacyDeviceId: number,
     epoch: number | null,
   ) {
     const epochClause = epoch == null ? '' : ' AND epoch = ?';
     const epochBind = epoch == null ? [] : [Number.isInteger(epoch) ? epoch : -1];
     const res = await this.db
       .prepare(
-        `SELECT group_id, epoch, recipient_user_id, ephemeral_public_key, nonce, ciphertext, mac, vault_id, 0 AS legacy
+        `SELECT group_id, epoch, recipient_user_id, ephemeral_public_key, nonce, ciphertext, mac, vault_id
          FROM group_key_envelopes
          WHERE group_id = ? AND recipient_user_id = ?${epochClause}
-         UNION ALL
-         SELECT e.group_id, e.epoch, ? AS recipient_user_id, e.ephemeral_public_key, e.nonce, e.ciphertext, e.mac, e.vault_id, 1 AS legacy
-         FROM legacy_group_key_envelopes e
-         WHERE e.group_id = ? AND e.recipient_device_id = ?${epochClause}
-           AND NOT EXISTS (
-             SELECT 1 FROM group_key_envelopes n
-             WHERE n.group_id = e.group_id AND n.epoch = e.epoch AND n.recipient_user_id = ?
-           )
          ORDER BY epoch ASC`,
       )
-      .bind(groupId, userId, ...epochBind, userId, groupId, legacyDeviceId, ...epochBind, userId)
+      .bind(groupId, userId, ...epochBind)
       .all<Record<string, unknown>>();
     return (res.results ?? []).map((row) => ({
       groupId: row.group_id as string,
       epoch: row.epoch as number,
       recipientUserId: row.recipient_user_id as string,
-      ...(row.legacy === 1 ? { recipientDeviceId: legacyDeviceId } : {}),
       ephemeralPublicKey: row.ephemeral_public_key as string,
       nonce: row.nonce as string,
       ciphertext: row.ciphertext as string,
       mac: row.mac as string,
       vaultId: (row.vault_id as string | null) ?? null,
-      legacy: row.legacy === 1,
     }));
   }
 
@@ -560,8 +550,14 @@ export class GroupsTursoRepository {
       params.beforeCreatedAt != null && params.beforeId != null
         ? await this.db
             .prepare(
-              `SELECT m.*, (m.sender_profile_id = ?) AS is_sent_by_me
+              `SELECT m.*,
+                 (m.sender_profile_id = ?) AS is_sent_by_me,
+                 COALESCE(NULLIF(TRIM(gm.nickname), ''), NULLIF(TRIM(up.name), ''), up.username) AS sender_label
                FROM group_messages m
+               LEFT JOIN group_members gm
+                 ON gm.group_id = m.group_id AND gm.profile_id = m.sender_profile_id
+               LEFT JOIN user_profiles up
+                 ON up.id = m.sender_profile_id
                WHERE m.group_id = ?
                  AND (m.expires_at IS NULL OR m.expires_at > ?)
                  AND (m.created_at < ? OR (m.created_at = ? AND m.id < ?))
@@ -580,8 +576,14 @@ export class GroupsTursoRepository {
             .all<GroupMessageRow>()
         : await this.db
             .prepare(
-              `SELECT m.*, (m.sender_profile_id = ?) AS is_sent_by_me
+              `SELECT m.*,
+                 (m.sender_profile_id = ?) AS is_sent_by_me,
+                 COALESCE(NULLIF(TRIM(gm.nickname), ''), NULLIF(TRIM(up.name), ''), up.username) AS sender_label
                FROM group_messages m
+               LEFT JOIN group_members gm
+                 ON gm.group_id = m.group_id AND gm.profile_id = m.sender_profile_id
+               LEFT JOIN user_profiles up
+                 ON up.id = m.sender_profile_id
                WHERE m.group_id = ?
                  AND (m.expires_at IS NULL OR m.expires_at > ?)
                ORDER BY m.created_at DESC, m.id DESC
@@ -605,11 +607,16 @@ export class GroupsTursoRepository {
         `WITH ranked AS (
            SELECT m.*,
              (m.sender_profile_id = ?) AS is_sent_by_me,
+             COALESCE(NULLIF(TRIM(gm.nickname), ''), NULLIF(TRIM(up.name), ''), up.username) AS sender_label,
              ROW_NUMBER() OVER (
                PARTITION BY m.group_id
                ORDER BY m.created_at DESC, m.id DESC
              ) AS rn
            FROM group_messages m
+           LEFT JOIN group_members gm
+             ON gm.group_id = m.group_id AND gm.profile_id = m.sender_profile_id
+           LEFT JOIN user_profiles up
+             ON up.id = m.sender_profile_id
            WHERE m.group_id IN (${placeholders})
              AND (m.expires_at IS NULL OR m.expires_at > ?)
          )
@@ -647,14 +654,20 @@ export class GroupsTursoRepository {
     nowSec: number;
     expiresAt: number | null;
   }): Promise<void> {
+    const v0Content = serializeMessageContent(
+      params.ciphertext,
+      params.nonce,
+      params.authTag,
+      params.keyEpoch,
+    );
     await this.db.batch([
       this.db
         .prepare(
           `INSERT INTO group_messages (
              id, group_id, sender_profile_id, sender_device_id, type,
-             reply_to_id, effect_id, ciphertext, nonce, auth_tag, key_epoch,
+             reply_to_id, effect_id, v0_content, key_epoch,
              is_forwarded, is_pinned, created_at, expires_at, vault_id
-           ) VALUES (?, ?, ?, ?, 'signal', ?, ?, ?, ?, ?, ?, ?, 0, ?, ?,
+           ) VALUES (?, ?, ?, ?, 'signal', ?, ?, ?, ?, 0, ?, ?,
              (SELECT vault_id FROM group_key_epochs WHERE group_id = ? AND epoch = ?))`,
         )
         .bind(
@@ -664,9 +677,7 @@ export class GroupsTursoRepository {
           params.senderDeviceId,
           params.replyToId,
           params.effectId,
-          params.ciphertext,
-          params.nonce,
-          params.authTag,
+          v0Content,
           params.keyEpoch,
           params.isForwarded ? 1 : 0,
           params.nowSec,
@@ -705,21 +716,29 @@ export class GroupsTursoRepository {
     nonce: string;
     authTag: string;
     keyEpoch: number;
+    version: number;
+    updatedAt: number;
   }): Promise<boolean> {
+    const versionJson = serializeMessageContent(
+      params.ciphertext,
+      params.nonce,
+      params.authTag,
+      params.keyEpoch,
+    );
     const res = await this.db
-      .prepare(
-        `UPDATE group_messages
-         SET ciphertext = ?, nonce = ?, auth_tag = ?, key_epoch = ?,
-             vault_id = (SELECT vault_id FROM group_key_epochs WHERE group_id = ? AND epoch = ?)
-         WHERE id = ? AND group_id = ? AND sender_profile_id = ?`,
-      )
+      .prepare(params.version === 1
+        ? `UPDATE group_messages
+           SET v1_content = ?, updated_at = ?
+           WHERE id = ? AND group_id = ? AND sender_profile_id = ?
+             AND v1_content IS NULL`
+        : `UPDATE group_messages
+           SET v2_content = ?, updated_at = ?
+           WHERE id = ? AND group_id = ? AND sender_profile_id = ?
+             AND v1_content IS NOT NULL
+             AND v2_content IS NULL`)
       .bind(
-        params.ciphertext,
-        params.nonce,
-        params.authTag,
-        params.keyEpoch,
-        params.groupId,
-        params.keyEpoch,
+        versionJson,
+        params.updatedAt,
         params.messageId,
         params.groupId,
         params.senderProfileId,

@@ -1,4 +1,5 @@
 import type {
+  GroupPushSummary,
   PushPlatform,
   PushPreferencesRecord,
   PushTokenRow,
@@ -24,4 +25,5 @@ export interface PushRepository {
   findPreferences(userId: string): Promise<PushPreferencesRecord | null>;
   isFollower(followerProfileId: string, followingProfileId: string): Promise<boolean>;
   findSenderProfile(profileId: string): Promise<SenderProfileSummary | null>;
+  findGroupSummary(groupId: string): Promise<GroupPushSummary | null>;
 }

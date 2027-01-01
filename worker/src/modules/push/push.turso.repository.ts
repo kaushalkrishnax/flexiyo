@@ -1,6 +1,7 @@
 import type { SqlDatabase } from '../../core/db.js';
 import type { PushRepository } from './push.repository.interface.js';
 import type {
+  GroupPushSummary,
   PushPlatform,
   PushPreferencesRecord,
   PushTokenRow,
@@ -133,8 +134,15 @@ export class PushTursoRepository implements PushRepository {
 
   async findSenderProfile(profileId: string): Promise<SenderProfileSummary | null> {
     return this.db
-      .prepare('SELECT username, name FROM user_profiles WHERE id = ? LIMIT 1')
+      .prepare('SELECT username, name, avatar_url FROM user_profiles WHERE id = ? LIMIT 1')
       .bind(profileId)
       .first<SenderProfileSummary>();
+  }
+
+  async findGroupSummary(groupId: string): Promise<GroupPushSummary | null> {
+    return this.db
+      .prepare('SELECT name, avatar_url FROM groups WHERE id = ? LIMIT 1')
+      .bind(groupId)
+      .first<GroupPushSummary>();
   }
 }

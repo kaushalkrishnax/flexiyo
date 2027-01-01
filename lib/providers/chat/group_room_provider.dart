@@ -91,8 +91,8 @@ class GroupRoomNotifier extends StateNotifier<GroupRoomState> {
 
   Future<({Uint8List key, int epoch, String installationId, int deviceId})>
       _ensureGroupKey() async {
-    final groupCrypto = GroupCryptoService(store, vaultService);
-    final deviceId = await chatCrypto.ensureDeviceRegistered(userId: userId);
+    final groupCrypto = GroupCryptoService(vaultService);
+    final deviceId = await chatCrypto.getSessionId(userId);
     final installationId = await store.getOrCreateInstallationId();
     final epochState = await api.getKeyEpochs(groupId);
     final currentEpoch = (epochState['currentEpoch'] as num?)?.toInt() ?? 0;
@@ -165,12 +165,12 @@ class GroupRoomNotifier extends StateNotifier<GroupRoomState> {
   Future<void> loadLatest() async {
     state = state.copyWith(loading: true, error: null);
     try {
-      final groupCrypto = GroupCryptoService(store, vaultService);
+      final groupCrypto = GroupCryptoService(vaultService);
       final rawList = await api.listMessages(
         groupId,
         limit: kMaxInMemoryChatMessages,
       );
-      await chatCrypto.ensureDeviceRegistered(userId: userId);
+      await chatCrypto.getSessionId(userId);
       final installationId = await store.getOrCreateInstallationId();
       final decoded = <GroupRoomMessage>[];
       for (final raw in rawList.reversed) {
@@ -179,7 +179,10 @@ class GroupRoomNotifier extends StateNotifier<GroupRoomState> {
         final ciphertext = raw['ciphertext'] as String?;
         final nonce = raw['nonce'] as String?;
         final authTag = raw['authTag'] as String?;
-        if (ciphertext == null || nonce == null || authTag == null || epoch < 1) {
+        if (ciphertext == null ||
+            nonce == null ||
+            authTag == null ||
+            epoch < 1) {
           continue;
         }
         var key = _epochKeys[epoch];
@@ -237,7 +240,7 @@ class GroupRoomNotifier extends StateNotifier<GroupRoomState> {
     state = state.copyWith(sending: true, error: null);
     try {
       final ctx = await _ensureGroupKey();
-      final groupCrypto = GroupCryptoService(store, vaultService);
+      final groupCrypto = GroupCryptoService(vaultService);
       final msgId = _uuid.v4();
       final enc = await groupCrypto.encryptGroupMessage(
         groupId: groupId,

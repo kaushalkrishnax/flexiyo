@@ -72,7 +72,8 @@ class _GroupNicknamesScreenState extends State<GroupNicknamesScreen> {
         final cs = Theme.of(ctx).colorScheme;
         return StatefulBuilder(
           builder: (ctx, setSheetState) => Padding(
-            padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
+            padding:
+                EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
             child: Container(
               padding: const EdgeInsets.fromLTRB(
                 FlexiyoSpacing.s16,
@@ -105,7 +106,8 @@ class _GroupNicknamesScreenState extends State<GroupNicknamesScreen> {
                         ),
                       ),
                       TextButton(
-                        onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
+                        onPressed: () =>
+                            Navigator.of(ctx).pop(ctrl.text.trim()),
                         child: const Text(
                           'Done',
                           style: TextStyle(fontWeight: FontWeight.w700),

@@ -72,7 +72,8 @@ class _GroupPrivacySafetyScreenState extends State<GroupPrivacySafetyScreen> {
             onChanged: (v) => _update(readReceiptsEnabled: v),
             title: Text(
               'Read receipts',
-              style: TextStyle(color: cs.onSurface, fontWeight: FontWeight.w600),
+              style:
+                  TextStyle(color: cs.onSurface, fontWeight: FontWeight.w600),
             ),
             subtitle: Text(
               "Others can see when you've read their messages.",
@@ -84,7 +85,8 @@ class _GroupPrivacySafetyScreenState extends State<GroupPrivacySafetyScreen> {
             onChanged: (v) => _update(typingIndicatorEnabled: v),
             title: Text(
               'Typing indicator',
-              style: TextStyle(color: cs.onSurface, fontWeight: FontWeight.w600),
+              style:
+                  TextStyle(color: cs.onSurface, fontWeight: FontWeight.w600),
             ),
             subtitle: Text(
               "Others can see when you're typing.",
@@ -138,9 +140,11 @@ class _GroupPrivacySafetyScreenState extends State<GroupPrivacySafetyScreen> {
                 ),
                 children: [
                   const TextSpan(text: 'Learn more about '),
-                  TextSpan(text: 'blocking', style: TextStyle(color: cs.primary)),
+                  TextSpan(
+                      text: 'blocking', style: TextStyle(color: cs.primary)),
                   const TextSpan(text: ' and '),
-                  TextSpan(text: 'reporting', style: TextStyle(color: cs.primary)),
+                  TextSpan(
+                      text: 'reporting', style: TextStyle(color: cs.primary)),
                   const TextSpan(text: ' on Flexiyo.'),
                 ],
               ),
@@ -163,9 +167,11 @@ class _GroupPrivacySafetyScreenState extends State<GroupPrivacySafetyScreen> {
                     text:
                         'You can restrict, block or report members of this group chat under People. Learn more about ',
                   ),
-                  TextSpan(text: 'blocking', style: TextStyle(color: cs.primary)),
+                  TextSpan(
+                      text: 'blocking', style: TextStyle(color: cs.primary)),
                   const TextSpan(text: ' and '),
-                  TextSpan(text: 'reporting', style: TextStyle(color: cs.primary)),
+                  TextSpan(
+                      text: 'reporting', style: TextStyle(color: cs.primary)),
                   const TextSpan(text: ' on Flexiyo.'),
                 ],
               ),

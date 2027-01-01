@@ -253,12 +253,14 @@ export class FcmWebPushAdapter implements PushPort {
         notification: {
           title: notification.title,
           body: notification.body,
+          ...(notification.image ? { image: notification.image } : {}),
         },
         data: notification.data,
         android: {
           priority: 'high',
           notification: {
             icon: 'ic_notification',
+            ...(notification.image ? { image: notification.image } : {}),
             ...(notification.tag ? { tag: notification.tag } : {}),
           },
         },
@@ -417,6 +419,7 @@ export class FcmWebPushAdapter implements PushPort {
         JSON.stringify({
           title: notification.title,
           body: notification.body,
+          ...(notification.image ? { image: notification.image } : {}),
           tag: notification.tag,
           data: notification.data ?? {},
         }),

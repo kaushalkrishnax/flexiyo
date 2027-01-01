@@ -8,7 +8,7 @@ import {
 import { appErrorToResponse, jsonResponse } from '../../core/http.js';
 import { readJsonBody } from '../../core/validation.js';
 import { authMiddleware } from '../../middleware/auth.js';
-import { isActiveV2Device, resolveRequestDevice } from '../../middleware/device.js';
+import { isActiveSession, resolveRequestDevice } from '../../middleware/device.js';
 import type { AuthenticatedRequest, Env } from '../../types.js';
 import {
   addGroupMembersSchema,
@@ -344,8 +344,8 @@ export function createGroupsRouter(getGroupsService: GetGroupsService) {
     }
     try {
       const device = await resolveRequestDevice(req as unknown as Request, env, authReq.user.sub);
-      if (!isActiveV2Device(device)) {
-        throw new AppError('DEVICE_REQUIRED', 'Device registration required', 403);
+      if (!isActiveSession(device)) {
+        throw new AppError('SESSION_REQUIRED', 'Active login session required', 403);
       }
       const result = await getGroupsService(req, env).publishEpoch({
         rawGroupId: req.params?.id ?? '',
@@ -365,8 +365,8 @@ export function createGroupsRouter(getGroupsService: GetGroupsService) {
     try {
       const authReq = req as unknown as AuthenticatedRequest;
       const device = await resolveRequestDevice(req as unknown as Request, env, authReq.user.sub);
-      if (!isActiveV2Device(device)) {
-        throw new AppError('DEVICE_REQUIRED', 'Device registration required', 403);
+      if (!isActiveSession(device)) {
+        throw new AppError('SESSION_REQUIRED', 'Active login session required', 403);
       }
       const url = new URL(req.url);
       const epochParam = url.searchParams.get('epoch');
@@ -375,7 +375,6 @@ export function createGroupsRouter(getGroupsService: GetGroupsService) {
         req.params?.id ?? '',
         authReq.profileId,
         authReq.user.sub,
-        device.id,
         Number.isFinite(epoch) ? epoch : null,
       );
       return jsonResponse(result);
@@ -439,7 +438,7 @@ export function createGroupsRouter(getGroupsService: GetGroupsService) {
       const msg = await getGroupsService(req, env).sendMessage({
         rawGroupId: req.params?.id ?? '',
         profileId: authReq.profileId,
-        deviceId: isActiveV2Device(device) ? device.id : null,
+        deviceId: isActiveSession(device) ? device.id : null,
         input: parsed.data,
       });
       return jsonResponse(msg, 201);

@@ -2,6 +2,7 @@ import { createSqlDatabase, type SqlDatabase } from '../core/db.js';
 import { validateChatEnvelope } from '../modules/keys/keys.validation.js';
 import { verifyJWT } from '../ports/crypto.port.js';
 import type { Env, JWTPayload } from '../types.js';
+import { serializeMessageContent } from '../core/message-content.js';
 
 const MAX_FRAME_BYTES = 64 * 1024;
 const MAX_GROUP_CALL_PARTICIPANTS = 8;
@@ -358,11 +359,23 @@ export class GroupRoom {
       const replyToId = typeof msg.replyToId === 'string' ? msg.replyToId : null;
       const effectId = typeof msg.effectId === 'string' ? msg.effectId : null;
       const expiresAt = meta.disappearingTimer > 0 ? now + meta.disappearingTimer : null;
+      const senderRow = await this.db
+        .prepare(
+          `SELECT COALESCE(NULLIF(TRIM(gm.nickname), ''), NULLIF(TRIM(up.name), ''), up.username) AS sender_label
+           FROM user_profiles up
+           LEFT JOIN group_members gm
+             ON gm.group_id = ? AND gm.profile_id = up.id
+           WHERE up.id = ?
+           LIMIT 1`,
+        )
+        .bind(session.groupId, session.profileId)
+        .first<{ sender_label: string | null }>();
       const event = {
         type: 'group_new_message',
         messageId: msgId,
         groupId: session.groupId,
         senderId: session.profileId,
+        senderLabel: senderRow?.sender_label ?? null,
         senderDeviceId: session.deviceId,
         encryptionVersion: 2,
         ciphertext: check.envelope.ciphertext,
@@ -391,9 +404,9 @@ export class GroupRoom {
             .prepare(
               `INSERT OR IGNORE INTO group_messages (
                  id, group_id, sender_profile_id, sender_device_id, type,
-                 reply_to_id, effect_id, ciphertext, nonce, auth_tag, key_epoch,
+                 reply_to_id, effect_id, v0_content, key_epoch,
                  is_forwarded, is_pinned, created_at, expires_at, vault_id
-               ) VALUES (?, ?, ?, ?, 'signal', ?, ?, ?, ?, ?, ?, ?, 0, ?, ?,
+               ) VALUES (?, ?, ?, ?, 'signal', ?, ?, ?, ?, ?, 0, ?, ?,
                  (SELECT vault_id FROM group_key_epochs WHERE group_id = ? AND epoch = ?))`,
             )
             .bind(
@@ -403,9 +416,12 @@ export class GroupRoom {
               session.deviceId,
               replyToId,
               effectId,
-              check.envelope.ciphertext,
-              check.envelope.nonce,
-              check.envelope.authTag,
+              serializeMessageContent(
+                check.envelope.ciphertext,
+                check.envelope.nonce,
+                check.envelope.authTag,
+                check.envelope.keyEpoch,
+              ),
               check.envelope.keyEpoch,
               msg.isForwarded === true ? 1 : 0,
               now,

@@ -153,7 +153,8 @@ class _NewGroupChatScreenState extends State<NewGroupChatScreen> {
               hintText: 'Search',
               onChanged: (v) {
                 _debounce?.cancel();
-                _debounce = Timer(const Duration(milliseconds: 220), () => _load(v));
+                _debounce =
+                    Timer(const Duration(milliseconds: 220), () => _load(v));
               },
             ),
           ),
@@ -202,7 +203,8 @@ class _NewGroupChatScreenState extends State<NewGroupChatScreen> {
                             right: 2,
                             top: 2,
                             child: GestureDetector(
-                              onTap: () => setState(() => _selected.remove(p.id)),
+                              onTap: () =>
+                                  setState(() => _selected.remove(p.id)),
                               child: Container(
                                 width: 22,
                                 height: 22,
@@ -293,7 +295,8 @@ class _NewGroupChatScreenState extends State<NewGroupChatScreen> {
               child: FilledButton(
                 onPressed: canCreate ? _create : null,
                 style: FilledButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: FlexiyoSpacing.s14),
+                  padding:
+                      const EdgeInsets.symmetric(vertical: FlexiyoSpacing.s14),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(FlexiyoRadius.base),
                   ),

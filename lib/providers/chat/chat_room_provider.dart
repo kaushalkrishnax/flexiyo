@@ -5,7 +5,6 @@ import 'package:dio/dio.dart';
 import 'package:flexiyo/core/exceptions.dart';
 import 'package:flexiyo/providers/p2p_transfer/p2p_transfer_provider.dart';
 import 'package:flexiyo/models/chat.dart';
-import 'package:flexiyo/models/chat_update_caption.dart';
 import 'package:flexiyo/models/message.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
@@ -585,8 +584,6 @@ class ChatNotifier extends StateNotifier<ChatState> {
     }
   }
 
-  bool _sentCreatedCaption = false;
-
   Future<void> _initializeGroup({bool skipInitialFetch = false}) async {
     try {
       if (skipInitialFetch && state.messages.isNotEmpty) {
@@ -622,18 +619,6 @@ class ChatNotifier extends StateNotifier<ChatState> {
         hasMoreMessages: false,
       );
       unawaited(_groupApi.markRead(chatId));
-      final myProfile = _ref.read(authProvider).activeProfile;
-      if (!_sentCreatedCaption &&
-          decoded.isEmpty &&
-          myProfile != null &&
-          detail.ownerProfileId == myProfile.id) {
-        _sentCreatedCaption = true;
-        final actor =
-            myProfile.username.isNotEmpty ? myProfile.username : 'You';
-        final payload =
-            ChatUpdateCaption(kind: 'created', actor: actor).toEnvelopeString();
-        unawaited(sendMessage(payload));
-      }
     } catch (e) {
       if (mounted) {
         state =
@@ -673,11 +658,10 @@ class ChatNotifier extends StateNotifier<ChatState> {
     final store = _ref.read(localChatKeyStoreProvider);
     final chatCrypto = _ref.read(chatCryptoProvider);
     final groupCrypto = GroupCryptoService(
-      store,
       KeyVaultService(_ref.read(secureKeysProvider)),
     );
 
-    final deviceId = await chatCrypto.ensureDeviceRegistered(userId: _myUserId);
+    final deviceId = await chatCrypto.getSessionId(_myUserId);
     final installationId = await store.getOrCreateInstallationId();
     final epochState = await _groupApi.getKeyEpochs(chatId);
     final currentEpoch = (epochState['currentEpoch'] as num?)?.toInt() ?? 0;
@@ -767,12 +751,11 @@ class ChatNotifier extends StateNotifier<ChatState> {
       final store = _ref.read(localChatKeyStoreProvider);
       final chatCrypto = _ref.read(chatCryptoProvider);
       final groupCrypto = GroupCryptoService(
-        store,
         KeyVaultService(_ref.read(secureKeysProvider)),
       );
       var key = _groupEpochKeys[epoch];
       if (key == null) {
-        await chatCrypto.ensureDeviceRegistered(userId: _myUserId);
+        await chatCrypto.getSessionId(_myUserId);
         final installationId = await store.getOrCreateInstallationId();
         final envs = await _groupApi.getEnvelopes(
           groupId: chatId,
@@ -815,7 +798,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
       String finalUrl = wsUrl;
       try {
         final crypto = _ref.read(chatCryptoProvider);
-        final deviceId = await crypto.ensureDeviceRegistered(userId: _myUserId);
+        final deviceId = await crypto.getSessionId(_myUserId);
         finalUrl = '$wsUrl&deviceId=$deviceId';
       } catch (_) {}
       await _wsSub?.cancel();
@@ -955,6 +938,8 @@ class ChatNotifier extends StateNotifier<ChatState> {
           id: msgId,
           chatId: chatId,
           senderId: senderId,
+          senderLabel: (event['senderLabel'] as String?) ??
+              (event['sender_label'] as String?),
           senderDeviceId: senderDeviceId,
           encryptedPayload: encryptedPayload,
           encryptionVersion: 2,
@@ -1577,14 +1562,11 @@ class ChatNotifier extends StateNotifier<ChatState> {
 
     try {
       if (_isGroup) {
-        final chatCrypto = _ref.read(chatCryptoProvider);
         Future<void> sendGroupAttempt() async {
           final keyCtx = await _ensureGroupKey();
-          final groupCrypto =
-              GroupCryptoService(
-                _ref.read(localChatKeyStoreProvider),
-                KeyVaultService(_ref.read(secureKeysProvider)),
-              );
+          final groupCrypto = GroupCryptoService(
+            KeyVaultService(_ref.read(secureKeysProvider)),
+          );
           final encrypted = await groupCrypto.encryptGroupMessage(
             groupId: chatId,
             messageId: msgId,
@@ -1619,10 +1601,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
           await sendGroupAttempt();
         } on DioException catch (e) {
           final code = e.response?.statusCode;
-          if (code == 403) {
-            chatCrypto.clearCachedDevice(_myUserId);
-            await sendGroupAttempt();
-          } else if (code == 409) {
+          if (code == 409) {
             _groupEpochKeys.clear();
             await sendGroupAttempt();
           } else {
@@ -1640,7 +1619,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
         peerUserId: conv.otherProfileId,
         plaintext: payloadText,
       );
-      final deviceFuture = crypto.ensureDeviceRegistered(userId: _myUserId);
+      final deviceFuture = crypto.getSessionId(_myUserId);
       final wsFuture = () async {
         if (_ws == null) await _connectWs();
         final ws = _ws;
@@ -1788,7 +1767,7 @@ class ChatNotifier extends StateNotifier<ChatState> {
         peerUserId: chat.otherProfileId,
         plaintext: newText,
       );
-      final deviceId = await crypto.ensureDeviceRegistered(userId: _myUserId);
+      final deviceId = await crypto.getSessionId(_myUserId);
       final updated = original.copyWith(
         decryptedText: newText,
         senderDeviceId: deviceId,

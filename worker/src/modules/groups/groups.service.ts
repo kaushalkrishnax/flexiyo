@@ -2,6 +2,7 @@ import { AppError } from '../../core/app-error.js';
 import { resolveIdOrShortId, uuidToBase62 } from '../../core/base62.js';
 import type { Clock } from '../../core/clock.js';
 import type { AppConfig } from '../../core/config.js';
+import { buildCompactProfileDisplay } from '../../core/profile-display.js';
 import { generateId } from '../../ports/crypto.port.js';
 import { validateChatEnvelope } from '../keys/keys.validation.js';
 import type {
@@ -209,19 +210,24 @@ export class GroupsService {
         peerSeenAt: state?.peer_seen_at ?? null,
       },
       memberCount: activeMembers.length,
-      members: members.map((m) => ({
-        id: m.id,
-        profileId: m.profile_id,
-        username: m.username ?? '',
-        name: m.display_name ?? null,
-        avatarUrl: m.avatar_url ?? null,
-        role: m.role,
-        status: m.status,
-        nickname: m.nickname,
-        nicknameEditOpen: m.nickname_edit_open === 1,
-        isFollowing: m.is_following === 1,
-        joinedAt: m.joined_at,
-      })),
+      members: members.map((m) => {
+        const display = buildCompactProfileDisplay(m.display_name, m.username ?? '');
+        return {
+          id: m.id,
+          profileId: m.profile_id,
+          username: m.username ?? '',
+          name: m.display_name ?? null,
+          title: display.title,
+          subtitle: display.subtitle,
+          avatarUrl: m.avatar_url ?? null,
+          role: m.role,
+          status: m.status,
+          nickname: m.nickname,
+          nicknameEditOpen: m.nickname_edit_open === 1,
+          isFollowing: m.is_following === 1,
+          joinedAt: m.joined_at,
+        };
+      }),
       lastMessageAt: group.last_message_at,
       createdAt: group.created_at,
       updatedAt: group.updated_at,
@@ -643,7 +649,6 @@ export class GroupsService {
     rawGroupId: string,
     profileId: string,
     userId: string,
-    legacyDeviceId: number,
     epoch: number | null,
   ) {
     const groupId = this.resolveGroupId(rawGroupId);
@@ -657,7 +662,6 @@ export class GroupsService {
     const envelopes = await this.repo.listEnvelopesForUser(
       groupId,
       userId,
-      legacyDeviceId,
       epoch,
     );
     return { groupId, currentEpoch: group.key_epoch, envelopes };
@@ -776,10 +780,15 @@ export class GroupsService {
     if (nowSec - msg.created_at >= 15 * 60) {
       throw new AppError('EDIT_EXPIRED', 'Message edit window has expired', 409);
     }
+    if (msg.v2_content) {
+      throw new AppError('EDIT_LIMIT_REACHED', 'A message can be edited at most twice', 409);
+    }
     await this.repo.updateMessageEnvelope({
       groupId,
       messageId,
       senderProfileId: profileId,
+      version: msg.v1_content ? 2 : 1,
+      updatedAt: nowSec,
       ...input,
     });
     await this.broadcastToGroupRoom(groupId, [

@@ -57,7 +57,6 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
   final List<Message> _messages = [];
   final Map<int, Uint8List> _epochKeys = {};
   bool _loading = true;
-  bool _sentCreatedCaption = false;
 
   @override
   void initState() {
@@ -78,11 +77,10 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
     final store = ref.read(localChatKeyStoreProvider);
     final chatCrypto = ref.read(chatCryptoProvider);
     final groupCrypto = GroupCryptoService(
-      store,
       KeyVaultService(ref.read(secureKeysProvider)),
     );
 
-    final deviceId = await chatCrypto.ensureDeviceRegistered(userId: userId);
+    final deviceId = await chatCrypto.getSessionId(userId);
     final installationId = await store.getOrCreateInstallationId();
     final epochState = await widget.groupApi.getKeyEpochs(_group.id);
     final currentEpoch = (epochState['currentEpoch'] as num?)?.toInt() ?? 0;
@@ -162,11 +160,10 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
       final userId = ref.read(authProvider).user?.id ?? '';
       final store = ref.read(localChatKeyStoreProvider);
       final groupCrypto = GroupCryptoService(
-        store,
         KeyVaultService(ref.read(secureKeysProvider)),
       );
       final rawList = await widget.groupApi.listMessages(_group.id, limit: 50);
-      await ref.read(chatCryptoProvider).ensureDeviceRegistered(userId: userId);
+      await ref.read(chatCryptoProvider).getSessionId(userId);
       final installationId = await store.getOrCreateInstallationId();
 
       final decoded = <Message>[];
@@ -176,7 +173,10 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
         final ciphertext = raw['ciphertext'] as String?;
         final nonce = raw['nonce'] as String?;
         final authTag = raw['authTag'] as String?;
-        if (ciphertext == null || nonce == null || authTag == null || epoch < 1) {
+        if (ciphertext == null ||
+            nonce == null ||
+            authTag == null ||
+            epoch < 1) {
           continue;
         }
         var key = _epochKeys[epoch];
@@ -232,7 +232,6 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
         _loading = false;
       });
       unawaited(widget.groupApi.markRead(_group.id));
-      unawaited(_sendCreatedCaptionIfEmpty());
     } catch (_) {
       if (mounted) setState(() => _loading = false);
     }
@@ -288,15 +287,11 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
       setState(() => _messages.add(optimistic));
     }
 
-    final userId = ref.read(authProvider).user?.id ?? '';
-    final chatCrypto = ref.read(chatCryptoProvider);
     Future<void> attempt() async {
       final keyCtx = await _ensureGroupKey();
-      final groupCrypto =
-          GroupCryptoService(
-            ref.read(localChatKeyStoreProvider),
-            KeyVaultService(ref.read(secureKeysProvider)),
-          );
+      final groupCrypto = GroupCryptoService(
+        KeyVaultService(ref.read(secureKeysProvider)),
+      );
       final enc = await groupCrypto.encryptGroupMessage(
         groupId: _group.id,
         messageId: msgId,
@@ -331,10 +326,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
         await attempt();
       } on DioException catch (e) {
         final status = e.response?.statusCode;
-        if (status == 403) {
-          chatCrypto.clearCachedDevice(userId);
-          await attempt();
-        } else if (status == 409) {
+        if (status == 409) {
           _epochKeys.clear();
           await attempt();
         } else {
@@ -352,17 +344,39 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
     }
   }
 
-  Future<void> _sendCreatedCaptionIfEmpty() async {
-    if (_sentCreatedCaption ||
-        _messages.isNotEmpty ||
-        _group.myRole != GroupRole.admin) {
-      return;
-    }
-    _sentCreatedCaption = true;
+  Future<void> _applyGroupChanges(GroupDetail updated) async {
+    final previous = _group;
     final actor = ref.read(authProvider).activeProfile?.username ?? 'You';
-    final payload = ChatUpdateCaption(kind: 'created', actor: actor)
-        .toEnvelopeString();
-    await _sendEncryptedText(payload);
+    final updates = <ChatUpdateCaption>[];
+    if (previous.name != updated.name) {
+      updates.add(ChatUpdateCaption(
+        kind: 'name',
+        actor: actor,
+        value: updated.name,
+      ));
+    }
+    if (previous.avatarUrl != updated.avatarUrl) {
+      updates.add(ChatUpdateCaption(kind: 'image', actor: actor));
+    }
+    final previousMembers = {
+      for (final member in previous.members) member.profileId: member,
+    };
+    for (final member in updated.members) {
+      final oldMember = previousMembers[member.profileId];
+      if (oldMember == null || oldMember.nickname == member.nickname) continue;
+      updates.add(ChatUpdateCaption(
+        kind: member.profileId == widget.myProfileId
+            ? 'nickname_self'
+            : 'nickname_other',
+        actor: actor,
+        target: member.profileId == widget.myProfileId ? null : member.username,
+        value: member.nickname ?? '',
+      ));
+    }
+    if (mounted) setState(() => _group = updated);
+    for (final update in updates) {
+      await _sendEncryptedText(update.toEnvelopeString(), showError: true);
+    }
   }
 
   Future<void> _openOverview() async {
@@ -380,9 +394,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
         ),
       ),
     );
-    if (updated != null && mounted) {
-      setState(() => _group = updated);
-    }
+    if (updated != null && mounted) await _applyGroupChanges(updated);
   }
 
   Future<void> _openEditInfo() async {
@@ -394,9 +406,7 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
         ),
       ),
     );
-    if (updated != null && mounted) {
-      setState(() => _group = updated);
-    }
+    if (updated != null && mounted) await _applyGroupChanges(updated);
   }
 
   @override
@@ -407,12 +417,6 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
             .firstOrNull
             ?.username ??
         '';
-    final ownerUsername = _group.members
-            .where((m) => m.profileId == _group.ownerProfileId)
-            .firstOrNull
-            ?.username ??
-        '';
-
     return Scaffold(
       backgroundColor: cs.surface,
       appBar: AppBar(
@@ -441,7 +445,8 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
             onPressed: () {
               ScaffoldMessenger.of(context).showSnackBar(
                 const SnackBar(
-                  content: Text('Group voice calls (up to 8 people) coming soon'),
+                  content:
+                      Text('Group voice calls (up to 8 people) coming soon'),
                 ),
               );
             },
@@ -456,7 +461,8 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
             onPressed: () {
               ScaffoldMessenger.of(context).showSnackBar(
                 const SnackBar(
-                  content: Text('Group video calls (up to 8 people) coming soon'),
+                  content:
+                      Text('Group video calls (up to 8 people) coming soon'),
                 ),
               );
             },
@@ -531,8 +537,8 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
                                         ),
                                       ),
                                     );
-                                    final refreshed =
-                                        await widget.groupApi.getGroup(_group.id);
+                                    final refreshed = await widget.groupApi
+                                        .getGroup(_group.id);
                                     if (mounted) {
                                       setState(() => _group = refreshed);
                                     }
@@ -548,25 +554,6 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
                               ],
                             ),
                           ),
-                          const Spacer(),
-                          Padding(
-                            padding: const EdgeInsets.only(
-                              bottom: FlexiyoSpacing.s14,
-                            ),
-                            child: ChatUpdateGroupWidget(
-                              viewerUsername: myUsername,
-                              updates: [
-                                ChatUpdateCaption(
-                                  kind: 'created',
-                                  actor: ownerUsername,
-                                ),
-                              ],
-                              collapseInitially: false,
-                              onUsernameTap: (username) =>
-                                  Navigator.of(context).pushNamed('/$username'),
-                              onUpdateAction: (_) => _openEditInfo(),
-                            ),
-                          ),
                         ],
                       )
                     : ListView.builder(
@@ -579,9 +566,28 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
                           final caption =
                               ChatUpdateCaption.tryParse(m.decryptedText);
                           if (caption != null) {
+                            final previousCaption = index > 0 &&
+                                ChatUpdateCaption.tryParse(
+                                      _messages[index - 1].decryptedText,
+                                    ) !=
+                                    null;
+                            if (previousCaption) {
+                              return const SizedBox.shrink();
+                            }
+                            final updates = <ChatUpdateCaption>[caption];
+                            for (var nextIndex = index + 1;
+                                nextIndex < _messages.length;
+                                nextIndex += 1) {
+                              final nextCaption = ChatUpdateCaption.tryParse(
+                                _messages[nextIndex].decryptedText,
+                              );
+                              if (nextCaption == null) break;
+                              updates.add(nextCaption);
+                            }
                             return ChatUpdateGroupWidget(
                               viewerUsername: myUsername,
-                              updates: [caption],
+                              updates: updates,
+                              collapseInitially: true,
                               onUsernameTap: (username) =>
                                   Navigator.of(context).pushNamed('/$username'),
                               onUpdateAction: (_) => _openEditInfo(),
@@ -604,12 +610,11 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
                           final isLast = next == null ||
                               nextIsCaption ||
                               next.senderId != m.senderId;
-                          final member = _group.members
-                              .cast<GroupMember?>()
-                              .firstWhere(
-                                (mem) => mem?.profileId == m.senderId,
-                                orElse: () => null,
-                              );
+                          final member =
+                              _group.members.cast<GroupMember?>().firstWhere(
+                                    (mem) => mem?.profileId == m.senderId,
+                                    orElse: () => null,
+                                  );
                           return MessageBubble(
                             message: m,
                             isMine: isMine,
@@ -617,7 +622,8 @@ class _GroupChatScreenState extends ConsumerState<GroupChatScreen> {
                             isLast: isLast,
                             isLatestMessage: index == _messages.length - 1,
                             showAvatar: !isMine && isLast,
-                            senderDisplayName: member?.displayName,
+                            senderDisplayName:
+                                m.senderLabel ?? member?.displayName,
                             otherUsername: member?.username ?? _group.name,
                             speakerAvatarUrl: member?.avatarUrl,
                             isSelected: false,

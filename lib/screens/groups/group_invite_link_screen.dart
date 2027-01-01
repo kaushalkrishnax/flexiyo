@@ -34,7 +34,8 @@ class _GroupInviteLinkScreenState extends State<GroupInviteLinkScreen> {
   Future<void> _toggleEnabled(bool value) async {
     setState(() => _inviteEnabled = value);
     try {
-      await widget.groupApi.updateSettings(widget.group.id, inviteEnabled: value);
+      await widget.groupApi
+          .updateSettings(widget.group.id, inviteEnabled: value);
     } catch (_) {}
   }
 
@@ -55,7 +56,8 @@ class _GroupInviteLinkScreenState extends State<GroupInviteLinkScreen> {
         ],
         child: const Padding(
           padding: EdgeInsets.symmetric(horizontal: FlexiyoSpacing.s20),
-          child: Text('Anyone with the previous link will no longer be able to join.'),
+          child: Text(
+              'Anyone with the previous link will no longer be able to join.'),
         ),
       ),
     );
@@ -131,7 +133,8 @@ class _GroupInviteLinkScreenState extends State<GroupInviteLinkScreen> {
             onChanged: _toggleEnabled,
             title: Text(
               'Invite link',
-              style: TextStyle(color: cs.onSurface, fontWeight: FontWeight.w600),
+              style:
+                  TextStyle(color: cs.onSurface, fontWeight: FontWeight.w600),
             ),
             subtitle: Text(
               _inviteUrl,
@@ -166,7 +169,10 @@ class _GroupInviteLinkScreenState extends State<GroupInviteLinkScreen> {
             ),
           ),
           ListTile(
-            leading: HugeIcon(icon: HugeIcons.strokeRoundedCopy01, color: cs.onSurface, size: 22),
+            leading: HugeIcon(
+                icon: HugeIcons.strokeRoundedCopy01,
+                color: cs.onSurface,
+                size: 22),
             title: Text('Copy', style: TextStyle(color: cs.onSurface)),
             onTap: () {
               Clipboard.setData(ClipboardData(text: _inviteUrl));
@@ -176,8 +182,12 @@ class _GroupInviteLinkScreenState extends State<GroupInviteLinkScreen> {
             },
           ),
           ListTile(
-            leading: HugeIcon(icon: HugeIcons.strokeRoundedSent, color: cs.onSurface, size: 22),
-            title: Text('Send in Flexiyo', style: TextStyle(color: cs.onSurface)),
+            leading: HugeIcon(
+                icon: HugeIcons.strokeRoundedSent,
+                color: cs.onSurface,
+                size: 22),
+            title:
+                Text('Send in Flexiyo', style: TextStyle(color: cs.onSurface)),
             onTap: () async {
               final invite = GroupInviteRef(
                 groupId: widget.group.id,
@@ -220,7 +230,8 @@ class _GroupInviteLinkScreenState extends State<GroupInviteLinkScreen> {
                   if (context.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(
-                        content: Text('Invite card ready for "${created.name}"'),
+                        content:
+                            Text('Invite card ready for "${created.name}"'),
                       ),
                     );
                   }
@@ -229,12 +240,18 @@ class _GroupInviteLinkScreenState extends State<GroupInviteLinkScreen> {
             },
           ),
           ListTile(
-            leading: HugeIcon(icon: HugeIcons.strokeRoundedQrCode, color: cs.onSurface, size: 22),
+            leading: HugeIcon(
+                icon: HugeIcons.strokeRoundedQrCode,
+                color: cs.onSurface,
+                size: 22),
             title: Text('QR code', style: TextStyle(color: cs.onSurface)),
             onTap: _showQrPopup,
           ),
           ListTile(
-            leading: HugeIcon(icon: HugeIcons.strokeRoundedShare08, color: cs.onSurface, size: 22),
+            leading: HugeIcon(
+                icon: HugeIcons.strokeRoundedShare08,
+                color: cs.onSurface,
+                size: 22),
             title: Text('Share', style: TextStyle(color: cs.onSurface)),
             onTap: () {
               SharePlus.instance.share(ShareParams(text: _inviteUrl));

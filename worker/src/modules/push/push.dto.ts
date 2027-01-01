@@ -23,6 +23,8 @@ export interface SendMessagePushInput {
   recipientProfileId: string;
   chatId: string;
   recipientHasActiveSocket: boolean;
+  isGroup?: boolean;
+  imageUrl?: string | null;
   messageId?: string;
   ciphertext?: string;
   nonce?: string;

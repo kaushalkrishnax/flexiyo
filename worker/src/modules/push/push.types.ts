@@ -15,4 +15,10 @@ export interface PushPreferencesRecord {
 export interface SenderProfileSummary {
   username: string;
   name: string | null;
+  avatar_url?: string | null;
+}
+
+export interface GroupPushSummary {
+  name: string;
+  avatar_url: string | null;
 }

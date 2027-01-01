@@ -12,6 +12,7 @@ class CompactProfileItem extends StatelessWidget {
   const CompactProfileItem({
     super.key,
     required this.username,
+    this.title,
     this.displayName,
     this.subtitle,
     this.avatarUrl,
@@ -25,6 +26,7 @@ class CompactProfileItem extends StatelessWidget {
   });
 
   final String username;
+  final String? title;
   final String? displayName;
   final String? subtitle;
   final String? avatarUrl;
@@ -39,9 +41,11 @@ class CompactProfileItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final title = (displayName != null && displayName!.trim().isNotEmpty)
-        ? displayName!.trim()
-        : username;
+    final resolvedTitle = (title != null && title!.isNotEmpty)
+        ? title!
+        : ((displayName != null && displayName!.trim().isNotEmpty)
+            ? displayName!.trim()
+            : username);
     final resolvedPadding = padding ??
         EdgeInsets.symmetric(
           horizontal: dense ? FlexiyoSpacing.s6 : FlexiyoSpacing.s16,
@@ -51,6 +55,7 @@ class CompactProfileItem extends StatelessWidget {
     final row = Padding(
       padding: resolvedPadding,
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           leadingOverride ??
               UserAvatar(
@@ -62,10 +67,11 @@ class CompactProfileItem extends StatelessWidget {
           Expanded(
             child: Column(
               mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  title,
+                  resolvedTitle,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -81,9 +87,8 @@ class CompactProfileItem extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: dense
-                          ? FlexiyoText.size2xs
-                          : FlexiyoText.sizeXs,
+                      fontSize:
+                          dense ? FlexiyoText.size2xs : FlexiyoText.sizeXs,
                       color: cs.onSurfaceVariant,
                     ),
                   ),

@@ -232,6 +232,16 @@ export class PushService {
           ? sender.name.trim()
           : (sender?.username ?? 'New message');
 
+      let imageUrl = params.imageUrl?.trim() || null;
+      if (!imageUrl) {
+        if (params.isGroup) {
+          const group = await this.pushRepo.findGroupSummary(params.chatId);
+          imageUrl = group?.avatar_url?.trim() || null;
+        } else {
+          imageUrl = sender?.avatar_url?.trim() || null;
+        }
+      }
+
       const data: Record<string, string> = {
         type: 'chat_message',
         chatId: uuidToBase62(params.chatId),
@@ -240,6 +250,7 @@ export class PushService {
         showContent: allowContent ? '1' : '0',
         createdAt: String(params.createdAt ?? this.clock.nowSeconds()),
       };
+      if (allowContent && imageUrl) data.image = imageUrl;
       if (params.messageId) data.messageId = params.messageId;
       if (params.ciphertext) data.ciphertext = params.ciphertext;
       if (params.nonce) data.nonce = params.nonce;
@@ -256,6 +267,7 @@ export class PushService {
         {
           title: allowContent ? senderLabel : 'Flexiyo',
           body: allowContent ? 'Sent a message' : 'You have a new message',
+          ...(allowContent && imageUrl ? { image: imageUrl } : {}),
           tag: uuidToBase62(params.chatId),
           data,
         },
@@ -282,9 +294,11 @@ export class PushService {
           : (sender?.username ?? 'Someone');
       const actionVerb = params.requestType === 'follow' ? 'follow' : 'message';
 
+      const imageUrl = sender?.avatar_url?.trim() || undefined;
       await this.sendPushToUser(recipientUserId, {
         title: displayName,
         body: `${displayName} has requested to ${actionVerb} you`,
+        ...(imageUrl ? { image: imageUrl } : {}),
         tag: `request:${params.requestId}`,
         data: {
           type: params.requestType === 'follow' ? 'follow_request' : 'message_request',

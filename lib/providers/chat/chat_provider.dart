@@ -97,10 +97,12 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
       if (a.isPinned != b.isPinned) {
         return a.isPinned ? -1 : 1;
       }
-      final aTime =
-          a.lastMessageAt ?? a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-      final bTime =
-          b.lastMessageAt ?? b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+      final aTime = a.lastMessageAt ??
+          a.createdAt ??
+          DateTime.fromMillisecondsSinceEpoch(0);
+      final bTime = b.lastMessageAt ??
+          b.createdAt ??
+          DateTime.fromMillisecondsSinceEpoch(0);
       return bTime.compareTo(aTime);
     });
     return list;
@@ -113,12 +115,10 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
       final row = states[conv.id];
       if (row != null && (row['is_deleted'] as int? ?? 0) == 1) continue;
       result.add(conv.copyWith(
-        isPinned: row != null
-            ? (row['is_pinned'] as int? ?? 0) == 1
-            : conv.isPinned,
-        isMuted: row != null
-            ? (row['is_muted'] as int? ?? 0) == 1
-            : conv.isMuted,
+        isPinned:
+            row != null ? (row['is_pinned'] as int? ?? 0) == 1 : conv.isPinned,
+        isMuted:
+            row != null ? (row['is_muted'] as int? ?? 0) == 1 : conv.isMuted,
         isRestricted: row != null
             ? (row['is_restricted'] as int? ?? 0) == 1
             : conv.isRestricted,
@@ -249,10 +249,9 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
     final incomingHydrated = await _hydrate(
       [...inbox, ...requests, ...blockedServer].map(merge).toList(),
     );
-    final mergedSource =
-        (append || hasMore)
-            ? [...cached, ...incomingHydrated]
-            : incomingHydrated;
+    final mergedSource = (append || hasMore)
+        ? [...cached, ...incomingHydrated]
+        : incomingHydrated;
 
     final byKey = <String, Chat>{};
     for (final conv in mergedSource) {
@@ -390,9 +389,7 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
         now.difference(_lastLoadedAt!) < _loadCooldown) {
       return Future.value();
     }
-    final future =
-        _runLoad(includeMessages: includeMessages)
-            .whenComplete(() {
+    final future = _runLoad(includeMessages: includeMessages).whenComplete(() {
       _loadInFlight = null;
     });
     _loadInFlight = future;
@@ -413,8 +410,7 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
         final restrictedRows = await LocalDb.instance.getRestrictedChats();
         final blockedRows = await LocalDb.instance.getBlockedChats();
         state = state.copyWith(
-          restrictedChats:
-              _sort(restrictedRows.map(Chat.fromDbJson).toList()),
+          restrictedChats: _sort(restrictedRows.map(Chat.fromDbJson).toList()),
           blockedChats: _sort(blockedRows.map(Chat.fromDbJson).toList()),
         );
       } catch (_) {}
@@ -799,7 +795,11 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
   }
 
   Chat? _findAnyChat(String chatId) {
-    for (final list in [state.chats, state.restrictedChats, state.blockedChats]) {
+    for (final list in [
+      state.chats,
+      state.restrictedChats,
+      state.blockedChats
+    ]) {
       for (final c in list) {
         if (c.id == chatId) return c;
       }
@@ -807,7 +807,8 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
     return null;
   }
 
-  Future<void> setRestricted(String chatId, bool restricted, {Chat? fallback}) async {
+  Future<void> setRestricted(String chatId, bool restricted,
+      {Chat? fallback}) async {
     final conv = _findAnyChat(chatId) ?? fallback;
     final prevState = state;
     if (conv != null) {

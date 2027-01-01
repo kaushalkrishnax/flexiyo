@@ -104,7 +104,8 @@ class _InviteToCallSheetState extends ConsumerState<InviteToCallSheet> {
           return Container(
             decoration: BoxDecoration(
               color: cs.surface,
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+              borderRadius:
+                  const BorderRadius.vertical(top: Radius.circular(24)),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -310,9 +311,8 @@ class _InviteToCallSheetState extends ConsumerState<InviteToCallSheet> {
                                   backgroundColor: isRinging
                                       ? cs.surfaceContainerHighest
                                       : cs.primary,
-                                  foregroundColor: isRinging
-                                      ? cs.onSurface
-                                      : cs.onPrimary,
+                                  foregroundColor:
+                                      isRinging ? cs.onSurface : cs.onPrimary,
                                   minimumSize: const Size(76, 36),
                                   padding: const EdgeInsets.symmetric(
                                     horizontal: 16,

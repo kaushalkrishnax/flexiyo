@@ -10,6 +10,7 @@ class LocalChatKeyStore {
   final SecureKeyValueStore _storage;
   static const _uuid = Uuid();
   static const _installationKey = 'flexiyo.installation_id';
+  static const _sessionIdKey = 'flexiyo.session_id';
 
   String _accountPrefix(String userId) =>
       'flexiyo.v2.account.${base64UrlEncode(utf8.encode(userId))}';
@@ -67,14 +68,19 @@ class LocalChatKeyStore {
   Future<String?> readIdentityPublicKey(String userId) =>
       _storage.readString(_identityPublicKey(userId));
 
-  Future<void> saveDeviceId(String userId, int deviceId) =>
-      _storage.saveString(_deviceIdKey(userId), deviceId.toString());
+  Future<void> saveDeviceId(String userId, int deviceId) async {
+    await _storage.saveString(_deviceIdKey(userId), deviceId.toString());
+    await _storage.saveString(_sessionIdKey, deviceId.toString());
+  }
 
-  Future<void> clearDeviceId(String userId) =>
-      _storage.deleteString(_deviceIdKey(userId));
+  Future<void> clearDeviceId(String userId) async {
+    await _storage.deleteString(_deviceIdKey(userId));
+    await _storage.deleteString(_sessionIdKey);
+  }
 
   Future<int?> readDeviceId(String userId) async {
-    final value = await _storage.readString(_deviceIdKey(userId));
+    final value = await _storage.readString(_sessionIdKey) ??
+        await _storage.readString(_deviceIdKey(userId));
     return value == null ? null : int.tryParse(value);
   }
 
@@ -156,5 +162,4 @@ class LocalChatKeyStore {
     );
     return raw == null ? 0 : (int.tryParse(raw) ?? 0);
   }
-
 }

@@ -344,9 +344,7 @@ class _P2pChatCardState extends ConsumerState<P2pChatCard> {
             ],
           ] else ...[
             Text(
-              isExpired
-                  ? 'Expired'
-                  : (session?.errorMessage ?? status.label),
+              isExpired ? 'Expired' : (session?.errorMessage ?? status.label),
               style: theme.textTheme.bodySmall?.copyWith(
                 color: status == P2pTransferStatus.failed || isExpired
                     ? const Color(0xFFDC2626)

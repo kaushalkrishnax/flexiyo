@@ -116,7 +116,8 @@ class FlickReactionItem {
 class FlickKeyEnvelope {
   const FlickKeyEnvelope({
     required this.epoch,
-    required this.senderDeviceId,
+    required this.recipientUserId,
+    required this.vaultId,
     required this.ephemeralPublicKey,
     required this.nonce,
     required this.ciphertext,
@@ -124,7 +125,8 @@ class FlickKeyEnvelope {
   });
 
   final int epoch;
-  final int senderDeviceId;
+  final String recipientUserId;
+  final String vaultId;
   final String ephemeralPublicKey;
   final String nonce;
   final String ciphertext;
@@ -133,7 +135,8 @@ class FlickKeyEnvelope {
   factory FlickKeyEnvelope.fromJson(Map<String, dynamic> json) {
     return FlickKeyEnvelope(
       epoch: (json['epoch'] as num?)?.toInt() ?? 0,
-      senderDeviceId: (json['senderDeviceId'] as num?)?.toInt() ?? 0,
+      recipientUserId: json['recipientUserId']?.toString() ?? '',
+      vaultId: json['vaultId']?.toString() ?? '',
       ephemeralPublicKey: json['ephemeralPublicKey']?.toString() ?? '',
       nonce: json['nonce']?.toString() ?? '',
       ciphertext: json['ciphertext']?.toString() ?? '',

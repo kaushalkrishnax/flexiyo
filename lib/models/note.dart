@@ -38,7 +38,9 @@ enum NoteAudience {
   final String label;
 
   static NoteAudience fromApi(String? raw) {
-    return raw == 'close_friends' ? NoteAudience.closeFriends : NoteAudience.friends;
+    return raw == 'close_friends'
+        ? NoteAudience.closeFriends
+        : NoteAudience.friends;
   }
 }
 
@@ -48,7 +50,8 @@ Color resolveNoteColor(String? raw, {required bool isDark}) {
   }
   final cleaned = raw.replaceFirst('#', '');
   if (cleaned.length == 6 || cleaned.length == 8) {
-    final value = int.tryParse(cleaned.length == 6 ? 'FF$cleaned' : cleaned, radix: 16);
+    final value =
+        int.tryParse(cleaned.length == 6 ? 'FF$cleaned' : cleaned, radix: 16);
     if (value != null) return Color(value);
   }
   return isDark ? const Color(0xFF26282E) : const Color(0xFFF0F2F5);

@@ -29,8 +29,6 @@ rather than one copy per device.
 | Identity private seed (32 bytes) | Key Vault lifetime | Encrypted under the user's Key Vault Master Key |
 | Identity public key | Key Vault lifetime | Turso `user_identity_keys` |
 | Wrapping key | One envelope | Derived on demand, never stored |
-| Pairing secret (32 bytes) | One pairing session | Initiator secure storage only |
-| Pairing ephemeral private key | One pairing session | Initiator secure storage only |
 
 The Worker stores public identity keys, opaque key envelopes, and epoch numbers.
 
@@ -76,11 +74,10 @@ New envelope associated data is the JSON array:
 ["flexiyo-key-envelope-v2", chatId, epoch, recipientUserId]
 ```
 
-The user's X25519 identity public key is shared across their devices. Its
-private key is encrypted under the active Key Vault Master Key, so any device
-that unlocks that vault can open the user's envelope. Chat envelopes are stored
-in `chat_key_envelopes`; group envelopes are stored in `group_key_envelopes`.
-Legacy envelopes retain their original device-bound associated data.
+The user's X25519 identity public key is stored with its Key Vault. Its private
+key is encrypted under the Key Vault Master Key, so any installation that
+unlocks that vault can open the user's envelope. Chat envelopes are stored in
+`chat_key_envelopes`; group envelopes are stored in `group_key_envelopes`.
 
 ### Epoch lifecycle
 
@@ -101,13 +98,13 @@ Conversation keys are cached in memory and in secure storage per
 `userId + conversationId + epoch`. A missing unwrapped key triggers an envelope
 fetch; there is no plaintext or stale-key fallback.
 
-### Session bootstrap and pairing
+### Session bootstrap
 
 - Each installation registers its own revocable `user_sessions` row.
 - After a user unlocks the Key Vault, the client unwraps the shared identity
   private key and can decrypt all per-user chat and group envelopes.
-- QR pairing remains available for session setup, but key envelopes are not
-  copied or rotated per device. See [pairing.md](pairing.md).
+- The account allows up to five active sessions. Sessions are revoked through
+  Logged-In Devices and do not rotate user envelopes.
 
 ### Device revocation
 
@@ -134,13 +131,11 @@ already received.
   audited. Do not treat it as a replacement for a reviewed protocol in a
   high-risk deployment.
 - **Metadata is visible.** The server sees participants, timestamps, message
-  sizes, and epoch numbers. Message content, keys, and pairing secrets are not
-  sent to the server.
+  sizes, and epoch numbers. Message content and keys are not sent to the server.
 
 ---
 
 ## Related documents
 
-- [pairing.md](pairing.md) — QR pairing protocol and trust assumptions
 - [security.md](security.md) — threat model
 - [architecture.md](architecture.md) — components and data flow

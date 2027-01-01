@@ -29,7 +29,8 @@ class P2pChunkFrame {
     final index = header.getUint32(0, Endian.big);
     final length = header.getUint32(4, Endian.big);
     if (frame.length < headerSize + length) return null;
-    final payload = Uint8List.sublistView(frame, headerSize, headerSize + length);
+    final payload =
+        Uint8List.sublistView(frame, headerSize, headerSize + length);
     return P2pChunkFrame(index: index, payload: payload);
   }
 }

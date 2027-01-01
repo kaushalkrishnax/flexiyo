@@ -59,9 +59,8 @@ class P2pPendingFileRecord {
       filePath: filePath,
       fileName: fileName,
       fileSize: fileSize.toInt(),
-      mime: mime is String && mime.isNotEmpty
-          ? mime
-          : 'application/octet-stream',
+      mime:
+          mime is String && mime.isNotEmpty ? mime : 'application/octet-stream',
       expiresAt: expiresAt is num ? expiresAt.toInt() : null,
     );
   }

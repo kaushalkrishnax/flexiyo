@@ -8,7 +8,8 @@ import 'package:flutter/services.dart' show rootBundle;
 class Bip39Service {
   Bip39Service(this._wordlist) {
     if (_wordlist.length != 2048) {
-      throw ArgumentError('BIP39 English wordlist must contain exactly 2048 words');
+      throw ArgumentError(
+          'BIP39 English wordlist must contain exactly 2048 words');
     }
     for (var i = 0; i < _wordlist.length; i += 1) {
       _indexByWord[_wordlist[i]] = i;
@@ -34,7 +35,8 @@ class Bip39Service {
 
   // Normalizes whitespace and casing for deterministic KDF input.
   static String normalizeMnemonic(String input) {
-    final collapsed = input.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
+    final collapsed =
+        input.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
     return _nfkdNormalizeAsciiCompat(collapsed);
   }
 
@@ -55,7 +57,8 @@ class Bip39Service {
   String generateMnemonic({Uint8List? entropy}) {
     final bytes = entropy ?? _secureRandomBytes(entropyBytesLength);
     if (bytes.length != entropyBytesLength) {
-      throw ArgumentError('Entropy must be exactly 16 bytes for a 12 word phrase');
+      throw ArgumentError(
+          'Entropy must be exactly 16 bytes for a 12 word phrase');
     }
     final digest = sha256.convert(bytes).bytes;
     final bits = List<int>.filled(132, 0);
@@ -125,6 +128,7 @@ class Bip39Service {
 
   static Uint8List _secureRandomBytes(int length) {
     final rng = Random.secure();
-    return Uint8List.fromList(List<int>.generate(length, (_) => rng.nextInt(256)));
+    return Uint8List.fromList(
+        List<int>.generate(length, (_) => rng.nextInt(256)));
   }
 }

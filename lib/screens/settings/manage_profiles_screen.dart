@@ -261,90 +261,90 @@ class _ManageProfilesScreenState extends ConsumerState<ManageProfilesScreen> {
         child: RefreshIndicator(
           onRefresh: () => ref.read(accountsProvider.notifier).load(),
           child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 36),
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'PROFILES (${state.profiles.length} of $quota)',
-                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                          color: cs.primary,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.8,
-                        ),
-                  ),
-                ),
-                if (state.profiles.length < quota)
-                  FilledButton.tonalIcon(
-                    onPressed: _createNewProfileDialog,
-                    icon: const HugeIcon(
-                      icon: HugeIcons.strokeRoundedPlusSign,
-                      size: 18,
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 36),
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'PROFILES (${state.profiles.length} of $quota)',
+                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                            color: cs.primary,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.8,
+                          ),
                     ),
-                    label: const Text('New Profile'),
                   ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            ...state.profiles.map((p) {
-              final id = p['id'] as String;
-              final username = (p['username'] as String?) ?? 'user';
-              final avatarUrl = p['avatar_url'] as String?;
-              final isActive = id == activeProfileId;
-              final isMounted = p['is_mounted'] == true;
-              final deactivatedAt = p['deactivated_at'] as int?;
-              final profileDelAt = p['deletion_scheduled_at'] as int?;
-
-              final statusParts = <String>[
-                if (isActive) 'Active',
-                if (isMounted) 'Logged in',
-                if (deactivatedAt != null) 'Deactivated',
-                if (profileDelAt != null)
-                  'Deleting (${_formatRemainingDays(profileDelAt)})',
-              ];
-
-              return Card(
-                margin: const EdgeInsets.symmetric(vertical: 5),
-                child: ListTile(
-                  contentPadding: const EdgeInsets.only(left: 16, right: 4),
-                  leading: CachedAvatar(
-                    url: avatarUrl,
-                    size: 42,
-                    fallbackText: username,
-                  ),
-                  title: Text(
-                    '@$username',
-                    style: const TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  subtitle: Text(
-                    statusParts.isEmpty ? 'Ready' : statusParts.join(' • '),
-                  ),
-                  trailing: Builder(
-                    builder: (btnCtx) => IconButton(
+                  if (state.profiles.length < quota)
+                    FilledButton.tonalIcon(
+                      onPressed: _createNewProfileDialog,
                       icon: const HugeIcon(
-                        icon: HugeIcons.strokeRoundedMoreVertical,
-                        size: 24,
+                        icon: HugeIcons.strokeRoundedPlusSign,
+                        size: 18,
                       ),
-                      onPressed: state.isBusy
-                          ? null
-                          : () => _openProfileMenu(
-                                btnCtx,
-                                id: id,
-                                username: username,
-                                isActive: isActive,
-                                isMounted: isMounted,
-                                isDeactivated: deactivatedAt != null,
-                                isDeleting: profileDelAt != null,
-                              ),
-                      tooltip: 'Profile options',
+                      label: const Text('New Profile'),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              ...state.profiles.map((p) {
+                final id = p['id'] as String;
+                final username = (p['username'] as String?) ?? 'user';
+                final avatarUrl = p['avatar_url'] as String?;
+                final isActive = id == activeProfileId;
+                final isMounted = p['is_mounted'] == true;
+                final deactivatedAt = p['deactivated_at'] as int?;
+                final profileDelAt = p['deletion_scheduled_at'] as int?;
+
+                final statusParts = <String>[
+                  if (isActive) 'Active',
+                  if (isMounted) 'Logged in',
+                  if (deactivatedAt != null) 'Deactivated',
+                  if (profileDelAt != null)
+                    'Deleting (${_formatRemainingDays(profileDelAt)})',
+                ];
+
+                return Card(
+                  margin: const EdgeInsets.symmetric(vertical: 5),
+                  child: ListTile(
+                    contentPadding: const EdgeInsets.only(left: 16, right: 4),
+                    leading: CachedAvatar(
+                      url: avatarUrl,
+                      size: 42,
+                      fallbackText: username,
+                    ),
+                    title: Text(
+                      '@$username',
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    subtitle: Text(
+                      statusParts.isEmpty ? 'Ready' : statusParts.join(' • '),
+                    ),
+                    trailing: Builder(
+                      builder: (btnCtx) => IconButton(
+                        icon: const HugeIcon(
+                          icon: HugeIcons.strokeRoundedMoreVertical,
+                          size: 24,
+                        ),
+                        onPressed: state.isBusy
+                            ? null
+                            : () => _openProfileMenu(
+                                  btnCtx,
+                                  id: id,
+                                  username: username,
+                                  isActive: isActive,
+                                  isMounted: isMounted,
+                                  isDeactivated: deactivatedAt != null,
+                                  isDeleting: profileDelAt != null,
+                                ),
+                        tooltip: 'Profile options',
+                      ),
                     ),
                   ),
-                ),
-              );
-            }),
-          ],
-        ),
+                );
+              }),
+            ],
+          ),
         ),
       ),
     );

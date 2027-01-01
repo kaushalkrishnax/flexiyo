@@ -113,8 +113,8 @@ class P2pTransferController extends Notifier<P2pTransferState> {
         return;
       }
       final now = DateTime.fromMillisecondsSinceEpoch(signal.createdAt);
-      final initialStatus = _statusFromString(signal.status) ??
-          P2pTransferStatus.awaitingAccept;
+      final initialStatus =
+          _statusFromString(signal.status) ?? P2pTransferStatus.awaitingAccept;
       final session = P2pTransferSession(
         transferId: signal.transferId,
         chatId: chatId,
@@ -123,8 +123,9 @@ class P2pTransferController extends Notifier<P2pTransferState> {
         direction:
             isMine ? P2pTransferDirection.send : P2pTransferDirection.receive,
         status: initialStatus,
-        bytesTransferred:
-            initialStatus == P2pTransferStatus.completed ? signal.file!.size : 0,
+        bytesTransferred: initialStatus == P2pTransferStatus.completed
+            ? signal.file!.size
+            : 0,
         file: signal.file!,
         createdAt: now,
         updatedAt: now,
@@ -554,7 +555,9 @@ class P2pTransferController extends Notifier<P2pTransferState> {
           etaSeconds: etaSeconds,
         ));
         final pct = current.file.size > 0
-            ? ((bytesTransferred / current.file.size) * 100).round().clamp(0, 100)
+            ? ((bytesTransferred / current.file.size) * 100)
+                .round()
+                .clamp(0, 100)
             : 0;
         final prevPct = _lastNotificationPercent[transferId] ?? -1;
         if (pct != prevPct && (pct % 2 == 0 || pct == 100)) {
@@ -708,7 +711,8 @@ class P2pTransferController extends Notifier<P2pTransferState> {
           .read(chatProvider(session.chatId).notifier)
           .editMessage(messageId, updatedSignal.toEnvelopeString());
     } catch (_) {
-      _editedTerminalKeys.remove('${session.transferId}:${session.status.name}');
+      _editedTerminalKeys
+          .remove('${session.transferId}:${session.status.name}');
     } finally {
       sub.close();
     }

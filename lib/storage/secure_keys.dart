@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:uuid/uuid.dart';
 
 abstract interface class SecureKeyValueStore {
   Future<void> saveString(String key, String value);
@@ -23,6 +24,8 @@ class SecureKeys implements SecureKeyValueStore {
       usesDataProtectionKeychain: false,
     ),
   );
+  static const _installationIdKey = 'flexiyo.installation_id';
+  static const _sessionIdKey = 'flexiyo.session_id';
 
   Future<void> saveJwt(String token) async {
     await _storage.write(key: 'flexiyo.jwt', value: token);
@@ -34,6 +37,22 @@ class SecureKeys implements SecureKeyValueStore {
 
   Future<String?> getJwt() async {
     return _storage.read(key: 'flexiyo.jwt');
+  }
+
+  Future<String> getOrCreateInstallationId() async {
+    final existing = await readString(_installationIdKey);
+    if (existing != null && existing.isNotEmpty) return existing;
+    final installationId = const Uuid().v4();
+    await saveString(_installationIdKey, installationId);
+    return installationId;
+  }
+
+  Future<void> saveSessionId(int sessionId) =>
+      saveString(_sessionIdKey, sessionId.toString());
+
+  Future<int?> getSessionId() async {
+    final value = await readString(_sessionIdKey);
+    return value == null ? null : int.tryParse(value);
   }
 
   Future<void> clearJwt() async {

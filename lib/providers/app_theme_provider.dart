@@ -7,7 +7,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 const String _kAppThemePresetKey = 'flexiyo.app_theme_preset';
 
 class AppThemePresetNotifier extends StateNotifier<AppThemePreset> {
-  AppThemePresetNotifier() : super(AppThemePreset.byId(AppThemePreset.defaultId)) {
+  AppThemePresetNotifier()
+      : super(AppThemePreset.byId(AppThemePreset.defaultId)) {
     _loadFromPrefs();
   }
 

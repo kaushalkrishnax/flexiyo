@@ -121,8 +121,7 @@ class AppLockService {
     final next = (await readFailedAttempts()) + 1;
     await _store.saveString(_kFailedAttemptsKey, '$next');
     if (next >= maxFailedAttempts) {
-      final until =
-          DateTime.now().add(lockoutDuration).millisecondsSinceEpoch;
+      final until = DateTime.now().add(lockoutDuration).millisecondsSinceEpoch;
       await _store.saveString(_kLockoutUntilKey, '$until');
       return (attempts: 0, lockoutUntilMs: until);
     }

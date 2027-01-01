@@ -34,7 +34,7 @@ Even with E2EE, the Cloudflare Worker has visibility into:
 - Expiry timestamps
 - Public cryptographic key material (identity public keys, conversation-key envelope metadata)
 - Delivery state (whether a message was delivered or read)
-- Device registration times, device status, and key-epoch numbers
+- Installation identifiers, login-session activity, and key-epoch numbers
 - Push notification content scope (`push_recieve`, `push_show_content`)
 
 The Worker cannot see:
@@ -52,8 +52,7 @@ The Worker cannot see:
 - Read message content in transit (HTTPS + E2EE)
 - Impersonate a user's private key
 - Inject messages that pass decryption verification (authenticated encryption)
-- Substitute pairing keys without failing the client-side AEAD proof check
-- Deliver conversation keys to revoked devices (revocation forces a new epoch)
+- Authenticate a request with a revoked session token
 - Access user_profiles data beyond what is explicitly requested
 
 ---
@@ -83,10 +82,8 @@ The Worker cannot see:
 | Compromised endpoint device | If the device is compromised, all local decrypted messages are accessible |
 | Recipient screenshots / copies | Cannot be prevented; unsend is best-effort |
 | Metadata analysis | Conversation graph and timing are visible to the server |
-| Key-substitution attacks (TOFU) | Trust-on-first-use; no out-of-band safety-number UI. Pairing verifies the joining device with an AEAD proof, but the user must scan a QR code generated on their own device. |
+| Key-substitution attacks (TOFU) | Trust-on-first-use; no out-of-band safety-number UI. |
 | Compromised authorized installation | A device holding a conversation key can read every message in that epoch |
-| Replay of a pending QR code | QR payloads are single-use and expire after 180 seconds; proof verification still gates approval |
-| Denial of service during pairing | The Worker can refuse to relay pairing messages; it cannot approve a device on its own |
 | Forward secrecy after local key theft | Conversation keys are static per epoch (v2); a stolen epoch key exposes every message in it. |
 | Flash storage forensics | Deleted data on SSD/eMMC may persist in wear-leveling blocks |
 | OS-level memory inspection | Decrypted plaintext exists in process memory during display |
@@ -102,7 +99,10 @@ The Worker cannot see:
 - JWT expiry: 7 days. Longer sessions require re-authentication.
 - Logout revokes the token by storing the `jti` in Turso/libSQL (`token_revocations` table).
 - Revoked tokens are rejected on all subsequent requests.
-- `enforceSingleSessionOnLogin` revokes other sessions and disconnects WS on normal login.
+- Each login creates a revocable session for its installation. Up to five
+  sessions may be active; when the limit is reached, login offers the user
+  their active sessions so they can choose one to sign out.
+  Revocation disconnects that session's WebSockets.
 
 ---
 

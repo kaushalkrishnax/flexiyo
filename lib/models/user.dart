@@ -11,7 +11,6 @@ class User {
     this.primaryVaultId,
     this.hasKeyVault,
     this.hasPassword,
-    this.isServerRecoveryEnabled,
   });
 
   final String id;
@@ -22,7 +21,6 @@ class User {
   final String? primaryVaultId;
   final bool? hasKeyVault;
   final bool? hasPassword;
-  final bool? isServerRecoveryEnabled;
 
   factory User.fromJson(Map<String, dynamic> json) {
     final createdAtValue = json['created_at'] ?? json['createdAt'];
@@ -38,9 +36,6 @@ class User {
     final rawVerified = json['emailVerified'] ?? json['email_verified'];
     final isVerified = rawVerified == true || rawVerified == 1;
 
-    final rawRecovery =
-        json['isServerRecoveryEnabled'] ?? json['serverRecoveryEnabled'];
-
     return User(
       id: json['id'] as String? ?? 'unknown-user',
       email: json['email'] as String?,
@@ -50,9 +45,10 @@ class User {
       emailVerified: isVerified,
       createdAt: parsedCreatedAt,
       primaryVaultId: json['primary_vault_id'] as String?,
-      hasKeyVault: json['hasKeyVault'] is bool ? json['hasKeyVault'] as bool : null,
-      hasPassword: json['hasPassword'] is bool ? json['hasPassword'] as bool : null,
-      isServerRecoveryEnabled: rawRecovery is bool ? rawRecovery : null,
+      hasKeyVault:
+          json['hasKeyVault'] is bool ? json['hasKeyVault'] as bool : null,
+      hasPassword:
+          json['hasPassword'] is bool ? json['hasPassword'] as bool : null,
     );
   }
 
@@ -65,8 +61,6 @@ class User {
         if (primaryVaultId != null) 'primary_vault_id': primaryVaultId,
         if (hasKeyVault != null) 'hasKeyVault': hasKeyVault,
         if (hasPassword != null) 'hasPassword': hasPassword,
-        if (isServerRecoveryEnabled != null)
-          'isServerRecoveryEnabled': isServerRecoveryEnabled,
       };
 
   User copyWith({
@@ -78,7 +72,6 @@ class User {
     String? primaryVaultId,
     bool? hasKeyVault,
     bool? hasPassword,
-    bool? isServerRecoveryEnabled,
   }) {
     return User(
       id: id ?? this.id,
@@ -89,8 +82,6 @@ class User {
       primaryVaultId: primaryVaultId ?? this.primaryVaultId,
       hasKeyVault: hasKeyVault ?? this.hasKeyVault,
       hasPassword: hasPassword ?? this.hasPassword,
-      isServerRecoveryEnabled:
-          isServerRecoveryEnabled ?? this.isServerRecoveryEnabled,
     );
   }
 

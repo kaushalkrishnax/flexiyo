@@ -49,7 +49,9 @@ class GroupCallGrid extends StatelessWidget {
     }
 
     final maximized = maximizedProfileId != null
-        ? participants.where((p) => p.profileId == maximizedProfileId).firstOrNull
+        ? participants
+            .where((p) => p.profileId == maximizedProfileId)
+            .firstOrNull
         : null;
 
     if (maximized != null) {
@@ -90,7 +92,8 @@ class GroupCallGrid extends StatelessWidget {
                       width: stripCardWidth,
                       child: GestureDetector(
                         onTap: () => onTapStripParticipant(peer.profileId),
-                        onDoubleTap: () => onDoubleTapParticipant(peer.profileId),
+                        onDoubleTap: () =>
+                            onDoubleTapParticipant(peer.profileId),
                         child: _GridParticipantCard(
                           participant: peer,
                           renderer: renderersByProfile[peer.profileId],
@@ -166,8 +169,8 @@ class _GridParticipantCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final showVideo = renderer != null &&
-        (participant.cameraOn || participant.screenSharing);
+    final showVideo =
+        renderer != null && (participant.cameraOn || participant.screenSharing);
 
     return AnimatedContainer(
       duration: const Duration(milliseconds: 220),

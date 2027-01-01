@@ -198,14 +198,13 @@ class _BubbleLinkPreviewState extends State<BubbleLinkPreview> {
                       height: 165,
                       fit: BoxFit.cover,
                       gaplessPlayback: true,
-                      loadingBuilder: (ctx, child, progress) =>
-                          progress == null
-                              ? child
-                              : SkeletonBox(
-                                  width: widget.maxWidth,
-                                  height: 165,
-                                  borderRadius: BorderRadius.zero,
-                                ),
+                      loadingBuilder: (ctx, child, progress) => progress == null
+                          ? child
+                          : SkeletonBox(
+                              width: widget.maxWidth,
+                              height: 165,
+                              borderRadius: BorderRadius.zero,
+                            ),
                       errorBuilder: (_, __, ___) => const SizedBox.shrink(),
                     ),
                   ),

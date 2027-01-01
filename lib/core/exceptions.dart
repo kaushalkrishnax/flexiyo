@@ -14,6 +14,15 @@ class ApiException extends FlexiyoException {
   const ApiException(super.message, {super.statusCode});
 }
 
+class SessionLimitException extends ApiException {
+  const SessionLimitException(
+    super.message, {
+    required this.sessions,
+  }) : super(statusCode: 409);
+
+  final List<Map<String, dynamic>> sessions;
+}
+
 // Thrown when the user is not authenticated or JWT has expired.
 class UnauthorizedException extends FlexiyoException {
   const UnauthorizedException([super.message = 'Unauthorized'])

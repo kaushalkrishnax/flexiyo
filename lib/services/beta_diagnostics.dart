@@ -18,7 +18,8 @@ class BetaDiagnostics {
     }
   }
 
-  static void trackEvent(String name, [Map<String, Object?> params = const {}]) {
+  static void trackEvent(String name,
+      [Map<String, Object?> params = const {}]) {
     log('analytics', params.isEmpty ? name : '$name $params');
   }
 

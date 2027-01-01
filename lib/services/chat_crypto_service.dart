@@ -4,12 +4,10 @@ import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flexiyo/core/exceptions.dart';
 import 'package:flexiyo/features/key_vault/key_vault_crypto.dart';
 import 'package:flexiyo/features/key_vault/key_vault_service.dart';
 import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/services/chat_key_repository.dart';
-import 'package:flexiyo/services/device_fingerprint_service.dart';
 import 'package:flexiyo/storage/local_chat_key_store.dart';
 
 class ChatCryptoService {
@@ -31,8 +29,6 @@ class ChatCryptoService {
   static final X25519 _x25519 = X25519();
   static final Hkdf _hkdf = Hkdf(hmac: Hmac.sha256(), outputLength: 32);
   final Map<String, Uint8List> _keyCache = {};
-  final Map<String, int> _registeredDeviceIds = {};
-  final Map<String, Future<int>> _ensureDeviceInFlight = {};
 
   String _cacheId(String userId, String chatId, int epoch) =>
       '$userId:$chatId:$epoch';
@@ -50,6 +46,27 @@ class ChatCryptoService {
     return (masterKey: masterKey, vaultId: vaultId);
   }
 
+  Future<Uint8List> unwrapIdentityPrivateSeed({
+    required String userId,
+    required String vaultId,
+  }) async {
+    if (_vault == null) throw StateError('Key Vault service is unavailable');
+    final masterKey =
+        await _vault.readMasterKey(userId: userId, vaultId: vaultId);
+    if (masterKey == null)
+      throw StateError('Unlock the matching Key Vault first');
+    try {
+      final identity = await _vault.getIdentityKey(vaultId);
+      return await KeyVaultCrypto.unwrapIdentityPrivateKey(
+        userId: userId,
+        masterKey: masterKey,
+        privateKeyEnvelope: identity['privateKeyEnvelope'] as String,
+      );
+    } finally {
+      KeyVaultCrypto.zeroBytes(masterKey);
+    }
+  }
+
   Uint8List _randomBytes(int length) {
     final random = Random.secure();
     return Uint8List.fromList(
@@ -57,143 +74,15 @@ class ChatCryptoService {
     );
   }
 
-  Future<SimpleKeyPair> _identityKeyPair(String userId) async {
-    final privateSeed = await _store.readIdentityPrivateSeed(userId);
-    if (privateSeed != null && privateSeed.length == 32) {
-      return _x25519.newKeyPairFromSeed(privateSeed);
-    }
-
-    final pair = await _x25519.newKeyPair();
-    final privateBytes = await pair.extractPrivateKeyBytes();
-    final publicKey = await pair.extractPublicKey();
-    await _store.saveIdentityKeyPair(
-      userId: userId,
-      privateSeed: Uint8List.fromList(privateBytes),
-      publicKey: Uint8List.fromList(publicKey.bytes),
-    );
-    return pair;
+  Future<int> getSessionId(String userId) async {
+    final existing = await _store.readDeviceId(userId);
+    if (existing != null) return existing;
+    await _api.getMe();
+    final sessionId = await _store.readDeviceId(userId);
+    if (sessionId == null)
+      throw StateError('The active login session is unavailable');
+    return sessionId;
   }
-
-  Future<Uint8List> exportAccountIdentitySeed(String userId) async {
-    final pair = await _identityKeyPair(userId);
-    final privateBytes = await pair.extractPrivateKeyBytes();
-    return Uint8List.fromList(privateBytes);
-  }
-
-  Future<void> importAccountIdentityKeyPair({
-    required String userId,
-    required Uint8List privateSeed,
-    required int deviceId,
-  }) async {
-    final pair = await _x25519.newKeyPairFromSeed(privateSeed);
-    final publicKey = await pair.extractPublicKey();
-    await _store.saveIdentityKeyPair(
-      userId: userId,
-      privateSeed: privateSeed,
-      publicKey: Uint8List.fromList(publicKey.bytes),
-    );
-    await _store.saveDeviceId(userId, deviceId);
-    _registeredDeviceIds[userId] = deviceId;
-  }
-
-  Future<String> getIdentityPublicKey(String userId) async {
-    final pair = await _identityKeyPair(userId);
-    final publicKey = await pair.extractPublicKey();
-    final encoded = base64Encode(publicKey.bytes);
-    if (await _store.readIdentityPublicKey(userId) != encoded) {
-      final privateSeed = await pair.extractPrivateKeyBytes();
-      await _store.saveIdentityKeyPair(
-        userId: userId,
-        privateSeed: Uint8List.fromList(privateSeed),
-        publicKey: Uint8List.fromList(publicKey.bytes),
-      );
-    }
-    return encoded;
-  }
-
-  void clearCachedDevice(String userId) {
-    _registeredDeviceIds.remove(userId);
-  }
-
-  Future<int> ensureDeviceRegistered({required String userId}) {
-    final cached = _registeredDeviceIds[userId];
-    if (cached != null) return Future.value(cached);
-    final inFlight = _ensureDeviceInFlight[userId];
-    if (inFlight != null) return inFlight;
-    final future = _ensureDeviceRegisteredInternal(userId: userId)
-        .whenComplete(() => _ensureDeviceInFlight.remove(userId));
-    _ensureDeviceInFlight[userId] = future;
-    return future;
-  }
-
-  Future<int> _ensureDeviceRegisteredInternal({required String userId}) async {
-    final existingDeviceId = await _store.readDeviceId(userId);
-    final installationId = await _store.getOrCreateInstallationId();
-    final identityPublicKey = await getIdentityPublicKey(userId);
-    final sessionDeviceHash =
-        await DeviceFingerprintService.getSessionDeviceHash(userId);
-
-    if (existingDeviceId != null) {
-      try {
-        final response = await _api.registerChatKeyDevice(
-          installationId: installationId,
-          identityPublicKey: identityPublicKey,
-          sessionDeviceHash: sessionDeviceHash,
-        );
-        final verifiedId = (response['deviceId'] as num?)?.toInt();
-        if (verifiedId == null || verifiedId != existingDeviceId) {
-          await _store.clearDeviceId(userId);
-          _registeredDeviceIds.remove(userId);
-          throw StateError(
-            'Stored device ID does not match the registered device. Pair it again from Linked devices.',
-          );
-        }
-        _registeredDeviceIds[userId] = existingDeviceId;
-        return existingDeviceId;
-      } on UnauthorizedException {
-        await _store.clearDeviceId(userId);
-        _registeredDeviceIds.remove(userId);
-        throw StateError(
-          'This installation is no longer linked. Pair it again from Linked devices.',
-        );
-      } on ApiException catch (error) {
-        if (error.message == 'pairing_required' ||
-            error.message == 'installation_already_registered') {
-          await _store.clearDeviceId(userId);
-          _registeredDeviceIds.remove(userId);
-          throw StateError(
-            'This installation is no longer linked. Pair it again from Linked devices.',
-          );
-        }
-        throw StateError('Registered device could not be verified: $error');
-      }
-    }
-
-    try {
-      final response = await _api.registerChatKeyDevice(
-        installationId: installationId,
-        identityPublicKey: identityPublicKey,
-        sessionDeviceHash: sessionDeviceHash,
-      );
-      final deviceId = (response['deviceId'] as num?)?.toInt();
-      if (deviceId == null || deviceId <= 0) {
-        throw StateError('Server returned an invalid device ID');
-      }
-      await _store.saveDeviceId(userId, deviceId);
-      _registeredDeviceIds[userId] = deviceId;
-      return deviceId;
-    } on ApiException catch (registrationError) {
-      if (registrationError.message == 'pairing_required' ||
-          registrationError.message == 'installation_already_registered') {
-        throw StateError(
-          'This installation needs approval from an existing linked device.',
-        );
-      }
-      rethrow;
-    }
-  }
-
-  Future<int?> getDeviceId(String userId) => _store.readDeviceId(userId);
 
   Future<({Uint8List key, int epoch})> ensureChatKey({
     required String chatId,
@@ -400,32 +289,26 @@ class ChatCryptoService {
     required int epoch,
     required Map<String, dynamic> envelope,
   }) async {
-    final legacy = envelope['legacy'] == true;
     final recipientUserId = envelope['recipientUserId'] as String?;
     final vaultId = envelope['vaultId'] as String?;
-    Uint8List? privateSeed;
-    Uint8List? masterKey;
-    if (!legacy && recipientUserId != null) {
-      if (recipientUserId != userId || _vault == null) {
-        throw StateError('Key envelope is addressed to another account');
-      }
-      if (vaultId == null) {
-        throw StateError('Unlock the matching Key Vault to read this chat');
-      }
-      masterKey = await _vault.readMasterKey(userId: userId, vaultId: vaultId);
-      if (masterKey == null) {
-        throw StateError('Unlock the matching Key Vault to read this chat');
-      }
-      final identity = await _vault.getIdentityKey(vaultId);
-      privateSeed = await KeyVaultCrypto.unwrapIdentityPrivateKey(
-        userId: userId,
-        masterKey: masterKey,
-        privateKeyEnvelope: identity['privateKeyEnvelope'] as String,
-      );
-    } else {
-      privateSeed = await _store.readIdentityPrivateSeed(userId);
+    if (recipientUserId != userId || _vault == null) {
+      throw StateError('Key envelope is addressed to another account');
     }
-    if (privateSeed == null || privateSeed.length != 32) {
+    if (vaultId == null) {
+      throw StateError('Unlock the matching Key Vault to read this chat');
+    }
+    final masterKey =
+        await _vault.readMasterKey(userId: userId, vaultId: vaultId);
+    if (masterKey == null) {
+      throw StateError('Unlock the matching Key Vault to read this chat');
+    }
+    final identity = await _vault.getIdentityKey(vaultId);
+    final privateSeed = await KeyVaultCrypto.unwrapIdentityPrivateKey(
+      userId: userId,
+      masterKey: masterKey,
+      privateKeyEnvelope: identity['privateKeyEnvelope'] as String,
+    );
+    if (privateSeed.length != 32) {
       throw StateError('This Key Vault identity is unavailable');
     }
     final localPair = await _x25519.newKeyPairFromSeed(privateSeed);
@@ -445,12 +328,10 @@ class ChatCryptoService {
     );
     Future<List<int>> decryptWithChatId(String associatedChatId) async {
       final aad = utf8.encode(jsonEncode([
-        legacy
-            ? 'flexiyo-key-envelope-v2'
-            : 'flexiyo-key-envelope-v3',
+        'flexiyo-key-envelope-v3',
         associatedChatId,
         epoch,
-        legacy ? envelope['recipientDeviceId'] : recipientUserId,
+        recipientUserId,
       ]));
       final wrappingKey = await _hkdf.deriveKey(
         secretKey: sharedSecret,
@@ -467,7 +348,7 @@ class ChatCryptoService {
     final clear = await decryptWithChatId(chatId);
     if (clear.length != 32) throw StateError('Invalid chat key length');
     if (privateSeed.isNotEmpty) KeyVaultCrypto.zeroBytes(privateSeed);
-    if (masterKey != null) KeyVaultCrypto.zeroBytes(masterKey);
+    KeyVaultCrypto.zeroBytes(masterKey);
     return Uint8List.fromList(clear);
   }
 
@@ -517,9 +398,9 @@ class ChatCryptoService {
     final envelope = envelopes.cast<Map<String, dynamic>>().firstWhere(
           (item) =>
               (item['epoch'] as num?)?.toInt() == epoch &&
-              (item['recipientUserId'] == userId || item['legacy'] == true),
+              item['recipientUserId'] == userId,
           orElse: () => throw StateError(
-            'Chat key for epoch $epoch has not been provisioned to this device',
+            'Chat key for epoch $epoch has not been provisioned to this account',
           ),
         );
     final key = await _unwrapChatKey(
@@ -689,5 +570,4 @@ class ChatCryptoService {
     final clear = await decryptWithChatId(chatId);
     return utf8.decode(clear);
   }
-
 }

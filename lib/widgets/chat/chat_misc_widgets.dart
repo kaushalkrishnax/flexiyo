@@ -173,11 +173,10 @@ class _SeenByAvatarsRowState extends State<SeenByAvatarsRow> {
                   padding: const EdgeInsets.only(left: 6),
                   child: CircleAvatar(
                     radius: widget.avatarRadius,
-                    backgroundColor: Theme.of(context)
-                        .colorScheme
-                        .surfaceContainerHighest,
+                    backgroundColor:
+                        Theme.of(context).colorScheme.surfaceContainerHighest,
                     child: Text(
-      '+${widget.members.length - widget.maxAvatars}',
+                      '+${widget.members.length - widget.maxAvatars}',
                       style: TextStyle(
                         fontSize: widget.avatarRadius * 0.65,
                         fontWeight: FontWeight.w600,

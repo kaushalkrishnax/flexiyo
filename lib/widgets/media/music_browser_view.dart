@@ -774,7 +774,8 @@ class _MiniPlayerBarState extends State<_MiniPlayerBar>
                         width: 40,
                         height: 40,
                         color: isDark ? Colors.white12 : Colors.black12,
-                        child: Icon(Icons.music_note_rounded, color: titleColor),
+                        child:
+                            Icon(Icons.music_note_rounded, color: titleColor),
                       ),
                     ),
                   ),

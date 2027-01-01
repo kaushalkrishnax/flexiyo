@@ -39,8 +39,7 @@ class _TypingIndicatorState extends State<TypingIndicator>
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final bubbleBg =
-        isDark ? const Color(0xFF191D28) : const Color(0xFFF1F2F4);
+    final bubbleBg = isDark ? const Color(0xFF191D28) : const Color(0xFFF1F2F4);
     final activeDotColor = isDark ? Colors.white : const Color(0xFF000B13);
     final inactiveDotColor = isDark
         ? Colors.white.withValues(alpha: 0.35)

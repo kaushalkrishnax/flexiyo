@@ -11,18 +11,21 @@ void main() {
     hashLength: 32,
   );
 
-  test('offline passphrase wrap and unwrap round trip rejects wrong phrase', () async {
+  test('offline passphrase wrap and unwrap round trip rejects wrong phrase',
+      () async {
     final mk = KeyVaultCrypto.generateMasterKey();
     final blob = await KeyVaultCrypto.wrapMasterKey(
       userId: 'user-1',
       masterKey: mk,
-      mnemonic: 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about',
+      mnemonic:
+          'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about',
       kdfParams: fastParams,
     );
 
     final unwrapped = await KeyVaultCrypto.unwrapMasterKey(
       userId: 'user-1',
-      mnemonic: 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about',
+      mnemonic:
+          'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about',
       blob: blob,
     );
     expect(unwrapped, equals(mk));
@@ -30,14 +33,17 @@ void main() {
     await expectLater(
       KeyVaultCrypto.unwrapMasterKey(
         userId: 'user-1',
-        mnemonic: 'legal winner thank year wave sausage worth useful legal winner thank yellow',
+        mnemonic:
+            'legal winner thank year wave sausage worth useful legal winner thank yellow',
         blob: blob,
       ),
       throwsA(anything),
     );
   });
 
-  test('recovery wrap and unwrap round trip rejects wrong password and wrong pepper', () async {
+  test(
+      'recovery wrap and unwrap round trip rejects wrong password and wrong pepper',
+      () async {
     final mk = KeyVaultCrypto.generateMasterKey();
     final pepper = KeyVaultCrypto.randomBytes(32);
     final wrongPepper = KeyVaultCrypto.randomBytes(32);

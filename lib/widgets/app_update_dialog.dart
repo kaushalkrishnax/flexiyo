@@ -75,7 +75,10 @@ class _AppUpdateDialogState extends ConsumerState<AppUpdateDialog> {
     final dismissible = !state.forceUpdate && !isBusy;
     final primaryEnabled = !isBusy &&
         !state.isChecking &&
-        (isPermissionPrompt || canInstall || hasApk || state.releaseUrl != null);
+        (isPermissionPrompt ||
+            canInstall ||
+            hasApk ||
+            state.releaseUrl != null);
 
     return Positioned.fill(
       child: Material(

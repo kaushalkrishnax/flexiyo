@@ -150,231 +150,237 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
       body: ResponsiveCenter(
         maxWidth: 720,
         child: state.isLoading
-          ? const AccountsSkeleton()
-          : state.error != null && state.account.isEmpty
-              ? Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(state.error!, textAlign: TextAlign.center),
-                      const SizedBox(height: 12),
-                      FilledButton(
-                        onPressed: () =>
-                            ref.read(accountsProvider.notifier).load(),
-                        child: const Text('Retry'),
-                      ),
-                    ],
-                  ),
-                )
-              : RefreshIndicator(
-                  onRefresh: () {
-                    _syncedControllers = false;
-                    return ref.read(accountsProvider.notifier).load();
-                  },
-                  child: ListView(
-                    padding: const EdgeInsets.only(bottom: 36),
-                    children: [
-                      if (state.isBusy)
-                        const Padding(
-                          padding:
-                              EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-                          child: SkeletonBox(height: 4),
+            ? const AccountsSkeleton()
+            : state.error != null && state.account.isEmpty
+                ? Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(state.error!, textAlign: TextAlign.center),
+                        const SizedBox(height: 12),
+                        FilledButton(
+                          onPressed: () =>
+                              ref.read(accountsProvider.notifier).load(),
+                          child: const Text('Retry'),
                         ),
-                      _buildSectionHeader(context, 'Account'),
-                      ListTile(
-                        leading: const HugeIcon(
-                          icon: HugeIcons.strokeRoundedMail01,
-                        ),
-                        title: const Text('Manage Emails'),
-                        subtitle: Text(
-                          hasPrimary
-                              ? primaryEmail
-                              : 'Add & verify primary and recovery emails',
-                        ),
-                        trailing: const HugeIcon(
-                          icon: HugeIcons.strokeRoundedArrowRight01,
-                          size: 18,
-                        ),
-                        onTap: () => context.push('/settings/accounts/emails'),
-                      ),
-                      ListTile(
-                        leading: const HugeIcon(
-                          icon: HugeIcons.strokeRoundedUserGroup,
-                        ),
-                        title: const Text('Manage Profiles'),
-                        subtitle: Text(
-                          '${state.profiles.length} of $quota profiles used',
-                        ),
-                        trailing: const HugeIcon(
-                          icon: HugeIcons.strokeRoundedArrowRight01,
-                          size: 18,
-                        ),
-                        onTap: () => context.push('/settings/accounts/profiles'),
-                      ),
-                      const SizedBox(height: 8),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Builder(
-                              builder: (context) {
-                                final savedName =
-                                    ((state.account['account_name']
-                                                as String?) ??
-                                            '')
-                                        .trim();
-                                final nameDirty =
-                                    _accountNameCtrl.text.trim() != savedName;
-                                return TextField(
-                                  controller: _accountNameCtrl,
-                                  onChanged: (_) => setState(() {}),
-                                  decoration: InputDecoration(
-                                    labelText: 'Display Name',
-                                    border: const OutlineInputBorder(),
-                                    suffixIcon: nameDirty
-                                        ? TextButton(
-                                            onPressed: state.isBusy
-                                                ? null
-                                                : () =>
-                                                    _saveDetails(primaryEmail),
-                                            child: const Text(
-                                              'SAVE',
-                                              style: TextStyle(
-                                                fontWeight: FontWeight.w700,
-                                              ),
-                                            ),
-                                          )
-                                        : null,
-                                  ),
-                                );
-                              },
-                            ),
-                            const SizedBox(height: 12),
-                            InkWell(
-                              onTap: state.isBusy
-                                  ? null
-                                  : () => _pickDob(primaryEmail),
-                              child: InputDecorator(
-                                decoration: const InputDecoration(
-                                  labelText: 'Date of Birth',
-                                  border: OutlineInputBorder(),
-                                  suffixIcon: Icon(
-                                    Icons.calendar_today_rounded,
-                                    size: 18,
-                                  ),
-                                ),
-                                child: Text(_dob ?? 'Select date'),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      _buildSectionHeader(context, 'Privacy & Security'),
-                      ListTile(
-                        leading: const HugeIcon(
-                            icon: HugeIcons.strokeRoundedLockPassword),
-                        title: const Text('Change Password'),
-                        subtitle: const Text('Update your account password'),
-                        trailing: Icon(
-                          Icons.chevron_right_rounded,
-                          color: cs.onSurfaceVariant,
-                        ),
-                        onTap: () => context.push('/settings/change-password'),
-                      ),
-                      ListTile(
-                        leading: const HugeIcon(
-                          icon: HugeIcons.strokeRoundedKey01,
-                        ),
-                        title: const Text('Key Vault'),
-                        subtitle: const Text('Manage passphrase and recovery'),
-                        trailing: Icon(
-                          Icons.chevron_right_rounded,
-                          color: cs.onSurfaceVariant,
-                        ),
-                        onTap: () => context.push('/settings/vault/passphrase'),
-                      ),
-                      ListTile(
-                        leading: const HugeIcon(
-                          icon: HugeIcons.strokeRoundedComputerPhoneSync,
-                        ),
-                        title: const Text('Logged In Devices'),
-                        subtitle: const Text('Pair a device or revoke access'),
-                        trailing: Icon(
-                          Icons.chevron_right_rounded,
-                          color: cs.onSurfaceVariant,
-                        ),
-                        onTap: () => context.push('/settings/devices'),
-                      ),
-                      ListTile(
-                        leading: const HugeIcon(
-                            icon: HugeIcons.strokeRoundedArchive),
-                        title: const Text('Download & Reset Account'),
-                        subtitle: const Text('Save an export or reset data'),
-                        trailing: Icon(
-                          Icons.chevron_right_rounded,
-                          color: cs.onSurfaceVariant,
-                        ),
-                        onTap: () => context.push('/settings/account-data'),
-                      ),
-                      if (!kIsWeb)
+                      ],
+                    ),
+                  )
+                : RefreshIndicator(
+                    onRefresh: () {
+                      _syncedControllers = false;
+                      return ref.read(accountsProvider.notifier).load();
+                    },
+                    child: ListView(
+                      padding: const EdgeInsets.only(bottom: 36),
+                      children: [
+                        if (state.isBusy)
+                          const Padding(
+                            padding: EdgeInsets.symmetric(
+                                horizontal: 16, vertical: 6),
+                            child: SkeletonBox(height: 4),
+                          ),
+                        _buildSectionHeader(context, 'Account'),
                         ListTile(
                           leading: const HugeIcon(
-                              icon: HugeIcons.strokeRoundedClock01),
-                          title: const Text('Time Machine'),
-                          subtitle:
-                              const Text('Browse an exported backup offline'),
+                            icon: HugeIcons.strokeRoundedMail01,
+                          ),
+                          title: const Text('Manage Emails'),
+                          subtitle: Text(
+                            hasPrimary
+                                ? primaryEmail
+                                : 'Add & verify primary and recovery emails',
+                          ),
+                          trailing: const HugeIcon(
+                            icon: HugeIcons.strokeRoundedArrowRight01,
+                            size: 18,
+                          ),
+                          onTap: () =>
+                              context.push('/settings/accounts/emails'),
+                        ),
+                        ListTile(
+                          leading: const HugeIcon(
+                            icon: HugeIcons.strokeRoundedUserGroup,
+                          ),
+                          title: const Text('Manage Profiles'),
+                          subtitle: Text(
+                            '${state.profiles.length} of $quota profiles used',
+                          ),
+                          trailing: const HugeIcon(
+                            icon: HugeIcons.strokeRoundedArrowRight01,
+                            size: 18,
+                          ),
+                          onTap: () =>
+                              context.push('/settings/accounts/profiles'),
+                        ),
+                        const SizedBox(height: 8),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Builder(
+                                builder: (context) {
+                                  final savedName =
+                                      ((state.account['account_name']
+                                                  as String?) ??
+                                              '')
+                                          .trim();
+                                  final nameDirty =
+                                      _accountNameCtrl.text.trim() != savedName;
+                                  return TextField(
+                                    controller: _accountNameCtrl,
+                                    onChanged: (_) => setState(() {}),
+                                    decoration: InputDecoration(
+                                      labelText: 'Display Name',
+                                      border: const OutlineInputBorder(),
+                                      suffixIcon: nameDirty
+                                          ? TextButton(
+                                              onPressed: state.isBusy
+                                                  ? null
+                                                  : () => _saveDetails(
+                                                      primaryEmail),
+                                              child: const Text(
+                                                'SAVE',
+                                                style: TextStyle(
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                              ),
+                                            )
+                                          : null,
+                                    ),
+                                  );
+                                },
+                              ),
+                              const SizedBox(height: 12),
+                              InkWell(
+                                onTap: state.isBusy
+                                    ? null
+                                    : () => _pickDob(primaryEmail),
+                                child: InputDecorator(
+                                  decoration: const InputDecoration(
+                                    labelText: 'Date of Birth',
+                                    border: OutlineInputBorder(),
+                                    suffixIcon: Icon(
+                                      Icons.calendar_today_rounded,
+                                      size: 18,
+                                    ),
+                                  ),
+                                  child: Text(_dob ?? 'Select date'),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        _buildSectionHeader(context, 'Privacy & Security'),
+                        ListTile(
+                          leading: const HugeIcon(
+                              icon: HugeIcons.strokeRoundedLockPassword),
+                          title: const Text('Change Password'),
+                          subtitle: const Text('Update your account password'),
                           trailing: Icon(
                             Icons.chevron_right_rounded,
                             color: cs.onSurfaceVariant,
                           ),
-                          onTap: () => context.push('/settings/time-machine'),
+                          onTap: () =>
+                              context.push('/settings/change-password'),
                         ),
-                      if (deletionScheduledAt != null)
-                        Container(
-                          margin: const EdgeInsets.symmetric(
-                              horizontal: 16, vertical: 6),
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: cs.errorContainer.withValues(alpha: 0.4),
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  'Account deletion scheduled (${_formatRemainingDays(deletionScheduledAt)})',
-                                ),
-                              ),
-                              TextButton(
-                                onPressed: state.isBusy
-                                    ? null
-                                    : () => _toggleAccountDeletion(true),
-                                child: const Text('Cancel Deletion'),
-                              ),
-                            ],
-                          ),
-                        )
-                      else
                         ListTile(
-                          leading: HugeIcon(
-                            icon: HugeIcons.strokeRoundedDelete02,
-                            color: cs.error,
+                          leading: const HugeIcon(
+                            icon: HugeIcons.strokeRoundedKey01,
                           ),
-                          title: Text(
-                            'Delete Account',
-                            style: TextStyle(color: cs.error),
+                          title: const Text('Key Vault'),
+                          subtitle:
+                              const Text('Manage passphrase and recovery'),
+                          trailing: Icon(
+                            Icons.chevron_right_rounded,
+                            color: cs.onSurfaceVariant,
                           ),
-                          subtitle: const Text(
-                              'Permanently delete after 30 days'),
-                          onTap: state.isBusy
-                              ? null
-                              : () => _toggleAccountDeletion(false),
+                          onTap: () =>
+                              context.push('/settings/vault/passphrase'),
                         ),
-                    ],
+                        ListTile(
+                          leading: const HugeIcon(
+                            icon: HugeIcons.strokeRoundedComputerPhoneSync,
+                          ),
+                          title: const Text('Logged In Devices'),
+                          subtitle:
+                              const Text('Pair a device or revoke access'),
+                          trailing: Icon(
+                            Icons.chevron_right_rounded,
+                            color: cs.onSurfaceVariant,
+                          ),
+                          onTap: () => context.push('/settings/devices'),
+                        ),
+                        ListTile(
+                          leading: const HugeIcon(
+                              icon: HugeIcons.strokeRoundedArchive),
+                          title: const Text('Download & Reset Account'),
+                          subtitle: const Text('Save an export or reset data'),
+                          trailing: Icon(
+                            Icons.chevron_right_rounded,
+                            color: cs.onSurfaceVariant,
+                          ),
+                          onTap: () => context.push('/settings/account-data'),
+                        ),
+                        if (!kIsWeb)
+                          ListTile(
+                            leading: const HugeIcon(
+                                icon: HugeIcons.strokeRoundedClock01),
+                            title: const Text('Time Machine'),
+                            subtitle:
+                                const Text('Browse an exported backup offline'),
+                            trailing: Icon(
+                              Icons.chevron_right_rounded,
+                              color: cs.onSurfaceVariant,
+                            ),
+                            onTap: () => context.push('/settings/time-machine'),
+                          ),
+                        if (deletionScheduledAt != null)
+                          Container(
+                            margin: const EdgeInsets.symmetric(
+                                horizontal: 16, vertical: 6),
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: cs.errorContainer.withValues(alpha: 0.4),
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    'Account deletion scheduled (${_formatRemainingDays(deletionScheduledAt)})',
+                                  ),
+                                ),
+                                TextButton(
+                                  onPressed: state.isBusy
+                                      ? null
+                                      : () => _toggleAccountDeletion(true),
+                                  child: const Text('Cancel Deletion'),
+                                ),
+                              ],
+                            ),
+                          )
+                        else
+                          ListTile(
+                            leading: HugeIcon(
+                              icon: HugeIcons.strokeRoundedDelete02,
+                              color: cs.error,
+                            ),
+                            title: Text(
+                              'Delete Account',
+                              style: TextStyle(color: cs.error),
+                            ),
+                            subtitle:
+                                const Text('Permanently delete after 30 days'),
+                            onTap: state.isBusy
+                                ? null
+                                : () => _toggleAccountDeletion(false),
+                          ),
+                      ],
+                    ),
                   ),
-                ),
       ),
     );
   }

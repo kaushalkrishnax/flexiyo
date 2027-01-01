@@ -2,7 +2,7 @@
 
 ## Project status
 
-Flexiyo (`v1.0.6`) is an end-to-end encrypted messenger across Flutter (Android, macOS, iOS, Web) and Cloudflare Workers / Durable Objects / Turso (libSQL). New messages use conversation-key encryption (XChaCha20-Poly1305) with per-device key envelopes.
+Flexiyo (`v1.0.6`) is an end-to-end encrypted messenger across Flutter (Android, macOS, iOS, Web) and Cloudflare Workers / Durable Objects / Turso (libSQL). New messages use conversation-key encryption (XChaCha20-Poly1305) with per-user key envelopes.
 
 ## Implemented areas in v1.0.6
 
@@ -17,8 +17,8 @@ Flexiyo (`v1.0.6`) is an end-to-end encrypted messenger across Flutter (Android,
   - Saves received files to user-accessible `Downloads/Flexiyo/Transfers` (`MediaStore.Downloads` on Android 10+) and opens the folder directly in the default file manager.
 - **Notes, Flicks & Apple Top Songs Music Picker:**
   - 24h Notes tray, Bubble Editor, `Friends`/`Close Friends` audience sheet, likes, pagination, scheduled expiry cleanup, Flicks overlay + badge, and shared `PrivateFeedReplyComposer` (`FY_PVT_FEED_REPLY:`).
-- **Media Groups, Data-Only FCM, Web Push & Companion Pairing:**
-  - Single-message `FYMEDIA_GROUP` multi-photo stacks, optimistic media send, R2 unsend cleanup, data-only FCM with on-device decryption + inline Reply/Like actions, VAPID Web Push (`web/push_sw.js`), and WhatsApp-style companion QR pairing.
+- **Media Groups, Data-Only FCM & Web Push:**
+  - Single-message `FYMEDIA_GROUP` multi-photo stacks, optimistic media send, R2 unsend cleanup, data-only FCM with on-device decryption + inline Reply/Like actions, and VAPID Web Push (`web/push_sw.js`).
 - **10 Paired App Themes, App Lock & On-Demand AI Pack (`flexiyo-gdd`):**
   - 10 paired app themes with launcher & dynamic notification icons, biometric + custom PIN App Lock, modular `/api/inbox` hydration, silent deduplicated focus-refresh (Inbox, Chat, Profile), domain migration to `flexiyo.kkrx.dev`, `cf` Worker config + Drizzle schema, and `workers/gdd` dynamic `ai_pack` delivery (with 30s manifest TTL and `productionRelease` variant matching).
 - **Pin, Forward, Restrict, Block & Account Deactivation (`0036_pin_forward_restrict.sql`):**
@@ -27,7 +27,7 @@ Flexiyo (`v1.0.6`) is an end-to-end encrypted messenger across Flutter (Android,
 
 ## Deferred to future releases
 
-- Group Chats, Group Calls / Meeting UI, Posts Feed, and iOS push notifications.
+- Group Calls / Meeting UI, Posts Feed, and iOS push notifications.
 
 ## Current notes
 

@@ -111,7 +111,8 @@ class _ThemePresetCard extends StatelessWidget {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(FlexiyoRadius.md),
             border: Border.all(
-              color: isSelected ? activeBorderColor : colorScheme.outlineVariant,
+              color:
+                  isSelected ? activeBorderColor : colorScheme.outlineVariant,
               width: isSelected ? 2 : 1,
             ),
           ),

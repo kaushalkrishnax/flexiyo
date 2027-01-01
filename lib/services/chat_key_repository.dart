@@ -6,7 +6,8 @@ class ChatKeyRepository {
   final ApiService _api;
   final Map<String, Future<Map<String, dynamic>>> _envelopesInFlight = {};
   final Map<String, Future<Map<String, dynamic>>> _epochsInFlight = {};
-  final Map<String, Future<List<Map<String, dynamic>>>> _deviceKeysInFlight = {};
+  final Map<String, Future<List<Map<String, dynamic>>>> _deviceKeysInFlight =
+      {};
 
   Future<Map<String, dynamic>> getEpochs(String chatId) {
     final existing = _epochsInFlight[chatId];

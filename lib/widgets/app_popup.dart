@@ -20,7 +20,8 @@ Future<T?> showAppPopup<T>({
       final size = MediaQuery.sizeOf(context);
       final fullScreen = mobileFullScreen && size.width < 600;
       const horizontalMargin = FlexiyoSpacing.s20;
-      final availableWidth = (size.width - horizontalMargin * 2).clamp(0.0, maxWidth);
+      final availableWidth =
+          (size.width - horizontalMargin * 2).clamp(0.0, maxWidth);
       final minDialogWidth = availableWidth < 320 ? availableWidth : 320.0;
       return SafeArea(
         minimum: fullScreen

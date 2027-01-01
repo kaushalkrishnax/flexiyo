@@ -314,9 +314,8 @@ class InboxChatTileState extends State<InboxChatTile> {
     } else if (chat.lastMessageAt != null) {
       rawSubtitle = 'Sent a message';
     } else if (chat.isGroup) {
-      rawSubtitle = chat.memberCount > 0
-          ? '${chat.memberCount} members'
-          : 'Group chat';
+      rawSubtitle =
+          chat.memberCount > 0 ? '${chat.memberCount} members' : 'Group chat';
       appendTimestamp = false;
     } else {
       rawSubtitle = 'New chat';

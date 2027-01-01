@@ -134,9 +134,8 @@ class LocalNotificationsService {
           showProgress: true,
           maxProgress: maxProgress,
           progress: progress,
-          largeIcon: avatarBytes != null
-              ? ByteArrayAndroidBitmap(avatarBytes)
-              : null,
+          largeIcon:
+              avatarBytes != null ? ByteArrayAndroidBitmap(avatarBytes) : null,
         ),
         iOS: const DarwinNotificationDetails(
           presentAlert: false,

@@ -6,8 +6,8 @@ import 'package:flexiyo/features/key_vault/key_vault_service.dart';
 import 'package:flexiyo/features/key_vault/vault_screens.dart'
     show showNewPassphraseModal;
 import 'package:flexiyo/providers/auth_provider.dart';
-import 'package:flexiyo/providers/chat_crypto_provider.dart';
 import 'package:flexiyo/providers/update_provider.dart';
+import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/services/google_auth_service.dart';
 import 'package:flexiyo/storage/secure_keys.dart';
 import 'package:flexiyo/widgets/app_popup.dart';
@@ -97,6 +97,82 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     return 'Invalid credentials';
   }
 
+  Future<int?> _chooseSessionToLogout(SessionLimitException error) {
+    return showAppPopup<int>(
+      context: context,
+      maxWidth: 440,
+      builder: (dialogContext) => AppPopup(
+        title: 'Too many logged in devices',
+        subtitle: 'Choose a device to sign out before continuing on this one.',
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Cancel'),
+          ),
+        ],
+        child: error.sessions.isEmpty
+            ? const Padding(
+                padding: EdgeInsets.all(20),
+                child:
+                    Text('No active sessions were returned. Please try again.'),
+              )
+            : ListView.separated(
+                shrinkWrap: true,
+                itemCount: error.sessions.length,
+                separatorBuilder: (_, __) => const Divider(height: 1),
+                itemBuilder: (context, index) {
+                  final session = error.sessions[index];
+                  final sessionId = (session['sessionId'] as num?)?.toInt();
+                  final deviceName =
+                      (session['deviceName'] as String?)?.trim() ?? '';
+                  final platform =
+                      (session['platform'] as String?)?.trim() ?? '';
+                  final title = [
+                    if (platform.isNotEmpty) _capitalize(platform),
+                    if (deviceName.isNotEmpty) deviceName,
+                  ].join(' · ');
+                  final timestamp =
+                      (session['lastSeenAt'] ?? session['createdAt']) as num?;
+                  final lastActive = timestamp == null
+                      ? 'Last active time unavailable'
+                      : _formatSessionTime(timestamp.toInt());
+                  final installationId =
+                      session['installationId']?.toString() ?? '';
+                  final suffix = installationId.length > 8
+                      ? installationId.substring(installationId.length - 8)
+                      : installationId;
+                  return ListTile(
+                    enabled: sessionId != null,
+                    leading: const Icon(Icons.devices_outlined),
+                    title: Text(
+                      title.isEmpty ? 'Logged in device' : title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Text(
+                      '$lastActive${suffix.isEmpty ? '' : ' · ID $suffix'}',
+                    ),
+                    trailing: const Icon(Icons.logout),
+                    onTap: sessionId == null
+                        ? null
+                        : () => Navigator.of(dialogContext).pop(sessionId),
+                  );
+                },
+              ),
+      ),
+    );
+  }
+
+  String _capitalize(String value) =>
+      value.isEmpty ? value : '${value[0].toUpperCase()}${value.substring(1)}';
+
+  String _formatSessionTime(int timestamp) {
+    final date =
+        DateTime.fromMillisecondsSinceEpoch(timestamp * 1000).toLocal();
+    String twoDigits(int value) => value.toString().padLeft(2, '0');
+    return 'Last active ${date.year}-${twoDigits(date.month)}-${twoDigits(date.day)} ${twoDigits(date.hour)}:${twoDigits(date.minute)}';
+  }
+
   Future<void> _submit() async {
     final username = _usernameController.text.trim();
     final password = _passwordController.text;
@@ -112,20 +188,31 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     });
 
     try {
-      final needsRecoveryUnlock = await ref.read(authProvider.notifier).login(
-            username: username,
-            password: password,
-          );
+      int? replaceSessionId;
+      late bool needsRecoveryUnlock;
+      while (true) {
+        try {
+          needsRecoveryUnlock = await ref.read(authProvider.notifier).login(
+                username: username,
+                password: password,
+                replaceSessionId: replaceSessionId,
+              );
+          break;
+        } on SessionLimitException catch (error) {
+          if (!mounted) return;
+          replaceSessionId = await _chooseSessionToLogout(error);
+          if (!mounted || replaceSessionId == null) return;
+        }
+      }
       if (!mounted) return;
-      final generatedPhrase =
-          ref.read(authProvider).pendingGeneratedPassphrase;
+      final generatedPhrase = ref.read(authProvider).pendingGeneratedPassphrase;
       if (generatedPhrase != null) {
         await showNewPassphraseModal(context, mnemonic: generatedPhrase);
         if (!mounted) return;
         ref.read(authProvider.notifier).clearPendingGeneratedPassphrase();
       }
       if (needsRecoveryUnlock) {
-        final proceed = await _promptPassphraseAndRegisterDevice();
+        final proceed = await _promptPassphrase();
         if (!mounted || !proceed) return;
       }
       context.go('/inbox');
@@ -138,6 +225,99 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         setState(() => _submitting = false);
       }
     }
+  }
+
+  Future<void> _promptCreateLoginPassword() async {
+    final passwordController = TextEditingController();
+    final confirmController = TextEditingController();
+    var busy = false;
+    String? error;
+    await showAppPopup<void>(
+      context: context,
+      barrierDismissible: false,
+      maxWidth: 420,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AppPopup(
+          title: 'Create login password',
+          showCloseButton: false,
+          actions: [
+            FilledButton(
+              onPressed: busy
+                  ? null
+                  : () async {
+                      final password = passwordController.text;
+                      final confirm = confirmController.text;
+                      if (password.length < 8) {
+                        setDialogState(() =>
+                            error = 'Password must be at least 8 characters.');
+                        return;
+                      }
+                      if (password != confirm) {
+                        setDialogState(() => error = 'Passwords do not match.');
+                        return;
+                      }
+                      setDialogState(() {
+                        busy = true;
+                        error = null;
+                      });
+                      try {
+                        await ref
+                            .read(apiServiceProvider)
+                            .changePasswordWithCurrent(
+                              currentPassword: '',
+                              newPassword: password,
+                            );
+                        passwordController.dispose();
+                        confirmController.dispose();
+                        if (ctx.mounted) Navigator.of(ctx).pop();
+                      } catch (e) {
+                        setDialogState(() {
+                          busy = false;
+                          error = e.toString();
+                        });
+                      }
+                    },
+              child: busy
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Text('Create password'),
+            ),
+          ],
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'Create a password so Flexiyo owns your login credential across current and future apps.',
+                ),
+                const SizedBox(height: 12),
+                AuthTextField(
+                  label: 'Login password',
+                  controller: passwordController,
+                  obscureText: true,
+                ),
+                const SizedBox(height: 12),
+                AuthTextField(
+                  label: 'Confirm password',
+                  controller: confirmController,
+                  obscureText: true,
+                ),
+                if (error != null) ...[
+                  const SizedBox(height: 8),
+                  Text(error!,
+                      style: TextStyle(color: Theme.of(ctx).colorScheme.error)),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _handleGoogleResult(GoogleAuthResult googleResult) async {
@@ -153,21 +333,36 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     });
 
     try {
-      final needsRecoveryUnlock =
-          await ref.read(authProvider.notifier).loginWithGoogle(
-                idToken: idToken,
-              );
+      int? replaceSessionId;
+      late bool needsRecoveryUnlock;
+      while (true) {
+        try {
+          needsRecoveryUnlock =
+              await ref.read(authProvider.notifier).loginWithGoogle(
+                    idToken: idToken,
+                    replaceSessionId: replaceSessionId,
+                  );
+          break;
+        } on SessionLimitException catch (error) {
+          if (!mounted) return;
+          replaceSessionId = await _chooseSessionToLogout(error);
+          if (!mounted || replaceSessionId == null) return;
+        }
+      }
 
       if (!mounted) return;
-      final generatedPhrase =
-          ref.read(authProvider).pendingGeneratedPassphrase;
+      if (ref.read(authProvider).user?.hasPassword != true) {
+        await _promptCreateLoginPassword();
+        if (!mounted) return;
+      }
+      final generatedPhrase = ref.read(authProvider).pendingGeneratedPassphrase;
       if (generatedPhrase != null) {
         await showNewPassphraseModal(context, mnemonic: generatedPhrase);
         if (!mounted) return;
         ref.read(authProvider.notifier).clearPendingGeneratedPassphrase();
       }
       if (needsRecoveryUnlock) {
-        final proceed = await _promptPassphraseAndRegisterDevice();
+        final proceed = await _promptPassphrase();
         if (!mounted || !proceed) return;
       }
       context.go('/inbox');
@@ -181,11 +376,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     }
   }
 
-  Future<bool> _promptPassphraseAndRegisterDevice() async {
+  Future<bool> _promptPassphrase() async {
     final authState = ref.read(authProvider);
     final userId = authState.user?.id;
     if (userId == null || userId.isEmpty) return true;
-    final recoveryEnabled = authState.isServerRecoveryEnabled;
 
     final phraseCtrl = TextEditingController();
     var busy = false;
@@ -227,7 +421,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 final vaultId = vault['vaultId'] as String?;
                 try {
                   if (vaultId == null || vaultId.isEmpty) {
-                    throw StateError('The active Key Vault did not include an ID.');
+                    throw StateError(
+                        'The active Key Vault did not include an ID.');
                   }
                   try {
                     await vaultService.getIdentityKey(vaultId);
@@ -258,9 +453,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 } finally {
                   KeyVaultCrypto.zeroBytes(mk);
                 }
-                await ref
-                    .read(chatCryptoProvider)
-                    .ensureDeviceRegistered(userId: userId);
                 ref
                     .read(authProvider.notifier)
                     .clearVaultUnlockRequired(primaryVaultId: vaultId);
@@ -278,13 +470,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               showCloseButton: false,
               actions: [
                 TextButton(
-                  onPressed: busy || !recoveryEnabled
+                  onPressed: busy
                       ? null
                       : () {
                           Navigator.of(ctx).pop(false);
                           context.go('/settings/vault/recover');
                         },
-                  child: const Text('Forgot passphrase'),
+                  child: const Text('Forgotten passphrase?'),
                 ),
                 FilledButton(
                   onPressed: busy ? null : submit,
@@ -324,16 +516,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       ),
                       onSubmitted: (_) => submit(),
                     ),
-                    if (!recoveryEnabled) ...[
-                      const SizedBox(height: 8),
-                      Text(
-                        'Recovery is turned off for this account.',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: Theme.of(ctx).colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
                     const SizedBox(height: 8),
                   ],
                 ),
@@ -404,7 +586,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           const SizedBox(height: 6),
                           Center(
                             child: Text(
-                              'Encrypted Messaging · Optional Strict E2EE',
+                              'Encrypted Messaging',
                               style: TextStyle(
                                 fontSize: 13,
                                 color: isDark ? Colors.white60 : Colors.black54,

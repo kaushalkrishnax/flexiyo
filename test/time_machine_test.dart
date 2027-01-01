@@ -69,17 +69,22 @@ Uint8List _buildStoreZip(Map<String, List<int>> files) {
 
 void main() {
   test('rejects Zip Slip archive paths', () {
-    expect(() => ZipArchiveReader.validatePath('../evil.json'), throwsA(isA<ZipSlipException>()));
-    expect(() => ZipArchiveReader.validatePath('/abs/path.json'), throwsA(isA<ZipSlipException>()));
-    expect(() => ZipArchiveReader.validatePath(r'a\b.json'), throwsA(isA<ZipSlipException>()));
-    expect(() => ZipArchiveReader.validatePath('a\u0000b'), throwsA(isA<ZipSlipException>()));
+    expect(() => ZipArchiveReader.validatePath('../evil.json'),
+        throwsA(isA<ZipSlipException>()));
+    expect(() => ZipArchiveReader.validatePath('/abs/path.json'),
+        throwsA(isA<ZipSlipException>()));
+    expect(() => ZipArchiveReader.validatePath(r'a\b.json'),
+        throwsA(isA<ZipSlipException>()));
+    expect(() => ZipArchiveReader.validatePath('a\u0000b'),
+        throwsA(isA<ZipSlipException>()));
     expect(ZipArchiveReader.validatePath('manifest.json'), 'manifest.json');
   });
 
   test('offline vault round trip and Time Machine exit clears MK', () async {
     const userId = 'u1';
     const profileId = 'p1';
-    const mnemonic = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
+    const mnemonic =
+        'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
     final mk = KeyVaultCrypto.generateMasterKey();
     final blob = await KeyVaultCrypto.wrapMasterKey(
       userId: userId,
@@ -130,7 +135,8 @@ void main() {
           'private_feed_keys': [],
           'media_keys': [],
         })),
-        '$profileId/profile/profile_info.json': utf8.encode(jsonEncode({'username': 'alice'})),
+        '$profileId/profile/profile_info.json':
+            utf8.encode(jsonEncode({'username': 'alice'})),
         '$profileId/profile/followers.json': utf8.encode('[]'),
         '$profileId/profile/following.json': utf8.encode('[]'),
         '$profileId/profile/close_friends.json': utf8.encode('[]'),

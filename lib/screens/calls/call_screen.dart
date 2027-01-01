@@ -804,43 +804,44 @@ class _CallScreenState extends ConsumerState<CallScreen> {
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                  GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () {
-                      controller.minimizeCall();
-                      CallController.onOpenChatRequested?.call(session.chatId);
-                    },
-                    child: const SizedBox(
-                      width: 44,
-                      height: 44,
-                      child: Center(
-                        child: HugeIcon(
-                          icon: HugeIcons.strokeRoundedArrowDown01,
-                          color: Colors.white,
-                          size: 26,
+                      GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () {
+                          controller.minimizeCall();
+                          CallController.onOpenChatRequested
+                              ?.call(session.chatId);
+                        },
+                        child: const SizedBox(
+                          width: 44,
+                          height: 44,
+                          child: Center(
+                            child: HugeIcon(
+                              icon: HugeIcons.strokeRoundedArrowDown01,
+                              color: Colors.white,
+                              size: 26,
+                            ),
+                          ),
                         ),
                       ),
-                    ),
-                  ),
-                  GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => setState(() => _inviteSheetOpen = true),
-                    child: const SizedBox(
-                      width: 44,
-                      height: 44,
-                      child: Center(
-                        child: HugeIcon(
-                          icon: HugeIcons.strokeRoundedUserGroup,
-                          color: Colors.white,
-                          size: 24,
+                      GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => setState(() => _inviteSheetOpen = true),
+                        child: const SizedBox(
+                          width: 44,
+                          height: 44,
+                          child: Center(
+                            child: HugeIcon(
+                              icon: HugeIcons.strokeRoundedUserGroup,
+                              color: Colors.white,
+                              size: 24,
+                            ),
+                          ),
                         ),
                       ),
-                    ),
+                    ],
                   ),
-                ],
+                ),
               ),
-              ),
-            ),
             ),
 
           Positioned(
@@ -859,22 +860,22 @@ class _CallScreenState extends ConsumerState<CallScreen> {
                     onToggleCamera: controller.toggleCamera,
                     onFlipCamera: controller.flipCamera,
                     onCycleAudioRoute: controller.cycleAudioRoute,
-                onToggleScreenShare: () {
-                  if (session.someoneElseSharing) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content:
-                            Text('Someone is already sharing their screen'),
-                      ),
-                    );
-                    return;
-                  }
-                  controller.toggleScreenShare();
-                },
-                onEndCall: () => controller.endCall(reason: 'hangup'),
+                    onToggleScreenShare: () {
+                      if (session.someoneElseSharing) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content:
+                                Text('Someone is already sharing their screen'),
+                          ),
+                        );
+                        return;
+                      }
+                      controller.toggleScreenShare();
+                    },
+                    onEndCall: () => controller.endCall(reason: 'hangup'),
+                  ),
+                ),
               ),
-              ),
-            ),
             ),
           ),
 

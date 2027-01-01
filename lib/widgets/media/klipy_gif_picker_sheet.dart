@@ -828,8 +828,7 @@ class KlipyMediaDrawerState extends State<KlipyMediaDrawer>
                       : SkeletonBox(
                           borderRadius: BorderRadius.circular(12),
                         ),
-                  errorBuilder: (_, __, ___) =>
-                      const Icon(Icons.broken_image),
+                  errorBuilder: (_, __, ___) => const Icon(Icons.broken_image),
                 ),
               );
             },
@@ -972,19 +971,19 @@ class KlipyMediaDrawerState extends State<KlipyMediaDrawer>
                                           child: Image.network(
                                             item.previewUrl,
                                             fit: BoxFit.cover,
-                                            loadingBuilder: (ctx, child, prog) =>
-                                                prog == null
-                                                    ? child
-                                                    : Container(
-                                                        color: cs
-                                                            .surfaceContainerHighest,
-                                                      ),
+                                            loadingBuilder:
+                                                (ctx, child, prog) =>
+                                                    prog == null
+                                                        ? child
+                                                        : Container(
+                                                            color: cs
+                                                                .surfaceContainerHighest,
+                                                          ),
                                             errorBuilder: (_, __, ___) =>
                                                 Container(
                                               color: cs.surfaceContainerHighest,
                                               child: const Center(
-                                                child:
-                                                    Icon(Icons.broken_image),
+                                                child: Icon(Icons.broken_image),
                                               ),
                                             ),
                                           ),

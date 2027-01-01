@@ -26,7 +26,8 @@ class _TimeMachineScreenState extends State<TimeMachineScreen> {
 
   String _formatSnapshotTime(int epochSeconds) {
     if (epochSeconds <= 0) return 'Unknown date';
-    final dt = DateTime.fromMillisecondsSinceEpoch(epochSeconds * 1000).toLocal();
+    final dt =
+        DateTime.fromMillisecondsSinceEpoch(epochSeconds * 1000).toLocal();
     return DateFormat('yyyy MMM dd HH:mm').format(dt);
   }
 
@@ -80,7 +81,8 @@ class _TimeMachineScreenState extends State<TimeMachineScreen> {
       return Scaffold(
         appBar: AppBar(title: const Text('Time Machine')),
         body: const Center(
-          child: Text('Time Machine is available in the mobile and desktop apps only.'),
+          child: Text(
+              'Time Machine is available in the mobile and desktop apps only.'),
         ),
       );
     }
@@ -159,13 +161,17 @@ class _TimeMachineScreenState extends State<TimeMachineScreen> {
           ),
           if (_error != null) ...[
             const SizedBox(height: 12),
-            Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+            Text(_error!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error)),
           ],
           const SizedBox(height: 16),
           FilledButton(
             onPressed: _busy ? null : _unlock,
             child: _busy
-                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2))
                 : const Text('Decrypt In Memory'),
           ),
         ],
@@ -183,7 +189,8 @@ class _TimeMachineScreenState extends State<TimeMachineScreen> {
             Expanded(
               child: Text(
                 'Time Machine · Read-only snapshot · ${_formatSnapshotTime(_controller.snapshotAt)}',
-                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                style:
+                    const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
               ),
             ),
             TextButton(onPressed: _exit, child: const Text('Exit')),
@@ -235,7 +242,8 @@ class _TimeMachineScreenState extends State<TimeMachineScreen> {
                   ListTile(
                     leading: const Icon(Icons.chat_bubble_outline),
                     title: const Text('Chats'),
-                    subtitle: Text('${_controller.chatsIndex.length} conversations'),
+                    subtitle:
+                        Text('${_controller.chatsIndex.length} conversations'),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => Navigator.of(context).push(
                       MaterialPageRoute(
@@ -265,7 +273,8 @@ class _TimeMachineProfilePage extends StatelessWidget {
   final TimeMachineController controller;
   final Widget banner;
 
-  Widget _relationTile(BuildContext context, String label, List<Map<String, dynamic>> items) {
+  Widget _relationTile(
+      BuildContext context, String label, List<Map<String, dynamic>> items) {
     return ListTile(
       title: Text(label),
       trailing: Text('${items.length}'),
@@ -277,7 +286,8 @@ class _TimeMachineProfilePage extends StatelessWidget {
             itemBuilder: (_, i) {
               final item = items[i];
               return ListTile(
-                title: Text((item['display_name'] as String?) ?? (item['username'] as String? ?? '')),
+                title: Text((item['display_name'] as String?) ??
+                    (item['username'] as String? ?? '')),
                 subtitle: Text('@${item['username'] ?? ''}'),
               );
             },
@@ -300,7 +310,8 @@ class _TimeMachineProfilePage extends StatelessWidget {
                 padding: const EdgeInsets.all(16),
                 children: [
                   Text(
-                    (info['display_name'] as String?) ?? '@${info['username'] ?? ''}',
+                    (info['display_name'] as String?) ??
+                        '@${info['username'] ?? ''}',
                     style: Theme.of(context).textTheme.headlineSmall,
                   ),
                   Text('@${info['username'] ?? ''}'),
@@ -311,7 +322,8 @@ class _TimeMachineProfilePage extends StatelessWidget {
                   const Divider(height: 24),
                   _relationTile(context, 'Followers', controller.followers),
                   _relationTile(context, 'Following', controller.following),
-                  _relationTile(context, 'Close Friends', controller.closeFriends),
+                  _relationTile(
+                      context, 'Close Friends', controller.closeFriends),
                 ],
               ),
             ),
@@ -347,8 +359,12 @@ class _TimeMachineFlicksPage extends StatelessWidget {
                   final media = flick['media'] as Map<String, dynamic>?;
                   final expired = media?['media_expired'] == true;
                   final mediaId = media?['media_id'] as String?;
-                  final captionObj = flick['encrypted_caption'] as Map<String, dynamic>?;
-                  final reactions = (flick['reactions'] as List?)?.whereType<Map<String, dynamic>>().toList() ?? const [];
+                  final captionObj =
+                      flick['encrypted_caption'] as Map<String, dynamic>?;
+                  final reactions = (flick['reactions'] as List?)
+                          ?.whereType<Map<String, dynamic>>()
+                          .toList() ??
+                      const [];
 
                   return Card(
                     margin: const EdgeInsets.all(12),
@@ -360,7 +376,8 @@ class _TimeMachineFlicksPage extends StatelessWidget {
                           if (expired || mediaId == null)
                             const Padding(
                               padding: EdgeInsets.symmetric(vertical: 20),
-                              child: Center(child: Text('Media expired before snapshot')),
+                              child: Center(
+                                  child: Text('Media expired before snapshot')),
                             )
                           else
                             FutureBuilder<Uint8List?>(
@@ -369,13 +386,17 @@ class _TimeMachineFlicksPage extends StatelessWidget {
                               ),
                               builder: (_, snap) {
                                 final bytes = snap.data;
-                                if (snap.connectionState == ConnectionState.waiting) {
-                                  return const Center(child: CircularProgressIndicator());
+                                if (snap.connectionState ==
+                                    ConnectionState.waiting) {
+                                  return const Center(
+                                      child: CircularProgressIndicator());
                                 }
                                 if (bytes == null) {
-                                  return const Text('Media expired before snapshot');
+                                  return const Text(
+                                      'Media expired before snapshot');
                                 }
-                                return Text('Encrypted media blob (${bytes.length} bytes)');
+                                return Text(
+                                    'Encrypted media blob (${bytes.length} bytes)');
                               },
                             ),
                           const SizedBox(height: 8),
@@ -444,7 +465,9 @@ class _TimeMachineChatsPage extends StatelessWidget {
                   return ListTile(
                     title: Text(participants),
                     subtitle: Text('${chat['message_count'] ?? 0} messages'),
-                    trailing: chat['is_blocked'] == true ? const Text('Blocked') : null,
+                    trailing: chat['is_blocked'] == true
+                        ? const Text('Blocked')
+                        : null,
                     onTap: () => Navigator.of(context).push(
                       MaterialPageRoute(
                         builder: (_) => _TimeMachineChatThreadPage(
@@ -534,7 +557,8 @@ class _TimeMachineChatThreadPageState
               ),
             Expanded(
               child: ListView.builder(
-                itemCount: _messages.length + (_loadedPages < widget.pageCount ? 1 : 0),
+                itemCount: _messages.length +
+                    (_loadedPages < widget.pageCount ? 1 : 0),
                 itemBuilder: (context, index) {
                   if (index >= _messages.length) {
                     return Padding(

@@ -101,8 +101,7 @@ class _MediaVoiceBubbleState extends ConsumerState<MediaVoiceBubble> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final bubbleColor =
-        widget.isMine ? cs.primary : cs.surfaceContainerHigh;
+    final bubbleColor = widget.isMine ? cs.primary : cs.surfaceContainerHigh;
     final fgColor = widget.isMine ? cs.onPrimary : cs.onSurface;
     final bars = _bars();
     final fallbackDuration = Duration(milliseconds: _ref.durationMs ?? 0);
@@ -252,8 +251,7 @@ class _MediaVoiceBubbleState extends ConsumerState<MediaVoiceBubble> {
                                       alignment: Alignment.center,
                                       decoration: BoxDecoration(
                                         color: fgColor.withValues(alpha: 0.22),
-                                        borderRadius:
-                                            BorderRadius.circular(11),
+                                        borderRadius: BorderRadius.circular(11),
                                       ),
                                       child: Text(
                                         _speedLabel(pb.speed),

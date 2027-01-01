@@ -100,9 +100,8 @@ class GroupInviteCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final bgColor = isSentByMe
-        ? cs.surfaceContainerHighest
-        : cs.surfaceContainerHigh;
+    final bgColor =
+        isSentByMe ? cs.surfaceContainerHighest : cs.surfaceContainerHigh;
 
     return Container(
       width: 268,

@@ -614,16 +614,6 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
           targetType: ReportTargetType.flick,
           targetId: flick.id,
           targetLabel: '@${flick.username}',
-          reportContext: {
-            'flick': {
-              'id': flick.id,
-              'profileId': flick.profileId,
-              'username': flick.username,
-              'caption': flick.caption ?? '',
-              'flickUrl': flick.flickUrl,
-              'createdAt': flick.createdAt,
-            },
-          },
         );
     }
   }
@@ -1492,33 +1482,40 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
                                                       color: colorScheme
                                                           .surfaceContainerHighest,
                                                       borderRadius:
-                                                          BorderRadius.circular(10),
+                                                          BorderRadius.circular(
+                                                              10),
                                                       border: Border.all(
                                                         color: Colors.white
-                                                            .withValues(alpha: 0.2),
+                                                            .withValues(
+                                                                alpha: 0.2),
                                                         width: 1,
                                                       ),
                                                     ),
                                                     child: ClipRRect(
                                                       borderRadius:
-                                                          BorderRadius.circular(9),
-                                                      child: badge
-                                                                  .latestPreviewBytes !=
-                                                              null
-                                                          ? Image.memory(
-                                                              badge
-                                                                  .latestPreviewBytes!,
-                                                              fit: BoxFit.cover,
-                                                              gaplessPlayback: true,
-                                                            )
-                                                          : const Center(
-                                                              child: HugeIcon(
-                                                                icon: HugeIcons
-                                                                    .strokeRoundedCamera01,
-                                                                size: 18,
-                                                                color: Colors.white,
-                                                              ),
-                                                            ),
+                                                          BorderRadius.circular(
+                                                              9),
+                                                      child:
+                                                          badge.latestPreviewBytes !=
+                                                                  null
+                                                              ? Image.memory(
+                                                                  badge
+                                                                      .latestPreviewBytes!,
+                                                                  fit: BoxFit
+                                                                      .cover,
+                                                                  gaplessPlayback:
+                                                                      true,
+                                                                )
+                                                              : const Center(
+                                                                  child:
+                                                                      HugeIcon(
+                                                                    icon: HugeIcons
+                                                                        .strokeRoundedCamera01,
+                                                                    size: 18,
+                                                                    color: Colors
+                                                                        .white,
+                                                                  ),
+                                                                ),
                                                     ),
                                                   ),
                                                   Positioned(
@@ -1537,7 +1534,8 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
                                                       ),
                                                       decoration:
                                                           const BoxDecoration(
-                                                        color: Color(0xFFFF3040),
+                                                        color:
+                                                            Color(0xFFFF3040),
                                                         borderRadius:
                                                             BorderRadius.all(
                                                           Radius.circular(999),
@@ -1545,10 +1543,12 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
                                                       ),
                                                       child: Center(
                                                         child: Text(
-                                                          badge.unviewedCount >= 4
+                                                          badge.unviewedCount >=
+                                                                  4
                                                               ? '4+'
                                                               : '${badge.unviewedCount}',
-                                                          style: const TextStyle(
+                                                          style:
+                                                              const TextStyle(
                                                             color: Colors.white,
                                                             fontSize: 10,
                                                             fontWeight:
@@ -1575,7 +1575,8 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
                                           ? Colors.black
                                           : colorScheme.onSurface,
                                       onTap: () => unawaited(
-                                        _enterCameraMode(rerunBladeShake: false),
+                                        _enterCameraMode(
+                                            rerunBladeShake: false),
                                       ),
                                     ),
                                     const SizedBox(width: 8),

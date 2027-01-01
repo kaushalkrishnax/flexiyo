@@ -135,8 +135,9 @@ class _AppLockPinViewState extends State<AppLockPinView>
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final canSubmit =
-        _digits.length >= widget.minDigits && !_submitting && _remainingSeconds == 0;
+    final canSubmit = _digits.length >= widget.minDigits &&
+        !_submitting &&
+        _remainingSeconds == 0;
     final isLockedOut = _remainingSeconds > 0;
     final statusText = isLockedOut
         ? 'Too many attempts. Try again in ${_remainingSeconds}s.'
@@ -207,7 +208,9 @@ class _AppLockPinViewState extends State<AppLockPinView>
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        for (var i = 0; i < math.max(widget.minDigits, _digits.length); i++)
+                        for (var i = 0;
+                            i < math.max(widget.minDigits, _digits.length);
+                            i++)
                           AnimatedContainer(
                             duration: const Duration(milliseconds: 140),
                             margin: const EdgeInsets.symmetric(horizontal: 7),
@@ -221,7 +224,8 @@ class _AppLockPinViewState extends State<AppLockPinView>
                               border: Border.all(
                                 color: i < _digits.length
                                     ? cs.primary
-                                    : cs.onSurfaceVariant.withValues(alpha: 0.45),
+                                    : cs.onSurfaceVariant
+                                        .withValues(alpha: 0.45),
                                 width: 1.8,
                               ),
                             ),
@@ -377,7 +381,9 @@ class _KeypadActionButton extends StatelessWidget {
         : Colors.transparent;
     final fgColor = isPrimary
         ? (enabled ? cs.onPrimary : cs.onSurfaceVariant.withValues(alpha: 0.4))
-        : (enabled ? cs.onSurface : cs.onSurfaceVariant.withValues(alpha: 0.35));
+        : (enabled
+            ? cs.onSurface
+            : cs.onSurfaceVariant.withValues(alpha: 0.35));
 
     return Material(
       color: bgColor,

@@ -145,156 +145,179 @@ class ChatComposerBar extends ConsumerWidget {
                             child: BackdropFilter(
                               filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
                               child: Container(
-                                constraints: const BoxConstraints(minHeight: 52),
+                                constraints:
+                                    const BoxConstraints(minHeight: 52),
                                 decoration: BoxDecoration(
                                   color: glassFill,
                                   border: Border.all(color: glassBorder),
                                   borderRadius: BorderRadius.circular(24),
                                 ),
                                 child: Row(
-                            crossAxisAlignment: isMultiline
-                                ? CrossAxisAlignment.end
-                                : CrossAxisAlignment.center,
-                            children: [
-                              if (editDraft == null)
-                                _ComposerIconButton(
-                                  icon: hasText
-                                      ? HugeIcons.strokeRoundedWand
-                                      : HugeIcons.strokeRoundedCamera01,
-                                  color: Colors.white,
-                                  forceBackgroundColor:
-                                      selectedEffectId != null && hasText
-                                          ? (MessageEffectType.fromId(
-                                                      selectedEffectId)
-                                                  ?.accentColor ??
-                                              accentPink)
-                                          : accentPink,
-                                  extraRight: 6,
-                                  tooltip:
-                                      hasText ? 'Message effects' : 'Camera',
-                                  onTap: hasText ? onEffectsTap : onCameraTap,
-                                )
-                              else
-                                const SizedBox(width: 14),
-                              Expanded(
-                                child: Theme(
-                                  data: Theme.of(context).copyWith(
-                                    inputDecorationTheme:
-                                        const InputDecorationTheme(
-                                      filled: false,
-                                      fillColor: Colors.transparent,
-                                      border: InputBorder.none,
-                                      enabledBorder: InputBorder.none,
-                                      focusedBorder: InputBorder.none,
-                                      disabledBorder: InputBorder.none,
-                                      errorBorder: InputBorder.none,
-                                      focusedErrorBorder: InputBorder.none,
-                                    ),
-                                  ),
-                                  child: TextField(
-                                    controller: controller,
-                                    focusNode: focusNode,
-                                    onChanged: onChanged,
-                                    onSubmitted: (_) => onSend(),
-                                    minLines: 1,
-                                    maxLines: 5,
-                                    textInputAction: TextInputAction.newline,
-                                    keyboardType: TextInputType.multiline,
-                                    style: TextStyle(
-                                      fontSize: 16,
-                                      color:
-                                          isDark ? Colors.white : Colors.black,
-                                    ),
-                                    decoration: InputDecoration(
-                                      hintText: editDraft != null
-                                          ? 'Edit message…'
-                                          : 'Message…',
-                                      hintStyle: TextStyle(
-                                        fontSize: 16,
-                                        color: isDark
-                                            ? Colors.white38
-                                            : Colors.black38,
+                                  crossAxisAlignment: isMultiline
+                                      ? CrossAxisAlignment.end
+                                      : CrossAxisAlignment.center,
+                                  children: [
+                                    if (editDraft == null)
+                                      _ComposerIconButton(
+                                        icon: hasText
+                                            ? HugeIcons.strokeRoundedWand
+                                            : HugeIcons.strokeRoundedCamera01,
+                                        color: Colors.white,
+                                        forceBackgroundColor:
+                                            selectedEffectId != null && hasText
+                                                ? (MessageEffectType.fromId(
+                                                            selectedEffectId)
+                                                        ?.accentColor ??
+                                                    accentPink)
+                                                : accentPink,
+                                        extraRight: 6,
+                                        tooltip: hasText
+                                            ? 'Message effects'
+                                            : 'Camera',
+                                        onTap: hasText
+                                            ? onEffectsTap
+                                            : onCameraTap,
+                                      )
+                                    else
+                                      const SizedBox(width: 14),
+                                    Expanded(
+                                      child: Theme(
+                                        data: Theme.of(context).copyWith(
+                                          inputDecorationTheme:
+                                              const InputDecorationTheme(
+                                            filled: false,
+                                            fillColor: Colors.transparent,
+                                            border: InputBorder.none,
+                                            enabledBorder: InputBorder.none,
+                                            focusedBorder: InputBorder.none,
+                                            disabledBorder: InputBorder.none,
+                                            errorBorder: InputBorder.none,
+                                            focusedErrorBorder:
+                                                InputBorder.none,
+                                          ),
+                                        ),
+                                        child: TextField(
+                                          controller: controller,
+                                          focusNode: focusNode,
+                                          onChanged: onChanged,
+                                          onSubmitted: (_) => onSend(),
+                                          minLines: 1,
+                                          maxLines: 5,
+                                          textInputAction:
+                                              TextInputAction.newline,
+                                          keyboardType: TextInputType.multiline,
+                                          style: TextStyle(
+                                            fontSize: 16,
+                                            color: isDark
+                                                ? Colors.white
+                                                : Colors.black,
+                                          ),
+                                          decoration: InputDecoration(
+                                            hintText: editDraft != null
+                                                ? 'Edit message…'
+                                                : 'Message…',
+                                            hintStyle: TextStyle(
+                                              fontSize: 16,
+                                              color: isDark
+                                                  ? Colors.white38
+                                                  : Colors.black38,
+                                            ),
+                                            filled: false,
+                                            fillColor: Colors.transparent,
+                                            border: InputBorder.none,
+                                            enabledBorder: InputBorder.none,
+                                            focusedBorder: InputBorder.none,
+                                            disabledBorder: InputBorder.none,
+                                            errorBorder: InputBorder.none,
+                                            focusedErrorBorder:
+                                                InputBorder.none,
+                                            isDense: true,
+                                            contentPadding:
+                                                const EdgeInsets.symmetric(
+                                                    vertical: 14),
+                                          ),
+                                        ),
                                       ),
-                                      filled: false,
-                                      fillColor: Colors.transparent,
-                                      border: InputBorder.none,
-                                      enabledBorder: InputBorder.none,
-                                      focusedBorder: InputBorder.none,
-                                      disabledBorder: InputBorder.none,
-                                      errorBorder: InputBorder.none,
-                                      focusedErrorBorder: InputBorder.none,
-                                      isDense: true,
-                                      contentPadding:
-                                          const EdgeInsets.symmetric(
-                                              vertical: 14),
                                     ),
-                                  ),
-                                ),
-                              ),
 
-                              // Swap trailing media actions to send button while typing without losing focus.
-                              if (!hasText && editDraft == null) ...[
-                                _ComposerIconButton(
-                                  icon: HugeIcons.strokeRoundedMic01,
-                                  color: isDark ? Colors.white : Colors.black,
-                                  tooltip: 'Voice note',
-                                  onTap: onMicTap,
+                                    // Swap trailing media actions to send button while typing without losing focus.
+                                    if (!hasText && editDraft == null) ...[
+                                      _ComposerIconButton(
+                                        icon: HugeIcons.strokeRoundedMic01,
+                                        color: isDark
+                                            ? Colors.white
+                                            : Colors.black,
+                                        tooltip: 'Voice note',
+                                        onTap: onMicTap,
+                                      ),
+                                      const SizedBox(width: 4),
+                                      _ComposerIconButton(
+                                        icon: HugeIcons.strokeRoundedImage01,
+                                        color: isDark
+                                            ? Colors.white
+                                            : Colors.black,
+                                        tooltip: 'Gallery',
+                                        onTap: onGalleryTap,
+                                      ),
+                                      const SizedBox(width: 4),
+                                      _ComposerIconButton(
+                                        icon: HugeIcons.strokeRoundedSticker,
+                                        color: isDark
+                                            ? Colors.white
+                                            : Colors.black,
+                                        extraRight:
+                                            onPickFileTap == null ? 8 : 0,
+                                        tooltip: 'Stickers & GIFs',
+                                        onTap: onStickerTap,
+                                      ),
+                                      if (onPickFileTap != null) ...[
+                                        const SizedBox(width: 4),
+                                        Builder(
+                                          builder: (btnContext) =>
+                                              _ComposerIconButton(
+                                            icon: HugeIcons
+                                                .strokeRoundedPlusSignCircle,
+                                            color: isDark
+                                                ? Colors.white
+                                                : Colors.black,
+                                            extraRight: 8,
+                                            tooltip: 'More',
+                                            onTap: () =>
+                                                _showMoreMenu(btnContext),
+                                          ),
+                                        ),
+                                      ],
+                                    ] else ...[
+                                      ComposerSendPillButton(
+                                        color: canSend
+                                            ? Colors.white
+                                            : Colors.white54,
+                                        backgroundColor: canSend
+                                            ? accentPink
+                                            : accentPink.withValues(
+                                                alpha: 0.35),
+                                        tooltip: editDraft != null
+                                            ? 'Update'
+                                            : 'Send',
+                                        onTap: canSend ? onSend : null,
+                                      ),
+                                    ],
+                                  ],
                                 ),
-                                const SizedBox(width: 4),
-                                _ComposerIconButton(
-                                  icon: HugeIcons.strokeRoundedImage01,
-                                  color: isDark ? Colors.white : Colors.black,
-                                  tooltip: 'Gallery',
-                                  onTap: onGalleryTap,
-                                ),
-                                const SizedBox(width: 4),
-                                _ComposerIconButton(
-                                  icon: HugeIcons.strokeRoundedSticker,
-                                  color: isDark ? Colors.white : Colors.black,
-                                  extraRight: onPickFileTap == null ? 8 : 0,
-                                  tooltip: 'Stickers & GIFs',
-                                  onTap: onStickerTap,
-                                ),
-                                if (onPickFileTap != null) ...[
-                                  const SizedBox(width: 4),
-                                  Builder(
-                                    builder: (btnContext) => _ComposerIconButton(
-                                      icon: HugeIcons.strokeRoundedPlusSignCircle,
-                                      color: isDark ? Colors.white : Colors.black,
-                                      extraRight: 8,
-                                      tooltip: 'More',
-                                      onTap: () => _showMoreMenu(btnContext),
-                                    ),
-                                  ),
-                                ],
-                              ] else ...[
-                                ComposerSendPillButton(
-                                  color:
-                                      canSend ? Colors.white : Colors.white54,
-                                  backgroundColor: canSend
-                                      ? accentPink
-                                      : accentPink.withValues(alpha: 0.35),
-                                  tooltip:
-                                      editDraft != null ? 'Update' : 'Send',
-                                  onTap: canSend ? onSend : null,
-                                ),
-                              ],
-                                ],
                               ),
                             ),
                           ),
                         ),
-                      ),
-                    ],
-                  );
-                },
+                      ],
+                    );
+                  },
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
-      ),
-    ],
-  );
+      ],
+    );
   }
 }
 

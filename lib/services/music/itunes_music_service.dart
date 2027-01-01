@@ -136,7 +136,8 @@ class ItunesMusicService {
           for (final entry in entries) {
             if (entry is! Map<String, dynamic>) continue;
             final idObj = entry['id'];
-            final attrs = idObj is Map<String, dynamic> ? idObj['attributes'] : null;
+            final attrs =
+                idObj is Map<String, dynamic> ? idObj['attributes'] : null;
             final trackId = attrs is Map<String, dynamic>
                 ? attrs['im:id']?.toString() ?? ''
                 : '';
@@ -332,7 +333,8 @@ class MusicPlaybackController with WidgetsBindingObserver {
     final cur = state.value;
     if (cur.trackId == track.trackId && !cur.isLoading) {
       try {
-        await _player.setReleaseMode(loop ? ReleaseMode.loop : ReleaseMode.stop);
+        await _player
+            .setReleaseMode(loop ? ReleaseMode.loop : ReleaseMode.stop);
         await _player.seek(Duration.zero);
         await _player.resume();
         _syncNotification(playing: true);

@@ -173,7 +173,8 @@ class _YourFlicksScreenState extends ConsumerState<YourFlicksScreen> {
         .toList();
     for (var i = 0; i < pending.length; i += batchSize) {
       if (!mounted) return;
-      final end = (i + batchSize < pending.length) ? i + batchSize : pending.length;
+      final end =
+          (i + batchSize < pending.length) ? i + batchSize : pending.length;
       await Future.wait(pending.sublist(i, end).map(_fetchImage));
     }
   }

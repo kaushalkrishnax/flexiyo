@@ -75,17 +75,15 @@ class FlickCryptoService {
     );
   }
 
-  Future<({Uint8List key, int epoch, int deviceId})> ensureOwnFeedKey({
+  Future<({Uint8List key, int epoch})> ensureOwnFeedKey({
     required String userId,
     required String profileId,
     FlickAudienceScope scope = FlickAudienceScope.friends,
     bool forceRotate = false,
   }) async {
     final scopeVal = scope.apiValue;
-    final myDeviceId = await _chatCrypto.ensureDeviceRegistered(userId: userId);
     final targets = await _api.getFeedKeyTargets(
       scope: scopeVal,
-      deviceId: myDeviceId,
     );
     final currentEpoch = (targets['currentEpoch'] as num?)?.toInt() ?? 0;
     final rawDevices = targets['devices'];
@@ -104,15 +102,22 @@ class FlickCryptoService {
         final missingEnvelopes = <Map<String, dynamic>>[];
         for (final dev in devices) {
           if (dev['hasEnvelope'] == true) continue;
-          final devId = (dev['deviceId'] as num?)?.toInt();
+          final recipientUserId = dev['userId']?.toString();
+          final vaultId = dev['vaultId']?.toString();
           final pubKey = dev['identityPublicKey']?.toString();
-          if (devId == null || pubKey == null || pubKey.isEmpty) continue;
+          if (recipientUserId == null ||
+              vaultId == null ||
+              pubKey == null ||
+              pubKey.isEmpty) {
+            continue;
+          }
           missingEnvelopes.add(
             await _sealFeedKey(
               ownerProfileId: profileId,
               scope: scopeVal,
               epoch: currentEpoch,
-              recipientDeviceId: devId,
+              recipientUserId: recipientUserId,
+              vaultId: vaultId,
               recipientPublicKey: pubKey,
               feedKey: existingKey,
             ),
@@ -123,24 +128,25 @@ class FlickCryptoService {
             scope: scopeVal,
             epoch: currentEpoch,
             envelopes: missingEnvelopes,
-            deviceId: myDeviceId,
           );
         }
-        return (key: existingKey, epoch: currentEpoch, deviceId: myDeviceId);
+        return (key: existingKey, epoch: currentEpoch);
       }
     }
 
     final nextEpoch = currentEpoch + 1;
     final newKey = _randomBytes(32);
     final envelopes = <Map<String, dynamic>>[];
-    final seen = <int>{};
+    final seen = <String>{};
     for (final dev in devices) {
-      final devId = (dev['deviceId'] as num?)?.toInt();
+      final recipientUserId = dev['userId']?.toString();
+      final vaultId = dev['vaultId']?.toString();
       final pubKey = dev['identityPublicKey']?.toString();
-      if (devId == null ||
+      if (recipientUserId == null ||
+          vaultId == null ||
           pubKey == null ||
           pubKey.isEmpty ||
-          !seen.add(devId)) {
+          !seen.add(recipientUserId)) {
         continue;
       }
       envelopes.add(
@@ -148,32 +154,21 @@ class FlickCryptoService {
           ownerProfileId: profileId,
           scope: scopeVal,
           epoch: nextEpoch,
-          recipientDeviceId: devId,
+          recipientUserId: recipientUserId,
+          vaultId: vaultId,
           recipientPublicKey: pubKey,
           feedKey: newKey,
         ),
       );
     }
 
-    if (envelopes.isEmpty) {
-      final ownPubKey = await _chatCrypto.getIdentityPublicKey(userId);
-      envelopes.add(
-        await _sealFeedKey(
-          ownerProfileId: profileId,
-          scope: scopeVal,
-          epoch: nextEpoch,
-          recipientDeviceId: myDeviceId,
-          recipientPublicKey: ownPubKey,
-          feedKey: newKey,
-        ),
-      );
-    }
+    if (envelopes.isEmpty)
+      throw StateError('No active Key Vault identities are available');
 
     await _api.publishFeedKey(
       scope: scopeVal,
       epoch: nextEpoch,
       envelopes: envelopes,
-      deviceId: myDeviceId,
     );
     await _saveKey(
       userId: userId,
@@ -182,7 +177,7 @@ class FlickCryptoService {
       epoch: nextEpoch,
       key: newKey,
     );
-    return (key: newKey, epoch: nextEpoch, deviceId: myDeviceId);
+    return (key: newKey, epoch: nextEpoch);
   }
 
   Future<EncryptedFlickPayload> encryptFlick({
@@ -395,15 +390,14 @@ class FlickCryptoService {
 
     final env = item.keyEnvelope;
     if (env == null) return null;
-    final myDeviceId = await _store.readDeviceId(userId);
-    if (myDeviceId == null) return null;
+    if (env.recipientUserId != userId) return null;
 
     final unwrapped = await _unwrapFeedKey(
       userId: userId,
       ownerProfileId: item.profileId,
       scope: scopeVal,
       epoch: item.keyEpoch,
-      recipientDeviceId: myDeviceId,
+      vaultId: env.vaultId,
       envelope: env,
     );
     await _saveKey(
@@ -458,7 +452,8 @@ class FlickCryptoService {
     required String ownerProfileId,
     required String scope,
     required int epoch,
-    required int recipientDeviceId,
+    required String recipientUserId,
+    required String vaultId,
     required String recipientPublicKey,
     required Uint8List feedKey,
   }) async {
@@ -480,11 +475,11 @@ class FlickCryptoService {
     final nonce = _aead.newNonce();
     final aad = utf8.encode(
       jsonEncode([
-        'flexiyo-feed-envelope-v1',
+        'flexiyo-feed-envelope-v2',
         ownerProfileId,
         scope,
         epoch,
-        recipientDeviceId,
+        recipientUserId,
       ]),
     );
     final wrappingKey = await _hkdf.deriveKey(
@@ -500,7 +495,8 @@ class FlickCryptoService {
     );
 
     return {
-      'recipientDeviceId': recipientDeviceId,
+      'recipientUserId': recipientUserId,
+      'vaultId': vaultId,
       'ephemeralPublicKey': base64Encode(ephemeralPublic.bytes),
       'nonce': base64Encode(nonce),
       'ciphertext': base64Encode(box.cipherText),
@@ -513,13 +509,13 @@ class FlickCryptoService {
     required String ownerProfileId,
     required String scope,
     required int epoch,
-    required int recipientDeviceId,
+    required String vaultId,
     required FlickKeyEnvelope envelope,
   }) async {
-    final privateSeed = await _store.readIdentityPrivateSeed(userId);
-    if (privateSeed == null || privateSeed.length != 32) {
-      throw StateError('Device identity key is unavailable');
-    }
+    final privateSeed = await _chatCrypto.unwrapIdentityPrivateSeed(
+      userId: userId,
+      vaultId: vaultId,
+    );
     final localPair = await _x25519.newKeyPairFromSeed(privateSeed);
     final ephemeral = base64Decode(envelope.ephemeralPublicKey);
     final nonce = base64Decode(envelope.nonce);
@@ -534,11 +530,11 @@ class FlickCryptoService {
     );
     final aad = utf8.encode(
       jsonEncode([
-        'flexiyo-feed-envelope-v1',
+        'flexiyo-feed-envelope-v2',
         ownerProfileId,
         scope,
         epoch,
-        recipientDeviceId,
+        userId,
       ]),
     );
     final wrappingKey = await _hkdf.deriveKey(

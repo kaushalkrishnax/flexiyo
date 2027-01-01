@@ -37,7 +37,8 @@ class TimeMachineController extends ChangeNotifier {
       final loadedKeyBlob = await reader.readJson('key_blob.json');
       if (loadedManifest is! Map<String, dynamic> ||
           (loadedManifest['schema_version'] as num?)?.toInt() != 1) {
-        throw const FormatException('Unsupported export archive manifest version');
+        throw const FormatException(
+            'Unsupported export archive manifest version');
       }
       if (loadedKeyBlob is! Map<String, dynamic>) {
         throw const FormatException('Missing key_blob.json in export archive');
@@ -82,7 +83,8 @@ class TimeMachineController extends ChangeNotifier {
         if (rawList is! List) continue;
         for (final entry in rawList) {
           if (entry is! Map<String, dynamic>) continue;
-          final scopeType = (entry['scopeType'] ?? entry['scope_type']) as String;
+          final scopeType =
+              (entry['scopeType'] ?? entry['scope_type']) as String;
           final scopeId = (entry['scopeId'] ?? entry['scope_id']) as String;
           final epoch = ((entry['epoch'] as num?)?.toInt()) ?? 0;
           final wrappedKey =
@@ -99,12 +101,12 @@ class TimeMachineController extends ChangeNotifier {
       }
     }
 
-    profileInfo =
-        await reader.readJson('$profileId/profile/profile_info.json') as Map<String, dynamic>?;
-    followers = _asMapList(
-        await reader.readJson('$profileId/profile/followers.json'));
-    following = _asMapList(
-        await reader.readJson('$profileId/profile/following.json'));
+    profileInfo = await reader.readJson('$profileId/profile/profile_info.json')
+        as Map<String, dynamic>?;
+    followers =
+        _asMapList(await reader.readJson('$profileId/profile/followers.json'));
+    following =
+        _asMapList(await reader.readJson('$profileId/profile/following.json'));
     closeFriends = _asMapList(
         await reader.readJson('$profileId/profile/close_friends.json'));
 

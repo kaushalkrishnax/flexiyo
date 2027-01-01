@@ -8,7 +8,6 @@ import 'package:flexiyo/models/user.dart';
 import 'package:flexiyo/models/user_profile.dart';
 import 'package:flexiyo/providers/chat/chat_provider.dart';
 import 'package:flexiyo/services/api_service.dart';
-import 'package:flexiyo/services/device_fingerprint_service.dart';
 import 'package:flexiyo/services/push_service.dart';
 import 'package:flexiyo/storage/local_db.dart';
 import 'package:flexiyo/storage/secure_keys.dart';
@@ -25,7 +24,6 @@ class AuthState {
     this.isInitialized = false,
     this.isOnboarding = false,
     this.requiresVaultUnlock = false,
-    this.isServerRecoveryEnabled = true,
     this.primaryVaultId,
     this.pendingGeneratedPassphrase,
   });
@@ -38,7 +36,6 @@ class AuthState {
   final bool isInitialized;
   final bool isOnboarding;
   final bool requiresVaultUnlock;
-  final bool isServerRecoveryEnabled;
   final String? primaryVaultId;
   final String? pendingGeneratedPassphrase;
 
@@ -63,7 +60,6 @@ class AuthState {
     bool? isInitialized,
     bool? isOnboarding,
     bool? requiresVaultUnlock,
-    bool? isServerRecoveryEnabled,
     String? primaryVaultId,
     String? pendingGeneratedPassphrase,
     bool clearPendingGeneratedPassphrase = false,
@@ -77,8 +73,6 @@ class AuthState {
       isInitialized: isInitialized ?? this.isInitialized,
       isOnboarding: isOnboarding ?? this.isOnboarding,
       requiresVaultUnlock: requiresVaultUnlock ?? this.requiresVaultUnlock,
-      isServerRecoveryEnabled:
-          isServerRecoveryEnabled ?? this.isServerRecoveryEnabled,
       primaryVaultId: primaryVaultId ?? this.primaryVaultId,
       pendingGeneratedPassphrase: clearPendingGeneratedPassphrase
           ? null
@@ -116,7 +110,8 @@ class AuthController extends StateNotifier<AuthState> {
       final mismatch = serverPrimaryId != null &&
           serverPrimaryId.isNotEmpty &&
           localPrimaryId != serverPrimaryId;
-      final needsUnlock = me.hasKeyVault == true && (existingMk == null || mismatch);
+      final needsUnlock =
+          me.hasKeyVault == true && (existingMk == null || mismatch);
       state = state.copyWith(
         token: token,
         user: me,
@@ -125,7 +120,6 @@ class AuthController extends StateNotifier<AuthState> {
         isInitialized: true,
         requiresVaultUnlock: needsUnlock,
         primaryVaultId: serverPrimaryId ?? localPrimaryId,
-        isServerRecoveryEnabled: me.isServerRecoveryEnabled ?? false,
       );
       unawaited(_syncOwnProfiles(preferredProfileId: savedProfileId));
       unawaited(_registerForPush());
@@ -143,18 +137,19 @@ class AuthController extends StateNotifier<AuthState> {
     }
   }
 
-  Future<bool> login(
-      {required String username, required String password}) async {
+  Future<bool> login({
+    required String username,
+    required String password,
+    int? replaceSessionId,
+  }) async {
     state = state.copyWith(isLoading: true);
     try {
       final service =
           ApiService(_secureKeys, onServerRejected: invalidateSession);
-      final deviceHash =
-          await DeviceFingerprintService.getDeviceRateLimitHash();
       final result = await service.login(
         username: username,
         password: password,
-        sessionDeviceHash: deviceHash,
+        replaceSessionId: replaceSessionId,
       );
       final token = result['token'] as String?;
       final profileId = result['profile_id'] as String?;
@@ -175,8 +170,6 @@ class AuthController extends StateNotifier<AuthState> {
       final hasPassword = result['hasPassword'] is bool
           ? result['hasPassword'] as bool
           : password.isNotEmpty;
-      final serverRecovery =
-          (result['serverRecoveryEnabled'] ?? result['isServerRecoveryEnabled']) == true;
       final serverPrimaryId = result['primary_vault_id'] as String?;
       final vaultService = KeyVaultService(_secureKeys);
       final localPrimaryId = await vaultService.readPrimaryVaultId(user.id);
@@ -194,14 +187,12 @@ class AuthController extends StateNotifier<AuthState> {
           primaryVaultId: serverPrimaryId,
           hasKeyVault: hasKeyVault,
           hasPassword: hasPassword,
-          isServerRecoveryEnabled: serverRecovery,
         ),
         activeProfileId: profileId,
         isLoading: false,
         isInitialized: true,
         requiresVaultUnlock: needsUnlock,
         primaryVaultId: serverPrimaryId,
-        isServerRecoveryEnabled: serverRecovery,
       );
       unawaited(_syncOwnProfiles(preferredProfileId: profileId));
       unawaited(_registerForPush());
@@ -230,13 +221,10 @@ class AuthController extends StateNotifier<AuthState> {
     try {
       final service =
           ApiService(_secureKeys, onServerRejected: invalidateSession);
-      final deviceHash =
-          await DeviceFingerprintService.getDeviceRateLimitHash();
       final result = await service.register(
         username: username,
         password: password,
         email: email,
-        sessionDeviceHash: deviceHash,
       );
       final token = result['token'] as String?;
       final profileId = result['profile_id'] as String?;
@@ -257,21 +245,17 @@ class AuthController extends StateNotifier<AuthState> {
       final hasPassword = result['hasPassword'] is bool
           ? result['hasPassword'] as bool
           : password.isNotEmpty;
-      final serverRecovery =
-          (result['serverRecoveryEnabled'] ?? result['isServerRecoveryEnabled']) == true;
       state = state.copyWith(
         token: token,
         user: user.copyWith(
           hasKeyVault: hasKeyVault,
           hasPassword: hasPassword,
-          isServerRecoveryEnabled: serverRecovery,
         ),
         activeProfileId: profileId,
         isLoading: false,
         isInitialized: true,
         isOnboarding: true,
         requiresVaultUnlock: hasKeyVault,
-        isServerRecoveryEnabled: serverRecovery,
       );
       unawaited(_syncOwnProfiles(preferredProfileId: profileId));
       unawaited(_registerForPush());
@@ -329,9 +313,9 @@ class AuthController extends StateNotifier<AuthState> {
           vaultVersion: version,
           vaultId: vaultId,
         );
-        var recoveryEnabled = false;
         if (password != null && password.isNotEmpty) {
-          final prepared = await vaultService.prepareRecovery(isFreshInit: true);
+          final prepared =
+              await vaultService.prepareRecovery(isFreshInit: true);
           final pepper = KeyVaultCrypto.decodeBase64Url(
             prepared['perUserPepper'] as String,
           );
@@ -347,7 +331,6 @@ class AuthController extends StateNotifier<AuthState> {
               recoveryBlob: recoveryBlob,
               isFreshInit: true,
             );
-            recoveryEnabled = true;
           } finally {
             KeyVaultCrypto.zeroBytes(pepper);
           }
@@ -357,11 +340,9 @@ class AuthController extends StateNotifier<AuthState> {
             user: state.user?.copyWith(
               hasKeyVault: true,
               primaryVaultId: vaultId,
-              isServerRecoveryEnabled: recoveryEnabled,
             ),
             primaryVaultId: vaultId,
             requiresVaultUnlock: false,
-            isServerRecoveryEnabled: recoveryEnabled,
           );
         }
         return mnemonic;
@@ -375,16 +356,15 @@ class AuthController extends StateNotifier<AuthState> {
 
   Future<bool> loginWithGoogle({
     required String idToken,
+    int? replaceSessionId,
   }) async {
     state = state.copyWith(isLoading: true);
     try {
       final service =
           ApiService(_secureKeys, onServerRejected: invalidateSession);
-      final deviceHash =
-          await DeviceFingerprintService.getDeviceRateLimitHash();
       final result = await service.loginWithGoogle(
         idToken: idToken,
-        sessionDeviceHash: deviceHash,
+        replaceSessionId: replaceSessionId,
       );
       final token = result['token'] as String?;
       final profileId = result['profile_id'] as String?;
@@ -402,11 +382,8 @@ class AuthController extends StateNotifier<AuthState> {
         await _secureKeys.saveActiveProfileId(profileId);
       }
       final hasKeyVault = result['hasKeyVault'] == true;
-      final hasPassword = result['hasPassword'] is bool
-          ? result['hasPassword'] as bool
-          : false;
-      final serverRecovery =
-          (result['serverRecoveryEnabled'] ?? result['isServerRecoveryEnabled']) == true;
+      final hasPassword =
+          result['hasPassword'] is bool ? result['hasPassword'] as bool : false;
       final serverPrimaryId = result['primary_vault_id'] as String?;
       final vaultService = KeyVaultService(_secureKeys);
       final localPrimaryId = await vaultService.readPrimaryVaultId(user.id);
@@ -424,14 +401,12 @@ class AuthController extends StateNotifier<AuthState> {
           primaryVaultId: serverPrimaryId,
           hasKeyVault: hasKeyVault,
           hasPassword: hasPassword,
-          isServerRecoveryEnabled: serverRecovery,
         ),
         activeProfileId: profileId,
         isLoading: false,
         isInitialized: true,
         requiresVaultUnlock: needsUnlock,
         primaryVaultId: serverPrimaryId,
-        isServerRecoveryEnabled: serverRecovery,
       );
       unawaited(_syncOwnProfiles(preferredProfileId: profileId));
       unawaited(_registerForPush());
@@ -483,7 +458,8 @@ class AuthController extends StateNotifier<AuthState> {
     state = state.copyWith(clearPendingGeneratedPassphrase: true);
   }
 
-  Future<void> syncPrimaryVaultIdFromServer(String? serverPrimaryVaultId) async {
+  Future<void> syncPrimaryVaultIdFromServer(
+      String? serverPrimaryVaultId) async {
     final userId = state.user?.id;
     if (userId == null ||
         userId.isEmpty ||
@@ -598,7 +574,8 @@ class AuthController extends StateNotifier<AuthState> {
     final previousUserId = state.user?.id;
     await _secureKeys.clearJwt();
     await _secureKeys.clearActiveProfileId();
-    await KeyVaultService(_secureKeys).clearLocalMasterKey(userId: previousUserId);
+    await KeyVaultService(_secureKeys)
+        .clearLocalMasterKey(userId: previousUserId);
     await _ref?.read(chatsProvider.notifier).reset();
     await LocalDb.instance.clearAllUserData();
     state = const AuthState(isInitialized: true);

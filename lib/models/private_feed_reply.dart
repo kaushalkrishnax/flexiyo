@@ -77,7 +77,8 @@ class PrivateFeedReplyPayload {
         if (noteColor != null) 'noteColor': noteColor,
         if (noteMusic != null) 'noteMusic': noteMusic,
         if (noteAuthorId != null) 'noteAuthorId': noteAuthorId,
-        if (noteAuthorUsername != null) 'noteAuthorUsername': noteAuthorUsername,
+        if (noteAuthorUsername != null)
+          'noteAuthorUsername': noteAuthorUsername,
         if (noteAuthorName != null) 'noteAuthorName': noteAuthorName,
         if (noteAuthorAvatarUrl != null)
           'noteAuthorAvatarUrl': noteAuthorAvatarUrl,

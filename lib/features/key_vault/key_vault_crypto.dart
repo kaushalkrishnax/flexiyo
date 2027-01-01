@@ -117,7 +117,8 @@ class EncryptedVaultBlob {
         encryptedMk: (json['encryptedMk'] ?? json['encrypted_mk']) as String,
         salt: json['salt'] as String,
         kdfAlgo: (json['kdfAlgo'] ?? json['kdf_algo']) as String,
-        kdfParams: ((json['kdfParams'] ?? json['kdf_params']) as Map<String, dynamic>?) ??
+        kdfParams: ((json['kdfParams'] ?? json['kdf_params'])
+                as Map<String, dynamic>?) ??
             const {},
         cipherAlgo: (json['cipherAlgo'] ?? json['cipher_algo']) as String,
       );
@@ -231,7 +232,8 @@ class KeyVaultCrypto {
 
   static Uint8List randomBytes(int length) {
     final rng = Random.secure();
-    return Uint8List.fromList(List<int>.generate(length, (_) => rng.nextInt(256)));
+    return Uint8List.fromList(
+        List<int>.generate(length, (_) => rng.nextInt(256)));
   }
 
   static void zeroBytes(Uint8List buffer) {

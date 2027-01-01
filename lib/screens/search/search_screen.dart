@@ -154,142 +154,142 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
-              child: CompactSearchBar(
-                controller: _controller,
-                focusNode: _focusNode,
-                hintText: 'Search people by username or name',
-                onChanged: _onQueryChanged,
-                onClear: () {
-                  _controller.clear();
-                  _onQueryChanged('');
-                },
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+                child: CompactSearchBar(
+                  controller: _controller,
+                  focusNode: _focusNode,
+                  hintText: 'Search people by username or name',
+                  onChanged: _onQueryChanged,
+                  onClear: () {
+                    _controller.clear();
+                    _onQueryChanged('');
+                  },
+                ),
               ),
-            ),
-            Expanded(
-              child: trimmed.isEmpty
-                  ? (_history.isEmpty
-                      ? Center(
-                          child: Padding(
-                            padding: const EdgeInsets.all(32),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Container(
-                                  width: 80,
-                                  height: 80,
-                                  decoration: BoxDecoration(
-                                    color: cs.primaryContainer,
-                                    shape: BoxShape.circle,
+              Expanded(
+                child: trimmed.isEmpty
+                    ? (_history.isEmpty
+                        ? Center(
+                            child: Padding(
+                              padding: const EdgeInsets.all(32),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    width: 80,
+                                    height: 80,
+                                    decoration: BoxDecoration(
+                                      color: cs.primaryContainer,
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: HugeIcon(
+                                      icon: HugeIcons.strokeRoundedUserSearch01,
+                                      size: 32,
+                                      color: cs.onPrimaryContainer,
+                                    ),
                                   ),
-                                  child: HugeIcon(
-                                    icon: HugeIcons.strokeRoundedUserSearch01,
-                                    size: 32,
-                                    color: cs.onPrimaryContainer,
+                                  const SizedBox(height: 20),
+                                  Text(
+                                    'Discover people',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleLarge
+                                        ?.copyWith(fontWeight: FontWeight.w700),
                                   ),
-                                ),
-                                const SizedBox(height: 20),
-                                Text(
-                                  'Discover people',
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .titleLarge
-                                      ?.copyWith(fontWeight: FontWeight.w700),
-                                ),
-                                const SizedBox(height: 8),
-                                Text(
-                                  'Search and explore profiles on Flexiyo.',
-                                  textAlign: TextAlign.center,
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    'Search and explore profiles on Flexiyo.',
+                                    textAlign: TextAlign.center,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodyMedium
+                                        ?.copyWith(color: cs.onSurfaceVariant),
+                                  ),
+                                  const SizedBox(height: 24),
+                                  FilledButton.icon(
+                                    onPressed: () => _focusNode.requestFocus(),
+                                    icon: const HugeIcon(
+                                      icon: HugeIcons.strokeRoundedSearch01,
+                                    ),
+                                    label: const Text('Search profiles'),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          )
+                        : ListView.builder(
+                            padding: const EdgeInsets.only(bottom: 96),
+                            itemCount: _history.length,
+                            itemBuilder: (context, index) {
+                              final item = _history[index];
+                              final id = item['id'] ?? '';
+                              final username = item['username'] ?? 'user';
+                              final name = item['name'];
+                              final avatarUrl = item['avatar_url'];
+                              final displayName =
+                                  (name != null && name.trim().isNotEmpty)
+                                      ? name.trim()
+                                      : username;
+                              return CompactProfileItem(
+                                username: username,
+                                displayName: displayName,
+                                subtitle: '@$username',
+                                avatarUrl: avatarUrl,
+                                avatarRadius: 22,
+                                actions: [
+                                  IconButton(
+                                    icon: HugeIcon(
+                                      icon: HugeIcons.strokeRoundedCancel01,
+                                      size: 18,
+                                      color: cs.onSurfaceVariant,
+                                    ),
+                                    onPressed: () => _removeHistoryItem(id),
+                                  ),
+                                ],
+                                onTap: () => context.push('/$username'),
+                              );
+                            },
+                          ))
+                    : _loading
+                        ? const SingleChildScrollView(
+                            child: ChatsSkeletonList(itemCount: 6),
+                          )
+                        : _results.isEmpty
+                            ? Center(
+                                child: Text(
+                                  'No profiles found for "$trimmed"',
                                   style: Theme.of(context)
                                       .textTheme
                                       .bodyMedium
                                       ?.copyWith(color: cs.onSurfaceVariant),
                                 ),
-                                const SizedBox(height: 24),
-                                FilledButton.icon(
-                                  onPressed: () => _focusNode.requestFocus(),
-                                  icon: const HugeIcon(
-                                    icon: HugeIcons.strokeRoundedSearch01,
-                                  ),
-                                  label: const Text('Search profiles'),
-                                ),
-                              ],
-                            ),
-                          ),
-                        )
-                      : ListView.builder(
-                          padding: const EdgeInsets.only(bottom: 96),
-                          itemCount: _history.length,
-                          itemBuilder: (context, index) {
-                            final item = _history[index];
-                            final id = item['id'] ?? '';
-                            final username = item['username'] ?? 'user';
-                            final name = item['name'];
-                            final avatarUrl = item['avatar_url'];
-                            final displayName =
-                                (name != null && name.trim().isNotEmpty)
-                                    ? name.trim()
-                                    : username;
-                            return CompactProfileItem(
-                              username: username,
-                              displayName: displayName,
-                              subtitle: '@$username',
-                              avatarUrl: avatarUrl,
-                              avatarRadius: 22,
-                              actions: [
-                                IconButton(
-                                  icon: HugeIcon(
-                                    icon: HugeIcons.strokeRoundedCancel01,
-                                    size: 18,
-                                    color: cs.onSurfaceVariant,
-                                  ),
-                                  onPressed: () => _removeHistoryItem(id),
-                                ),
-                              ],
-                              onTap: () => context.push('/$username'),
-                            );
-                          },
-                        ))
-                  : _loading
-                      ? const SingleChildScrollView(
-                          child: ChatsSkeletonList(itemCount: 6),
-                        )
-                      : _results.isEmpty
-                          ? Center(
-                              child: Text(
-                                'No profiles found for "$trimmed"',
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .bodyMedium
-                                    ?.copyWith(color: cs.onSurfaceVariant),
+                              )
+                            : ListView.builder(
+                                padding: const EdgeInsets.only(bottom: 96),
+                                itemCount: _results.length,
+                                itemBuilder: (context, index) {
+                                  final profile = _results[index];
+                                  final displayName =
+                                      (profile.name?.trim().isNotEmpty ?? false)
+                                          ? profile.name!.trim()
+                                          : profile.username;
+                                  return CompactProfileItem(
+                                    username: profile.username,
+                                    displayName: displayName,
+                                    subtitle: '@${profile.username}',
+                                    avatarUrl: profile.avatarUrl,
+                                    avatarRadius: 22,
+                                    onTap: () async {
+                                      await _recordVisitedProfile(profile);
+                                      if (!context.mounted) return;
+                                      context.push('/${profile.username}');
+                                    },
+                                  );
+                                },
                               ),
-                            )
-                          : ListView.builder(
-                              padding: const EdgeInsets.only(bottom: 96),
-                              itemCount: _results.length,
-                              itemBuilder: (context, index) {
-                                final profile = _results[index];
-                                final displayName =
-                                    (profile.name?.trim().isNotEmpty ?? false)
-                                        ? profile.name!.trim()
-                                        : profile.username;
-                                return CompactProfileItem(
-                                  username: profile.username,
-                                  displayName: displayName,
-                                  subtitle: '@${profile.username}',
-                                  avatarUrl: profile.avatarUrl,
-                                  avatarRadius: 22,
-                                  onTap: () async {
-                                    await _recordVisitedProfile(profile);
-                                    if (!context.mounted) return;
-                                    context.push('/${profile.username}');
-                                  },
-                                );
-                              },
-                            ),
-            ),
-          ],
+              ),
+            ],
           ),
         ),
       ),

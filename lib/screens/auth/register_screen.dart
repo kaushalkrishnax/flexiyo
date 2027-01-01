@@ -248,8 +248,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
           );
 
       if (!mounted) return;
-      final generatedPhrase =
-          ref.read(authProvider).pendingGeneratedPassphrase;
+      final generatedPhrase = ref.read(authProvider).pendingGeneratedPassphrase;
       if (generatedPhrase != null) {
         await showNewPassphraseModal(context, mnemonic: generatedPhrase);
         if (!mounted) return;

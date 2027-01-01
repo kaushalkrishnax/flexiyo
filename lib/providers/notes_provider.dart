@@ -196,11 +196,13 @@ class NotesNotifier extends Notifier<NotesState> {
     );
     try {
       final api = ref.read(apiServiceProvider);
-      final serverLiked =
-          nextLiked ? await api.likeNote(note.id) : await api.unlikeNote(note.id);
+      final serverLiked = nextLiked
+          ? await api.likeNote(note.id)
+          : await api.unlikeNote(note.id);
       state = state.copyWith(
         notes: state.notes
-            .map((n) => n.id == note.id ? n.copyWith(likedByMe: serverLiked) : n)
+            .map(
+                (n) => n.id == note.id ? n.copyWith(likedByMe: serverLiked) : n)
             .toList(),
       );
     } catch (_) {
@@ -209,7 +211,8 @@ class NotesNotifier extends Notifier<NotesState> {
     }
   }
 
-  Future<NotePreview?> fetchPreview(String noteId, {required int expiresAt}) async {
+  Future<NotePreview?> fetchPreview(String noteId,
+      {required int expiresAt}) async {
     if (DateTime.now().millisecondsSinceEpoch > expiresAt) {
       _previewCache.remove(noteId);
       return null;

@@ -80,7 +80,8 @@ class DynamicNotificationCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(item.text, style: Theme.of(context).textTheme.bodyMedium),
+                    Text(item.text,
+                        style: Theme.of(context).textTheme.bodyMedium),
                     if (item.metadata != null) ...[
                       const SizedBox(height: 4),
                       Text(

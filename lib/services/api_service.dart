@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flexiyo/core/constants.dart';
@@ -16,6 +15,9 @@ import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/services/device_fingerprint_service.dart';
 import 'package:flexiyo/services/suggested_profiles_cache.dart';
 import 'package:flexiyo/storage/secure_keys.dart';
+import 'package:device_info_plus/device_info_plus.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 class ProfilePagePayload {
@@ -74,8 +76,7 @@ class ApiService {
               path.contains('/auth/register') ||
               path.contains('/auth/google') ||
               path.contains('/verify-password') ||
-              path.contains('/account/password') ||
-              path.contains('/devices/v2/register');
+              path.contains('/account/password');
           if (status == 401 && !isAuthAttempt) {
             if (onServerRejected != null) {
               unawaited(onServerRejected!());
@@ -94,12 +95,12 @@ class ApiService {
   Future<Map<String, dynamic>> login({
     required String username,
     required String password,
-    String? sessionDeviceHash,
+    int? replaceSessionId,
   }) async {
-    return _post('/api/auth/login', {
-      'username': username,
+    return _authPost('/api/auth/login', {
+      'emailOrUsername': username,
       'password': password,
-      if (sessionDeviceHash != null) 'sessionDeviceHash': sessionDeviceHash,
+      if (replaceSessionId != null) 'replaceSessionId': replaceSessionId,
     });
   }
 
@@ -107,13 +108,11 @@ class ApiService {
     required String username,
     required String password,
     String? email,
-    String? sessionDeviceHash,
   }) async {
-    return _post('/api/auth/register', {
+    return _authPost('/api/auth/register', {
       'username': username,
       'password': password,
       if (email != null && email.isNotEmpty) 'email': email,
-      if (sessionDeviceHash != null) 'sessionDeviceHash': sessionDeviceHash,
     });
   }
 
@@ -128,12 +127,49 @@ class ApiService {
 
   Future<Map<String, dynamic>> loginWithGoogle({
     required String idToken,
-    String? sessionDeviceHash,
+    int? replaceSessionId,
   }) async {
-    return _post('/api/auth/google', {
+    return _authPost('/api/auth/google', {
       'idToken': idToken,
-      if (sessionDeviceHash != null) 'sessionDeviceHash': sessionDeviceHash,
+      if (replaceSessionId != null) 'replaceSessionId': replaceSessionId,
     });
+  }
+
+  Future<Map<String, dynamic>> _authPost(
+    String path,
+    Map<String, dynamic> body,
+  ) async {
+    final installationId = await _secureKeys.getOrCreateInstallationId();
+    final platform = defaultTargetPlatform.name;
+    var details = <String, dynamic>{};
+    try {
+      details = (await DeviceInfoPlugin().deviceInfo).data;
+    } on PlatformException catch (error) {
+      debugPrint('Unable to read login device details: ${error.code}');
+    } on MissingPluginException catch (error) {
+      debugPrint('Unable to read login device details: $error');
+    }
+    final model = details['model']?.toString().trim();
+    final manufacturer = details['manufacturer']?.toString().trim();
+    final browser = details['browserName']?.toString().split('.').last.trim();
+    final deviceName = [
+      if (manufacturer != null && manufacturer.isNotEmpty) manufacturer,
+      if (model != null && model.isNotEmpty) model,
+      if ((manufacturer == null || manufacturer.isEmpty) &&
+          (model == null || model.isEmpty) &&
+          browser != null &&
+          browser.isNotEmpty)
+        browser,
+    ].join(' ');
+    final response = await _post(path, {
+      ...body,
+      'installationId': installationId,
+      'deviceName': deviceName.isEmpty ? '$platform device' : deviceName,
+      'platform': platform,
+    });
+    final sessionId = (response['sessionId'] as num?)?.toInt();
+    if (sessionId != null) await _secureKeys.saveSessionId(sessionId);
+    return response;
   }
 
   Future<Map<String, dynamic>> addOrUpdateEmail(String email) async {
@@ -169,17 +205,6 @@ class ApiService {
         arch: 'arm64-v8a',
         platform: 'android',
       );
-
-  Future<Map<String, dynamic>> registerChatKeyDevice({
-    required String installationId,
-    required String identityPublicKey,
-    String? sessionDeviceHash,
-  }) =>
-      _post('/api/devices/v2/register', {
-        'installationId': installationId,
-        'identityPublicKey': identityPublicKey,
-        if (sessionDeviceHash != null) 'sessionDeviceHash': sessionDeviceHash,
-      });
 
   Future<List<Map<String, dynamic>>> fetchChatDeviceKeys(
     String userId,
@@ -267,25 +292,34 @@ class ApiService {
         .cast<Map<String, dynamic>>();
   }
 
-  Future<void> revokeDevice(int deviceId, {bool revokeAll = false}) async {
-    if (revokeAll) {
-      await _dio.delete<dynamic>(
-        '/api/devices/$deviceId',
-        data: {'revokeAll': true},
-      );
-      return;
+  Future<int?> getCurrentSessionId() async {
+    var sessionId = await _secureKeys.getSessionId();
+    if (sessionId == null) {
+      await getMe();
+      sessionId = await _secureKeys.getSessionId();
     }
-    await _delete('/api/devices/$deviceId');
+    return sessionId;
   }
 
-  Future<Map<String, dynamic>> transferPrimaryDevice(int deviceId) =>
-      _post('/api/devices/$deviceId/transfer-primary', const {});
+  Future<void> revokeDevice(int sessionId) async {
+    await _delete('/api/devices/$sessionId');
+  }
 
-  Future<void> logout() => _post('/api/auth/logout', const {});
+  Future<void> revokeOtherSessions() async {
+    await _post('/api/devices/revoke-other-sessions', const {});
+  }
+
+  Future<void> logout() async {
+    await _post('/api/auth/logout', const {});
+    await _secureKeys.deleteString('flexiyo.session_id');
+  }
 
   Future<User> getMe() async {
     final data = await _get('/api/auth/me');
-    return User.fromJson(data as Map<String, dynamic>);
+    final response = data as Map<String, dynamic>;
+    final sessionId = (response['sessionId'] as num?)?.toInt();
+    if (sessionId != null) await _secureKeys.saveSessionId(sessionId);
+    return User.fromJson(response);
   }
 
   // Queries the Worker's update checker for the latest release. Returns the raw release payload; callers map it via [AppUpdateInfo].
@@ -1029,18 +1063,14 @@ class ApiService {
   }
 
   Future<Map<String, dynamic>> submitReport({
-    required String targetType,
-    required String targetId,
-    required String reason,
-    String? details,
-    Map<String, dynamic>? context,
+    required String type,
+    required String contentId,
+    required String argon2idHash,
   }) async {
     final data = await _post('/api/v1/reports', {
-      'targetType': targetType,
-      'targetId': targetId,
-      'reason': reason,
-      if (details != null && details.isNotEmpty) 'details': details,
-      if (context != null && context.isNotEmpty) 'context': context,
+      'type': type,
+      'contentId': contentId,
+      'argon2idHash': argon2idHash,
     });
     return Map<String, dynamic>.from(data as Map);
   }
@@ -1239,6 +1269,16 @@ class ApiService {
     final code = map?['code']?.toString() ??
         (rawError is Map ? rawError['code']?.toString() : null);
 
+    if (status == 409 && code == 'SESSION_LIMIT_REACHED') {
+      final rawSessions = map?['sessions'];
+      final sessions = rawSessions is List
+          ? rawSessions
+              .whereType<Map>()
+              .map((session) => Map<String, dynamic>.from(session))
+              .toList()
+          : const <Map<String, dynamic>>[];
+      return SessionLimitException(message, sessions: sessions);
+    }
     if (e.type == DioExceptionType.connectionTimeout ||
         e.type == DioExceptionType.receiveTimeout ||
         e.type == DioExceptionType.connectionError) {
@@ -1332,15 +1372,11 @@ class ApiService {
 
   Future<Map<String, dynamic>> getFeedKeyTargets({
     String scope = 'friends',
-    int? deviceId,
   }) async {
     try {
       final resp = await _dio.get<dynamic>(
         '/api/feed-key/targets',
         queryParameters: {'scope': scope},
-        options: deviceId != null
-            ? Options(headers: {'X-Device-Id': deviceId.toString()})
-            : null,
       );
       return _unwrap(resp);
     } on DioException catch (e) {
@@ -1352,7 +1388,6 @@ class ApiService {
     String scope = 'friends',
     required int epoch,
     required List<Map<String, dynamic>> envelopes,
-    int? deviceId,
   }) async {
     try {
       await _dio.post<dynamic>(
@@ -1362,9 +1397,6 @@ class ApiService {
           'epoch': epoch,
           'envelopes': envelopes,
         },
-        options: deviceId != null
-            ? Options(headers: {'X-Device-Id': deviceId.toString()})
-            : null,
       );
     } on DioException catch (e) {
       throw _mapDioError(e);

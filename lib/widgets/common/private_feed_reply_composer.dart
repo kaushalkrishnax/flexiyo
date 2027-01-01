@@ -35,7 +35,9 @@ class PrivateFeedReplyComposer extends StatelessWidget {
     final colorScheme = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
     final bg = pillColor ??
-        (isDark ? const Color(0xFF1F2229) : colorScheme.surfaceContainerHighest);
+        (isDark
+            ? const Color(0xFF1F2229)
+            : colorScheme.surfaceContainerHighest);
     final fg = textColor ?? (isDark ? Colors.white : Colors.black);
     final hint = hintColor ?? (isDark ? Colors.white54 : Colors.black45);
     final accentPink = colorScheme.primary;

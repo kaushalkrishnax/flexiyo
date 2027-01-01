@@ -67,9 +67,8 @@ class PrivateFeedReplyParent extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final cs = Theme.of(context).colorScheme;
     final quotedIsMine = !isMine;
-    final quoteBg = quotedIsMine
-        ? cs.primary.withValues(alpha: 0.38)
-        : cs.surfaceContainer;
+    final quoteBg =
+        quotedIsMine ? cs.primary.withValues(alpha: 0.38) : cs.surfaceContainer;
     final quoteFg = quotedIsMine
         ? cs.onPrimary.withValues(alpha: 0.85)
         : cs.onSurface.withValues(alpha: 0.7);

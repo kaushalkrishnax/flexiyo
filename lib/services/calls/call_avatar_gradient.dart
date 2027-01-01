@@ -11,7 +11,8 @@ class CallAvatarGradient {
   static final Map<String, List<Color>> _cache = <String, List<Color>>{};
 
   static List<Color> fallbackFor(String seed) {
-    final hash = seed.codeUnits.fold<int>(0, (acc, c) => (acc * 31 + c) & 0xFFFF);
+    final hash =
+        seed.codeUnits.fold<int>(0, (acc, c) => (acc * 31 + c) & 0xFFFF);
     final hue = (hash % 360).toDouble();
     final top = HSLColor.fromAHSL(1, hue, 0.42, 0.24).toColor();
     final bottom = HSLColor.fromAHSL(1, (hue + 48) % 360, 0.46, 0.10).toColor();

@@ -179,9 +179,8 @@ class MessageBubble extends StatelessWidget {
         replied.senderId == message.senderId ? isMine : !isMine;
 
     final cs = Theme.of(context).colorScheme;
-    final quoteBg = quotedIsMine
-        ? cs.primary.withValues(alpha: 0.38)
-        : cs.surfaceContainer;
+    final quoteBg =
+        quotedIsMine ? cs.primary.withValues(alpha: 0.38) : cs.surfaceContainer;
     final quoteTextColor = quotedIsMine
         ? cs.onPrimary.withValues(alpha: 0.85)
         : cs.onSurface.withValues(alpha: 0.7);
@@ -759,7 +758,7 @@ class MessageBubble extends StatelessWidget {
     final showSenderLabel = !isMine && senderDisplayName != null;
     final senderLabel = showSenderLabel
         ? Padding(
-            padding: const EdgeInsets.only(left: 16 , bottom: 2),
+            padding: const EdgeInsets.only(left: 16, bottom: 2),
             child: Text(
               senderDisplayName!,
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(

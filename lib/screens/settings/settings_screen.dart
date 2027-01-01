@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flexiyo/core/layout/breakpoints.dart';
 import 'package:flexiyo/core/theme.dart';
-import 'package:flexiyo/features/key_vault/key_vault_service.dart';
 import 'package:flexiyo/widgets/p2p_transfer/p2p_auto_accept_settings_section.dart';
 import 'package:flexiyo/providers/app_lock_provider.dart';
 import 'package:flexiyo/providers/app_theme_provider.dart';
@@ -15,7 +14,6 @@ import 'package:flexiyo/services/update_service.dart';
 import 'package:flexiyo/services/cutout/ai_pack_service.dart';
 import 'package:flexiyo/services/cutout/cutout_model_manager.dart';
 import 'package:flexiyo/services/cutout/edge_sam_service.dart';
-import 'package:flexiyo/storage/secure_keys.dart';
 import 'package:flexiyo/widgets/app_popup.dart';
 import 'package:flexiyo/widgets/common/flexiyo_top_bar.dart';
 import 'package:flexiyo/widgets/confirm_popup.dart';
@@ -407,8 +405,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                               confirmLabel: 'Delete',
                                               cancelLabel: 'Cancel',
                                             );
-                                            if (!confirmed || !context.mounted)
+                                            if (!confirmed ||
+                                                !context.mounted) {
                                               return;
+                                            }
                                             try {
                                               await EdgeSamService.instance
                                                   .disposeSessions();
@@ -484,8 +484,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                         confirmLabel: 'Delete',
                                         cancelLabel: 'Cancel',
                                       );
-                                      if (!confirmed || !context.mounted)
+                                      if (!confirmed || !context.mounted) {
                                         return;
+                                      }
                                       await EdgeSamService.instance
                                           .disposeSessions();
                                       await CutoutModelManager.instance
@@ -720,36 +721,10 @@ class _LogoutConfirmDialog extends StatefulWidget {
 }
 
 class _LogoutConfirmDialogState extends State<_LogoutConfirmDialog> {
-  bool _checkingVault = true;
-  bool _recoveryOff = false;
-
-  @override
-  void initState() {
-    super.initState();
-    unawaited(_checkServerRecovery());
-  }
-
-  Future<void> _checkServerRecovery() async {
-    try {
-      final vault =
-          await KeyVaultService(widget.ref.read(secureKeysProvider)).getVault();
-      if (!mounted) return;
-      setState(() {
-        _recoveryOff = vault != null && vault['serverRecoveryEnabled'] == false;
-        _checkingVault = false;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _checkingVault = false);
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final message = _recoveryOff
-        ? 'Server Recovery is off. Back up your Key Vault passphrase before logging out, or you may lose access to encrypted chats.'
-        : 'You will need to sign in again to use Flexiyo.';
+    final message = 'You will need to sign in again to use Flexiyo.';
     return AlertDialog(
       title: const Text('Log out?'),
       content: Column(
@@ -758,28 +733,8 @@ class _LogoutConfirmDialogState extends State<_LogoutConfirmDialog> {
         children: [
           Text(
             message,
-            style:
-                _recoveryOff ? TextStyle(color: theme.colorScheme.error) : null,
+            style: null,
           ),
-          if (_checkingVault) ...[
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                const SizedBox(
-                  width: 14,
-                  height: 14,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  'Checking Key Vault backup status…',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-          ],
         ],
       ),
       actions: [

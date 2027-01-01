@@ -63,7 +63,8 @@ class FlicksBadgeNotifier extends StateNotifier<FlicksBadgeState> {
     String? latestFlickId = state.latestFlickId;
     if (latest != null) {
       latestFlickId = latest.id;
-      if (latest.id != state.latestFlickId || state.latestPreviewBytes == null) {
+      if (latest.id != state.latestFlickId ||
+          state.latestPreviewBytes == null) {
         previewBytes = await _loadPreviewBytes(latest, userId);
       }
     } else if (unviewedCount == 0) {

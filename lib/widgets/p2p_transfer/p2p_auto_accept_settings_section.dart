@@ -32,9 +32,9 @@ class _P2pAutoAcceptSettingsSectionState
     try {
       final settings =
           await FirebaseMessaging.instance.getNotificationSettings();
-      final allowed = settings.authorizationStatus ==
-              AuthorizationStatus.authorized ||
-          settings.authorizationStatus == AuthorizationStatus.provisional;
+      final allowed =
+          settings.authorizationStatus == AuthorizationStatus.authorized ||
+              settings.authorizationStatus == AuthorizationStatus.provisional;
       if (mounted) setState(() => _notificationsEnabled = allowed);
     } catch (_) {}
   }
@@ -60,7 +60,8 @@ class _P2pAutoAcceptSettingsSectionState
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(int.tryParse(ctrl.text.trim())),
+            onPressed: () =>
+                Navigator.of(ctx).pop(int.tryParse(ctrl.text.trim())),
             child: const Text('Save'),
           ),
         ],
@@ -73,7 +74,8 @@ class _P2pAutoAcceptSettingsSectionState
   String _formatSizeLimit(int? bytes) {
     if (bytes == null) return 'Unlimited';
     final mb = bytes / (1024 * 1024);
-    if (mb >= 1024) return '${(mb / 1024).toStringAsFixed(mb % 1024 == 0 ? 0 : 1)} GB';
+    if (mb >= 1024)
+      return '${(mb / 1024).toStringAsFixed(mb % 1024 == 0 ? 0 : 1)} GB';
     return '${mb.round()} MB';
   }
 

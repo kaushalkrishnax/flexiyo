@@ -1005,7 +1005,8 @@ class CallController extends Notifier<CallSession?> {
       if (!isActiveRtc()) return;
       final session = state;
       if (session == null) return;
-      _peerCandidates.putIfAbsent(peerId, () => <RTCIceCandidate>[])
+      _peerCandidates
+          .putIfAbsent(peerId, () => <RTCIceCandidate>[])
           .add(candidate);
       _sendRoomSignal(<String, dynamic>{
         'callId': session.callId,
@@ -1279,7 +1280,8 @@ class CallController extends Notifier<CallSession?> {
           .where((participant) => participant.profileId != profileId)
           .toList();
       final remainingRemotes = participants
-          .where((participant) => participant.profileId != session.local.profileId)
+          .where(
+              (participant) => participant.profileId != session.local.profileId)
           .toList();
       state = session.copyWith(
         participants: participants,
@@ -1454,8 +1456,8 @@ class CallController extends Notifier<CallSession?> {
             isSpeakerOn: session.audioRoute == AudioRoute.speaker,
           ));
         }
-        final inviteChatId = _inviteChatIds[senderProfileId] ??
-            event['chatId']?.toString();
+        final inviteChatId =
+            _inviteChatIds[senderProfileId] ?? event['chatId']?.toString();
         if (inviteChatId != null && inviteChatId.isNotEmpty) {
           ref.read(callSnapshotProvider.notifier).setStatus(
                 session.callId,
@@ -1989,8 +1991,10 @@ class CallSnapshotNotifier extends Notifier<
   }) {
     state = <String, ({CallSnapshotStatus status, int durationSeconds})>{
       ...state,
-      snapshotKey(callId, chatId: chatId):
-          (status: status, durationSeconds: durationSeconds),
+      snapshotKey(callId, chatId: chatId): (
+        status: status,
+        durationSeconds: durationSeconds
+      ),
     };
   }
 }

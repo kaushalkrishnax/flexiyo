@@ -7,7 +7,8 @@ import 'package:flexiyo/services/background_message_handler.dart';
 import 'package:flexiyo/services/cutout/ai_pack_service.dart';
 import 'package:flexiyo/services/local_notifications_service.dart';
 import 'package:flexiyo/storage/local_db.dart';
-import 'package:flutter/foundation.dart' show kIsWeb, defaultTargetPlatform, TargetPlatform;
+import 'package:flutter/foundation.dart'
+    show kIsWeb, defaultTargetPlatform, TargetPlatform;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_web_plugins/url_strategy.dart';

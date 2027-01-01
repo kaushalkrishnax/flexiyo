@@ -81,9 +81,8 @@ class P2pFileMetadata {
     return P2pFileMetadata(
       name: name,
       size: safeSize,
-      mime: mime is String && mime.isNotEmpty
-          ? mime
-          : 'application/octet-stream',
+      mime:
+          mime is String && mime.isNotEmpty ? mime : 'application/octet-stream',
       chunkSize: safeChunk,
       totalChunks: totalChunks is num ? totalChunks.toInt() : computedChunks,
       sha256: rawSha is String && rawSha.isNotEmpty ? rawSha : null,
@@ -218,9 +217,8 @@ class P2pSignalMessage {
     };
     if (expiresAt != null) map['expiresAt'] = expiresAt;
     if (file != null) {
-      map['file'] = type == P2pSignalType.invite
-          ? file!.toInviteJson()
-          : file!.toJson();
+      map['file'] =
+          type == P2pSignalType.invite ? file!.toInviteJson() : file!.toJson();
     }
     if (rtc != null) map['rtc'] = rtc!.toJson();
     if (config != null) map['config'] = config!.toJson();

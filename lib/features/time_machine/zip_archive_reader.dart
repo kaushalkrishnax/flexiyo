@@ -78,7 +78,8 @@ class ZipArchiveReader {
         }
       }
       if (eocdOffset < 0) {
-        throw const FormatException('Invalid ZIP archive: EOCD record not found');
+        throw const FormatException(
+            'Invalid ZIP archive: EOCD record not found');
       }
 
       final cdSize = tailView.getUint32(eocdOffset + 12, Endian.little);
@@ -99,7 +100,8 @@ class ZipArchiveReader {
         final extraLen = cdView.getUint16(pos + 30, Endian.little);
         final commentLen = cdView.getUint16(pos + 32, Endian.little);
         final localOffset = cdView.getUint32(pos + 42, Endian.little);
-        final rawName = utf8.decode(cdBytes.sublist(pos + 46, pos + 46 + nameLen));
+        final rawName =
+            utf8.decode(cdBytes.sublist(pos + 46, pos + 46 + nameLen));
         final safeName = validatePath(rawName);
         entries[safeName] = ZipEntryMeta(
           name: safeName,
@@ -124,7 +126,8 @@ class ZipArchiveReader {
     final meta = _entries[safePath];
     if (meta == null) return null;
     if (meta.method != 0) {
-      throw UnsupportedError('Unsupported ZIP compression method: ${meta.method}');
+      throw UnsupportedError(
+          'Unsupported ZIP compression method: ${meta.method}');
     }
     if (maxBytes != null && meta.uncompressedSize > maxBytes) {
       throw FormatException('Archive entry exceeds size cap: $safePath');
@@ -142,7 +145,8 @@ class ZipArchiveReader {
     return _raf.read(meta.uncompressedSize);
   }
 
-  Future<dynamic> readJson(String path, {int maxBytes = maxJsonEntryBytes}) async {
+  Future<dynamic> readJson(String path,
+      {int maxBytes = maxJsonEntryBytes}) async {
     final bytes = await readBytes(path, maxBytes: maxBytes);
     if (bytes == null) return null;
     return jsonDecode(utf8.decode(bytes));

@@ -88,7 +88,8 @@ class AgoraCallTransport extends CallTransport {
           headers: <String, String>{'Authorization': 'Bearer $token'},
         ),
       );
-      final res = await dio.post<Map<String, dynamic>>('/api/calls/agora-token');
+      final res =
+          await dio.post<Map<String, dynamic>>('/api/calls/agora-token');
       return res.data?['enabled'] == true;
     } catch (err) {
       debugPrint('[Calls] Agora availability check failed: $err');

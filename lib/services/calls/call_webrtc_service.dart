@@ -199,8 +199,7 @@ class CallWebRtcService {
 
     if (createVideoTransceiver) {
       final activeVideo = _currentLocalVideoTrack();
-      final activeStream =
-          _localScreenStream ?? _localCameraStream;
+      final activeStream = _localScreenStream ?? _localCameraStream;
       try {
         final transceiver = activeVideo != null
             ? await pc.addTransceiver(
@@ -270,9 +269,8 @@ class CallWebRtcService {
           _remoteVideoStream = event.streams.first;
         } else {
           _remoteVideoStream ??= await createLocalMediaStream('remote_video');
-          final exists = _remoteVideoStream!
-              .getVideoTracks()
-              .any((t) => t.id == track.id);
+          final exists =
+              _remoteVideoStream!.getVideoTracks().any((t) => t.id == track.id);
           if (!exists) {
             for (final old in List<MediaStreamTrack>.from(
               _remoteVideoStream!.getVideoTracks(),
@@ -535,21 +533,21 @@ class CallWebRtcService {
 
   Future<void> addRemoteIceCandidate(Map<String, dynamic> map) async {
     if (_disposed || _ignoreOffer) return;
-      final candidateStr = map['candidate']?.toString();
-      if (candidateStr == null || candidateStr.isEmpty) return;
-      final sdpMid = map['sdpMid']?.toString();
-      final sdpMLineIndex = map['sdpMLineIndex'] is int
-          ? map['sdpMLineIndex'] as int
-          : int.tryParse(map['sdpMLineIndex']?.toString() ?? '');
-      // Avoid dart_webrtc force-unwrapping null sdpMid on web.
-      final safeSdpMid = (sdpMid != null && sdpMid.isNotEmpty)
-          ? sdpMid
-          : (sdpMLineIndex != null ? sdpMLineIndex.toString() : '0');
-      final candidate = RTCIceCandidate(
-        candidateStr,
-        safeSdpMid,
-        sdpMLineIndex,
-      );
+    final candidateStr = map['candidate']?.toString();
+    if (candidateStr == null || candidateStr.isEmpty) return;
+    final sdpMid = map['sdpMid']?.toString();
+    final sdpMLineIndex = map['sdpMLineIndex'] is int
+        ? map['sdpMLineIndex'] as int
+        : int.tryParse(map['sdpMLineIndex']?.toString() ?? '');
+    // Avoid dart_webrtc force-unwrapping null sdpMid on web.
+    final safeSdpMid = (sdpMid != null && sdpMid.isNotEmpty)
+        ? sdpMid
+        : (sdpMLineIndex != null ? sdpMLineIndex.toString() : '0');
+    final candidate = RTCIceCandidate(
+      candidateStr,
+      safeSdpMid,
+      sdpMLineIndex,
+    );
     if (_pc == null || !_remoteDescriptionSet) {
       _pendingRemoteCandidates.add(candidate);
       return;
@@ -702,7 +700,8 @@ class CallWebRtcService {
       try {
         final granted = await Helper.requestCapturePermission();
         if (!granted || _disposed) return false;
-        final promoted = await (onPermissionGranted?.call() ?? Future.value(true));
+        final promoted =
+            await (onPermissionGranted?.call() ?? Future.value(true));
         if (!promoted || _disposed) {
           debugPrint('[Calls] mediaProjection foreground service rejected');
           await onStartFailed?.call();

@@ -85,11 +85,11 @@ AI Pack delivery.
 - **Flicks:** Flicks overlay, activity badge, and shared `PrivateFeedReplyComposer` (`FY_PVT_FEED_REPLY:`) for Notes and Flicks replies.
 - **Apple Top Songs chart:** Live chart seeding inside the music picker with a spinning mini-player and automatic pause on background.
 
-### Media, Push, Pairing & Dynamic Delivery
+### Media, Push & Dynamic Delivery
 
 - **Multi-photo stacks (`FYMEDIA_GROUP`):** Optimistic media send, single-message stacked galleries, numbered picker, and R2 cleanup on unsend.
 - **Data-only FCM & Web Push:** On-device encrypted message decryption with inline Reply/Like actions on Android, plus VAPID Web Push and service worker support.
-- **Companion pairing:** WhatsApp-style QR scanner pairing, device roles, and history transfer APIs.
+- **Login sessions:** Each installation gets a revocable session, with up to five active sessions per account.
 - **On-demand AI Pack (`flexiyo-gdd`):** Dynamic feature module delivery for EdgeSAM sticker cutouts via a self-hosted Cloudflare Worker + R2 backend.
 
 ### Themes, App Lock & Performance
@@ -175,7 +175,7 @@ for the Android APKs.
 - **Profiles and discovery:** Public profile pages, private-account controls, follow requests, profile switching, QR sharing, and mutual suggestions.
 - **One codebase, multiple platforms:** Flutter clients for Android, iOS, macOS, and Web, with responsive split-pane layouts on wider screens.
 
-**Device pairing:** Add a device using QR or manual pairing from the login flow. If no existing device is available to pair, locally stored private keys cannot be recovered after reinstalling.
+**Key Vault access:** Sign in on a new installation and unlock the account Key Vault with its passphrase to access the account's encrypted conversations.
 
 ---
 

@@ -735,7 +735,7 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
 
   Future<void> _warmUpCrypto(String userId) async {
     try {
-      await ref.read(chatCryptoProvider).ensureDeviceRegistered(userId: userId);
+      await ref.read(chatCryptoProvider).getSessionId(userId);
     } catch (_) {}
   }
 }

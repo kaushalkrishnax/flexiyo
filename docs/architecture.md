@@ -51,7 +51,8 @@
 │                                     │  group_key_envelopes,    │  │
 │                                     │  user_sessions,          │  │
 │                                     │  device_profile_mounts,  │  │
-│                                     │  pairing_tokens,         │  │
+│                                     │  user_key_vault,         │  │
+│                                     │  user_identity_keys,     │  │
 │                                     │  push_tokens,            │  │
 │                                     │  sticker_cutouts,        │  │
 │                                     │  user_limits,            │  │
@@ -131,42 +132,27 @@ HTTP request to Worker
 
 ---
 
-## Data Flow: QR Device Pairing
-
-See [pairing.md](pairing.md) for the full protocol.
+## Data Flow: Login Sessions and Key Vault
 
 ```
-Existing device (A)             Worker                       New device (B)
+New installation                Worker                       Client
   │                                │                              │
-  │ 1. Generate E_A + pairingSecret│                              │
-  │ 2. POST /devices/pairing/create│                              │
-  │───────────────────────────────►│ store pending session        │
-  │◄───────────────────────────────│ expiresAt                    │
-  │ 3. Render QR (secret only in   │                              │
-  │    the QR payload)             │                              │
-  │                                │   4. Scan / paste QR         │
-  │                                │◄─────────────────────────────│
-  │                                │   5. POST .../:id/join with  │
-  │                                │      E_B + AEAD proof        │
-  │ 6. GET .../:id (poll)          │                              │
+  │ 1. Sign in with account        │                              │
+  │───────────────────────────────►│ create user_sessions row     │
+  │◄───────────────────────────────│ session token                │
+  │ 2. Unlock Key Vault locally    │                              │
+  │                                │                              │
+  │ 3. Unwrap the user identity key│                              │
+  │ 4. Fetch per-user envelopes    │                              │
   │───────────────────────────────►│                              │
-  │◄───────────────────────────────│ status=joined + proof        │
-  │ 7. Derive shared secret,       │                              │
-  │    verify AEAD proof locally   │                              │
-  │ 8. POST .../:id/approve        │                              │
-  │───────────────────────────────►│ create/promote device        │
-  │◄───────────────────────────────│ deviceId                     │
-  │ 9. Unlock the Key Vault        │                              │
-  │    on the new device           │                              │
-  │───────────────────────────────►│ read user identity key       │
-  │                                │   10. Fetch user envelopes   │
-  │                                │◄─────────────────────────────│
-  │                                │      11. decrypt envelopes   │
+  │◄───────────────────────────────│ encrypted key envelopes      │
+  │ 5. Decrypt envelopes locally   │                              │
 ```
 
-The pairing secret never reaches the Worker. Approval is restricted to the
-device that created the session, and the proof binds the session id,
-installation id, and joining identity key.
+Each installation signs in directly and receives its own revocable session.
+The account Key Vault unlocks the same per-user identity key and envelopes on
+every authorized installation. No device pairing or device-bound envelope
+provisioning is used.
 
 ---
 
@@ -278,11 +264,15 @@ chat_key_envelopes     (id, chat_id, epoch, recipient_user_id, sender_device_id,
                         ephemeral_public_key, nonce,
                         ciphertext, mac, created_at)
 user_sessions          (id, user_id, installation_id, status,
-                        identity_public_key, created_at, last_seen_at,
-                        jti, revoked_at)
+                        device_name, platform, jti, unlocked_vault_ids,
+                        last_seen_at, revoked_at, created_at)
 device_profile_mounts  (session_id, profile_id, mounted_at, PRIMARY KEY (session_id, profile_id))
-pairing_tokens         (id, user_id, pairing_secret_encrypted, pairing_id,
-                        manual_code, created_at, expires_at)
+user_key_vault         (vault_id, user_id, encrypted_mk, purged_at,
+                        created_at, updated_at)
+user_identity_keys     (user_id, vault_id, public_key, private_key_envelope,
+                        created_at, updated_at)
+private_feed_key_envelopes (owner_profile_id, scope, epoch, recipient_user_id,
+                        vault_id, encrypted key fields, created_at)
 push_tokens            (user_id, push_recieve, push_show_content, created_at, updated_at)
 sticker_cutouts        (id, creator_id, image_data, created_at)
 user_limits            (user_id, scope, limit_value, period_start, period_end)
@@ -313,7 +303,7 @@ When a client reconnects after being offline:
 |---|---|---|
 | `cleanExpiredMessages` | 60s, 500/run | Deletes messages with `expires_at <= unixepoch()`, recomputes `last_message_at`, broadcasts `message_deleted` |
 | `purgeExpiredMedia` | 200/run | Prunes R2 objects past `MEDIA_TTL_DAYS` (14), removes consumed/unviewed media rows, prunes usage rows |
-| `pruneOperationalData` | N/A | Prunes token revocations, rate-limit buckets, email verification codes, expired pairing sessions; executes account data reset (deletes chats mentioning profiles, clears reset schedule at due time) and scheduled profile/account deletions at due time |
+| `pruneOperationalData` | N/A | Prunes token revocations, rate-limit buckets, email verification codes, and inactive login sessions; executes account data reset and scheduled profile/account deletions |
 
 ---
 
@@ -357,8 +347,7 @@ Dropped indexes (idempotent): `idx_token_revocations_expires`, `idx_chats_profil
 | `/api/profiles` | profiles | username-available, media, users/me/profiles, :profileId (get/patch), avatar/banner/follow/mount/deactivate/reactivate/schedule-deletion/cancel-deletion/transfer, :profileId/follow/follower/mount, :profileId/followers/following/mates |
 | `/api/requests` | requests | , message, :id/respond |
 | `/api/chats` | chats | (post/create, patch/request, get, get/:id, patch/disappearing, post/block/:id), :id/messages (get/post, post/delete-for-me, post/read, patch/:messageId, post/reaction, get/post/key-epochs, get/post/key-envelopes) |
-| `/api/devices` | devices | (get, v2/register, get/identity-keys/:userId, post/:id/disable/enable, delete/:id) |
-| `/api/devices/pairing` | pairing | (post/init/claim/create/:id/join/:id/approve/:id/cancel, get/:id) |
+| `/api/devices` | login sessions | (get, get/identity-keys/:userId, delete/:id, post/revoke-other-sessions) |
 | `/api/media` | media | (post/media, get/media/:id, post/media/:id/viewed, delete/media/:id) |
 | `/api/stickers/cutouts` | stickers | (post, get, get/:id) |
 | `/api/update/check` | update | post |
@@ -376,7 +365,7 @@ Dropped indexes (idempotent): `idx_token_revocations_expires`, `idx_chats_profil
 - **Key epochs**: `chats.key_epoch` is the highest published epoch; `chat_key_epochs` records each published epoch. Publish is a compare-and-swap: `epoch = current + 1`, updated only when `key_epoch` still matches.
 - **Session revocation**: `user_sessions` revocation prevents the affected session from accessing APIs; user envelopes are not rotated per device.
 - **New devices**: Any device that unlocks the user's Key Vault unwraps the shared identity private key and can decrypt the user's envelopes.
-- **Pairing**: Pre-login token flow (`POST /init` with encrypted key bundle, 3-min TTL, 8-char manual code, max 5 active tokens) and authenticated QR session flow (`create`/`join`/`approve`, 180s TTL, max 3 active sessions, proof `flexiyo-pairing-proof-v2`).
+- **Login sessions**: Each installation has a revocable session. An account may have up to five active sessions, and all sessions use the account's per-user Key Vault identity.
 
 ---
 

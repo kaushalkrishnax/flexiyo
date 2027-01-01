@@ -17,26 +17,36 @@ class GroupApiService {
       BaseOptions(
         baseUrl: AppConstants.apiBaseUrl,
         headers: {
-          if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
-          if (profileId != null && profileId.isNotEmpty) 'X-Profile-Id': profileId,
+          if (token != null && token.isNotEmpty)
+            'Authorization': 'Bearer $token',
+          if (profileId != null && profileId.isNotEmpty)
+            'X-Profile-Id': profileId,
           'Content-Type': 'application/json',
         },
       ),
     );
   }
 
-  Future<List<SuggestedProfile>> getSuggestedProfiles({String query = ''}) async {
+  Future<List<SuggestedProfile>> getSuggestedProfiles(
+      {String query = ''}) async {
     final dio = await _dio();
-    final res = await dio.get('/api/groups/suggested', queryParameters: {'q': query});
+    final res =
+        await dio.get('/api/groups/suggested', queryParameters: {'q': query});
     final list = (res.data['profiles'] as List<dynamic>?) ?? const [];
-    return list.whereType<Map<String, dynamic>>().map(SuggestedProfile.fromJson).toList();
+    return list
+        .whereType<Map<String, dynamic>>()
+        .map(SuggestedProfile.fromJson)
+        .toList();
   }
 
   Future<List<GroupSummary>> listGroups() async {
     final dio = await _dio();
     final res = await dio.get('/api/groups');
     final list = (res.data['groups'] as List<dynamic>?) ?? const [];
-    return list.whereType<Map<String, dynamic>>().map(GroupSummary.fromJson).toList();
+    return list
+        .whereType<Map<String, dynamic>>()
+        .map(GroupSummary.fromJson)
+        .toList();
   }
 
   Future<GroupDetail> createGroup({
@@ -96,7 +106,8 @@ class GroupApiService {
     );
   }
 
-  Future<({String inviteCode, String inviteUrl})> resetInviteLink(String groupId) async {
+  Future<({String inviteCode, String inviteUrl})> resetInviteLink(
+      String groupId) async {
     final dio = await _dio();
     final res = await dio.post('/api/groups/$groupId/invite/reset');
     final map = res.data as Map<String, dynamic>;
@@ -129,10 +140,12 @@ class GroupApiService {
 
   Future<void> addMembers(String groupId, List<String> profileIds) async {
     final dio = await _dio();
-    await dio.post('/api/groups/$groupId/members', data: {'profileIds': profileIds});
+    await dio
+        .post('/api/groups/$groupId/members', data: {'profileIds': profileIds});
   }
 
-  Future<void> removeOrLeaveMember(String groupId, String profileId, {bool ban = false}) async {
+  Future<void> removeOrLeaveMember(String groupId, String profileId,
+      {bool ban = false}) async {
     final dio = await _dio();
     await dio.delete(
       '/api/groups/$groupId/members/$profileId',
@@ -140,14 +153,16 @@ class GroupApiService {
     );
   }
 
-  Future<void> updateMemberRole(String groupId, String profileId, String role) async {
+  Future<void> updateMemberRole(
+      String groupId, String profileId, String role) async {
     final dio = await _dio();
     await dio.patch('/api/groups/$groupId/members/$profileId/role', data: {
       'role': role,
     });
   }
 
-  Future<void> updateNickname(String groupId, String profileId, String? nickname) async {
+  Future<void> updateNickname(
+      String groupId, String profileId, String? nickname) async {
     final dio = await _dio();
     await dio.patch('/api/groups/$groupId/members/$profileId/nickname', data: {
       'nickname': nickname,
@@ -171,7 +186,8 @@ class GroupApiService {
   }) async {
     final dio = await _dio();
     final res = await dio.patch('/api/groups/$groupId/state', data: {
-      if (readReceiptsEnabled != null) 'readReceiptsEnabled': readReceiptsEnabled,
+      if (readReceiptsEnabled != null)
+        'readReceiptsEnabled': readReceiptsEnabled,
       if (typingIndicatorEnabled != null)
         'typingIndicatorEnabled': typingIndicatorEnabled,
       if (isMuted != null) 'isMuted': isMuted,

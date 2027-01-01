@@ -17,7 +17,8 @@ class WebAndroidDownloadButton extends ConsumerWidget {
     if (!_visible) return const SizedBox.shrink();
     if (!kIsWeb) {
       return FutureBuilder<bool>(
-        future: UpdateService(ref.read(apiServiceProvider)).isPlayDistribution(),
+        future:
+            UpdateService(ref.read(apiServiceProvider)).isPlayDistribution(),
         builder: (context, snapshot) {
           if (snapshot.data == true || !snapshot.hasData) {
             return const SizedBox.shrink();

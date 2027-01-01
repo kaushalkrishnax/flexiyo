@@ -25,7 +25,8 @@ class KeyVaultService {
           ? 'flexiyo.vault.passphrase.$userId.$vaultId'
           : 'flexiyo.vault.passphrase.$userId';
 
-  static String _primaryVaultIdKey(String userId) => 'flexiyo.vault.primary_id.$userId';
+  static String _primaryVaultIdKey(String userId) =>
+      'flexiyo.vault.primary_id.$userId';
   static String _versionKey(String userId) => 'flexiyo.vault.version.$userId';
   static String _staleKey(String userId) => 'flexiyo.vault.stale.$userId';
 
@@ -38,8 +39,10 @@ class KeyVaultService {
       BaseOptions(
         baseUrl: AppConstants.apiBaseUrl,
         headers: {
-          if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
-          if (profileId != null && profileId.isNotEmpty) 'X-Profile-Id': profileId,
+          if (token != null && token.isNotEmpty)
+            'Authorization': 'Bearer $token',
+          if (profileId != null && profileId.isNotEmpty)
+            'X-Profile-Id': profileId,
           'Content-Type': 'application/json',
         },
       ),
@@ -61,13 +64,19 @@ class KeyVaultService {
     bool isPrimary = true,
   }) async {
     final encoded = KeyVaultCrypto.encodeBase64UrlNoPad(masterKey);
-    if (vaultId != null && vaultId.isNotEmpty && userId != null && userId.isNotEmpty) {
+    if (vaultId != null &&
+        vaultId.isNotEmpty &&
+        userId != null &&
+        userId.isNotEmpty) {
       await _secureKeys.saveString(_mkKey(userId, vaultId: vaultId), encoded);
     }
     if (isPrimary) {
       await _secureKeys.saveString(_mkKey(userId), encoded);
       await _secureKeys.saveString(masterKeyStorageKey, encoded);
-      if (vaultId != null && vaultId.isNotEmpty && userId != null && userId.isNotEmpty) {
+      if (vaultId != null &&
+          vaultId.isNotEmpty &&
+          userId != null &&
+          userId.isNotEmpty) {
         await storePrimaryVaultId(userId, vaultId);
       }
     }
@@ -75,7 +84,10 @@ class KeyVaultService {
 
   Future<Uint8List?> readMasterKey({String? userId, String? vaultId}) async {
     String? raw;
-    if (vaultId != null && vaultId.isNotEmpty && userId != null && userId.isNotEmpty) {
+    if (vaultId != null &&
+        vaultId.isNotEmpty &&
+        userId != null &&
+        userId.isNotEmpty) {
       raw = await _secureKeys.readString(_mkKey(userId, vaultId: vaultId));
       if (raw != null && raw.isNotEmpty) {
         return KeyVaultCrypto.decodeBase64Url(raw);
@@ -99,11 +111,13 @@ class KeyVaultService {
     bool isPrimary = true,
   }) async {
     if (vaultId != null && vaultId.isNotEmpty) {
-      await _secureKeys.saveString(_passphraseKey(userId, vaultId: vaultId), mnemonic);
+      await _secureKeys.saveString(
+          _passphraseKey(userId, vaultId: vaultId), mnemonic);
     }
     if (isPrimary) {
       await _secureKeys.saveString(_passphraseKey(userId), mnemonic);
-      await _secureKeys.saveString(_versionKey(userId), vaultVersion.toString());
+      await _secureKeys.saveString(
+          _versionKey(userId), vaultVersion.toString());
       await _secureKeys.saveString(_staleKey(userId), '0');
       if (vaultId != null && vaultId.isNotEmpty) {
         await storePrimaryVaultId(userId, vaultId);
@@ -113,7 +127,8 @@ class KeyVaultService {
 
   Future<String?> readCachedPassphrase(String userId, {String? vaultId}) async {
     if (vaultId != null && vaultId.isNotEmpty) {
-      final byId = await _secureKeys.readString(_passphraseKey(userId, vaultId: vaultId));
+      final byId = await _secureKeys
+          .readString(_passphraseKey(userId, vaultId: vaultId));
       if (byId != null && byId.isNotEmpty) return byId;
       final savedPrimary = await readPrimaryVaultId(userId);
       if (savedPrimary != null && savedPrimary != vaultId) {
@@ -123,7 +138,8 @@ class KeyVaultService {
     return _secureKeys.readString(_passphraseKey(userId));
   }
 
-  Future<void> deleteVaultCache({required String userId, required String vaultId}) async {
+  Future<void> deleteVaultCache(
+      {required String userId, required String vaultId}) async {
     await _secureKeys.deleteString(_mkKey(userId, vaultId: vaultId));
     await _secureKeys.deleteString(_passphraseKey(userId, vaultId: vaultId));
   }
@@ -207,7 +223,8 @@ class KeyVaultService {
         ...blob.toJson(),
         'wrappedKeys': wrappedKeys,
         if (identityPublicKey != null) 'identityPublicKey': identityPublicKey,
-        if (privateKeyEnvelope != null) 'privateKeyEnvelope': privateKeyEnvelope,
+        if (privateKeyEnvelope != null)
+          'privateKeyEnvelope': privateKeyEnvelope,
       },
     );
     return res.data as Map<String, dynamic>;

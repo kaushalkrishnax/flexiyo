@@ -50,7 +50,8 @@ Future<void> p2pFirebaseBackgroundHandler(RemoteMessage message) async {
   if (!eligible) {
     await LocalNotificationsService.instance.showP2pInvite(
       title: senderName,
-      body: '$senderName wants to send $fileName (${formatBytesCompact(fileSize)})',
+      body:
+          '$senderName wants to send $fileName (${formatBytesCompact(fileSize)})',
       tag: chatId,
     );
     return;

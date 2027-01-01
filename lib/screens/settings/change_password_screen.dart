@@ -77,8 +77,9 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
 
   Future<void> _openVerifyEmailModal() async {
     final api = ref.read(apiServiceProvider);
-    final account =
-        widget.isForgotFlow ? <String, dynamic>{} : ref.read(accountsProvider).account;
+    final account = widget.isForgotFlow
+        ? <String, dynamic>{}
+        : ref.read(accountsProvider).account;
     final primaryEmail = (account['email'] as String?)?.trim() ?? '';
     final recoveryEmail = (account['recovery_email'] as String?)?.trim() ?? '';
     final recoveryVerified = account['recovery_email_verified'] == 1 ||
@@ -103,7 +104,8 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
       barrierDismissible: !widget.isForgotFlow,
       builder: (ctx) => StatefulBuilder(
         builder: (context, setModalState) => Dialog(
-          insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+          insetPadding:
+              const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(20),
           ),
@@ -132,7 +134,8 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
                                     identifier: identifierCtrl.text.trim(),
                                     code: otpCtrl.text.trim(),
                                   )
-                                : await api.verifyPasswordOtp(otpCtrl.text.trim());
+                                : await api
+                                    .verifyPasswordOtp(otpCtrl.text.trim());
                             final token =
                                 res['emailVerificationProof'] as String? ?? '';
                             if (token.isEmpty) {
@@ -157,119 +160,124 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Expanded(
-                    child: widget.isForgotFlow || options.isEmpty
-                        ? TextField(
-                            controller: identifierCtrl,
-                            enabled: !busy && !otpSent,
-                            keyboardType: TextInputType.emailAddress,
-                            decoration: const InputDecoration(
-                              labelText: 'Username or email',
-                              border: OutlineInputBorder(),
-                            ),
-                          )
-                        : DropdownButtonFormField<String>(
-                            initialValue: selectedTarget,
-                            isExpanded: true,
-                            decoration: const InputDecoration(
-                              labelText: 'Email',
-                              border: OutlineInputBorder(),
-                            ),
-                            items: options
-                                .map(
-                                  (opt) => DropdownMenuItem<String>(
-                                    value: opt.target,
-                                    child: Text(
-                                      opt.label,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Expanded(
+                          child: widget.isForgotFlow || options.isEmpty
+                              ? TextField(
+                                  controller: identifierCtrl,
+                                  enabled: !busy && !otpSent,
+                                  keyboardType: TextInputType.emailAddress,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Username or email',
+                                    border: OutlineInputBorder(),
                                   ),
                                 )
-                                .toList(),
-                            onChanged: busy
-                                ? null
-                                : (val) {
-                                    if (val != null) {
-                                      setModalState(() => selectedTarget = val);
-                                    }
-                                  },
+                              : DropdownButtonFormField<String>(
+                                  initialValue: selectedTarget,
+                                  isExpanded: true,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Email',
+                                    border: OutlineInputBorder(),
+                                  ),
+                                  items: options
+                                      .map(
+                                        (opt) => DropdownMenuItem<String>(
+                                          value: opt.target,
+                                          child: Text(
+                                            opt.label,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                      )
+                                      .toList(),
+                                  onChanged: busy
+                                      ? null
+                                      : (val) {
+                                          if (val != null) {
+                                            setModalState(
+                                                () => selectedTarget = val);
+                                          }
+                                        },
+                                ),
+                        ),
+                        const SizedBox(width: 8),
+                        TextButton(
+                          style: TextButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
                           ),
-                  ),
-                  const SizedBox(width: 8),
-                  TextButton(
-                    style: TextButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                    ),
-                    onPressed: busy
-                        ? null
-                        : () async {
-                            setModalState(() {
-                              busy = true;
-                              modalError = null;
-                            });
-                            try {
-                              if (widget.isForgotFlow || options.isEmpty) {
-                                final id = identifierCtrl.text.trim();
-                                if (id.isEmpty) {
+                          onPressed: busy
+                              ? null
+                              : () async {
                                   setModalState(() {
-                                    busy = false;
-                                    modalError = 'Enter your username or email';
+                                    busy = true;
+                                    modalError = null;
                                   });
-                                  return;
-                                }
-                                await api.requestForgotPasswordOtp(
-                                  identifier: id,
-                                );
-                              } else {
-                                await api.requestPasswordOtp(
-                                  target: selectedTarget,
-                                );
-                              }
-                              setModalState(() => otpSent = true);
-                              WidgetsBinding.instance.addPostFrameCallback((_) {
-                                otpFocus.requestFocus();
-                              });
-                            } catch (e) {
-                              setModalState(() {
-                                modalError = e
-                                    .toString()
-                                    .replaceFirst('Exception: ', '');
-                              });
-                            } finally {
-                              setModalState(() => busy = false);
-                            }
-                          },
-                    child: Text(otpSent ? 'Resend' : 'Send OTP'),
-                  ),
-                ],
+                                  try {
+                                    if (widget.isForgotFlow ||
+                                        options.isEmpty) {
+                                      final id = identifierCtrl.text.trim();
+                                      if (id.isEmpty) {
+                                        setModalState(() {
+                                          busy = false;
+                                          modalError =
+                                              'Enter your username or email';
+                                        });
+                                        return;
+                                      }
+                                      await api.requestForgotPasswordOtp(
+                                        identifier: id,
+                                      );
+                                    } else {
+                                      await api.requestPasswordOtp(
+                                        target: selectedTarget,
+                                      );
+                                    }
+                                    setModalState(() => otpSent = true);
+                                    WidgetsBinding.instance
+                                        .addPostFrameCallback((_) {
+                                      otpFocus.requestFocus();
+                                    });
+                                  } catch (e) {
+                                    setModalState(() {
+                                      modalError = e
+                                          .toString()
+                                          .replaceFirst('Exception: ', '');
+                                    });
+                                  } finally {
+                                    setModalState(() => busy = false);
+                                  }
+                                },
+                          child: Text(otpSent ? 'Resend' : 'Send OTP'),
+                        ),
+                      ],
+                    ),
+                    if (otpSent) ...[
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: otpCtrl,
+                        focusNode: otpFocus,
+                        keyboardType: TextInputType.number,
+                        maxLength: 6,
+                        decoration: const InputDecoration(
+                          labelText: '6 digit OTP',
+                          counterText: '',
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                    ],
+                    if (modalError != null) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        modalError!,
+                        style: TextStyle(
+                            color: Theme.of(context).colorScheme.error),
+                      ),
+                    ],
+                  ],
+                ),
               ),
-              if (otpSent) ...[
-                const SizedBox(height: 12),
-                TextField(
-                  controller: otpCtrl,
-                  focusNode: otpFocus,
-                  keyboardType: TextInputType.number,
-                  maxLength: 6,
-                  decoration: const InputDecoration(
-                    labelText: '6 digit OTP',
-                    counterText: '',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-              ],
-              if (modalError != null) ...[
-                const SizedBox(height: 8),
-                Text(
-                  modalError!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-              ],
-            ],
-          ),
-          ),
             ),
           ),
         ),
@@ -332,8 +340,8 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final mismatch = _confirmCtrl.text.isNotEmpty &&
-        _newCtrl.text != _confirmCtrl.text;
+    final mismatch =
+        _confirmCtrl.text.isNotEmpty && _newCtrl.text != _confirmCtrl.text;
 
     return Scaffold(
       appBar: FlexiyoAppBar(
@@ -345,88 +353,88 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
           maxWidth: 720,
           child: ListView(
             padding: const EdgeInsets.all(16),
-          children: [
-            Text(
-              'Set a new password for your account.',
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: cs.onSurfaceVariant,
+            children: [
+              Text(
+                'Set a new password for your account.',
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: cs.onSurfaceVariant,
+                    ),
+              ),
+              const SizedBox(height: 18),
+              TextField(
+                controller: _currentCtrl,
+                obscureText: _obscureCurrent,
+                enabled: _showCurrentField && !_submitting,
+                decoration: InputDecoration(
+                  labelText: 'Current Password',
+                  border: const OutlineInputBorder(),
+                  suffixIcon: PasswordVisibilityToggle(
+                    obscure: _obscureCurrent,
+                    onPressed: () =>
+                        setState(() => _obscureCurrent = !_obscureCurrent),
                   ),
-            ),
-            const SizedBox(height: 18),
-            TextField(
-              controller: _currentCtrl,
-              obscureText: _obscureCurrent,
-              enabled: _showCurrentField && !_submitting,
-              decoration: InputDecoration(
-                labelText: 'Current Password',
-                border: const OutlineInputBorder(),
-                suffixIcon: PasswordVisibilityToggle(
-                  obscure: _obscureCurrent,
-                  onPressed: () =>
-                      setState(() => _obscureCurrent = !_obscureCurrent),
                 ),
               ),
-            ),
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton(
-                onPressed: _showCurrentField && !_submitting
-                    ? _openVerifyEmailModal
-                    : null,
-                child: const Text('Forgotten password?'),
-              ),
-            ),
-            const SizedBox(height: 4),
-            TextField(
-              controller: _newCtrl,
-              obscureText: _obscureNew,
-              enabled: !_submitting,
-              decoration: InputDecoration(
-                labelText: 'New Password',
-                helperText: 'Minimum 8 characters',
-                border: const OutlineInputBorder(),
-                suffixIcon: PasswordVisibilityToggle(
-                  obscure: _obscureNew,
-                  onPressed: () => setState(() => _obscureNew = !_obscureNew),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  onPressed: _showCurrentField && !_submitting
+                      ? _openVerifyEmailModal
+                      : null,
+                  child: const Text('Forgotten password?'),
                 ),
               ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _confirmCtrl,
-              obscureText: _obscureConfirm,
-              enabled: !_submitting,
-              decoration: InputDecoration(
-                labelText: 'Confirm Password',
-                border: const OutlineInputBorder(),
-                errorText: mismatch ? 'Passwords do not match' : null,
-                suffixIcon: PasswordVisibilityToggle(
-                  obscure: _obscureConfirm,
-                  onPressed: () =>
-                      setState(() => _obscureConfirm = !_obscureConfirm),
+              const SizedBox(height: 4),
+              TextField(
+                controller: _newCtrl,
+                obscureText: _obscureNew,
+                enabled: !_submitting,
+                decoration: InputDecoration(
+                  labelText: 'New Password',
+                  helperText: 'Minimum 8 characters',
+                  border: const OutlineInputBorder(),
+                  suffixIcon: PasswordVisibilityToggle(
+                    obscure: _obscureNew,
+                    onPressed: () => setState(() => _obscureNew = !_obscureNew),
+                  ),
                 ),
               ),
-            ),
-            if (_error != null) ...[
               const SizedBox(height: 12),
-              Text(_error!, style: TextStyle(color: cs.error)),
-            ],
-            const SizedBox(height: 20),
-            Align(
-              alignment: Alignment.centerRight,
-              child: FilledButton(
-                onPressed: (_isFormValid && !_submitting) ? _submit : null,
-                child: _submitting
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Text('Change Password'),
+              TextField(
+                controller: _confirmCtrl,
+                obscureText: _obscureConfirm,
+                enabled: !_submitting,
+                decoration: InputDecoration(
+                  labelText: 'Confirm Password',
+                  border: const OutlineInputBorder(),
+                  errorText: mismatch ? 'Passwords do not match' : null,
+                  suffixIcon: PasswordVisibilityToggle(
+                    obscure: _obscureConfirm,
+                    onPressed: () =>
+                        setState(() => _obscureConfirm = !_obscureConfirm),
+                  ),
+                ),
               ),
-            ),
-          ],
-        ),
+              if (_error != null) ...[
+                const SizedBox(height: 12),
+                Text(_error!, style: TextStyle(color: cs.error)),
+              ],
+              const SizedBox(height: 20),
+              Align(
+                alignment: Alignment.centerRight,
+                child: FilledButton(
+                  onPressed: (_isFormValid && !_submitting) ? _submit : null,
+                  child: _submitting
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text('Change Password'),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

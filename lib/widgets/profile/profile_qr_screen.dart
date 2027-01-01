@@ -58,8 +58,7 @@ class _ProfileQrScreenState extends State<ProfileQrScreen> {
           as RenderRepaintBoundary?;
       if (boundary != null) {
         final image = await boundary.toImage(pixelRatio: 3.0);
-        final byteData =
-            await image.toByteData(format: ui.ImageByteFormat.png);
+        final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
         image.dispose();
         if (byteData != null) {
           final pngBytes = byteData.buffer.asUint8List();

@@ -1,8 +1,6 @@
 import 'package:flexiyo/core/exceptions.dart';
 import 'package:flexiyo/core/layout/breakpoints.dart';
-import 'package:flexiyo/models/paired_device.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
-import 'package:flexiyo/providers/chat_crypto_provider.dart';
 import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/widgets/confirm_popup.dart';
 import 'package:material_ui/material_ui.dart';
@@ -10,7 +8,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons/hugeicons.dart';
 
-// Lists every installation registered to the account and exposes the pairing entry points. Keys are provisioned per device, so a device that is not listed here cannot read chat key messages.
 class LinkedDevicesScreen extends ConsumerStatefulWidget {
   const LinkedDevicesScreen({super.key});
 
@@ -21,10 +18,10 @@ class LinkedDevicesScreen extends ConsumerStatefulWidget {
 
 class _LinkedDevicesScreenState extends ConsumerState<LinkedDevicesScreen> {
   bool _loading = true;
+  bool _busy = false;
   String? _error;
-  List<PairedDevice> _devices = const [];
-  int? _currentDeviceId;
-  bool _revoking = false;
+  List<Map<String, dynamic>> _sessions = const [];
+  int? _currentSessionId;
 
   @override
   void initState() {
@@ -33,45 +30,25 @@ class _LinkedDevicesScreenState extends ConsumerState<LinkedDevicesScreen> {
   }
 
   Future<void> _load() async {
-    final user = ref.read(authProvider).user;
-    if (user == null) {
+    if (ref.read(authProvider).user == null) {
       setState(() {
         _loading = false;
-        _error = 'Sign in to manage linked devices.';
+        _error = 'Sign in to manage login sessions.';
       });
       return;
     }
-
     setState(() {
       _loading = true;
       _error = null;
     });
-
     try {
-      final store = ref.read(localChatKeyStoreProvider);
-      // Resolve/register this installation so its row can be labelled. On an unpaired installation this throws pairing_required, which is expected.
-      try {
-        await ref
-            .read(chatCryptoProvider)
-            .ensureDeviceRegistered(userId: user.id);
-      } catch (_) {}
-      final currentDeviceId = await store.readDeviceId(user.id);
       final api = ref.read(apiServiceProvider);
+      final currentSessionId = await api.getCurrentSessionId();
       final rows = await api.fetchDevices();
-      final devices = rows
-          .map(PairedDevice.fromJson)
-          .where((d) => d.isActive)
-          .toList()
-        ..sort((a, b) {
-          if (a.id == currentDeviceId) return -1;
-          if (b.id == currentDeviceId) return 1;
-          return a.id.compareTo(b.id);
-        });
-
       if (!mounted) return;
       setState(() {
-        _devices = devices;
-        _currentDeviceId = currentDeviceId;
+        _currentSessionId = currentSessionId;
+        _sessions = rows;
         _loading = false;
       });
     } catch (error) {
@@ -83,103 +60,70 @@ class _LinkedDevicesScreenState extends ConsumerState<LinkedDevicesScreen> {
     }
   }
 
-  Future<void> _transferPrimary(PairedDevice device) async {
+  Future<void> _revoke(Map<String, dynamic> session) async {
+    final sessionId = (session['sessionId'] as num?)?.toInt();
+    if (sessionId == null) return;
     final confirmed = await ConfirmPopup.show(
       context,
-      title: 'Transfer primary device?',
-      message: 'This device will become a linked companion, and '
-          '${device.displayName} will become your primary device.',
-      confirmLabel: 'Transfer',
+      title: 'Sign out this session?',
+      message: 'This login will be signed out immediately.',
+      confirmLabel: 'Sign out',
       cancelLabel: 'Cancel',
     );
     if (!confirmed || !mounted) return;
-
-    setState(() => _revoking = true);
+    setState(() => _busy = true);
     try {
-      await ref.read(apiServiceProvider).transferPrimaryDevice(device.id);
+      await ref.read(apiServiceProvider).revokeDevice(sessionId);
       await _load();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Primary device transferred')),
+        const SnackBar(content: Text('Login session signed out')),
       );
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Could not transfer primary: ${_describe(error)}'),
-        ),
+            content: Text('Could not sign out session: ${_describe(error)}')),
       );
     } finally {
-      if (mounted) setState(() => _revoking = false);
+      if (mounted) setState(() => _busy = false);
     }
   }
 
-  Future<void> _revoke(PairedDevice device) async {
+  Future<void> _revokeOtherSessions() async {
     final confirmed = await ConfirmPopup.show(
       context,
-      title: 'Revoke device?',
-      message: 'The device is signed out immediately. Every chat rotates '
-          'to a new key that the revoked device cannot read.',
-      confirmLabel: 'Revoke',
+      title: 'Sign out other sessions?',
+      message: 'All other logins will be signed out immediately.',
+      confirmLabel: 'Sign out others',
       cancelLabel: 'Cancel',
     );
     if (!confirmed || !mounted) return;
-
-    setState(() => _revoking = true);
+    setState(() => _busy = true);
     try {
-      await ref.read(apiServiceProvider).revokeDevice(device.id);
+      await ref.read(apiServiceProvider).revokeOtherSessions();
       await _load();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Device revoked')),
-      );
-    } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not revoke device: ${_describe(error)}')),
-      );
-    } finally {
-      if (mounted) setState(() => _revoking = false);
-    }
-  }
-
-  Future<void> _logoutAllOtherDevices() async {
-    final currentId = _currentDeviceId;
-    if (currentId == null) return;
-    final confirmed = await ConfirmPopup.show(
-      context,
-      title: 'Log out all other devices?',
-      message: 'Every other linked device will be signed out immediately and '
-          'all chats will rotate to a new key.',
-      confirmLabel: 'Log out all',
-      cancelLabel: 'Cancel',
-    );
-    if (!confirmed || !mounted) return;
-
-    setState(() => _revoking = true);
-    try {
-      await ref
-          .read(apiServiceProvider)
-          .revokeDevice(currentId, revokeAll: true);
-      await _load();
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Other linked devices logged out')),
+        const SnackBar(content: Text('Other login sessions signed out')),
       );
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-            content: Text('Could not log out devices: ${_describe(error)}')),
+            content: Text('Could not sign out sessions: ${_describe(error)}')),
       );
     } finally {
-      if (mounted) setState(() => _revoking = false);
+      if (mounted) setState(() => _busy = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final otherSessions = _sessions.where(
+      (session) => session['sessionId'] != _currentSessionId,
+    );
 
     return Scaffold(
       appBar: AppBar(
@@ -196,97 +140,88 @@ class _LinkedDevicesScreenState extends ConsumerState<LinkedDevicesScreen> {
           maxWidth: 720,
           child: RefreshIndicator(
             onRefresh: _load,
-          child: ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
-                child: Text(
-                  'THIS ACCOUNT',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    letterSpacing: 1.1,
-                    fontWeight: FontWeight.w600,
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-              if (_loading)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 32),
-                  child: Center(child: CircularProgressIndicator()),
-                )
-              else if (_error != null)
-                _ErrorPanel(message: _error!, onRetry: _load)
-              else if (_devices.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(20, 16, 20, 16),
-                  child: Text('No devices are linked to this account yet.'),
-                )
-              else ...[
-                ..._devices.map(
-                  (device) {
-                    final currentIsPrimary = _devices.any(
-                      (d) => d.id == _currentDeviceId && d.isPrimary,
-                    );
-                    return _DeviceTile(
-                      device: device,
-                      current: device.id == _currentDeviceId,
-                      canTransferPrimary: currentIsPrimary &&
-                          device.isActive &&
-                          !device.isPrimary,
-                      busy: _revoking,
-                      onTransferPrimary: () => _transferPrimary(device),
-                      onRevoke: () => _revoke(device),
-                    );
-                  },
-                ),
-                if (_devices.where((d) => d.isActive).length > 1)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: TextButton.icon(
-                        onPressed: _revoking ? null : _logoutAllOtherDevices,
-                        icon: const HugeIcon(
-                          icon: HugeIcons.strokeRoundedLogout02,
-                          size: 18,
-                          color: Color(0xFFFF2E63),
-                        ),
-                        label: const Text(
-                          'Log out all other devices',
-                          style: TextStyle(color: Color(0xFFFF2E63)),
-                        ),
-                      ),
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+                  child: Text(
+                    'ACTIVE LOGIN SESSIONS',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      letterSpacing: 1.1,
+                      fontWeight: FontWeight.w600,
+                      color: theme.colorScheme.onSurfaceVariant,
                     ),
                   ),
-              ],
-              const Padding(
-                padding: EdgeInsets.fromLTRB(20, 20, 20, 8),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
+                ),
+                if (_loading)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 32),
+                    child: Center(child: CircularProgressIndicator()),
+                  )
+                else if (_error != null)
+                  _ErrorPanel(message: _error!, onRetry: _load)
+                else if (_sessions.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(20, 16, 20, 16),
+                    child: Text('No active login sessions.'),
+                  )
+                else ...[
+                  ..._sessions.map((session) {
+                    final sessionId = (session['sessionId'] as num?)?.toInt();
+                    final current = sessionId == _currentSessionId;
+                    return _SessionTile(
+                      session: session,
+                      current: current,
+                      busy: _busy,
+                      onRevoke: () => _revoke(session),
+                    );
+                  }),
+                  if (otherSessions.isNotEmpty)
                     Padding(
-                      padding: EdgeInsets.only(top: 2),
-                      child: HugeIcon(
-                        icon: HugeIcons.strokeRoundedShieldKey,
-                        size: 16,
+                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
+                          onPressed: _busy ? null : _revokeOtherSessions,
+                          icon: const HugeIcon(
+                            icon: HugeIcons.strokeRoundedLogout02,
+                            size: 18,
+                            color: Color(0xFFFF2E63),
+                          ),
+                          label: const Text(
+                            'Sign out all other sessions',
+                            style: TextStyle(color: Color(0xFFFF2E63)),
+                          ),
+                        ),
                       ),
                     ),
-                    SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'Your chat keys are protected by your Key Vault passphrase '
-                        'and unwrapped locally on each device. Flexiyo never sees '
-                        'your plaintext keys.',
-                        style: TextStyle(fontSize: 12, height: 1.4),
+                ],
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(20, 20, 20, 8),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Padding(
+                        padding: EdgeInsets.only(top: 2),
+                        child: HugeIcon(
+                          icon: HugeIcons.strokeRoundedShieldKey,
+                          size: 16,
+                        ),
                       ),
-                    ),
-                  ],
+                      SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Each login unlocks the same account Key Vault. Signing out a session prevents it from accessing account data.',
+                          style: TextStyle(fontSize: 12, height: 1.4),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            ],
-          ),
+              ],
+            ),
           ),
         ),
       ),
@@ -294,30 +229,30 @@ class _LinkedDevicesScreenState extends ConsumerState<LinkedDevicesScreen> {
   }
 }
 
-class _DeviceTile extends StatelessWidget {
-  const _DeviceTile({
-    required this.device,
+class _SessionTile extends StatelessWidget {
+  const _SessionTile({
+    required this.session,
     required this.current,
-    required this.canTransferPrimary,
     required this.busy,
-    required this.onTransferPrimary,
     required this.onRevoke,
   });
 
-  final PairedDevice device;
+  final Map<String, dynamic> session;
   final bool current;
-  final bool canTransferPrimary;
   final bool busy;
-  final VoidCallback onTransferPrimary;
   final VoidCallback onRevoke;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final platform = session['platform'] as String?;
+    final lastSeen = (session['lastSeenAt'] as num?)?.toInt();
+    final created = (session['createdAt'] as num?)?.toInt();
     final subtitle = <String>[
-      if (device.isPrimary) 'Primary' else 'Companion',
-      current ? 'This device' : _statusLabel(device),
-      if (device.lastSeenAt != null) _relativeTime(device.lastSeenAt!),
+      current ? 'This device' : _displayPlatform(platform),
+      if (lastSeen != null) _relativeTime(lastSeen),
+      if (lastSeen == null && created != null)
+        'Signed in ${_relativeTime(created)}',
     ].join(' • ');
 
     return ListTile(
@@ -335,48 +270,22 @@ class _DeviceTile extends StatelessWidget {
         ),
       ),
       title: Text(
-        current ? 'This device' : device.displayName,
+        current ? 'This device' : _displayPlatform(platform),
         style: const TextStyle(fontWeight: FontWeight.w600),
       ),
       subtitle: Text(subtitle),
-      trailing: device.isActive && !current
-          ? Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (canTransferPrimary)
-                  IconButton(
-                    tooltip: 'Make primary device',
-                    onPressed: busy ? null : onTransferPrimary,
-                    icon: const HugeIcon(
-                      icon: HugeIcons.strokeRoundedCrown,
-                      size: 18,
-                    ),
-                  ),
-                IconButton(
-                  tooltip: 'Revoke device',
-                  onPressed: busy ? null : onRevoke,
-                  icon: const HugeIcon(
-                    icon: HugeIcons.strokeRoundedDelete02,
-                    size: 20,
-                    color: Color(0xFFFF2E63),
-                  ),
-                ),
-              ],
-            )
-          : null,
+      trailing: current
+          ? null
+          : IconButton(
+              tooltip: 'Sign out session',
+              onPressed: busy ? null : onRevoke,
+              icon: const HugeIcon(
+                icon: HugeIcons.strokeRoundedDelete02,
+                size: 20,
+                color: Color(0xFFFF2E63),
+              ),
+            ),
     );
-  }
-
-  String _statusLabel(PairedDevice device) {
-    if (device.wasRevoked) return 'Revoked';
-    switch (device.status) {
-      case 'active':
-        return 'Active';
-      case 'pending':
-        return 'Awaiting approval';
-      default:
-        return device.status;
-    }
   }
 }
 
@@ -410,6 +319,11 @@ class _ErrorPanel extends StatelessWidget {
       ),
     );
   }
+}
+
+String _displayPlatform(String? platform) {
+  if (platform == null || platform.trim().isEmpty) return 'Login session';
+  return platform[0].toUpperCase() + platform.substring(1);
 }
 
 String _relativeTime(int unixSeconds) {

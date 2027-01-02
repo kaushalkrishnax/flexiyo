@@ -113,10 +113,10 @@ export class KeysTursoRepository implements KeysRepository {
       ...params.envelopes.map((envelope) =>
         this.db
           .prepare(
-            `INSERT INTO chat_key_envelopes
-               (id, chat_id, epoch, recipient_user_id, sender_device_id,
-                ephemeral_public_key, nonce, ciphertext, mac, created_at, vault_id)
-             SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+            `INSERT INTO key_envelopes
+               (id, scope_type, scope_id, epoch, recipient_user_id, sender_device_id,
+                ephemeral_public_key, nonce, ciphertext, mac, metadata_json, created_at, vault_id)
+             SELECT ?, 'chat', ?, ?, ?, ?, ?, ?, ?, ?, '{}', ?, ?
              WHERE EXISTS (
                SELECT 1 FROM chat_key_epochs
                WHERE chat_id = ? AND epoch = ?
@@ -176,22 +176,21 @@ export class KeysTursoRepository implements KeysRepository {
       params.envelopes.map((envelope) =>
         this.db
           .prepare(
-            `INSERT INTO chat_key_envelopes
-               (id, chat_id, epoch, recipient_user_id, sender_device_id,
-                ephemeral_public_key, nonce, ciphertext, mac, created_at, vault_id)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-             ON CONFLICT(chat_id, epoch, recipient_user_id) DO UPDATE SET
+            `INSERT INTO key_envelopes
+               (id, scope_type, scope_id, epoch, recipient_user_id, sender_device_id,
+                ephemeral_public_key, nonce, ciphertext, mac, metadata_json, created_at, vault_id)
+             VALUES (?, 'chat', ?, ?, ?, ?, ?, ?, ?, ?, '{}', ?, ?)
+             ON CONFLICT(scope_type, scope_id, epoch, recipient_user_id, vault_id) DO UPDATE SET
                sender_device_id = excluded.sender_device_id,
                ephemeral_public_key = excluded.ephemeral_public_key,
                nonce = excluded.nonce,
                ciphertext = excluded.ciphertext,
                mac = excluded.mac,
-               vault_id = COALESCE(excluded.vault_id, chat_key_envelopes.vault_id),
                created_at = excluded.created_at
-             WHERE chat_key_envelopes.ephemeral_public_key <> excluded.ephemeral_public_key
-                OR chat_key_envelopes.nonce <> excluded.nonce
-                OR chat_key_envelopes.ciphertext <> excluded.ciphertext
-                OR chat_key_envelopes.mac <> excluded.mac`,
+             WHERE key_envelopes.ephemeral_public_key <> excluded.ephemeral_public_key
+                OR key_envelopes.nonce <> excluded.nonce
+                OR key_envelopes.ciphertext <> excluded.ciphertext
+                OR key_envelopes.mac <> excluded.mac`,
           )
           .bind(
             envelope.id,
@@ -219,9 +218,9 @@ export class KeysTursoRepository implements KeysRepository {
     const epochClause = epoch == null ? '' : ' AND epoch = ?';
     const rows = await this.db
       .prepare(
-        `SELECT chat_id, epoch, recipient_user_id, ephemeral_public_key, nonce, ciphertext, mac, vault_id
-         FROM chat_key_envelopes
-         WHERE chat_id = ? AND recipient_user_id = ?${epochClause}
+        `SELECT scope_id AS chat_id, epoch, recipient_user_id, ephemeral_public_key, nonce, ciphertext, mac, vault_id
+         FROM key_envelopes
+         WHERE scope_type = 'chat' AND scope_id = ? AND recipient_user_id = ?${epochClause}
          ORDER BY epoch ASC`,
       )
       .bind(
@@ -269,10 +268,10 @@ export class KeysTursoRepository implements KeysRepository {
     const placeholders = unique.map(() => '?').join(', ');
     const rows = await this.db
       .prepare(
-        `SELECT chat_id, epoch, recipient_user_id, ephemeral_public_key, nonce, ciphertext, mac, vault_id
-         FROM chat_key_envelopes
-         WHERE recipient_user_id = ? AND chat_id IN (${placeholders})
-         ORDER BY chat_id ASC, epoch ASC`,
+        `SELECT scope_id AS chat_id, epoch, recipient_user_id, ephemeral_public_key, nonce, ciphertext, mac, vault_id
+         FROM key_envelopes
+         WHERE scope_type = 'chat' AND recipient_user_id = ? AND scope_id IN (${placeholders})
+         ORDER BY scope_id ASC, epoch ASC`,
       )
       .bind(userId, ...unique)
       .all<Record<string, unknown>>();

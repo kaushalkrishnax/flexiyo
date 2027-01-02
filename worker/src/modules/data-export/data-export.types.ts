@@ -73,7 +73,6 @@ export interface ExportProfileRow {
   bannerUrl: string | null;
   followersCount: number;
   followingCount: number;
-  postsCount: number;
 }
 
 export interface ExportRelationRow {

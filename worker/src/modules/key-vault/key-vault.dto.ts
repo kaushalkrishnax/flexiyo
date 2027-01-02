@@ -28,7 +28,6 @@ export const wrappedKeyItemSchema = z.object({
   scopeId: z.string().min(1).max(200),
   epoch: z.number().int().min(0).default(0),
   wrappedKey: z.string().min(1).max(8192),
-  cipherAlgo: z.string().min(1).max(64),
 });
 
 export const initializeVaultSchema = z.object({

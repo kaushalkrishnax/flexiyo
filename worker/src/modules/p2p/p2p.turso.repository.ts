@@ -74,13 +74,12 @@ export class P2pTursoRepository implements P2pRepository {
     await this.db
       .prepare(
         `INSERT INTO p2p_transfer_states
-           (message_id, user_id, transfer_id, status, updated_at, meta_json)
-         VALUES (?, ?, ?, ?, ?, ?)
+           (message_id, user_id, transfer_id, status, updated_at)
+         VALUES (?, ?, ?, ?, ?)
          ON CONFLICT(message_id, user_id) DO UPDATE SET
            transfer_id = excluded.transfer_id,
            status = excluded.status,
-           updated_at = excluded.updated_at,
-           meta_json = excluded.meta_json`,
+           updated_at = excluded.updated_at`,
       )
       .bind(
         params.messageId,
@@ -88,7 +87,6 @@ export class P2pTursoRepository implements P2pRepository {
         params.transferId,
         params.status,
         params.updatedAt,
-        params.metaJson,
       )
       .run();
   }

@@ -103,12 +103,12 @@ export class FlicksTursoRepository implements FlicksRepository {
            FROM user_identity_keys ik
            INNER JOIN user_key_vault kv
              ON kv.user_id = ik.user_id AND kv.vault_id = ik.vault_id AND kv.purged_at IS NULL
-         LEFT JOIN private_feed_key_envelopes fke
-           ON fke.owner_profile_id = ?
-          AND fke.scope = ?
+         LEFT JOIN key_envelopes fke
+           ON fke.scope_type = 'private_feed'
+          AND fke.scope_id = (? || ':' || ?)
           AND fke.epoch = ?
-            AND fke.recipient_user_id = ik.user_id
-            AND fke.vault_id = ik.vault_id
+          AND fke.recipient_user_id = ik.user_id
+          AND fke.vault_id = ik.vault_id
          WHERE (
                ik.user_id = ?
                OR ik.user_id IN (${audienceSubquery})
@@ -146,12 +146,11 @@ export class FlicksTursoRepository implements FlicksRepository {
       ...params.envelopes.map((item) =>
         this.db
           .prepare(
-            `INSERT INTO private_feed_key_envelopes (
-                 owner_profile_id, scope, epoch, recipient_user_id, vault_id, sender_device_id,
-                 ephemeral_public_key, nonce, ciphertext, mac, created_at
-               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-               ON CONFLICT(owner_profile_id, scope, epoch, recipient_user_id) DO UPDATE SET
-                 vault_id = excluded.vault_id,
+            `INSERT INTO key_envelopes (
+                 id, scope_type, scope_id, epoch, recipient_user_id, vault_id, sender_device_id,
+                 ephemeral_public_key, nonce, ciphertext, mac, metadata_json, created_at
+               ) VALUES (?, 'private_feed', ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}', ?)
+               ON CONFLICT(scope_type, scope_id, epoch, recipient_user_id, vault_id) DO UPDATE SET
                  sender_device_id = excluded.sender_device_id,
                  ephemeral_public_key = excluded.ephemeral_public_key,
                  nonce = excluded.nonce,
@@ -160,8 +159,8 @@ export class FlicksTursoRepository implements FlicksRepository {
                  created_at = excluded.created_at`,
           )
           .bind(
-            params.ownerProfileId,
-            params.scope,
+            crypto.randomUUID(),
+            `${params.ownerProfileId}:${params.scope}`,
             params.epoch,
             item.recipientUserId,
             item.vaultId,
@@ -202,12 +201,12 @@ export class FlicksTursoRepository implements FlicksRepository {
            ON cf.profile_id = fl.profile_id AND cf.friend_profile_id = ?
          LEFT JOIN flick_views fv
            ON fv.flick_id = fl.id AND fv.viewer_id = ?
-         LEFT JOIN private_feed_key_envelopes fke
-           ON fke.owner_profile_id = fl.profile_id
-          AND fke.scope = fl.scope
+         LEFT JOIN key_envelopes fke
+           ON fke.scope_type = 'private_feed'
+          AND fke.scope_id = (fl.profile_id || ':' || fl.scope)
           AND fke.epoch = fl.key_epoch
-           AND fke.recipient_user_id = ?
-           AND fke.vault_id = (
+          AND fke.recipient_user_id = ?
+          AND fke.vault_id = (
              SELECT ik.vault_id FROM user_identity_keys ik
              INNER JOIN user_key_vault kv
                ON kv.vault_id = ik.vault_id AND kv.user_id = ik.user_id
@@ -248,9 +247,9 @@ export class FlicksTursoRepository implements FlicksRepository {
              up.username, up.name, up.avatar_url
            FROM flicks fl
            INNER JOIN user_profiles up ON up.id = fl.profile_id
-           LEFT JOIN private_feed_key_envelopes fke
-             ON fke.owner_profile_id = fl.profile_id
-            AND fke.scope = fl.scope
+           LEFT JOIN key_envelopes fke
+             ON fke.scope_type = 'private_feed'
+            AND fke.scope_id = (fl.profile_id || ':' || fl.scope)
             AND fke.epoch = fl.key_epoch
             AND fke.recipient_user_id = ?
             AND fke.vault_id = (

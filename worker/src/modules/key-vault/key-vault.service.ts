@@ -283,7 +283,6 @@ export class KeyVaultService {
       recoveryCipherAlgo: null,
       perUserPepperEnc: null,
       serverKekVersion: null,
-      recoveryUpdatedAt: null,
       recoveryFailedAttempts: 0,
       recoveryLockedUntil: null,
       recoveryNeedsRewrap: false,
@@ -296,7 +295,6 @@ export class KeyVaultService {
       scopeId: item.scopeId,
       epoch: item.epoch,
       wrappedKey: item.wrappedKey,
-      cipherAlgo: item.cipherAlgo,
     }));
 
     const inserted = await this.repo.initializeVaultAtomic({
@@ -360,7 +358,6 @@ export class KeyVaultService {
       scopeId: item.scopeId,
       epoch: item.epoch,
       wrappedKey: item.wrappedKey,
-      cipherAlgo: item.cipherAlgo,
     }));
     await this.repo.upsertWrappedKeys(userId, entries, this.clock.nowSeconds());
     return { upserted: entries.length };
@@ -957,7 +954,6 @@ export class KeyVaultService {
       recoveryCipherAlgo: null,
       perUserPepperEnc: null,
       serverKekVersion: null,
-      recoveryUpdatedAt: null,
       recoveryFailedAttempts: 0,
       recoveryLockedUntil: null,
       recoveryNeedsRewrap: false,

@@ -119,7 +119,6 @@ export interface PublicProfileDto {
   bio_links: BioLink[] | null;
   avatar_url: string | null;
   banner_url: string | null;
-  posts_count: number;
   followers_count: number;
   following_count: number;
   based_in: string | null;
@@ -182,8 +181,8 @@ export interface PendingRequestRow {
   receiver_id: string;
   type: 'message' | 'follow';
   content: string | null;
-  is_approved: number;
-  is_declined: number;
+  status: 'pending' | 'approved' | 'declined';
+  resolved_at: number | null;
   created_at: number;
 }
 

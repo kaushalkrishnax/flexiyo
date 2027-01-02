@@ -12,7 +12,6 @@ export interface WrappedKeyUpsertEntry {
   scopeId: string;
   epoch: number;
   wrappedKey: string;
-  cipherAlgo: string;
 }
 
 export interface VaultOtpChallengeRecord {

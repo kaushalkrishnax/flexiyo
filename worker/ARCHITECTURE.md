@@ -73,7 +73,7 @@ worker/src/
 - `requests/` — Follow and message request listing, creation, accept/decline (`/api/requests*`).
 - `stickers/` — AI-moderated PNG sticker cutouts with inline PNG resize (`/api/stickers/cutouts*`).
 - `update/` — Android release version check via GitHub Releases (`/api/update/check`).
-- `users/` — Authenticated user summary, notification mode, prefix user search (`/api/users/*`).
+- `users/` — Notification mode and prefix user search (`/api/users/*`).
 
 ## Dependency Rules
 

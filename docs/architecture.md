@@ -343,7 +343,7 @@ Dropped indexes (idempotent): `idx_token_revocations_expires`, `idx_chats_profil
 |---|---|---|
 | `/api/account` | accounts | details, recovery-email, verify-email, password, export, schedule-reset, cancel-deletion, cancel-reset, delete-sessions |
 | `/api/auth` | auth | register, login, logout, me, check-username, google, oauth-callback, email, email/verify |
-| `/api/users` | users | me, notifications, search |
+| `/api/users` | users | notifications, search |
 | `/api/profiles` | profiles | username-available, media, users/me/profiles, :profileId (get/patch), avatar/banner/follow/mount/deactivate/reactivate/schedule-deletion/cancel-deletion/transfer, :profileId/follow/follower/mount, :profileId/followers/following/mates |
 | `/api/requests` | requests | , message, :id/respond |
 | `/api/chats` | chats | (post/create, patch/request, get, get/:id, patch/disappearing, post/block/:id), :id/messages (get/post, post/delete-for-me, post/read, patch/:messageId, post/reaction, get/post/key-epochs, get/post/key-envelopes) |

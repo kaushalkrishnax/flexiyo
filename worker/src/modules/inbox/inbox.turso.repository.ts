@@ -105,8 +105,7 @@ export class InboxTursoRepository implements InboxRepository {
                SELECT 1 FROM pending_requests
                WHERE receiver_id = ?
                  AND type = 'follow'
-                 AND is_declined = 0
-                 AND is_approved = 0
+                 AND status = 'pending'
                LIMIT 1
              )
              OR EXISTS (
@@ -127,8 +126,7 @@ export class InboxTursoRepository implements InboxRepository {
            FROM pending_requests
            WHERE receiver_id = ?
              AND type = 'follow'
-             AND is_declined = 0
-             AND is_approved = 0
+             AND status = 'pending'
            LIMIT 1`,
         )
         .bind(profileId)

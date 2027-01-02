@@ -33,7 +33,6 @@ interface VaultRowRaw {
   recovery_cipher_algo?: string | null;
   per_user_pepper_enc?: string | null;
   server_kek_version?: number | null;
-  recovery_updated_at?: number | null;
   recovery_failed_attempts?: number;
   recovery_locked_until?: number | null;
   recovery_needs_rewrap?: number;
@@ -73,7 +72,6 @@ function mapVaultRow(row: VaultRowRaw): VaultRecord {
     recoveryCipherAlgo: row.recovery_cipher_algo ?? null,
     perUserPepperEnc: row.per_user_pepper_enc ?? null,
     serverKekVersion: row.server_kek_version ?? null,
-    recoveryUpdatedAt: row.recovery_updated_at ?? null,
     recoveryFailedAttempts: row.recovery_failed_attempts ?? 0,
     recoveryLockedUntil: row.recovery_locked_until ?? null,
     recoveryNeedsRewrap: row.recovery_needs_rewrap === 1,
@@ -305,10 +303,9 @@ export class KeyVaultTursoRepository implements KeyVaultRepository {
         .prepare(
           `INSERT INTO user_wrapped_keys (
              id, user_id, scope_type, scope_id, epoch, wrapped_key, cipher_algo, created_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+           ) VALUES (?, ?, ?, ?, ?, ?, 'aes-256-gcm', ?)
            ON CONFLICT(user_id, scope_type, scope_id, epoch) DO UPDATE SET
-             wrapped_key = excluded.wrapped_key,
-             cipher_algo = excluded.cipher_algo`,
+             wrapped_key = excluded.wrapped_key`,
         )
         .bind(
           entry.id,
@@ -317,7 +314,6 @@ export class KeyVaultTursoRepository implements KeyVaultRepository {
           entry.scopeId,
           entry.epoch,
           entry.wrappedKey,
-          entry.cipherAlgo,
           nowSec,
         ),
     );
@@ -599,7 +595,6 @@ export class KeyVaultTursoRepository implements KeyVaultRepository {
              recovery_cipher_algo = ?,
              per_user_pepper_enc = ?,
              server_kek_version = ?,
-             recovery_updated_at = ?,
              recovery_failed_attempts = 0,
              recovery_locked_until = NULL,
              recovery_needs_rewrap = 0,
@@ -615,7 +610,6 @@ export class KeyVaultTursoRepository implements KeyVaultRepository {
         params.recoveryCipherAlgo,
         params.perUserPepperEnc,
         params.serverKekVersion,
-        params.updatedAt,
         params.updatedAt,
         params.userId,
         primary.vaultId,
@@ -638,7 +632,6 @@ export class KeyVaultTursoRepository implements KeyVaultRepository {
              recovery_cipher_algo = NULL,
              per_user_pepper_enc = NULL,
              server_kek_version = NULL,
-             recovery_updated_at = ?,
              recovery_failed_attempts = 0,
              recovery_locked_until = NULL,
              recovery_needs_rewrap = 0,
@@ -646,7 +639,7 @@ export class KeyVaultTursoRepository implements KeyVaultRepository {
          WHERE user_id = ? AND vault_id = ?
          RETURNING *`,
       )
-      .bind(updatedAt, updatedAt, userId, primary.vaultId)
+      .bind(updatedAt, userId, primary.vaultId)
       .first<VaultRowRaw>();
     return row ? mapVaultRow(row) : null;
   }
@@ -863,15 +856,16 @@ export class KeyVaultTursoRepository implements KeyVaultRepository {
     lockSeconds: number;
     nowSec: number;
   }): Promise<{ allowed: boolean; lockedUntil: number | null }> {
+    const bucketKey = `vault:${params.rateKey}`;
     const existing = await this.db
       .prepare(
-        `SELECT count, window_started_at, locked_until
-         FROM vault_rate_limits
-         WHERE rate_key = ?
+        `SELECT used, window_started_at, locked_until
+         FROM rate_limit_counters
+         WHERE bucket_key = ?
          LIMIT 1`,
       )
-      .bind(params.rateKey)
-      .first<{ count: number; window_started_at: number; locked_until: number | null }>();
+      .bind(bucketKey)
+      .first<{ used: number; window_started_at: number; locked_until: number | null }>();
 
     if (existing?.locked_until && existing.locked_until > params.nowSec) {
       return { allowed: false, lockedUntil: existing.locked_until };
@@ -879,22 +873,32 @@ export class KeyVaultTursoRepository implements KeyVaultRepository {
 
     const windowExpired =
       !existing || params.nowSec - existing.window_started_at >= params.windowSeconds;
-    const nextCount = windowExpired ? 1 : existing.count + 1;
+    const nextCount = windowExpired ? 1 : existing.used + 1;
     const nextWindowStart = windowExpired ? params.nowSec : existing.window_started_at;
     const nextLock = nextCount > params.limit ? params.nowSec + params.lockSeconds : null;
 
     await this.db
       .prepare(
-        `INSERT INTO vault_rate_limits (
-           rate_key, count, window_started_at, locked_until, updated_at
-         ) VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT(rate_key) DO UPDATE SET
-           count = excluded.count,
+        `INSERT INTO rate_limit_counters (
+           bucket_key, scope, subject_id, period, used, limit_value, locked_until, window_started_at, updated_at
+         ) VALUES (?, 'vault', ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(bucket_key) DO UPDATE SET
+           used = excluded.used,
+           limit_value = excluded.limit_value,
            window_started_at = excluded.window_started_at,
            locked_until = excluded.locked_until,
            updated_at = excluded.updated_at`,
       )
-      .bind(params.rateKey, nextCount, nextWindowStart, nextLock, params.nowSec)
+      .bind(
+        bucketKey,
+        params.rateKey,
+        `${params.windowSeconds}s`,
+        nextCount,
+        params.limit,
+        nextLock,
+        nextWindowStart,
+        params.nowSec,
+      )
       .run();
 
     return { allowed: nextLock === null, lockedUntil: nextLock };

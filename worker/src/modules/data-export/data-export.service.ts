@@ -319,7 +319,6 @@ export class DataExportService {
           followers: followers.length,
           following: following.length,
           close_friends: closeFriends.length,
-          posts: profile.postsCount,
         },
       });
       await writer.addJsonFile(`${job.profileId}/profile/followers.json`, followers);

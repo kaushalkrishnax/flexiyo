@@ -14,7 +14,6 @@ export interface RawProfileRow {
   bio_links: string | null;
   avatar_url: string | null;
   banner_url: string | null;
-  posts_count: number;
   followers_count: number;
   following_count: number;
   based_in: string | null;
@@ -74,7 +73,6 @@ export function mapPublicProfile(
     bio_links: parseJsonArray<BioLink>(row.bio_links),
     avatar_url: row.avatar_url ?? null,
     banner_url: row.banner_url ?? null,
-    posts_count: Number(row.posts_count ?? 0),
     followers_count: Number(row.followers_count ?? 0),
     following_count: Number(row.following_count ?? 0),
     based_in: row.based_in ?? null,

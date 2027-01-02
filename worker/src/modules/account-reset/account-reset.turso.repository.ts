@@ -1,4 +1,5 @@
 import { runBatched, type SqlDatabase, type SqlStatement } from '../../core/db.js';
+import { parseMessageContent } from '../../core/message-content.js';
 import type { ExportJobStatus } from '../data-export/data-export.types.js';
 import type { AccountResetRepository } from './account-reset.repository.interface.js';
 import type {
@@ -8,37 +9,50 @@ import type {
   PhaseBatchResult,
 } from './account-reset.types.js';
 
-interface ResetJobRowRaw {
+interface BackgroundResetJobRowRaw {
   id: string;
-  user_id: string;
-  profile_id: string;
-  include_export: number;
-  export_job_id: string | null;
+  subject_user_id: string;
   status: AccountResetStatus;
-  requested_at: number;
-  reset_at: number;
-  canceled_at: number | null;
-  completed_at: number | null;
-  cursor_json: string | null;
+  payload_json: string;
+  scheduled_at: number;
   locked_until: number | null;
+  completed_at: number | null;
   last_error: string | null;
   created_at: number;
   updated_at: number;
 }
 
-function mapResetJob(row: ResetJobRowRaw): AccountResetJobRecord {
+interface ResetPayload {
+  profileId?: string;
+  includeExport?: boolean;
+  exportJobId?: string | null;
+  requestedAt?: number;
+  canceledAt?: number | null;
+  cursorJson?: string | null;
+}
+
+function parseResetPayload(raw: string): ResetPayload {
+  try {
+    return JSON.parse(raw) as ResetPayload;
+  } catch {
+    return {};
+  }
+}
+
+function mapResetJob(row: BackgroundResetJobRowRaw): AccountResetJobRecord {
+  const payload = parseResetPayload(row.payload_json);
   return {
     id: row.id,
-    userId: row.user_id,
-    profileId: row.profile_id,
-    includeExport: row.include_export === 1,
-    exportJobId: row.export_job_id,
+    userId: row.subject_user_id,
+    profileId: payload.profileId ?? '',
+    includeExport: payload.includeExport === true,
+    exportJobId: payload.exportJobId ?? null,
     status: row.status,
-    requestedAt: row.requested_at,
-    resetAt: row.reset_at,
-    canceledAt: row.canceled_at,
+    requestedAt: payload.requestedAt ?? row.created_at,
+    resetAt: row.scheduled_at,
+    canceledAt: payload.canceledAt ?? null,
     completedAt: row.completed_at,
-    cursorJson: row.cursor_json,
+    cursorJson: payload.cursorJson ?? null,
     lockedUntil: row.locked_until,
     lastError: row.last_error,
     createdAt: row.created_at,
@@ -75,35 +89,40 @@ export class AccountResetTursoRepository implements AccountResetRepository {
   async findActiveJobForUser(userId: string): Promise<AccountResetJobRecord | null> {
     const row = await this.db
       .prepare(
-        `SELECT * FROM account_reset_jobs
-         WHERE user_id = ?
+        `SELECT * FROM background_jobs
+         WHERE job_type = 'account_reset'
+           AND subject_user_id = ?
            AND status IN ('scheduled', 'waiting_export', 'pending_deletion', 'deleting')
-         ORDER BY requested_at DESC
+         ORDER BY created_at DESC
          LIMIT 1`,
       )
       .bind(userId)
-      .first<ResetJobRowRaw>();
+      .first<BackgroundResetJobRowRaw>();
     return row ? mapResetJob(row) : null;
   }
 
   async findLatestJobForUser(userId: string): Promise<AccountResetJobRecord | null> {
     const row = await this.db
       .prepare(
-        `SELECT * FROM account_reset_jobs
-         WHERE user_id = ?
-         ORDER BY requested_at DESC
+        `SELECT * FROM background_jobs
+         WHERE job_type = 'account_reset'
+           AND subject_user_id = ?
+         ORDER BY created_at DESC
          LIMIT 1`,
       )
       .bind(userId)
-      .first<ResetJobRowRaw>();
+      .first<BackgroundResetJobRowRaw>();
     return row ? mapResetJob(row) : null;
   }
 
   async findJobById(jobId: string): Promise<AccountResetJobRecord | null> {
     const row = await this.db
-      .prepare('SELECT * FROM account_reset_jobs WHERE id = ? LIMIT 1')
+      .prepare(
+        `SELECT * FROM background_jobs
+         WHERE id = ? AND job_type = 'account_reset' LIMIT 1`,
+      )
       .bind(jobId)
-      .first<ResetJobRowRaw>();
+      .first<BackgroundResetJobRowRaw>();
     return row ? mapResetJob(row) : null;
   }
 
@@ -121,34 +140,30 @@ export class AccountResetTursoRepository implements AccountResetRepository {
     } | null;
   }): Promise<boolean> {
     const r = params.resetJob;
+    const payload = JSON.stringify({
+      profileId: r.profileId,
+      includeExport: r.includeExport,
+      exportJobId: r.exportJobId,
+      requestedAt: r.requestedAt,
+      canceledAt: null,
+      cursorJson: null,
+    });
     const statements: SqlStatement[] = [
       this.db
         .prepare(
-          `INSERT INTO account_reset_jobs (
-             id, user_id, profile_id, include_export, export_job_id, status,
-             requested_at, reset_at, canceled_at, completed_at, cursor_json,
-             locked_until, last_error, created_at, updated_at
+          `INSERT INTO background_jobs (
+             id, job_type, subject_user_id, status, payload_json, scheduled_at,
+             locked_until, completed_at, last_error, created_at, updated_at
            )
-           SELECT ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, ?, ?
+           SELECT ?, 'account_reset', ?, ?, ?, ?, NULL, NULL, NULL, ?, ?
            WHERE NOT EXISTS (
-             SELECT 1 FROM account_reset_jobs
-             WHERE user_id = ?
+             SELECT 1 FROM background_jobs
+             WHERE job_type = 'account_reset'
+               AND subject_user_id = ?
                AND status IN ('scheduled', 'waiting_export', 'pending_deletion', 'deleting')
            )`,
         )
-        .bind(
-          r.id,
-          r.userId,
-          r.profileId,
-          r.includeExport ? 1 : 0,
-          r.exportJobId,
-          r.status,
-          r.requestedAt,
-          r.resetAt,
-          r.createdAt,
-          r.updatedAt,
-          r.userId,
-        ),
+        .bind(r.id, r.userId, r.status, payload, r.resetAt, r.createdAt, r.updatedAt, r.userId),
     ];
 
     if (params.exportJob) {
@@ -164,7 +179,7 @@ export class AccountResetTursoRepository implements AccountResetRepository {
                attempt_count, last_error, created_at, updated_at
              )
              SELECT ?, ?, ?, ?, 'queued', ?, ?, NULL, NULL, NULL, 0, NULL, NULL, ?, NULL, 0, NULL, NULL, 0, NULL, ?, ?
-             WHERE EXISTS (SELECT 1 FROM account_reset_jobs WHERE id = ?)`,
+             WHERE EXISTS (SELECT 1 FROM background_jobs WHERE id = ? AND job_type = 'account_reset')`,
           )
           .bind(e.id, e.userId, e.profileId, r.id, e.snapshotAt, e.requestedAt, e.r2PurgeAt, e.createdAt, e.updatedAt, r.id),
       );
@@ -177,31 +192,33 @@ export class AccountResetTursoRepository implements AccountResetRepository {
   async cancelScheduledJob(userId: string, nowSec: number): Promise<AccountResetJobRecord | null> {
     const row = await this.db
       .prepare(
-        `UPDATE account_reset_jobs
+        `UPDATE background_jobs
          SET status = 'canceled',
-             canceled_at = ?,
+             payload_json = json_set(payload_json, '$.canceledAt', ?),
              updated_at = ?
-         WHERE user_id = ?
+         WHERE job_type = 'account_reset'
+           AND subject_user_id = ?
            AND status = 'scheduled'
-           AND reset_at > ?
+           AND scheduled_at > ?
          RETURNING *`,
       )
       .bind(nowSec, nowSec, userId, nowSec)
-      .first<ResetJobRowRaw>();
+      .first<BackgroundResetJobRowRaw>();
     return row ? mapResetJob(row) : null;
   }
 
   async listDueScheduledOrWaitingJobs(nowSec: number, limit: number): Promise<AccountResetJobRecord[]> {
     const rs = await this.db
       .prepare(
-        `SELECT * FROM account_reset_jobs
-         WHERE status IN ('scheduled', 'waiting_export')
-           AND reset_at <= ?
-         ORDER BY reset_at ASC
+        `SELECT * FROM background_jobs
+         WHERE job_type = 'account_reset'
+           AND status IN ('scheduled', 'waiting_export')
+           AND scheduled_at <= ?
+         ORDER BY scheduled_at ASC
          LIMIT ?`,
       )
       .bind(nowSec, limit)
-      .all<ResetJobRowRaw>();
+      .all<BackgroundResetJobRowRaw>();
     return (rs.results ?? []).map(mapResetJob);
   }
 
@@ -223,17 +240,21 @@ export class AccountResetTursoRepository implements AccountResetRepository {
   }): Promise<void> {
     await this.db
       .prepare(
-        `UPDATE account_reset_jobs
+        `UPDATE background_jobs
          SET status = ?,
-             cursor_json = COALESCE(?, cursor_json),
+             payload_json = CASE
+               WHEN ? IS NOT NULL THEN json_set(payload_json, '$.cursorJson', ?)
+               ELSE payload_json
+             END,
              completed_at = COALESCE(?, completed_at),
              last_error = ?,
              locked_until = NULL,
              updated_at = ?
-         WHERE id = ?`,
+         WHERE id = ? AND job_type = 'account_reset'`,
       )
       .bind(
         params.status,
+        params.cursorJson ?? null,
         params.cursorJson ?? null,
         params.completedAt ?? null,
         params.lastError ?? null,
@@ -257,10 +278,11 @@ export class AccountResetTursoRepository implements AccountResetRepository {
   async claimNextDeletionJob(nowSec: number, lockUntilSec: number): Promise<AccountResetJobRecord | null> {
     const candidate = await this.db
       .prepare(
-        `SELECT id FROM account_reset_jobs
-         WHERE status IN ('pending_deletion', 'deleting')
+        `SELECT id FROM background_jobs
+         WHERE job_type = 'account_reset'
+           AND status IN ('pending_deletion', 'deleting')
            AND (locked_until IS NULL OR locked_until <= ?)
-         ORDER BY reset_at ASC
+         ORDER BY scheduled_at ASC
          LIMIT 1`,
       )
       .bind(nowSec)
@@ -269,17 +291,18 @@ export class AccountResetTursoRepository implements AccountResetRepository {
 
     const claimed = await this.db
       .prepare(
-        `UPDATE account_reset_jobs
+        `UPDATE background_jobs
          SET status = 'deleting',
              locked_until = ?,
              updated_at = ?
          WHERE id = ?
+           AND job_type = 'account_reset'
            AND status IN ('pending_deletion', 'deleting')
            AND (locked_until IS NULL OR locked_until <= ?)
          RETURNING *`,
       )
       .bind(lockUntilSec, nowSec, candidate.id, nowSec)
-      .first<ResetJobRowRaw>();
+      .first<BackgroundResetJobRowRaw>();
     return claimed ? mapResetJob(claimed) : null;
   }
 
@@ -291,12 +314,12 @@ export class AccountResetTursoRepository implements AccountResetRepository {
   ): Promise<void> {
     await this.db
       .prepare(
-        `UPDATE account_reset_jobs
-         SET cursor_json = ?,
+        `UPDATE background_jobs
+         SET payload_json = json_set(payload_json, '$.cursorJson', ?),
              locked_until = NULL,
              last_error = ?,
              updated_at = ?
-         WHERE id = ?`,
+         WHERE id = ? AND job_type = 'account_reset'`,
       )
       .bind(cursorJson, lastError ?? null, nowSec, jobId)
       .run();
@@ -432,15 +455,17 @@ export class AccountResetTursoRepository implements AccountResetRepository {
 
     const groupMsgsRs = await this.db
       .prepare(
-        `SELECT ciphertext FROM messages
+        `SELECT v0_content FROM messages
          WHERE sender_profile_id = ?
            AND created_at <= ?
-           AND ciphertext LIKE 'FYMEDIA_GROUP:%'
+           AND v0_content LIKE '%"c":"FYMEDIA_GROUP:%'
          LIMIT ?`,
       )
       .bind(params.profileId, params.resetAt, params.limit)
-      .all<{ ciphertext: string | null }>();
-    const groupIds = (groupMsgsRs.results ?? []).flatMap((r) => extractGroupMediaIds(r.ciphertext));
+      .all<{ v0_content: string | null }>();
+    const groupIds = (groupMsgsRs.results ?? []).flatMap((r) =>
+      extractGroupMediaIds(parseMessageContent(r.v0_content)?.c ?? null),
+    );
 
     let extraRowsScanned = groupMsgsRs.results?.length ?? 0;
     const r2Keys: string[] = [];

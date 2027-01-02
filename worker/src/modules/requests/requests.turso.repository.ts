@@ -25,7 +25,7 @@ export class RequestsTursoRepository implements RequestsRepository {
            pr.receiver_id,
            pr.type,
            pr.content,
-           pr.is_approved,
+           pr.status,
            pr.created_at,
            up.username AS sender_username,
            up.name AS sender_name,
@@ -36,8 +36,7 @@ export class RequestsTursoRepository implements RequestsRepository {
            ON (ub.blocker_id = ? AND ub.blocked_id = up.user_id)
            OR (ub.blocker_id = up.user_id AND ub.blocked_id = ?)
          WHERE pr.receiver_id = ?
-           AND pr.is_declined = 0
-           AND pr.is_approved = 0
+           AND pr.status = 'pending'
            AND ub.id IS NULL
            ${whereType}
          ORDER BY pr.created_at DESC`,
@@ -49,7 +48,7 @@ export class RequestsTursoRepository implements RequestsRepository {
         receiver_id: string;
         type: RequestType;
         content: string | null;
-        is_approved: number;
+        status: string;
         created_at: number;
         sender_username: string;
         sender_name: string | null;
@@ -62,7 +61,7 @@ export class RequestsTursoRepository implements RequestsRepository {
       receiverId: r.receiver_id,
       type: r.type,
       content: r.content ?? null,
-      isApproved: r.is_approved === 1,
+      isApproved: r.status === 'approved',
       createdAt: r.created_at,
       sender: {
         id: r.sender_id,
@@ -135,13 +134,13 @@ export class RequestsTursoRepository implements RequestsRepository {
   ): Promise<{ id: string; isDeclined: number } | null> {
     const row = await this.db
       .prepare(
-        `SELECT id, is_declined FROM pending_requests
+        `SELECT id, status FROM pending_requests
          WHERE sender_id = ? AND receiver_id = ? AND type = 'message' LIMIT 1`,
       )
       .bind(senderProfileId, receiverProfileId)
-      .first<{ id: string; is_declined: number }>();
+      .first<{ id: string; status: string }>();
     if (!row) return null;
-    return { id: row.id, isDeclined: row.is_declined };
+    return { id: row.id, isDeclined: row.status === 'declined' ? 1 : 0 };
   }
 
   async createMessageRequest(params: {
@@ -154,8 +153,8 @@ export class RequestsTursoRepository implements RequestsRepository {
     await this.db
       .prepare(
         `INSERT INTO pending_requests
-           (id, sender_id, receiver_id, type, content, is_approved, is_declined, created_at)
-         VALUES (?, ?, ?, 'message', ?, 0, 0, ?)`,
+           (id, sender_id, receiver_id, type, content, status, created_at)
+         VALUES (?, ?, ?, 'message', ?, 'pending', ?)`,
       )
       .bind(params.id, params.senderId, params.receiverId, params.content, params.createdAt)
       .run();
@@ -167,9 +166,9 @@ export class RequestsTursoRepository implements RequestsRepository {
   ): Promise<RequestRow | null> {
     const row = await this.db
       .prepare(
-        `SELECT id, sender_id, receiver_id, type, content, is_approved, is_declined, created_at
+        `SELECT id, sender_id, receiver_id, type, content, status, created_at
          FROM pending_requests
-         WHERE id = ? AND receiver_id = ? AND is_declined = 0 LIMIT 1`,
+         WHERE id = ? AND receiver_id = ? AND status <> 'declined' LIMIT 1`,
       )
       .bind(requestId, receiverProfileId)
       .first<{
@@ -178,8 +177,7 @@ export class RequestsTursoRepository implements RequestsRepository {
         receiver_id: string;
         type: RequestType;
         content: string | null;
-        is_approved: number;
-        is_declined: number;
+        status: string;
         created_at: number;
       }>();
     if (!row) return null;
@@ -189,8 +187,8 @@ export class RequestsTursoRepository implements RequestsRepository {
       receiverId: row.receiver_id,
       type: row.type,
       content: row.content,
-      isApproved: row.is_approved,
-      isDeclined: row.is_declined,
+      isApproved: row.status === 'approved' ? 1 : 0,
+      isDeclined: row.status === 'declined' ? 1 : 0,
       createdAt: row.created_at,
     };
   }
@@ -216,7 +214,7 @@ export class RequestsTursoRepository implements RequestsRepository {
 
   async declineMessageRequest(requestId: string): Promise<void> {
     await this.db
-      .prepare('UPDATE pending_requests SET is_declined = 1 WHERE id = ?')
+      .prepare("UPDATE pending_requests SET status = 'declined', resolved_at = unixepoch() WHERE id = ?")
       .bind(requestId)
       .run();
   }

@@ -1,3 +1,4 @@
+import { resolveLatestMessageContent } from '../../core/message-content.js';
 import type { SqlDatabase } from '../../core/db.js';
 import type { VaultRecord, WrappedKeyRecord, WrappedKeyScope } from '../key-vault/key-vault.types.js';
 import type { DataExportRepository } from './data-export.repository.interface.js';
@@ -67,6 +68,27 @@ function mapJob(row: ExportJobRowRaw): ExportJobRecord {
   };
 }
 
+type ExportMessageContentRow = Omit<
+  ExportMessageRow,
+  'ciphertext' | 'nonce' | 'auth_tag' | 'key_epoch'
+> & {
+  v0_content: string | null;
+  v1_content: string | null;
+  v2_content: string | null;
+};
+
+function mapExportMessageRow(row: ExportMessageContentRow): ExportMessageRow {
+  const { v0_content, v1_content, v2_content, ...rest } = row;
+  const content = resolveLatestMessageContent(v0_content, v1_content, v2_content);
+  return {
+    ...rest,
+    ciphertext: content?.c ?? null,
+    nonce: content?.n ?? null,
+    auth_tag: content?.t ?? null,
+    key_epoch: content?.k ?? null,
+  };
+}
+
 export class DataExportTursoRepository implements DataExportRepository {
   constructor(private readonly db: SqlDatabase) {}
 
@@ -113,41 +135,60 @@ export class DataExportTursoRepository implements DataExportRepository {
   }
 
   async insertJob(job: ExportJobRecord): Promise<void> {
-    await this.db
-      .prepare(
-        `INSERT INTO data_export_jobs (
-           id, user_id, profile_id, reset_job_id, status, snapshot_at, requested_at,
-           cursor_json, r2_object_key, multipart_upload_id, size_bytes,
-           email_sent_at, gate_expires_at, r2_purge_at, gate_token_hash,
-           failed_gate_attempts, gate_locked_until, locked_until,
-           attempt_count, last_error, created_at, updated_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .bind(
-        job.id,
-        job.userId,
-        job.profileId,
-        job.resetJobId,
-        job.status,
-        job.snapshotAt,
-        job.requestedAt,
-        job.cursorJson,
-        job.r2ObjectKey,
-        job.multipartUploadId,
-        job.sizeBytes,
-        job.emailSentAt,
-        job.gateExpiresAt,
-        job.r2PurgeAt,
-        job.gateTokenHash,
-        job.failedGateAttempts,
-        job.gateLockedUntil,
-        job.lockedUntil,
-        job.attemptCount,
-        job.lastError,
-        job.createdAt,
-        job.updatedAt,
-      )
-      .run();
+    await this.db.batch([
+      this.db
+        .prepare(
+          `INSERT INTO data_export_jobs (
+             id, user_id, profile_id, reset_job_id, status, snapshot_at, requested_at,
+             cursor_json, r2_object_key, multipart_upload_id, size_bytes,
+             email_sent_at, gate_expires_at, r2_purge_at, gate_token_hash,
+             failed_gate_attempts, gate_locked_until, locked_until,
+             attempt_count, last_error, created_at, updated_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(
+          job.id,
+          job.userId,
+          job.profileId,
+          job.resetJobId,
+          job.status,
+          job.snapshotAt,
+          job.requestedAt,
+          job.cursorJson,
+          job.r2ObjectKey,
+          job.multipartUploadId,
+          job.sizeBytes,
+          job.emailSentAt,
+          job.gateExpiresAt,
+          job.r2PurgeAt,
+          job.gateTokenHash,
+          job.failedGateAttempts,
+          job.gateLockedUntil,
+          job.lockedUntil,
+          job.attemptCount,
+          job.lastError,
+          job.createdAt,
+          job.updatedAt,
+        ),
+      this.db
+        .prepare(
+          `INSERT OR IGNORE INTO background_jobs (
+             id, job_type, subject_user_id, status, payload_json, scheduled_at,
+             locked_until, completed_at, last_error, created_at, updated_at
+           ) VALUES (?, 'data_export', ?, ?, ?, ?, ?, NULL, ?, ?, ?)`,
+        )
+        .bind(
+          job.id,
+          job.userId,
+          job.status,
+          JSON.stringify({ profileId: job.profileId, resetJobId: job.resetJobId, snapshotAt: job.snapshotAt }),
+          job.requestedAt,
+          job.lockedUntil,
+          job.lastError,
+          job.createdAt,
+          job.updatedAt,
+        ),
+    ]);
   }
 
   async claimNextQueuedOrStaleJob(nowSec: number, lockUntilSec: number): Promise<ExportJobRecord | null> {
@@ -316,23 +357,26 @@ export class DataExportTursoRepository implements DataExportRepository {
     windowSec: number;
     nowSec: number;
   }): Promise<boolean> {
+    const bucketKey = `export:${params.rateKey}`;
     const existing = await this.db
-      .prepare('SELECT count, window_started_at, locked_until FROM export_rate_limits WHERE rate_key = ? LIMIT 1')
-      .bind(params.rateKey)
-      .first<{ count: number; window_started_at: number; locked_until: number | null }>();
+      .prepare('SELECT used, window_started_at, locked_until FROM rate_limit_counters WHERE bucket_key = ? LIMIT 1')
+      .bind(bucketKey)
+      .first<{ used: number; window_started_at: number; locked_until: number | null }>();
 
     if (!existing || params.nowSec - existing.window_started_at >= params.windowSec) {
       await this.db
         .prepare(
-          `INSERT INTO export_rate_limits (rate_key, count, window_started_at, locked_until, updated_at)
-           VALUES (?, 1, ?, NULL, ?)
-           ON CONFLICT(rate_key) DO UPDATE SET
-             count = 1,
+          `INSERT INTO rate_limit_counters (
+             bucket_key, scope, subject_id, period, used, limit_value, locked_until, window_started_at, updated_at
+           ) VALUES (?, 'export', ?, ?, 1, ?, NULL, ?, ?)
+           ON CONFLICT(bucket_key) DO UPDATE SET
+             used = 1,
+             limit_value = excluded.limit_value,
              window_started_at = excluded.window_started_at,
              locked_until = NULL,
              updated_at = excluded.updated_at`,
         )
-        .bind(params.rateKey, params.nowSec, params.nowSec)
+        .bind(bucketKey, params.rateKey, `${params.windowSec}s`, params.limit, params.nowSec, params.nowSec)
         .run();
       return true;
     }
@@ -340,17 +384,17 @@ export class DataExportTursoRepository implements DataExportRepository {
     if (existing.locked_until != null && existing.locked_until > params.nowSec) {
       return false;
     }
-    if (existing.count >= params.limit) {
+    if (existing.used >= params.limit) {
       await this.db
-        .prepare('UPDATE export_rate_limits SET locked_until = ?, updated_at = ? WHERE rate_key = ?')
-        .bind(params.nowSec + params.windowSec, params.nowSec, params.rateKey)
+        .prepare('UPDATE rate_limit_counters SET locked_until = ?, updated_at = ? WHERE bucket_key = ?')
+        .bind(params.nowSec + params.windowSec, params.nowSec, bucketKey)
         .run();
       return false;
     }
 
     await this.db
-      .prepare('UPDATE export_rate_limits SET count = count + 1, updated_at = ? WHERE rate_key = ?')
-      .bind(params.nowSec, params.rateKey)
+      .prepare('UPDATE rate_limit_counters SET used = used + 1, updated_at = ? WHERE bucket_key = ?')
+      .bind(params.nowSec, bucketKey)
       .run();
     return true;
   }
@@ -434,7 +478,6 @@ export class DataExportTursoRepository implements DataExportRepository {
       recoveryCipherAlgo: null,
       perUserPepperEnc: null,
       serverKekVersion: null,
-      recoveryUpdatedAt: null,
       recoveryFailedAttempts: 0,
       recoveryLockedUntil: null,
       recoveryNeedsRewrap: false,
@@ -501,7 +544,7 @@ export class DataExportTursoRepository implements DataExportRepository {
     const row = await this.db
       .prepare(
         `SELECT id, user_id, username, name, bio_text, created_at, avatar_url, banner_url,
-                followers_count, following_count, posts_count
+                followers_count, following_count
          FROM user_profiles WHERE id = ? LIMIT 1`,
       )
       .bind(profileId)
@@ -516,7 +559,6 @@ export class DataExportTursoRepository implements DataExportRepository {
         banner_url: string | null;
         followers_count: number;
         following_count: number;
-        posts_count: number;
       }>();
     if (!row) return null;
     return {
@@ -530,7 +572,6 @@ export class DataExportTursoRepository implements DataExportRepository {
       bannerUrl: row.banner_url,
       followersCount: row.followers_count,
       followingCount: row.following_count,
-      postsCount: row.posts_count,
     };
   }
 
@@ -748,10 +789,9 @@ export class DataExportTursoRepository implements DataExportRepository {
            m.reply_to_id,
            m.created_at,
            m.expires_at,
-           m.ciphertext,
-           m.nonce,
-           m.auth_tag,
-           m.key_epoch,
+           m.v0_content,
+           m.v1_content,
+           m.v2_content,
            m.is_forwarded,
            m.is_pinned,
            CASE
@@ -769,12 +809,12 @@ export class DataExportTursoRepository implements DataExportRepository {
          LIMIT ?`,
       )
       .bind(...binds)
-      .all<ExportMessageRow>();
-    return rs.results ?? [];
+      .all<ExportMessageContentRow>();
+    return (rs.results ?? []).map(mapExportMessageRow);
   }
 
   async findPinnedMessage(chatId: string, snapshotAt: number): Promise<ExportMessageRow | null> {
-    return this.db
+    const row = await this.db
       .prepare(
         `SELECT
            m.id,
@@ -785,10 +825,9 @@ export class DataExportTursoRepository implements DataExportRepository {
            m.reply_to_id,
            m.created_at,
            m.expires_at,
-           m.ciphertext,
-           m.nonce,
-           m.auth_tag,
-           m.key_epoch,
+           m.v0_content,
+           m.v1_content,
+           m.v2_content,
            m.is_forwarded,
            m.is_pinned,
            NULL AS reactions_json
@@ -802,7 +841,8 @@ export class DataExportTursoRepository implements DataExportRepository {
          LIMIT 1`,
       )
       .bind(chatId, snapshotAt)
-      .first<ExportMessageRow>();
+      .first<ExportMessageContentRow>();
+    return row ? mapExportMessageRow(row) : null;
   }
 
   async listChatMedia(chatId: string, snapshotAt: number): Promise<ExportMediaRow[]> {

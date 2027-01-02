@@ -25,7 +25,6 @@ export interface VaultRecord {
   recoveryCipherAlgo: string | null;
   perUserPepperEnc: string | null;
   serverKekVersion: number | null;
-  recoveryUpdatedAt: number | null;
   recoveryFailedAttempts: number;
   recoveryLockedUntil: number | null;
   recoveryNeedsRewrap: boolean;
@@ -60,9 +59,7 @@ export interface VaultDto {
   kdfParamsJson: string;
   cipherAlgo: string;
   serverRecoveryEnabled: boolean;
-  isServerRecoveryEnabled: boolean;
   recoveryNeedsRewrap: boolean;
-  recoveryUpdatedAt: number | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -93,7 +90,6 @@ export interface WrappedKeyDto {
   scopeId: string;
   epoch: number;
   wrappedKey: string;
-  cipherAlgo: string;
   createdAt: number;
 }
 
@@ -124,9 +120,7 @@ export function toVaultDto(record: VaultRecord, primaryVaultId?: string | null):
     kdfParamsJson: record.kdfParamsJson,
     cipherAlgo: record.cipherAlgo,
     serverRecoveryEnabled: record.serverRecoveryEnabled,
-    isServerRecoveryEnabled: record.serverRecoveryEnabled,
     recoveryNeedsRewrap: record.recoveryNeedsRewrap,
-    recoveryUpdatedAt: record.recoveryUpdatedAt,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
   };
@@ -155,7 +149,6 @@ export function toWrappedKeyDto(record: WrappedKeyRecord): WrappedKeyDto {
     scopeId: record.scopeId,
     epoch: record.epoch,
     wrappedKey: record.wrappedKey,
-    cipherAlgo: record.cipherAlgo,
     createdAt: record.createdAt,
   };
 }

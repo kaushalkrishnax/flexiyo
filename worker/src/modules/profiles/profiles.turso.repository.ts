@@ -9,14 +9,14 @@ import type {
 
 const PUBLIC_PROFILE_COLUMNS = `
   id, user_id, username, name, pronouns, bio_work, bio_text, bio_links,
-  avatar_url, banner_url, posts_count, followers_count, following_count,
+  avatar_url, banner_url, followers_count, following_count,
   based_in, profile_number, profile_type, is_private, deactivated_at,
   created_at, updated_at
 `;
 
 const SELF_PROFILE_COLUMNS = `
   id, user_id, username, name, pronouns, bio_work, bio_text, bio_links,
-  avatar_url, banner_url, posts_count, followers_count, following_count,
+  avatar_url, banner_url, followers_count, following_count,
   based_in, profile_number, profile_type, is_private, created_at, updated_at
 `;
 
@@ -178,7 +178,7 @@ export class ProfilesTursoRepository implements ProfilesRepository {
       this.db
         .prepare(
           `SELECT 1 AS ok FROM pending_requests
-           WHERE sender_id = ? AND receiver_id = ? AND type = 'follow' AND is_declined = 0
+           WHERE sender_id = ? AND receiver_id = ? AND type = 'follow' AND status = 'pending'
            LIMIT 1`,
         )
         .bind(callerProfileId, targetProfileId),
@@ -261,7 +261,7 @@ export class ProfilesTursoRepository implements ProfilesRepository {
              AND p.id <> ?
              AND p.deactivated_at IS NULL
              AND NOT EXISTS (SELECT 1 FROM followers ef WHERE ef.follower_profile_id = ? AND ef.following_profile_id = p.id)
-             AND NOT EXISTS (SELECT 1 FROM pending_requests pr WHERE pr.sender_id = ? AND pr.receiver_id = p.id AND pr.type = 'follow' AND pr.is_declined = 0)
+             AND NOT EXISTS (SELECT 1 FROM pending_requests pr WHERE pr.sender_id = ? AND pr.receiver_id = p.id AND pr.type = 'follow' AND pr.status <> 'declined')
              AND (
                EXISTS (SELECT 1 FROM followers f1 WHERE f1.following_profile_id = ? AND f1.follower_profile_id = p.id)
                OR EXISTS (SELECT 1 FROM followers f2 WHERE f2.follower_profile_id = ? AND f2.following_profile_id = p.id)
@@ -321,7 +321,7 @@ export class ProfilesTursoRepository implements ProfilesRepository {
              AND p.id <> ?
              AND p.deactivated_at IS NULL
              AND NOT EXISTS (SELECT 1 FROM followers ef WHERE ef.follower_profile_id = ? AND ef.following_profile_id = p.id)
-             AND NOT EXISTS (SELECT 1 FROM pending_requests pr WHERE pr.sender_id = ? AND pr.receiver_id = p.id AND pr.type = 'follow' AND pr.is_declined = 0)
+             AND NOT EXISTS (SELECT 1 FROM pending_requests pr WHERE pr.sender_id = ? AND pr.receiver_id = p.id AND pr.type = 'follow' AND pr.status <> 'declined')
            ORDER BY mutual_count DESC, RANDOM()
            LIMIT ?`,
         )
@@ -486,11 +486,11 @@ export class ProfilesTursoRepository implements ProfilesRepository {
     await this.db
       .prepare(
         `INSERT INTO pending_requests
-           (id, sender_id, receiver_id, type, content, is_approved, is_declined, created_at)
-         VALUES (?, ?, ?, 'follow', NULL, 0, 0, ?)
+           (id, sender_id, receiver_id, type, content, status, resolved_at, created_at)
+         VALUES (?, ?, ?, 'follow', NULL, 'pending', NULL, ?)
          ON CONFLICT(sender_id, receiver_id, type) DO UPDATE SET
-           is_approved = 0,
-           is_declined = 0,
+           status = 'pending',
+           resolved_at = NULL,
            created_at = excluded.created_at`,
       )
       .bind(requestId, senderProfileId, receiverProfileId, nowSec)

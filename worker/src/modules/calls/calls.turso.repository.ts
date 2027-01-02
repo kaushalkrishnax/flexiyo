@@ -104,8 +104,8 @@ export class CallsTursoRepository implements CallsRepository {
       .prepare(
         `INSERT OR IGNORE INTO calls (
            id, origin_chat_id, origin_type, created_by_profile_id, mode,
-           is_group_call, transport, status, participant_count, started_at
-         ) VALUES (?, ?, ?, ?, ?, ?, 'p2p', 'active', 0, ?)`,
+           is_group_call, transport, participant_count, started_at
+         ) VALUES (?, ?, ?, ?, ?, ?, 'p2p', 0, ?)`,
       )
       .bind(
         params.callId,

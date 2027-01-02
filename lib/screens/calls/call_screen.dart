@@ -941,9 +941,8 @@ class _CallScreenState extends ConsumerState<CallScreen>
       child: Stack(
         fit: StackFit.expand,
         children: [
-          if (isConnected) Positioned.fill(child: mainSurface),
-
-          // Tap anywhere on the call surface to toggle controls visibility.
+          // Tap anywhere behind/on empty call surface to toggle controls visibility
+          // without swallowing taps on buttons like "Stop Sharing".
           Positioned.fill(
             child: GestureDetector(
               behavior: HitTestBehavior.translucent,
@@ -951,6 +950,15 @@ class _CallScreenState extends ConsumerState<CallScreen>
               child: const SizedBox.expand(),
             ),
           ),
+
+          if (isConnected)
+            Positioned.fill(
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onTap: _toggleControls,
+                child: mainSurface,
+              ),
+            ),
 
           // Floating local preview applies only to 1:1 calls / outgoing ringing;
           // group calls render the local user directly as a card in the grid.
@@ -1141,18 +1149,7 @@ class _CallScreenState extends ConsumerState<CallScreen>
                     onToggleCamera: controller.toggleCamera,
                     onFlipCamera: controller.flipCamera,
                     onCycleAudioRoute: controller.cycleAudioRoute,
-                    onToggleScreenShare: () {
-                      if (session.someoneElseSharing) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content:
-                                Text('Someone is already sharing their screen'),
-                          ),
-                        );
-                        return;
-                      }
-                      controller.toggleScreenShare();
-                    },
+                    onToggleScreenShare: controller.toggleScreenShare,
                     onEndCall: () => controller.endCall(reason: 'hangup'),
                   ),
                 ),
@@ -1763,10 +1760,7 @@ class _CallGlassPillControls extends StatelessWidget {
                       size: 24,
                       color: session.local.screenSharing
                           ? Colors.white
-                          : session.someoneElseSharing
-                              ? (isDark ? Colors.white : Colors.black)
-                                  .withValues(alpha: 0.35)
-                              : (isDark ? Colors.white : Colors.black),
+                          : (isDark ? Colors.white : Colors.black),
                     ),
                   ),
                   _PillIconButton(

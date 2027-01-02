@@ -450,6 +450,8 @@ export class CallRoom {
           'call_sdp_answer',
           'call_ice_candidate',
           'call_media_state',
+          'speaking_start',
+          'speaking_stop',
         ].includes(signalType)
       ) {
         return;
@@ -499,21 +501,6 @@ export class CallRoom {
     }
 
     if (type === 'screen_share_start') {
-      if (
-        this.meta?.screenShareProfileId &&
-        this.meta.screenShareProfileId !== session.profileId
-      ) {
-        this.sendFrame(
-          ws,
-          JSON.stringify({
-            type: 'error',
-            code: 'screen_share_busy',
-            message: 'Someone is already sharing their screen',
-            screenShareProfileId: this.meta.screenShareProfileId,
-          }),
-        );
-        return;
-      }
       if (this.meta) this.meta.screenShareProfileId = session.profileId;
       if (participant) participant.screenSharing = true;
       await this.saveState();

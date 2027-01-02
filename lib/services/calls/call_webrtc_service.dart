@@ -810,18 +810,22 @@ class CallWebRtcService {
     final screen = _localScreenStream;
     _localScreenStream = null;
     _isScreenSharing = false;
-    await _removeScreenAudioSender();
-    final cameraTracks = _localCameraStream?.getVideoTracks() ?? const [];
-    if (restoreCamera && cameraTracks.isNotEmpty) {
-      cameraTracks.first.enabled = true;
-      await _attachLocalVideoTrack(cameraTracks.first, _localCameraStream!);
-      localRenderer.srcObject = _localCameraStream;
-    } else {
-      if (localRenderer.srcObject == screen) {
-        localRenderer.srcObject = null;
+    try {
+      await _removeScreenAudioSender();
+    } catch (_) {}
+    try {
+      final cameraTracks = _localCameraStream?.getVideoTracks() ?? const [];
+      if (restoreCamera && cameraTracks.isNotEmpty) {
+        cameraTracks.first.enabled = true;
+        await _attachLocalVideoTrack(cameraTracks.first, _localCameraStream!);
+        localRenderer.srcObject = _localCameraStream;
+      } else {
+        if (localRenderer.srcObject == screen) {
+          localRenderer.srcObject = null;
+        }
+        await _videoSender?.replaceTrack(null);
       }
-      await _videoSender?.replaceTrack(null);
-    }
+    } catch (_) {}
     if (screen != null) {
       for (final track in screen.getTracks()) {
         track.onEnded = null;
@@ -829,6 +833,22 @@ class CallWebRtcService {
       await _stopAndDisposeStream(screen);
     }
     onRenderersUpdated?.call();
+  }
+
+  Future<double> getLocalAudioLevel() async {
+    final pc = _pc;
+    if (pc == null) return 0.0;
+    try {
+      final reports = await pc.getStats();
+      for (final report in reports) {
+        if (report.type == 'media-source' &&
+            report.values['kind'] == 'audio') {
+          final level = report.values['audioLevel'];
+          if (level is num) return level.toDouble();
+        }
+      }
+    } catch (_) {}
+    return 0.0;
   }
 
   Future<void> applyAudioRoute(AudioRoute route) async {

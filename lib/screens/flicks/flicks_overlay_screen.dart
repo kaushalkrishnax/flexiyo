@@ -45,7 +45,7 @@ const String _kLastUploadMutedKey = 'flexiyo.flicks.upload_muted';
 const String _kLastViewerMutedKey = 'flexiyo.flicks.viewer_muted';
 const Duration _kMaxVideoDuration = Duration(seconds: 30);
 const Duration _kImageViewTimerDuration = Duration(seconds: 10);
-const Duration _kVideoHoldThreshold = Duration(milliseconds: 200);
+const Duration _kVideoHoldThreshold = Duration(milliseconds: 120);
 
 Uint8List _processSquareCapture(({Uint8List bytes, bool mirror}) input) {
   try {
@@ -592,7 +592,14 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
       if (!mounted) return;
       unawaited(HapticFeedback.mediumImpact());
       setState(() => _isRecordingVideo = true);
-      unawaited(_shutterContractController.forward(from: 0));
+      // Contract briefly for tactile feedback, then normalize so it reads as tap-to-stop.
+      unawaited(
+        _shutterContractController.forward(from: 0).then((_) {
+          if (mounted && _isRecordingVideo) {
+            unawaited(_shutterContractController.reverse());
+          }
+        }),
+      );
       unawaited(_recordProgressController.forward(from: 0));
     } catch (_) {
       if (mounted) setState(() => _isRecordingVideo = false);

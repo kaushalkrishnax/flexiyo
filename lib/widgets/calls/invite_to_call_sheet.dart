@@ -4,8 +4,8 @@ import 'package:flexiyo/providers/calls/call_provider.dart';
 import 'package:flexiyo/providers/chat/chat_provider.dart';
 import 'package:flexiyo/widgets/chat/avatar.dart';
 import 'package:flexiyo/widgets/common/flexiyo_sheet.dart';
+import 'package:flexiyo/widgets/media/compact_search_bar.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 
 Future<void> showInviteToCallSheet(BuildContext context) {
@@ -194,39 +194,10 @@ class _InviteToCallSheetState extends ConsumerState<InviteToCallSheet> {
                 ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                  child: Container(
-                    height: 40,
-                    decoration: BoxDecoration(
-                      color: cs.surfaceContainerHighest.withValues(alpha: 0.7),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: Row(
-                      children: [
-                        HugeIcon(
-                          icon: HugeIcons.strokeRoundedSearch01,
-                          size: 18,
-                          color: cs.onSurfaceVariant,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: TextField(
-                            controller: _searchController,
-                            onChanged: (v) => setState(() => _query = v.trim()),
-                            style: TextStyle(color: cs.onSurface, fontSize: 14),
-                            decoration: InputDecoration(
-                              isDense: true,
-                              hintText: 'Search friends',
-                              hintStyle: TextStyle(
-                                color: cs.onSurfaceVariant,
-                                fontSize: 14,
-                              ),
-                              border: InputBorder.none,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+                  child: CompactSearchBar(
+                    controller: _searchController,
+                    hintText: 'Search friends',
+                    onChanged: (v) => setState(() => _query = v.trim()),
                   ),
                 ),
                 Padding(
@@ -303,11 +274,28 @@ class _InviteToCallSheetState extends ConsumerState<InviteToCallSheet> {
                                             inviteChatId: friend.id,
                                           );
                                         } else {
-                                          controller.inviteToCall(
+                                          final messenger =
+                                              ScaffoldMessenger.maybeOf(
+                                                  context);
+                                          controller
+                                              .inviteToCall(
                                             inviteeProfileId:
                                                 friend.otherProfileId,
                                             inviteChatId: friend.id,
-                                          );
+                                          )
+                                              .then((ok) {
+                                            if (!ok) {
+                                              messenger?.showSnackBar(
+                                                const SnackBar(
+                                                  content: Text(
+                                                    'Could not send call invitation',
+                                                  ),
+                                                  behavior:
+                                                      SnackBarBehavior.floating,
+                                                ),
+                                              );
+                                            }
+                                          });
                                         }
                                       },
                                 style: FilledButton.styleFrom(

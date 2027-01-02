@@ -24,6 +24,7 @@ concurrency:
 
 permissions:
   contents: write
+  pull-requests: read
 
 jobs:
   check-github-version:
@@ -35,6 +36,7 @@ jobs:
       tag: ${{ steps.parse.outputs.tag }}
       is_prerelease: ${{ steps.parse.outputs.is_prerelease }}
       github_release_exists: ${{ steps.check.outputs.exists }}
+      release_notes: ${{ steps.notes.outputs.notes }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -84,6 +86,37 @@ jobs:
           fi
           echo "exists=$EXISTS" >> "$GITHUB_OUTPUT"
           echo "GitHub release already exists: $EXISTS"
+
+      - name: Extract release notes from PR merge commit
+        id: notes
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          NOTES=""
+          PR_BODY="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${COMMIT_SHA}/pulls" --jq '.[0].body // empty' 2>/dev/null || true)"
+          if [[ -n "$PR_BODY" ]]; then
+            NOTES="$PR_BODY"
+          else
+            COMMIT_MSG="$(git log -1 --pretty=%B "$COMMIT_SHA" 2>/dev/null || true)"
+            # Drop the first line if it's just the generic "Merge pull request #..." header.
+            if [[ "$COMMIT_MSG" == "Merge pull request "* ]]; then
+              NOTES="$(printf '%s\n' "$COMMIT_MSG" | tail -n +2 | sed '/./,$!d')"
+            else
+              NOTES="$COMMIT_MSG"
+            fi
+          fi
+          {
+            echo "notes<<__RELEASE_NOTES_EOF__"
+            printf '%s\n' "$NOTES"
+            echo "__RELEASE_NOTES_EOF__"
+          } >> "$GITHUB_OUTPUT"
+          if [[ -n "$NOTES" ]]; then
+            echo "Extracted release notes (${#NOTES} chars)."
+          else
+            echo "No PR merge notes found; GitHub Release will fall back to --generate-notes."
+          fi
 
   migrate-db:
     name: Migrate Turso Production DB
@@ -285,15 +318,24 @@ jobs:
           TAG: ${{ needs.check-github-version.outputs.tag }}
           VERSION_NAME: ${{ needs.check-github-version.outputs.version_name }}
           IS_PRERELEASE: ${{ needs.check-github-version.outputs.is_prerelease }}
+          RELEASE_NOTES: ${{ needs.check-github-version.outputs.release_notes }}
         run: |
           PRERELEASE_FLAG=""
           if [[ "$IS_PRERELEASE" == "true" ]]; then
             PRERELEASE_FLAG="--prerelease"
           fi
-          gh release create "$TAG" dist/android/*.apk \
-            --title "Flexiyo $VERSION_NAME" \
-            --generate-notes \
-            $PRERELEASE_FLAG
+          if [[ -n "${RELEASE_NOTES// }" ]]; then
+            printf '%s\n' "$RELEASE_NOTES" > /tmp/release-notes.md
+            gh release create "$TAG" dist/android/*.apk \
+              --title "Flexiyo $VERSION_NAME" \
+              --notes-file /tmp/release-notes.md \
+              $PRERELEASE_FLAG
+          else
+            gh release create "$TAG" dist/android/*.apk \
+              --title "Flexiyo $VERSION_NAME" \
+              --generate-notes \
+              $PRERELEASE_FLAG
+          fi
 
       - name: Cleanup keystore
         if: always()
@@ -489,6 +531,7 @@ jobs:
           PLAY_STORE_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_STORE_SERVICE_ACCOUNT_JSON }}
           VERSION_CODE: ${{ needs.check-github-version.outputs.version_code }}
           VERSION_NAME: ${{ needs.check-github-version.outputs.version_name }}
+          RELEASE_NOTES: ${{ needs.check-github-version.outputs.release_notes }}
           PACKAGE_NAME: com.flexiyo.flexiyo
         run: |
           node --input-type=module << 'EOF'
@@ -499,6 +542,24 @@ jobs:
           const packageName = process.env.PACKAGE_NAME;
           const versionCode = process.env.VERSION_CODE;
           const versionName = process.env.VERSION_NAME;
+          const rawNotes = (process.env.RELEASE_NOTES ?? '').trim();
+          const formatPlayNotes = (md) => {
+            const plain = md
+              .replace(/^#{1,6}\s+/gm, '')
+              .replace(/\*\*(.*?)\*\*/g, '$1')
+              .replace(/__(.*?)__/g, '$1')
+              .replace(/`([^`]+)`/g, '$1')
+              .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+              .replace(/^\s*[-*]\s+/gm, '• ')
+              .replace(/\n{3,}/g, '\n\n')
+              .trim();
+            if (!plain) return '';
+            return plain.length > 500 ? `${plain.slice(0, 497).trimEnd()}...` : plain;
+          };
+          const playNotes = formatPlayNotes(rawNotes);
+          if (playNotes) {
+            console.log(`Play Console <en-GB> notes (${playNotes.length}/500 chars):\n<en-GB>\n${playNotes}\n</en-GB>`);
+          }
           const tracks = process.env.PLAY_STORE_TRACKS.split(',')
             .map((t) => t.trim())
             .filter(Boolean);
@@ -583,6 +644,16 @@ jobs:
                       name: versionName,
                       status: 'completed',
                       versionCodes: [versionCode],
+                      ...(playNotes
+                        ? {
+                            releaseNotes: [
+                              {
+                                language: 'en-GB',
+                                text: playNotes,
+                              },
+                            ],
+                          }
+                        : {}),
                     },
                   ],
                 }),

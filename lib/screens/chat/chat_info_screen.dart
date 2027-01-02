@@ -424,8 +424,9 @@ class _ChatInfoScreenState extends ConsumerState<ChatInfoScreen> {
                             g.id,
                             isMuted: !g.state.isMuted,
                           );
-                          if (mounted)
+                          if (mounted) {
                             setState(() => _group = g.copyWith(state: state));
+                          }
                         },
                       ),
                       _QuickAction(

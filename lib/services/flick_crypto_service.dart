@@ -162,8 +162,9 @@ class FlickCryptoService {
       );
     }
 
-    if (envelopes.isEmpty)
+    if (envelopes.isEmpty) {
       throw StateError('No active Key Vault identities are available');
+    }
 
     await _api.publishFeedKey(
       scope: scopeVal,

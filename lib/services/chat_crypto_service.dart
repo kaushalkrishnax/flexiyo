@@ -53,8 +53,9 @@ class ChatCryptoService {
     if (_vault == null) throw StateError('Key Vault service is unavailable');
     final masterKey =
         await _vault.readMasterKey(userId: userId, vaultId: vaultId);
-    if (masterKey == null)
+    if (masterKey == null) {
       throw StateError('Unlock the matching Key Vault first');
+    }
     try {
       final identity = await _vault.getIdentityKey(vaultId);
       return await KeyVaultCrypto.unwrapIdentityPrivateKey(
@@ -79,8 +80,9 @@ class ChatCryptoService {
     if (existing != null) return existing;
     await _api.getMe();
     final sessionId = await _store.readDeviceId(userId);
-    if (sessionId == null)
+    if (sessionId == null) {
       throw StateError('The active login session is unavailable');
+    }
     return sessionId;
   }
 
@@ -224,7 +226,6 @@ class ChatCryptoService {
           'scopeId': chatId,
           'epoch': epoch,
           'wrappedKey': wrapped,
-          'vaultId': creds.vaultId,
         }
       ]);
     } catch (_) {}

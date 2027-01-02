@@ -1,8 +1,6 @@
 import 'dart:async';
 import 'package:flexiyo/core/exceptions.dart';
 import 'package:flexiyo/core/theme.dart';
-import 'package:flexiyo/features/key_vault/vault_screens.dart'
-    show showNewPassphraseModal;
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/services/google_auth_service.dart';
@@ -18,7 +16,16 @@ import 'package:hugeicons/hugeicons.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 class RegisterScreen extends ConsumerStatefulWidget {
-  const RegisterScreen({super.key});
+  const RegisterScreen({
+    super.key,
+    this.googleIdToken,
+    this.googleEmail,
+    this.googleName,
+  });
+
+  final String? googleIdToken;
+  final String? googleEmail;
+  final String? googleName;
 
   @override
   ConsumerState<RegisterScreen> createState() => _RegisterScreenState();
@@ -26,6 +33,7 @@ class RegisterScreen extends ConsumerStatefulWidget {
 
 class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   int _step = 1;
+  String? _googleIdToken;
 
   // Step 1: Username
   final _usernameController = TextEditingController();
@@ -48,6 +56,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   @override
   void initState() {
     super.initState();
+    _googleIdToken = widget.googleIdToken;
     _usernameController.addListener(_onUsernameChanged);
   }
 
@@ -186,13 +195,20 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     });
 
     try {
-      final needsUnlock = await ref.read(authProvider.notifier).loginWithGoogle(
+      final res = await ref.read(authProvider.notifier).loginWithGoogle(
             idToken: idToken,
           );
 
       if (!mounted) return;
+      if (res.requiresSignup) {
+        setState(() {
+          _googleIdToken = idToken;
+          _usernameError = null;
+        });
+        return;
+      }
       ref.read(authProvider.notifier).completeOnboarding();
-      if (needsUnlock) {
+      if (res.needsUnlock) {
         context.go('/settings/vault');
       } else {
         context.go('/inbox');
@@ -242,19 +258,24 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
 
     try {
       final username = _usernameController.text.trim();
+      final googleIdToken = _googleIdToken;
+      if (googleIdToken != null && googleIdToken.isNotEmpty) {
+        await ref.read(authProvider.notifier).completeGoogleSignup(
+              idToken: googleIdToken,
+              username: username,
+              password: password,
+            );
+        if (!mounted) return;
+        setState(() => _isCreatingAccount = false);
+        context.go('/inbox');
+        return;
+      }
       await ref.read(authProvider.notifier).register(
             username: username,
             password: password,
           );
 
       if (!mounted) return;
-      final generatedPhrase = ref.read(authProvider).pendingGeneratedPassphrase;
-      if (generatedPhrase != null) {
-        await showNewPassphraseModal(context, mnemonic: generatedPhrase);
-        if (!mounted) return;
-        ref.read(authProvider.notifier).clearPendingGeneratedPassphrase();
-      }
-      // Account is created! Proceed to Step 3 (Optional Email)
       setState(() {
         _isCreatingAccount = false;
         _step = 3;

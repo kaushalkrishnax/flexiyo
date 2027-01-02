@@ -334,14 +334,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
     try {
       int? replaceSessionId;
-      late bool needsRecoveryUnlock;
+      late ({bool requiresSignup, bool needsUnlock, String? email, String? name})
+          googleAuth;
       while (true) {
         try {
-          needsRecoveryUnlock =
-              await ref.read(authProvider.notifier).loginWithGoogle(
-                    idToken: idToken,
-                    replaceSessionId: replaceSessionId,
-                  );
+          googleAuth = await ref.read(authProvider.notifier).loginWithGoogle(
+                idToken: idToken,
+                replaceSessionId: replaceSessionId,
+              );
           break;
         } on SessionLimitException catch (error) {
           if (!mounted) return;
@@ -351,17 +351,22 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       }
 
       if (!mounted) return;
+      if (googleAuth.requiresSignup) {
+        context.go(
+          '/register',
+          extra: {
+            'googleIdToken': idToken,
+            'email': googleAuth.email,
+            'name': googleAuth.name,
+          },
+        );
+        return;
+      }
       if (ref.read(authProvider).user?.hasPassword != true) {
         await _promptCreateLoginPassword();
         if (!mounted) return;
       }
-      final generatedPhrase = ref.read(authProvider).pendingGeneratedPassphrase;
-      if (generatedPhrase != null) {
-        await showNewPassphraseModal(context, mnemonic: generatedPhrase);
-        if (!mounted) return;
-        ref.read(authProvider.notifier).clearPendingGeneratedPassphrase();
-      }
-      if (needsRecoveryUnlock) {
+      if (googleAuth.needsUnlock) {
         final proceed = await _promptPassphrase();
         if (!mounted || !proceed) return;
       }

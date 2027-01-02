@@ -74,8 +74,9 @@ class _P2pAutoAcceptSettingsSectionState
   String _formatSizeLimit(int? bytes) {
     if (bytes == null) return 'Unlimited';
     final mb = bytes / (1024 * 1024);
-    if (mb >= 1024)
+    if (mb >= 1024) {
       return '${(mb / 1024).toStringAsFixed(mb % 1024 == 0 ? 0 : 1)} GB';
+    }
     return '${mb.round()} MB';
   }
 

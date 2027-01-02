@@ -97,7 +97,12 @@ The Worker cannot see:
 - PBKDF2-SHA256 with 100,000 iterations, 16-byte random salt, 32-byte output.
 - JWTs are HS256, signed with a secret stored as a Cloudflare Worker secret (not in source control).
 - JWT expiry: 7 days. Longer sessions require re-authentication.
-- Logout revokes the token by storing the `jti` in Turso/libSQL (`token_revocations` table).
+- Logout revokes the token by storing the `jti` in Turso/libSQL (`token_revocations` table) and deletes local per-vault master keys/passphrases, user-scoped `SharedPreferences`, decrypted media cache files, local SQLite user data, and `BetaDiagnostics` ring buffer.
+- WebSocket connections authenticate via short-lived (30s) tickets issued by `POST /api/auth/ws-ticket` (`typ: 'ws_ticket'`); raw access JWTs passed in `?token=` are rejected.
+- User-submitted reports (`POST /api/v1/reports`) never hash or transmit Key Vault passphrases; admin payloads use hybrid AES-256-GCM + RSA-OAEP encryption, and `GET /api/v1/reports` returns only safe caller-facing metadata.
+- `web/_headers` enforces `Content-Security-Policy`, `Permissions-Policy`, and `X-Frame-Options: DENY`.
+- Client-side link previews allow only public `http`/`https` hosts (blocking loopback, private, and link-local ranges), cap redirects at 2, and cache in memory only.
+- Android self-updates verify the downloaded APK's SHA-256 digest against the server-provided `digest` before invoking `installApk`.
 - Revoked tokens are rejected on all subsequent requests.
 - Each login creates a revocable session for its installation. Up to five
   sessions may be active; when the limit is reached, login offers the user

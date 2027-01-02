@@ -13,6 +13,6 @@
 - `docs/development.md` — setup, build, and test commands; Turso migration workflow (`scripts/migrate-turso.js`), env vars, Vitest config (`worker/vitest.config.mts`)
 - `docs/security.md` — security model and threat assumptions; Turso/libSQL, distributed limits, rate limiting
 - `docs/encryption.md` — conversation-key encryption, key epochs, per-user envelopes, Key Vault identity keys
-- `docs/PROGRESS.md` — current project status and open work; v1.0.5 stable release features
+- `docs/PROGRESS.md` — current project status and open work; v1.0.7-beta.3 release notes
 - `README.md` — project overview; current version, 4-item navigation, Turso architecture, push content scope
-- `worker/migrations/` — Turso/libSQL schema history through `0048_key_vault_per_user_envelopes.sql`
+- `worker/migrations/` — Turso/libSQL schema history through `0057_drop_account_reset_jobs.sql`

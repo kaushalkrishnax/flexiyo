@@ -280,7 +280,6 @@ class ChatNotifier extends StateNotifier<ChatState> {
 
     if (hasLocalMessages && cachedChat != null) {
       if (mounted) state = state.copyWith(isLoading: false);
-      unawaited(_api.markChatRead(chatId));
       unawaited(refreshLatest());
       return;
     }
@@ -2166,6 +2165,11 @@ class ChatNotifier extends StateNotifier<ChatState> {
     return merged;
   }
 
+  void onAppResumed() {
+    if (_ws?.isConnected == true) return;
+    unawaited(refreshLatest());
+  }
+
   Future<void> refreshLatest() async {
     if (_refreshingLatest) return;
     _refreshingLatest = true;
@@ -2200,24 +2204,24 @@ class ChatNotifier extends StateNotifier<ChatState> {
       final serverMessages = <Message>[];
       try {
         if (newestServerMessage == null) {
-          serverMessages.addAll(await _api.getMessages(chatId, limit: 100));
+          serverMessages.addAll(await _api.getMessages(chatId, limit: 10));
         } else {
           var afterId = newestServerMessage.id;
           while (true) {
             final page = await _api.getMessages(
               chatId,
-              limit: 100,
+              limit: 10,
               afterId: afterId,
             );
             serverMessages.addAll(page);
-            if (page.length < 100) break;
+            if (page.length < 10) break;
             afterId = page.last.id;
           }
         }
       } catch (error) {
         if (serverMessages.isEmpty) {
           debugPrint('[Chat] Message catch-up failed after cursor: $error');
-          serverMessages.addAll(await _api.getMessages(chatId, limit: 100));
+          serverMessages.addAll(await _api.getMessages(chatId, limit: 10));
         } else {
           rethrow;
         }
@@ -2242,7 +2246,6 @@ class ChatNotifier extends StateNotifier<ChatState> {
         messages: _mergeMessages(state.messages, hydrated),
         isLoading: false,
       );
-      unawaited(_api.markChatRead(chatId));
     } catch (error) {
       debugPrint('[Chat] Message refresh failed for $chatId: $error');
     } finally {

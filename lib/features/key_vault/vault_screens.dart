@@ -21,6 +21,112 @@ import 'package:material_ui/material_ui.dart';
 
 typedef UnlockVaultScreen = SetupKeyVaultScreen;
 
+const String _vaultWebStorageWarning =
+    "Your browser storage is less protected than a phone's built-in secure storage.";
+
+Future<void> showVaultWebUnavailablePopup(
+  BuildContext context, {
+  required String feature,
+}) {
+  return showAppPopup<void>(
+    context: context,
+    maxWidth: 420,
+    builder: (dialogContext) => AppPopup(
+      title: 'Key Vault unavailable on web',
+      actions: [
+        FilledButton(
+          onPressed: () => Navigator.of(dialogContext).pop(),
+          child: const Text('Got it'),
+        ),
+      ],
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
+        child: Text(
+          '$_vaultWebStorageWarning $feature is only available in the mobile or desktop app.',
+          style: const TextStyle(height: 1.45),
+        ),
+      ),
+    ),
+  );
+}
+
+class WebVaultUnavailableScreen extends StatefulWidget {
+  const WebVaultUnavailableScreen({
+    super.key,
+    required this.title,
+    required this.feature,
+    this.fallbackRoute = '/settings/vault/passphrase',
+  });
+
+  final String title;
+  final String feature;
+  final String fallbackRoute;
+
+  @override
+  State<WebVaultUnavailableScreen> createState() =>
+      _WebVaultUnavailableScreenState();
+}
+
+class _WebVaultUnavailableScreenState extends State<WebVaultUnavailableScreen> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        showVaultWebUnavailablePopup(context, feature: widget.feature);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return Scaffold(
+      appBar: FlexiyoAppBar(
+        title: widget.title,
+        fallbackRoute: widget.fallbackRoute,
+      ),
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.lock_outline_rounded, size: 40, color: cs.primary),
+              const SizedBox(height: 16),
+              Text(
+                widget.title,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                '$_vaultWebStorageWarning ${widget.feature} is only available in the mobile or desktop app.',
+                textAlign: TextAlign.center,
+                style: const TextStyle(height: 1.45),
+              ),
+              const SizedBox(height: 20),
+              FilledButton(
+                onPressed: () {
+                  if (context.canPop()) {
+                    context.pop();
+                  } else {
+                    context.go(widget.fallbackRoute);
+                  }
+                },
+                child: const Text('Go back'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 Future<bool> showNewPassphraseModal(
   BuildContext context, {
   required String mnemonic,
@@ -578,13 +684,10 @@ class _SetupKeyVaultScreenState extends ConsumerState<SetupKeyVaultScreen> {
           if (_noVaultFound) ...[
             const SizedBox(height: 8),
             OutlinedButton(
-              onPressed: () async {
-                final created =
-                    await context.push<bool>('/settings/vault/setup');
-                if (created == true && context.mounted) {
-                  Navigator.of(context).maybePop(true);
-                }
-              },
+              onPressed: () => showVaultWebUnavailablePopup(
+                context,
+                feature: 'Setting up Key Vault',
+              ),
               child: const Text('Set Up Key Vault'),
             ),
           ],
@@ -809,6 +912,13 @@ class _KeyVaultPassphraseScreenState
 
   Future<void> _showPassphraseForVault(String vaultId,
       {bool isPrimary = false}) async {
+    if (kIsWeb) {
+      await showVaultWebUnavailablePopup(
+        context,
+        feature: 'Viewing or copying a passphrase',
+      );
+      return;
+    }
     final userId = ref.read(authProvider).user?.id;
     if (userId == null || userId.isEmpty) return;
     final verified = await _verifyLocalOwner();
@@ -926,6 +1036,13 @@ class _KeyVaultPassphraseScreenState
   }
 
   Future<void> _showDeleteOlderVaultDialog(Map<String, dynamic> vault) async {
+    if (kIsWeb) {
+      await showVaultWebUnavailablePopup(
+        context,
+        feature: 'Deleting an older vault',
+      );
+      return;
+    }
     final userId = ref.read(authProvider).user?.id;
     final vaultId = vault['vaultId'] as String?;
     if (userId == null ||
@@ -1023,6 +1140,13 @@ class _KeyVaultPassphraseScreenState
   }
 
   Future<void> _showChangePassphraseModal() async {
+    if (kIsWeb) {
+      await showVaultWebUnavailablePopup(
+        context,
+        feature: 'Changing a passphrase',
+      );
+      return;
+    }
     final user = ref.read(authProvider).user;
     if (user == null || user.id.isEmpty) return;
     final verified = await _verifyLocalOwner();
@@ -1555,9 +1679,7 @@ class _KeyVaultPassphraseScreenState
                     margin: const EdgeInsets.only(bottom: 12),
                     child: const Padding(
                       padding: EdgeInsets.all(12),
-                      child: Text(
-                        'Your browser storage is less protected than a phone\'s built-in secure storage.',
-                      ),
+                      child: Text(_vaultWebStorageWarning),
                     ),
                   ),
                 const Text(
@@ -1578,11 +1700,10 @@ class _KeyVaultPassphraseScreenState
                           ),
                           const SizedBox(height: 10),
                           FilledButton(
-                            onPressed: () async {
-                              final created = await context
-                                  .push<bool>('/settings/vault/setup');
-                              if (created == true && mounted) _loadStatus();
-                            },
+                            onPressed: () => showVaultWebUnavailablePopup(
+                              context,
+                              feature: 'Setting up Key Vault',
+                            ),
                             child: const Text('Set up Key Vault'),
                           ),
                         ],
@@ -2122,82 +2243,95 @@ class _RecoverOrResetVaultScreenState
                                   ),
                                   const SizedBox(height: 10),
                                   if (emailOptions.isNotEmpty) ...[
-                                    DropdownButtonFormField<String>(
-                                      initialValue: _selectedEmailTarget,
-                                      isExpanded: true,
-                                      decoration: const InputDecoration(
-                                        labelText: 'Email',
-                                        border: OutlineInputBorder(),
-                                      ),
-                                      items: emailOptions
-                                          .map(
-                                            (opt) => DropdownMenuItem<String>(
-                                              value: opt.target,
-                                              child: Text(
-                                                opt.label,
-                                                overflow: TextOverflow.ellipsis,
-                                              ),
+                                    Row(
+                                      children: [
+                                        Expanded(
+                                          child:
+                                              DropdownButtonFormField<String>(
+                                            initialValue: _selectedEmailTarget,
+                                            isExpanded: true,
+                                            decoration: const InputDecoration(
+                                              labelText: 'Email',
+                                              border: OutlineInputBorder(),
                                             ),
-                                          )
-                                          .toList(),
-                                      onChanged: _busy
-                                          ? null
-                                          : (val) {
-                                              if (val != null) {
-                                                setState(
-                                                  () => _selectedEmailTarget =
-                                                      val,
-                                                );
-                                              }
-                                            },
-                                    ),
-                                    Align(
-                                      alignment: Alignment.centerRight,
-                                      child: TextButton(
-                                        onPressed: _busy
-                                            ? null
-                                            : () async {
-                                                setState(() {
-                                                  _busy = true;
-                                                  _error = null;
-                                                });
-                                                try {
-                                                  await KeyVaultService(
-                                                    ref.read(
-                                                      secureKeysProvider,
+                                            items: emailOptions
+                                                .map(
+                                                  (opt) =>
+                                                      DropdownMenuItem<String>(
+                                                    value: opt.target,
+                                                    child: Text(
+                                                      opt.label,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
                                                     ),
-                                                  ).sendVaultOtp(
-                                                    'recover',
-                                                    emailTarget:
-                                                        _selectedEmailTarget,
-                                                  );
-                                                  if (mounted) {
-                                                    setState(
-                                                      () => _recoverOtpSent =
-                                                          true,
-                                                    );
-                                                  }
-                                                } catch (e) {
-                                                  if (mounted) {
-                                                    setState(
-                                                      () => _error =
-                                                          'Failed to send code: $e',
-                                                    );
-                                                  }
-                                                } finally {
-                                                  if (mounted) {
-                                                    setState(
-                                                      () => _busy = false,
-                                                    );
-                                                  }
-                                                }
-                                              },
-                                        child: Text(
-                                          _recoverOtpSent
-                                              ? 'Resend recovery code'
-                                              : 'Send recovery code',
+                                                  ),
+                                                )
+                                                .toList(),
+                                            onChanged: _busy
+                                                ? null
+                                                : (val) {
+                                                    if (val != null) {
+                                                      setState(
+                                                        () =>
+                                                            _selectedEmailTarget =
+                                                                val,
+                                                      );
+                                                    }
+                                                  },
+                                          ),
                                         ),
-                                      ),
+                                        const SizedBox(width: 8),
+                                        TextButton(
+                                          style: TextButton.styleFrom(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 8,
+                                            ),
+                                          ),
+                                          onPressed: _busy
+                                              ? null
+                                              : () async {
+                                                  setState(() {
+                                                    _busy = true;
+                                                    _error = null;
+                                                  });
+                                                  try {
+                                                    await KeyVaultService(
+                                                      ref.read(
+                                                        secureKeysProvider,
+                                                      ),
+                                                    ).sendVaultOtp(
+                                                      'recover',
+                                                      emailTarget:
+                                                          _selectedEmailTarget,
+                                                    );
+                                                    if (mounted) {
+                                                      setState(
+                                                        () => _recoverOtpSent =
+                                                            true,
+                                                      );
+                                                    }
+                                                  } catch (e) {
+                                                    if (mounted) {
+                                                      setState(
+                                                        () => _error =
+                                                            'Failed to send code: $e',
+                                                      );
+                                                    }
+                                                  } finally {
+                                                    if (mounted) {
+                                                      setState(
+                                                        () => _busy = false,
+                                                      );
+                                                    }
+                                                  }
+                                                },
+                                          child: Text(
+                                            _recoverOtpSent
+                                                ? 'Resend'
+                                                : 'Send OTP',
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ],
                                   const SizedBox(height: 8),

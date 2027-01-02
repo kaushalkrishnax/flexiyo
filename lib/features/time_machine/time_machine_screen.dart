@@ -1,5 +1,7 @@
 import 'package:file_picker/file_picker.dart';
+import 'package:flexiyo/core/theme.dart';
 import 'package:flexiyo/features/time_machine/time_machine_controller.dart';
+import 'package:flexiyo/widgets/app_popup.dart';
 import 'package:flutter/foundation.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
@@ -78,11 +80,42 @@ class _TimeMachineScreenState extends State<TimeMachineScreen> {
   @override
   Widget build(BuildContext context) {
     if (kIsWeb) {
-      return Scaffold(
-        appBar: AppBar(title: const Text('Time Machine')),
-        body: const Center(
-          child: Text(
-              'Time Machine is available in the mobile and desktop apps only.'),
+      final cs = Theme.of(context).colorScheme;
+      return ColoredBox(
+        color: Theme.of(context).scaffoldBackgroundColor,
+        child: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460),
+              child: Material(
+                color: cs.surface,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(FlexiyoRadius.lg),
+                  side: BorderSide(color: cs.outlineVariant),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: AppPopup(
+                  title: 'Time Machine',
+                  subtitle: 'Mobile and desktop only',
+                  showCloseButton: false,
+                  footer: Align(
+                    alignment: Alignment.centerRight,
+                    child: FilledButton(
+                      onPressed: () => Navigator.of(context).maybePop(),
+                      child: const Text('Back'),
+                    ),
+                  ),
+                  child: Text(
+                    'Time Machine opens encrypted export archives completely offline and is available in the mobile and desktop apps only.',
+                    style: TextStyle(
+                      fontSize: FlexiyoText.sizeSm,
+                      color: cs.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
         ),
       );
     }

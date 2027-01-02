@@ -1,6 +1,8 @@
 # Extensible Schema Design (Proposal)
 
-Status: **Design only** (no implementation yet).
+Status: **Partially implemented** (migrations `0053`–`0057`).
+- **Cut over & legacy dropped:** `rate_limit_counters` (replaced `export_rate_limits`, `vault_rate_limits`), `key_envelopes` (replaced `chat_key_envelopes`, `group_key_envelopes`, `private_feed_key_envelopes`), `background_jobs` (replaced `account_reset_jobs`).
+- **Retained inline for read-row efficiency:** `messages.{v0,v1,v2}_content` and `group_messages.{v0,v1,v2}_content` stay inline on message tables (redundant `entity_contents` dual-writes removed). `data_export_jobs` retains its typed table.
 Goal: allow future product features to add new `*_type` enum values and `*_json` payload shapes instead of proliferating single-purpose tables and nullable columns.
 
 ## Schema Source of Truth

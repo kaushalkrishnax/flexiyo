@@ -2,7 +2,25 @@
 
 ## Project status
 
-Flexiyo (`v1.0.6`) is an end-to-end encrypted messenger across Flutter (Android, macOS, iOS, Web) and Cloudflare Workers / Durable Objects / Turso (libSQL). New messages use conversation-key encryption (XChaCha20-Poly1305) with per-user key envelopes.
+Flexiyo (`v1.0.7-beta.3`) is an end-to-end encrypted messenger across Flutter (Android, macOS, iOS, Web) and Cloudflare Workers / Durable Objects / Turso (libSQL). New messages use conversation-key encryption (XChaCha20-Poly1305) with per-user key envelopes.
+
+## Implemented in v1.0.7-beta.3
+
+- **Reports Tracking & Safety (`lib/screens/settings/reports_screen.dart`, `lib/widgets/safety/report_sheet.dart`, `worker/src/modules/reports/`):**
+  - Added `GET /api/v1/reports` with safe caller projection (`id`, `type`, `reason`, `status`, `createdAt`, `updatedAt`, `targetLabel`, `timeline`, `resolvedNote`), migration `0051_reports_read_and_reason.sql`, and hybrid AES-256-GCM + RSA-OAEP admin payload encryption.
+  - Removed `argon2idHash` / passphrase hashing from both client and server; added `/settings/reports` order-tracking UI with filters and status stepper popup, and restyled `report_sheet.dart` on `AppPopup` with no default reason.
+- **Database Cleanup & Extensible Tables (`worker/migrations/0052`–`0057`):**
+  - Fixed broken `insertMessageBatch` SQL in messages & groups repos and unified `v2 > v1 > v0` content resolution across REST responses and data exports.
+  - Replaced `pending_requests.{is_approved, is_declined}` with `status` + `resolved_at`, dropped dead call/p2p/user_state/`posts_count`/`recovery_updated_at` columns, and removed stale `delete-for-me` route.
+  - Cut over `export_rate_limits` + `vault_rate_limits` → `rate_limit_counters`, `chat_key_envelopes` + `group_key_envelopes` + `private_feed_key_envelopes` → `key_envelopes`, and `account_reset_jobs` → `background_jobs` (kept `v0/v1/v2_content` inline on message tables to avoid extra row reads).
+  - Synced Drizzle `schema.ts` and `indexes.ts` with migrations via `schema_sync.test.ts`, `stale_cleanup.test.ts`, and `extensible_tables.test.ts`.
+- **Security Hardening:**
+  - Added `POST /api/auth/ws-ticket` (30s JWT) and rejected raw access JWTs in WebSocket query strings.
+  - Expanded logout cleanup to delete per-vault MK/passphrase keys, user `SharedPreferences`, decrypted media cache, and `BetaDiagnostics`.
+  - Added `Content-Security-Policy`, `Permissions-Policy`, and `X-Frame-Options: DENY` in `web/_headers`; blocked private/local hosts in `LinkPreviewService` (in-memory cache only); added APK SHA-256 verification before `installApk`; removed raw `print()` logs.
+- **UI Standardization Foundation:**
+  - Extended `FlexiyoSpacing`/`Radius`/`Height`/`Text` tokens and added `FlexiyoGap`, `FlexiyoViewState`, `showFlexiyoSheet`, `FlexiyoOptionRow`/`Group`, `FlexiyoFilterBar`, and `FlexiyoAsyncView`.
+  - Tokenized `FlexiyoAppBar`/`FlexiyoActionButton`, delegated `ConfirmPopup.show` to `showAppPopup`, fixed hardcoded dark sheet color in `share_with_audience_sheet.dart`, and migrated 5 high-traffic sheets onto `showFlexiyoSheet`.
 
 ## Implemented areas in v1.0.6
 

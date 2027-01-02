@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flexiyo/app/router.dart';
 import 'package:flexiyo/core/theme.dart';
+import 'package:flexiyo/features/key_vault/vault_screens.dart'
+    show showNewPassphraseModal;
 import 'package:flexiyo/models/calls/call_models.dart';
 import 'package:flexiyo/providers/calls/call_provider.dart';
 import 'package:flexiyo/screens/calls/call_screen.dart';
@@ -42,6 +44,7 @@ class _FlexiyoAppState extends ConsumerState<FlexiyoApp> {
   Timer? _bannerTimer;
   String? _lastBannerKey;
   DateTime? _lastBannerAt;
+  bool _showingPassphraseModal = false;
 
   @override
   void initState() {
@@ -224,6 +227,31 @@ class _FlexiyoAppState extends ConsumerState<FlexiyoApp> {
     final preset = isAuthenticated
         ? ref.watch(appThemePresetProvider)
         : AppThemePreset.defaultPreset;
+
+    ref.listen<String?>(
+      authProvider.select((s) => s.pendingGeneratedPassphrase),
+      (_, phrase) {
+        if (phrase == null || phrase.isEmpty || _showingPassphraseModal) return;
+        WidgetsBinding.instance.addPostFrameCallback((_) async {
+          if (!mounted || _showingPassphraseModal) return;
+          final navContext = ref
+              .read(routerProvider)
+              .routerDelegate
+              .navigatorKey
+              .currentContext;
+          if (navContext == null) return;
+          _showingPassphraseModal = true;
+          try {
+            await showNewPassphraseModal(navContext, mnemonic: phrase);
+            if (mounted) {
+              ref.read(authProvider.notifier).clearPendingGeneratedPassphrase();
+            }
+          } finally {
+            _showingPassphraseModal = false;
+          }
+        });
+      },
+    );
 
     return MaterialApp.router(
       title: 'Flexiyo',

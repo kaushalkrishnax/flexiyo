@@ -1,10 +1,11 @@
+import 'package:flexiyo/core/theme.dart';
 import 'package:flexiyo/services/api_service.dart';
-import 'package:flexiyo/features/key_vault/key_vault_service.dart';
-import 'package:flexiyo/providers/auth_provider.dart';
-import 'package:flexiyo/storage/secure_keys.dart';
-import 'package:crypto/crypto.dart';
-import 'dart:convert';
+import 'package:flexiyo/widgets/app_popup.dart';
+import 'package:flexiyo/widgets/common/flexiyo_gap.dart';
+import 'package:flexiyo/widgets/common/flexiyo_option_row.dart';
+import 'package:flexiyo/widgets/common/flexiyo_spinner.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 
 enum ReportTargetType { flick, profile, chat, message }
@@ -65,42 +66,40 @@ Future<void> showReportSheet(
   required String targetLabel,
   Map<String, dynamic>? reportContext,
 }) async {
-  await showModalBottomSheet<void>(
+  await showAppPopup<void>(
     context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    showDragHandle: true,
+    mobileFullScreen: false,
     builder: (ctx) => _ReportSheetContent(
+      parentContext: context,
       ref: ref,
       targetType: targetType,
       targetId: targetId,
       targetLabel: targetLabel,
-      reportContext: reportContext,
     ),
   );
 }
 
 class _ReportSheetContent extends StatefulWidget {
   const _ReportSheetContent({
+    required this.parentContext,
     required this.ref,
     required this.targetType,
     required this.targetId,
     required this.targetLabel,
-    this.reportContext,
   });
 
+  final BuildContext parentContext;
   final WidgetRef ref;
   final ReportTargetType targetType;
   final String targetId;
   final String targetLabel;
-  final Map<String, dynamic>? reportContext;
 
   @override
   State<_ReportSheetContent> createState() => _ReportSheetContentState();
 }
 
 class _ReportSheetContentState extends State<_ReportSheetContent> {
-  ReportReasonOption? _selected = ReportReasonOption.csaeCsam;
+  ReportReasonOption? _selected;
   final _detailsController = TextEditingController();
   bool _submitting = false;
   String? _error;
@@ -114,39 +113,29 @@ class _ReportSheetContentState extends State<_ReportSheetContent> {
   Future<void> _submit() async {
     final reason = _selected;
     if (reason == null || _submitting) return;
+    final messenger = ScaffoldMessenger.maybeOf(widget.parentContext) ??
+        ScaffoldMessenger.maybeOf(context);
     setState(() {
       _submitting = true;
       _error = null;
     });
     try {
-      final auth = widget.ref.read(authProvider);
-      String argon2idHash = 'A'.padRight(64, '0');
-      final userId = auth.user?.id;
-      if (userId != null && userId.isNotEmpty) {
-        final passphrase = await KeyVaultService(
-          widget.ref.read(secureKeysProvider),
-        ).readCachedPassphrase(
-          userId,
-          vaultId: auth.primaryVaultId,
-        );
-        if (passphrase != null && passphrase.isNotEmpty) {
-          argon2idHash = sha256.convert(utf8.encode(passphrase)).toString();
-        }
-      }
+      final details = _detailsController.text.trim();
       final result = await widget.ref.read(apiServiceProvider).submitReport(
             type: widget.targetType.name,
             contentId: widget.targetId,
-            argon2idHash: argon2idHash,
+            reason: reason.value,
+            details: details.isEmpty ? null : details,
           );
       if (!mounted) return;
       Navigator.of(context).pop();
       final reportId = result['reportId']?.toString();
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      messenger?.showSnackBar(
         SnackBar(
           content: Text(
             reportId == null
-                ? 'Report recorded. An admin will review it within 24 to 48 hours.'
-                : 'Report recorded: $reportId. An admin will review it within 24 to 48 hours.',
+                ? 'Report recorded. We will review it within 24 to 48 hours.'
+                : 'Report recorded ($reportId). We will review it within 24 to 48 hours.',
           ),
         ),
       );
@@ -161,54 +150,44 @@ class _ReportSheetContentState extends State<_ReportSheetContent> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        16,
-        0,
-        16,
-        MediaQuery.viewInsetsOf(context).bottom + 16,
+    final cs = Theme.of(context).colorScheme;
+    final canSubmit = _selected != null && !_submitting;
+    return AppPopup(
+      title: 'Report ${widget.targetLabel}',
+      subtitle: 'Your identity is never shared with the person you report.',
+      leading: HugeIcon(
+        icon: HugeIcons.strokeRoundedShield01,
+        color: cs.primary,
+        size: 22,
+      ),
+      footer: SizedBox(
+        width: double.infinity,
+        child: FilledButton(
+          onPressed: canSubmit ? _submit : null,
+          child: _submitting
+              ? const FlexiyoSpinner(size: FlexiyoSpacing.s18, strokeWidth: 2)
+              : const Text('Submit report'),
+        ),
       ),
       child: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-              'Report ${widget.targetLabel}',
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
+            FlexiyoOptionGroup<ReportReasonOption>(
+              children: [
+                for (final option in ReportReasonOption.values)
+                  FlexiyoOptionRow<ReportReasonOption>(
+                    value: option,
+                    title: option.label,
+                    subtitle: option.subtitle,
+                    selected: _selected == option,
+                    enabled: !_submitting,
+                    onTap: () => setState(() => _selected = option),
+                  ),
+              ],
             ),
-            const SizedBox(height: 4),
-            Text(
-              'Your identity is never shared with the person you report.',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: 12),
-            RadioGroup<ReportReasonOption>(
-              groupValue: _selected,
-              onChanged: (value) {
-                if (!_submitting) setState(() => _selected = value);
-              },
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: ReportReasonOption.values
-                    .map(
-                      (option) => RadioListTile<ReportReasonOption>(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        value: option,
-                        title: Text(option.label),
-                        subtitle: Text(option.subtitle),
-                      ),
-                    )
-                    .toList(),
-              ),
-            ),
-            const SizedBox(height: 8),
+            const FlexiyoGap.v(FlexiyoSpacing.s12),
             TextField(
               controller: _detailsController,
               maxLines: 3,
@@ -220,23 +199,15 @@ class _ReportSheetContentState extends State<_ReportSheetContent> {
               ),
             ),
             if (_error != null) ...[
-              const SizedBox(height: 6),
+              const FlexiyoGap.v(FlexiyoSpacing.s6),
               Text(
                 _error!,
-                style: TextStyle(color: theme.colorScheme.error, fontSize: 13),
+                style: TextStyle(
+                  color: cs.error,
+                  fontSize: FlexiyoText.sizeSm,
+                ),
               ),
             ],
-            const SizedBox(height: 12),
-            FilledButton(
-              onPressed: _submitting ? null : _submit,
-              child: _submitting
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Text('Submit report'),
-            ),
           ],
         ),
       ),

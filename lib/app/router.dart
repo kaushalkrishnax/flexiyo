@@ -25,6 +25,7 @@ import 'package:flexiyo/screens/settings/flexiyo_accounts_screen.dart';
 import 'package:flexiyo/screens/settings/linked_devices_screen.dart';
 import 'package:flexiyo/screens/settings/manage_emails_screen.dart';
 import 'package:flexiyo/screens/settings/manage_profiles_screen.dart';
+import 'package:flexiyo/screens/settings/reports_screen.dart';
 import 'package:flexiyo/screens/settings/settings_screen.dart';
 import 'package:flexiyo/screens/settings/verify_email_screen.dart';
 import 'package:flexiyo/screens/shell/main_shell.dart';
@@ -222,12 +223,26 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/register',
         name: 'register',
-        builder: (context, state) => const RegisterScreen(),
+        builder: (context, state) {
+          final extra = state.extra as Map<String, dynamic>?;
+          return RegisterScreen(
+            googleIdToken: extra?['googleIdToken'] as String?,
+            googleEmail: extra?['email'] as String?,
+            googleName: extra?['name'] as String?,
+          );
+        },
       ),
       GoRoute(
         path: '/signup',
         name: 'signup',
-        builder: (context, state) => const RegisterScreen(),
+        builder: (context, state) {
+          final extra = state.extra as Map<String, dynamic>?;
+          return RegisterScreen(
+            googleIdToken: extra?['googleIdToken'] as String?,
+            googleEmail: extra?['email'] as String?,
+            googleName: extra?['name'] as String?,
+          );
+        },
       ),
       GoRoute(
         path: '/change-password',
@@ -398,9 +413,24 @@ final routerProvider = Provider<GoRouter>((ref) {
             builder: (context, state) => const AppThemeScreen(),
           ),
           GoRoute(
+            path: 'reports',
+            name: 'reports',
+            builder: (context, state) => const ReportsScreen(),
+          ),
+          GoRoute(
+            path: 'vault',
+            name: 'vault',
+            redirect: (context, state) => '/settings/vault/passphrase',
+          ),
+          GoRoute(
             path: 'vault/setup',
             name: 'vault-setup',
-            builder: (context, state) => const InitializeVaultScreen(),
+            builder: (context, state) => kIsWeb
+                ? const WebVaultUnavailableScreen(
+                    title: 'Set Up Key Vault',
+                    feature: 'Setting up a new vault',
+                  )
+                : const InitializeVaultScreen(),
           ),
           GoRoute(
             path: 'vault/unlock',
@@ -415,12 +445,23 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: 'vault/change',
             name: 'vault-change',
-            builder: (context, state) => const ChangePassphraseScreen(),
+            builder: (context, state) => kIsWeb
+                ? const WebVaultUnavailableScreen(
+                    title: 'Change Passphrase',
+                    feature: 'Changing a passphrase',
+                  )
+                : const ChangePassphraseScreen(),
           ),
           GoRoute(
             path: 'vault/recover',
             name: 'vault-recover',
-            builder: (context, state) => const RecoverOrResetVaultScreen(),
+            builder: (context, state) => kIsWeb
+                ? const WebVaultUnavailableScreen(
+                    title: 'Recover or Reset Key Vault',
+                    feature: 'Recovering or resetting a passphrase',
+                    fallbackRoute: '/settings/vault/unlock',
+                  )
+                : const RecoverOrResetVaultScreen(),
           ),
           GoRoute(
             path: 'account-data',
@@ -484,7 +525,6 @@ final routerProvider = Provider<GoRouter>((ref) {
           final handle = state.pathParameters['username'];
           final active = ref.read(authProvider).activeProfile;
           final isOwn = handle == null ||
-              handle == 'me' ||
               (active != null &&
                   (handle.toLowerCase() == active.username.toLowerCase() ||
                       handle == active.id));

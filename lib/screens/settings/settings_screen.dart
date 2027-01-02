@@ -146,6 +146,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   title: Text('Privacy'),
                   subtitle: Text('Encrypted in transit and at rest'),
                 ),
+                ListTile(
+                  leading:
+                      const HugeIcon(icon: HugeIcons.strokeRoundedShield01),
+                  title: const Text('My Reports'),
+                  subtitle: const Text('Track reports you have submitted'),
+                  trailing: const HugeIcon(
+                    icon: HugeIcons.strokeRoundedArrowRight01,
+                    size: 18,
+                  ),
+                  onTap: () => context.push('/settings/reports'),
+                ),
                 if (authState.activeProfile != null) ...[
                   ListTile(
                     leading: const HugeIcon(icon: HugeIcons.strokeRoundedUser),

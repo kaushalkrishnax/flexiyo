@@ -823,4 +823,154 @@ class LocalDb {
       await txn.delete('user_profiles');
     });
   }
+
+  Future<List<Map<String, dynamic>>> getAllMessagesForBackup() async {
+    final database = await db;
+    return database.query('messages', orderBy: 'created_at ASC, id ASC');
+  }
+
+  Future<List<Map<String, dynamic>>> getAllChatsForBackup() async {
+    final database = await db;
+    return database.query('chats', orderBy: 'created_at ASC, id ASC');
+  }
+
+  Future<List<Map<String, dynamic>>> getAllChatSettingsForBackup() async {
+    final database = await db;
+    return database.query('chat_settings', orderBy: 'chat_id ASC');
+  }
+
+  Future<List<Map<String, dynamic>>> getAllUserProfilesForBackup() async {
+    final database = await db;
+    return database.query('user_profiles', orderBy: 'id ASC');
+  }
+
+  Future<int> mergeUserProfiles(List<Map<String, dynamic>> rows) async {
+    if (rows.isEmpty) return 0;
+    final database = await db;
+    var count = 0;
+    await database.transaction((txn) async {
+      for (final row in rows) {
+        final id = row['id'];
+        if (id is! String || id.isEmpty) continue;
+        final existing = await txn.query(
+          'user_profiles',
+          columns: ['updated_at'],
+          where: 'id = ?',
+          whereArgs: [id],
+          limit: 1,
+        );
+        if (existing.isNotEmpty) {
+          final localUpdated =
+              (existing.first['updated_at'] as num?)?.toInt() ?? 0;
+          final remoteUpdated = (row['updated_at'] as num?)?.toInt() ?? 0;
+          if (localUpdated > remoteUpdated) continue;
+        }
+        await txn.insert(
+          'user_profiles',
+          row,
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+        count += 1;
+      }
+    });
+    return count;
+  }
+
+  Future<int> mergeChats(List<Map<String, dynamic>> rows) async {
+    if (rows.isEmpty) return 0;
+    final database = await db;
+    var count = 0;
+    await database.transaction((txn) async {
+      for (final row in rows) {
+        final id = row['id'];
+        if (id is! String || id.isEmpty) continue;
+        final existing = await txn.query(
+          'chats',
+          columns: ['last_message_at'],
+          where: 'id = ?',
+          whereArgs: [id],
+          limit: 1,
+        );
+        if (existing.isNotEmpty) {
+          final localLast =
+              (existing.first['last_message_at'] as num?)?.toInt() ?? 0;
+          final remoteLast = (row['last_message_at'] as num?)?.toInt() ?? 0;
+          if (localLast > remoteLast) continue;
+        }
+        await txn.insert(
+          'chats',
+          row,
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+        count += 1;
+      }
+    });
+    return count;
+  }
+
+  Future<int> mergeChatSettings(List<Map<String, dynamic>> rows) async {
+    if (rows.isEmpty) return 0;
+    final database = await db;
+    var count = 0;
+    await database.transaction((txn) async {
+      for (final row in rows) {
+        final chatId = row['chat_id'];
+        if (chatId is! String || chatId.isEmpty) continue;
+        await txn.insert(
+          'chat_settings',
+          row,
+          conflictAlgorithm: ConflictAlgorithm.ignore,
+        );
+        count += 1;
+      }
+    });
+    return count;
+  }
+
+  Future<int> mergeMessages(List<Map<String, dynamic>> rows) async {
+    if (rows.isEmpty) return 0;
+    final database = await db;
+    var count = 0;
+    await database.transaction((txn) async {
+      for (final row in rows) {
+        final id = row['id'];
+        if (id is! String || id.isEmpty) continue;
+        final existing = await txn.query(
+          'messages',
+          columns: [
+            'is_locally_deleted',
+            'version',
+            'edited_at',
+            'decrypted_text'
+          ],
+          where: 'id = ?',
+          whereArgs: [id],
+          limit: 1,
+        );
+        if (existing.isNotEmpty) {
+          final localDeleted =
+              (existing.first['is_locally_deleted'] as int? ?? 0) == 1;
+          if (localDeleted) continue;
+          final localVersion =
+              (existing.first['version'] as num?)?.toInt() ?? 1;
+          final remoteVersion = (row['version'] as num?)?.toInt() ?? 1;
+          final localEdited =
+              (existing.first['edited_at'] as num?)?.toInt() ?? 0;
+          final remoteEdited = (row['edited_at'] as num?)?.toInt() ?? 0;
+          final localHasText = existing.first['decrypted_text'] != null;
+          final remoteHasText = row['decrypted_text'] != null;
+          final localIsNewer = localVersion > remoteVersion ||
+              (localVersion == remoteVersion && localEdited > remoteEdited);
+          if (localIsNewer && (localHasText || !remoteHasText)) continue;
+        }
+        await txn.insert(
+          'messages',
+          row,
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+        count += 1;
+      }
+    });
+    return count;
+  }
 }

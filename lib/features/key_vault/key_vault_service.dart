@@ -29,6 +29,8 @@ class KeyVaultService {
       'flexiyo.vault.primary_id.$userId';
   static String _versionKey(String userId) => 'flexiyo.vault.version.$userId';
   static String _staleKey(String userId) => 'flexiyo.vault.stale.$userId';
+  static String _passphraseSavedByUserKey(String userId) =>
+      'flexiyo.vault.passphrase_saved_by_user.$userId';
 
   final SecureKeys _secureKeys;
 
@@ -159,6 +161,20 @@ class KeyVaultService {
     await _secureKeys.saveString(_staleKey(userId), '1');
   }
 
+  Future<bool?> readPassphraseSavedByUser(String userId) async {
+    final raw = await _secureKeys.readString(_passphraseSavedByUserKey(userId));
+    if (raw == '1') return true;
+    if (raw == '0') return false;
+    return null;
+  }
+
+  Future<void> setPassphraseSavedByUser(String userId, bool saved) async {
+    await _secureKeys.saveString(
+      _passphraseSavedByUserKey(userId),
+      saved ? '1' : '0',
+    );
+  }
+
   Future<void> clearLocalMasterKey({String? userId}) =>
       clearLocalMasterKeyIn(_secureKeys, userId: userId);
 
@@ -173,6 +189,7 @@ class KeyVaultService {
       await store.deleteString(_primaryVaultIdKey(userId));
       await store.deleteString(_versionKey(userId));
       await store.deleteString(_staleKey(userId));
+      await store.deleteString(_passphraseSavedByUserKey(userId));
       await store.deleteByPrefix('flexiyo.vault.mk.$userId.');
       await store.deleteByPrefix('flexiyo.vault.passphrase.$userId.');
       await store.deleteByPrefix('flexiyo.vault.$userId.');
@@ -349,20 +366,6 @@ class KeyVaultService {
         'recoveryTicket': recoveryTicket,
         'expectedVersion': expectedVersion,
         ...blob.toJson(),
-      },
-    );
-    return res.data as Map<String, dynamic>;
-  }
-
-  Future<Map<String, dynamic>> disableRecovery({
-    required String vaultOtpToken,
-  }) async {
-    final dio = await _dio();
-    final res = await dio.delete(
-      '/api/v1/vault/recovery',
-      data: {
-        'vaultOtpToken': vaultOtpToken,
-        'acknowledgedStrictE2ee': true,
       },
     );
     return res.data as Map<String, dynamic>;

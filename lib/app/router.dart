@@ -20,9 +20,10 @@ import 'package:flexiyo/screens/notifications/notifications_screen.dart';
 import 'package:flexiyo/screens/profile/follow_requests_screen.dart';
 import 'package:flexiyo/screens/settings/account_data_screen.dart';
 import 'package:flexiyo/screens/settings/app_theme_screen.dart';
+import 'package:flexiyo/screens/settings/backup_restore_screen.dart';
 import 'package:flexiyo/screens/settings/change_password_screen.dart';
 import 'package:flexiyo/screens/settings/flexiyo_accounts_screen.dart';
-import 'package:flexiyo/screens/settings/linked_devices_screen.dart';
+import 'package:flexiyo/screens/settings/logged_in_devices_screen.dart';
 import 'package:flexiyo/screens/settings/manage_emails_screen.dart';
 import 'package:flexiyo/screens/settings/manage_profiles_screen.dart';
 import 'package:flexiyo/screens/settings/reports_screen.dart';
@@ -435,7 +436,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           GoRoute(
             path: 'vault/unlock',
             name: 'vault-unlock',
-            builder: (context, state) => const UnlockVaultScreen(),
+            builder: (context, state) => const UnlockKeyVaultScreen(),
           ),
           GoRoute(
             path: 'vault/passphrase',
@@ -467,6 +468,11 @@ final routerProvider = Provider<GoRouter>((ref) {
             path: 'account-data',
             name: 'account-data',
             builder: (context, state) => const AccountDataScreen(),
+          ),
+          GoRoute(
+            path: 'backup',
+            name: 'backup',
+            builder: (context, state) => const BackupRestoreScreen(),
           ),
           GoRoute(
             path: 'time-machine',
@@ -501,9 +507,9 @@ final routerProvider = Provider<GoRouter>((ref) {
             builder: (context, state) => const VerifyEmailScreen(),
           ),
           GoRoute(
-            path: 'devices',
-            name: 'linked-devices',
-            builder: (context, state) => const LinkedDevicesScreen(),
+            path: 'logged-in-devices',
+            name: 'logged-in-devices',
+            builder: (context, state) => const LoggedInDevicesScreen(),
           ),
         ],
       ),

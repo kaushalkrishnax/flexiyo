@@ -132,7 +132,8 @@ class NotificationSettingsNotifier extends StateNotifier<NotificationSettings> {
       debugPrint('notification settings sync failed (${e.runtimeType})');
       if (mounted) {
         state = state.copyWith(
-          syncError: 'Notification settings will retry when you are back online.',
+          syncError:
+              'Notification settings will retry when you are back online.',
         );
       }
     }

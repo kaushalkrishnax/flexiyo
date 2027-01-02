@@ -72,8 +72,10 @@ Future<T?> showFlexiyoSheet<T>(
       borderRadius: BorderRadius.vertical(top: Radius.circular(radius)),
     ),
     builder: (sheetCtx) {
-      final hasHeader =
-          showTopBar || topLeft != null || topCenter != null || topRight != null;
+      final hasHeader = showTopBar ||
+          topLeft != null ||
+          topCenter != null ||
+          topRight != null;
 
       Widget wrapChrome(Widget body) {
         return Padding(

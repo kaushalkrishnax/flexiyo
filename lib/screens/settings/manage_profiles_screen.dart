@@ -1,7 +1,11 @@
 import 'package:flexiyo/core/layout/breakpoints.dart';
+import 'package:flexiyo/core/theme/flexiyo_tokens.dart';
 import 'package:flexiyo/providers/accounts_provider.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
+import 'package:flexiyo/widgets/app_popup.dart';
+import 'package:flexiyo/widgets/common/flexiyo_gap.dart';
 import 'package:flexiyo/widgets/common/flexiyo_top_bar.dart';
+import 'package:flexiyo/widgets/confirm_popup.dart';
 import 'package:flexiyo/widgets/context_menu.dart';
 import 'package:flexiyo/widgets/profile/cached_profile_media.dart';
 import 'package:material_ui/material_ui.dart';
@@ -41,37 +45,47 @@ class _ManageProfilesScreenState extends ConsumerState<ManageProfilesScreen> {
   Future<void> _createNewProfileDialog() async {
     final usernameCtrl = TextEditingController();
     final nameCtrl = TextEditingController();
-    final created = await showDialog<bool>(
+    final created = await showAppPopup<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Create Profile'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: usernameCtrl,
-              decoration: const InputDecoration(
-                labelText: 'Username',
-                prefixText: '@',
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: nameCtrl,
-              decoration: const InputDecoration(labelText: 'Display name'),
-            ),
-          ],
-        ),
+      maxWidth: 440,
+      builder: (ctx) => AppPopup(
+        title: 'Create profile',
+        showCloseButton: false,
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
+            onPressed: () => Navigator.of(ctx).pop(false),
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
+            onPressed: () => Navigator.of(ctx).pop(true),
             child: const Text('Create'),
           ),
         ],
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: FlexiyoSpacing.s20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                controller: usernameCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Username',
+                  prefixText: '@',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const FlexiyoGap.v(FlexiyoSpacing.s12),
+              TextField(
+                controller: nameCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Display name',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
     if (created != true) return;
@@ -90,40 +104,53 @@ class _ManageProfilesScreenState extends ConsumerState<ManageProfilesScreen> {
   Future<void> _transferProfileDialog(String profileId, String username) async {
     final emailCtrl = TextEditingController();
     final passCtrl = TextEditingController();
-    final ok = await showDialog<bool>(
+    final ok = await showAppPopup<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Transfer @$username'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text(
-              'Enter the verified primary email of the destination Flexiyo Account and your current password.',
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: emailCtrl,
-              keyboardType: TextInputType.emailAddress,
-              decoration: const InputDecoration(labelText: 'Destination email'),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: passCtrl,
-              obscureText: true,
-              decoration: const InputDecoration(labelText: 'Your password'),
-            ),
-          ],
-        ),
+      maxWidth: 440,
+      builder: (ctx) => AppPopup(
+        title: 'Transfer @$username',
+        showCloseButton: false,
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
+            onPressed: () => Navigator.of(ctx).pop(false),
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
+            onPressed: () => Navigator.of(ctx).pop(true),
             child: const Text('Transfer'),
           ),
         ],
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: FlexiyoSpacing.s20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Enter the verified primary email of the destination Flexiyo Account and your current password.',
+                style: TextStyle(height: 1.4),
+              ),
+              const FlexiyoGap.v(FlexiyoSpacing.s12),
+              TextField(
+                controller: emailCtrl,
+                keyboardType: TextInputType.emailAddress,
+                decoration: const InputDecoration(
+                  labelText: 'Destination email',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const FlexiyoGap.v(FlexiyoSpacing.s12),
+              TextField(
+                controller: passCtrl,
+                obscureText: true,
+                decoration: const InputDecoration(
+                  labelText: 'Your password',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
     if (ok != true) return;
@@ -204,26 +231,16 @@ class _ManageProfilesScreenState extends ConsumerState<ManageProfilesScreen> {
       return;
     }
     if (action == 'deactivate') {
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Deactivate profile?'),
-          content: Text(
+      final confirmed = await ConfirmPopup.show(
+        context,
+        title: 'Deactivate profile?',
+        message:
             'Your profile @$username will be hidden and logged out on all devices. Log back in anytime to reactivate it.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('Deactivate'),
-            ),
-          ],
-        ),
+        confirmLabel: 'Deactivate',
+        cancelLabel: 'Cancel',
+        destructive: true,
       );
-      if (confirmed != true || !mounted) return;
+      if (!confirmed || !mounted) return;
     }
     try {
       await ref.read(accountsProvider.notifier).runProfileAction(id, action);

@@ -3,8 +3,6 @@ import 'package:flexiyo/core/exceptions.dart';
 import 'package:flexiyo/core/theme.dart';
 import 'package:flexiyo/features/key_vault/key_vault_crypto.dart';
 import 'package:flexiyo/features/key_vault/key_vault_service.dart';
-import 'package:flexiyo/features/key_vault/vault_screens.dart'
-    show showNewPassphraseModal;
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/providers/update_provider.dart';
 import 'package:flexiyo/services/api_service.dart';
@@ -205,12 +203,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         }
       }
       if (!mounted) return;
-      final generatedPhrase = ref.read(authProvider).pendingGeneratedPassphrase;
-      if (generatedPhrase != null) {
-        await showNewPassphraseModal(context, mnemonic: generatedPhrase);
-        if (!mounted) return;
-        ref.read(authProvider.notifier).clearPendingGeneratedPassphrase();
-      }
       if (needsRecoveryUnlock) {
         final proceed = await _promptPassphrase();
         if (!mounted || !proceed) return;
@@ -334,8 +326,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
     try {
       int? replaceSessionId;
-      late ({bool requiresSignup, bool needsUnlock, String? email, String? name})
-          googleAuth;
+      late ({
+        bool requiresSignup,
+        bool needsUnlock,
+        String? email,
+        String? name
+      }) googleAuth;
       while (true) {
         try {
           googleAuth = await ref.read(authProvider.notifier).loginWithGoogle(

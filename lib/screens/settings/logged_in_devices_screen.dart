@@ -8,15 +8,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hugeicons/hugeicons.dart';
 
-class LinkedDevicesScreen extends ConsumerStatefulWidget {
-  const LinkedDevicesScreen({super.key});
+class LoggedInDevicesScreen extends ConsumerStatefulWidget {
+  const LoggedInDevicesScreen({super.key});
 
   @override
-  ConsumerState<LinkedDevicesScreen> createState() =>
-      _LinkedDevicesScreenState();
+  ConsumerState<LoggedInDevicesScreen> createState() =>
+      _LoggedInDevicesScreenState();
 }
 
-class _LinkedDevicesScreenState extends ConsumerState<LinkedDevicesScreen> {
+class _LoggedInDevicesScreenState extends ConsumerState<LoggedInDevicesScreen> {
   bool _loading = true;
   bool _busy = false;
   String? _error;
@@ -246,10 +246,16 @@ class _SessionTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final platform = session['platform'] as String?;
+    final rawDeviceName = (session['deviceName'] as String?)?.trim();
+    final hasDeviceName = rawDeviceName != null && rawDeviceName.isNotEmpty;
+    final platformLabel = _displayPlatform(platform);
+    final title = hasDeviceName
+        ? '$rawDeviceName • $platformLabel'
+        : (current ? 'This device • $platformLabel' : platformLabel);
     final lastSeen = (session['lastSeenAt'] as num?)?.toInt();
     final created = (session['createdAt'] as num?)?.toInt();
     final subtitle = <String>[
-      current ? 'This device' : _displayPlatform(platform),
+      if (current) 'This device' else if (!hasDeviceName) platformLabel,
       if (lastSeen != null) _relativeTime(lastSeen),
       if (lastSeen == null && created != null)
         'Signed in ${_relativeTime(created)}',
@@ -270,7 +276,7 @@ class _SessionTile extends StatelessWidget {
         ),
       ),
       title: Text(
-        current ? 'This device' : _displayPlatform(platform),
+        title,
         style: const TextStyle(fontWeight: FontWeight.w600),
       ),
       subtitle: Text(subtitle),
@@ -322,8 +328,13 @@ class _ErrorPanel extends StatelessWidget {
 }
 
 String _displayPlatform(String? platform) {
-  if (platform == null || platform.trim().isEmpty) return 'Login session';
-  return platform[0].toUpperCase() + platform.substring(1);
+  final trimmed = platform?.trim() ?? '';
+  if (trimmed.isEmpty) return 'Login session';
+  return switch (trimmed.toLowerCase()) {
+    'ios' => 'iOS',
+    'macos' => 'macOS',
+    _ => trimmed[0].toUpperCase() + trimmed.substring(1).toLowerCase(),
+  };
 }
 
 String _relativeTime(int unixSeconds) {

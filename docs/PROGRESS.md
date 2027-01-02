@@ -23,9 +23,13 @@ Flexiyo (`v1.0.7-beta.3`) is an end-to-end encrypted messenger across Flutter (A
   - Tokenized `FlexiyoAppBar`/`FlexiyoActionButton`, delegated `ConfirmPopup.show` to `showAppPopup`, fixed hardcoded dark sheet color in `share_with_audience_sheet.dart`, and migrated 5 high-traffic sheets onto `showFlexiyoSheet`.
 - **Prod / Dev Environments & Production CI/CD:**
   - Split `worker/cloudflare.config.ts` into `flexiyo` (`api.flexiyo.kkrx.dev`) and `--mode dev` `flexiyo-dev` (`api-dev.flexiyo.kkrx.dev`) with isolated R2 buckets, DO bindings, and `TURSO_DB_URL` secret on dev.
-  - Switched Worker CORS to env-driven `ALLOWED_ORIGINS` (prod `https://flexiyo.kkrx.dev`, dev `https://dev.flexiyo.kkrx.dev`) with no Android app ID checks.
+  - Switched Worker CORS to env-driven `ALLOWED_ORIGINS` (prod `https://flexiyo.kkrx.dev`, dev `https://main.flexiyo.pages.dev`) with no Android app ID checks.
   - Drove Flutter `API_BASE_URL` / `APP_ENV` / `APP_BASE_URL` via `--dart-define`, switched Android dev flavor to `com.flexiyo.flexiyo.dev` (`Flexiyo Dev`), moved `autoVerify` App Links to `production` manifest only, and added `worker:deploy:dev` / `build:android:dev`.
   - Added `.github/workflows/prod-release.yml` for the `prod` branch and `workflow_dispatch` targets (`all`, `github-apk`, `play-store`, `backend`) with version check, Turso migrations, Worker deploy, GitHub APK release, and fail-fast Play Store AAB upload.
+- **Calls, Flicks, Auth & UI Polish:**
+  - Fixed WS ticket `jti` mismatch (eliminating `403` on chat WS connect), removed legacy Server-Assisted Recovery toggle (`DELETE /recovery`), added GDD R2 upload step to `prod-release.yml`, and wired Play Feature Delivery `REQUIRES_USER_CONFIRMATION` dialog.
+  - Added persistent `isPassphraseSavedByUser` Key Vault backup `AppPopup` with biometric/PIN reveal, routed Google signups straight to Step 2 with derived username, renamed `UnlockKeyVaultScreen` and `LoggedInDevicesScreen`, lightened light-theme neutral tokens, and added luminance-based `onPrimary`/`onSecondary` contrast across all 10 themes.
+  - Added Call UI polish (low-opacity pill, full-height feeds, `Call back` button, `strokeRoundedCallRinging03` hang-up icon, active-speaker mini popup with tap/hover controls, animated speaking bars, Android→Web camera renegotiation fix), Flicks 30s long-press video recording with OS-level thumbnail extraction, 3-state persistent view policy toggle, anticlockwise viewing countdown ring, sender view-limited image card, Aperture nav icons, and circular avatar/initial fallbacks on local notifications.
 
 ## Implemented areas in v1.0.6
 

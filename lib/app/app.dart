@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flexiyo/app/router.dart';
 import 'package:flexiyo/core/theme.dart';
+import 'package:flexiyo/features/backup/backup_provider.dart';
 import 'package:flexiyo/features/key_vault/vault_screens.dart'
     show showNewPassphraseModal;
 import 'package:flexiyo/models/calls/call_models.dart';
@@ -68,10 +69,40 @@ class _FlexiyoAppState extends ConsumerState<FlexiyoApp> {
     // Fire the in app update check once on launch (Android + iOS).
     WidgetsBinding.instance.addPostFrameCallback((_) {
       ref.read(updateControllerProvider.notifier).checkForUpdates();
+      unawaited(ref.read(backupProvider.notifier).maybeRunScheduledBackup());
       unawaited(LocalNotificationsService.instance.checkLaunchPayload());
       unawaited(OsShareService.getInitialShare().then((payload) {
         if (payload != null && mounted) _handleIncomingOsShare(payload);
       }));
+      _maybeShowPendingPassphrase(
+        ref.read(authProvider).pendingGeneratedPassphrase,
+      );
+    });
+  }
+
+  void _maybeShowPendingPassphrase(String? phrase, {int retries = 5}) {
+    if (phrase == null || phrase.isEmpty || _showingPassphraseModal) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted || _showingPassphraseModal) return;
+      final navContext =
+          ref.read(routerProvider).routerDelegate.navigatorKey.currentContext;
+      if (navContext == null) {
+        if (retries > 0) {
+          _maybeShowPendingPassphrase(phrase, retries: retries - 1);
+        }
+        return;
+      }
+      final current = ref.read(authProvider).pendingGeneratedPassphrase;
+      if (current == null || current.isEmpty) return;
+      _showingPassphraseModal = true;
+      try {
+        await showNewPassphraseModal(navContext, mnemonic: current);
+        if (mounted) {
+          ref.read(authProvider.notifier).clearPendingGeneratedPassphrase();
+        }
+      } finally {
+        _showingPassphraseModal = false;
+      }
     });
   }
 
@@ -230,27 +261,7 @@ class _FlexiyoAppState extends ConsumerState<FlexiyoApp> {
 
     ref.listen<String?>(
       authProvider.select((s) => s.pendingGeneratedPassphrase),
-      (_, phrase) {
-        if (phrase == null || phrase.isEmpty || _showingPassphraseModal) return;
-        WidgetsBinding.instance.addPostFrameCallback((_) async {
-          if (!mounted || _showingPassphraseModal) return;
-          final navContext = ref
-              .read(routerProvider)
-              .routerDelegate
-              .navigatorKey
-              .currentContext;
-          if (navContext == null) return;
-          _showingPassphraseModal = true;
-          try {
-            await showNewPassphraseModal(navContext, mnemonic: phrase);
-            if (mounted) {
-              ref.read(authProvider.notifier).clearPendingGeneratedPassphrase();
-            }
-          } finally {
-            _showingPassphraseModal = false;
-          }
-        });
-      },
+      (_, phrase) => _maybeShowPendingPassphrase(phrase),
     );
 
     return MaterialApp.router(

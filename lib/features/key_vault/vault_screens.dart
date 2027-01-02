@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flexiyo/core/screen_security.dart';
+import 'package:flexiyo/core/theme.dart';
+import 'package:flexiyo/widgets/common/flexiyo_gap.dart';
 import 'package:flexiyo/features/key_vault/bip39_service.dart';
 import 'package:flexiyo/features/key_vault/key_vault_crypto.dart';
 import 'package:flexiyo/features/key_vault/key_vault_service.dart';
@@ -10,6 +12,7 @@ import 'package:flexiyo/widgets/settings/app_lock_keypad.dart';
 import 'package:flexiyo/services/app_lock_service.dart';
 import 'package:flexiyo/storage/secure_keys.dart';
 import 'package:flexiyo/widgets/app_popup.dart';
+import 'package:flexiyo/widgets/confirm_popup.dart';
 import 'package:flexiyo/widgets/common/flexiyo_top_bar.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -19,10 +22,49 @@ import 'package:go_router/go_router.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 
-typedef UnlockVaultScreen = SetupKeyVaultScreen;
+typedef UnlockVaultScreen = UnlockKeyVaultScreen;
+typedef SetupKeyVaultScreen = UnlockKeyVaultScreen;
 
 const String _vaultWebStorageWarning =
     "Your browser storage is less protected than a phone's built-in secure storage.";
+
+String formatVaultError(Object error, {required String fallback}) {
+  if (error is DioException) {
+    final data = error.response?.data;
+    if (data is Map) {
+      final serverErr = data['error'] ?? data['message'];
+      if (serverErr is String && serverErr.trim().isNotEmpty) {
+        return serverErr.trim();
+      }
+    }
+    final status = error.response?.statusCode;
+    if (status == 400) {
+      return 'Invalid request. Please check your details and try again.';
+    }
+    if (status == 401) {
+      return 'Incorrect password or expired session. Please try again.';
+    }
+    if (status == 403) {
+      return 'Verification failed or expired. Please request a new code.';
+    }
+    if (status == 409) {
+      return 'Your Key Vault was updated on another device. Refresh and try again.';
+    }
+    if (status == 429) {
+      return 'Too many attempts. Please wait a bit and try again.';
+    }
+    if (status != null && status >= 500) {
+      return 'Server error. Please try again shortly.';
+    }
+    if (error.type == DioExceptionType.connectionError ||
+        error.type == DioExceptionType.connectionTimeout ||
+        error.type == DioExceptionType.receiveTimeout ||
+        error.type == DioExceptionType.sendTimeout) {
+      return 'Cannot connect to server. Please check your internet connection.';
+    }
+  }
+  return fallback;
+}
 
 Future<void> showVaultWebUnavailablePopup(
   BuildContext context, {
@@ -127,96 +169,283 @@ class _WebVaultUnavailableScreenState extends State<WebVaultUnavailableScreen> {
   }
 }
 
+Future<bool> _verifyLocalOwner(BuildContext context, WidgetRef ref) async {
+  final lock = ref.read(appLockProvider);
+  final notifier = ref.read(appLockProvider.notifier);
+  if (lock.mode == AppLockMode.pin) {
+    String? errorText;
+    var shakeTrigger = 0;
+    final ok = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        fullscreenDialog: true,
+        builder: (routeCtx) => StatefulBuilder(
+          builder: (routeCtx, setPinState) => Scaffold(
+            appBar: AppBar(
+              leading: IconButton(
+                onPressed: () => Navigator.of(routeCtx).pop(false),
+                icon: const HugeIcon(icon: HugeIcons.strokeRoundedCancel01),
+              ),
+            ),
+            body: AppLockPinView(
+              title: 'Enter App Lock PIN',
+              subtitle: 'Verify your identity to continue',
+              errorText: errorText,
+              shakeTrigger: shakeTrigger,
+              onSubmit: (pin) async {
+                final verified = await notifier.verifyPin(pin);
+                if (verified) {
+                  if (routeCtx.mounted) Navigator.of(routeCtx).pop(true);
+                  return true;
+                }
+                if (routeCtx.mounted) {
+                  setPinState(() {
+                    errorText = 'Incorrect PIN. Please try again.';
+                    shakeTrigger++;
+                  });
+                }
+                return false;
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    return ok == true;
+  }
+
+  return notifier.authenticateSystem(reason: 'Verify identity for Key Vault');
+}
+
+class _PassphraseBox extends StatelessWidget {
+  const _PassphraseBox({
+    required this.revealed,
+    required this.passphrase,
+    required this.copied,
+    required this.onShow,
+    required this.onCopy,
+  });
+
+  final bool revealed;
+  final String? passphrase;
+  final bool copied;
+  final VoidCallback onShow;
+  final VoidCallback onCopy;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final hasPhrase = passphrase != null && passphrase!.isNotEmpty;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: !(revealed && hasPhrase)
+          ? Row(
+              children: [
+                const Expanded(
+                  child: Text('•••• •••• •••• ••••'),
+                ),
+                FilledButton.tonalIcon(
+                  onPressed: onShow,
+                  icon: const HugeIcon(
+                    icon: HugeIcons.strokeRoundedView,
+                    size: 18,
+                  ),
+                  label: const Text('Show passphrase'),
+                ),
+              ],
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Tip: Save this in your password manager',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Copy',
+                      icon: HugeIcon(
+                        icon: copied
+                            ? HugeIcons.strokeRoundedCheckmarkCircle02
+                            : HugeIcons.strokeRoundedCopy01,
+                        color: copied ? Colors.green : null,
+                        size: 20,
+                      ),
+                      onPressed: onCopy,
+                    ),
+                  ],
+                ),
+                SelectableText(
+                  passphrase!,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+    );
+  }
+}
+
 Future<bool> showNewPassphraseModal(
   BuildContext context, {
   required String mnemonic,
-  String title = 'Save Your New Key Vault Passphrase',
+  String title = 'Save your Key Vault passphrase',
+  String subtitle =
+      'You can access your passphrase in Settings > Flexiyo Accounts > Key Vault.',
 }) async {
-  var savedChecked = false;
-  final result = await showDialog<bool>(
+  final result = await showAppPopup<bool>(
     context: context,
     barrierDismissible: false,
-    builder: (dialogContext) => StatefulBuilder(
-      builder: (context, setState) => PopScope(
-        canPop: false,
-        child: AlertDialog(
-          insetPadding:
-              const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-          title: Text(title),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Tip: Save this in your password manager. Do not share it with anyone.',
-                ),
-                const SizedBox(height: 12),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color:
-                        Theme.of(context).colorScheme.surfaceContainerHighest,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+    maxWidth: 440,
+    builder: (_) => _NewPassphrasePopup(
+      mnemonic: mnemonic,
+      title: title,
+      subtitle: subtitle,
+    ),
+  );
+  return result == true;
+}
+
+class _NewPassphrasePopup extends ConsumerStatefulWidget {
+  const _NewPassphrasePopup({
+    required this.mnemonic,
+    required this.title,
+    required this.subtitle,
+  });
+
+  final String mnemonic;
+  final String title;
+  final String subtitle;
+
+  @override
+  ConsumerState<_NewPassphrasePopup> createState() =>
+      _NewPassphrasePopupState();
+}
+
+class _NewPassphrasePopupState extends ConsumerState<_NewPassphrasePopup> {
+  bool _revealed = false;
+  bool _copied = false;
+  bool _savedChecked = false;
+  bool _secureEnabled = false;
+  Timer? _copyResetTimer;
+
+  @override
+  void dispose() {
+    _copyResetTimer?.cancel();
+    if (_secureEnabled) {
+      unawaited(ScreenSecurity.setSecure(false));
+    }
+    super.dispose();
+  }
+
+  Future<void> _onShowPassphrase() async {
+    if (!kIsWeb) {
+      final verified = await _verifyLocalOwner(context, ref);
+      if (!verified || !mounted) return;
+      if (!_secureEnabled) {
+        _secureEnabled = true;
+        unawaited(ScreenSecurity.setSecure(true));
+      }
+    }
+    setState(() => _revealed = true);
+  }
+
+  void _onCopy() {
+    Clipboard.setData(ClipboardData(text: widget.mnemonic));
+    setState(() => _copied = true);
+    _copyResetTimer?.cancel();
+    _copyResetTimer = Timer(const Duration(seconds: 2), () {
+      if (mounted) setState(() => _copied = false);
+    });
+  }
+
+  Future<void> _onDone() async {
+    final userId = ref.read(authProvider).user?.id;
+    if (userId != null && userId.isNotEmpty) {
+      await KeyVaultService(ref.read(secureKeysProvider))
+          .setPassphraseSavedByUser(userId, true);
+    }
+    if (mounted) Navigator.of(context).pop(true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return PopScope(
+      canPop: false,
+      child: AppPopup(
+        title: widget.title,
+        subtitle: widget.subtitle,
+        showCloseButton: false,
+        actions: [
+          FilledButton(
+            onPressed: _savedChecked ? _onDone : null,
+            child: const Text('Done'),
+          ),
+        ],
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(horizontal: FlexiyoSpacing.s20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _PassphraseBox(
+                revealed: _revealed,
+                passphrase: widget.mnemonic,
+                copied: _copied,
+                onShow: _onShowPassphrase,
+                onCopy: _onCopy,
+              ),
+              const FlexiyoGap.v(FlexiyoSpacing.s12),
+              InkWell(
+                borderRadius: BorderRadius.circular(FlexiyoRadius.sm),
+                onTap: () => setState(() => _savedChecked = !_savedChecked),
+                child: Padding(
+                  padding:
+                      const EdgeInsets.symmetric(vertical: FlexiyoSpacing.s4),
+                  child: Row(
                     children: [
-                      SelectableText(
-                        mnemonic,
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
+                      SizedBox(
+                        width: 24,
+                        height: 24,
+                        child: Checkbox(
+                          value: _savedChecked,
+                          onChanged: (v) =>
+                              setState(() => _savedChecked = v ?? false),
                         ),
                       ),
-                      const SizedBox(height: 8),
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: TextButton.icon(
-                          onPressed: () {
-                            Clipboard.setData(ClipboardData(text: mnemonic));
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text('Key Vault Passphrase copied.'),
-                              ),
-                            );
-                          },
-                          icon: const HugeIcon(
-                            icon: HugeIcons.strokeRoundedCopy01,
-                            size: 18,
+                      const FlexiyoGap.h(FlexiyoSpacing.s10),
+                      Expanded(
+                        child: Text(
+                          "I've saved my passphrase securely",
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: FlexiyoText.sizeXs,
+                            color: cs.onSurface,
                           ),
-                          label: const Text('Copy'),
                         ),
                       ),
                     ],
                   ),
                 ),
-                const SizedBox(height: 12),
-                CheckboxListTile(
-                  contentPadding: EdgeInsets.zero,
-                  value: savedChecked,
-                  onChanged: (v) => setState(() => savedChecked = v ?? false),
-                  title: const Text(
-                    'I have saved this passphrase somewhere safe',
-                  ),
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
-          actions: [
-            FilledButton(
-              onPressed: savedChecked
-                  ? () => Navigator.of(dialogContext).pop(true)
-                  : null,
-              child: const Text('Confirm'),
-            ),
-          ],
         ),
       ),
-    ),
-  );
-  return result == true;
+    );
+  }
 }
 
 Future<bool> showLogoutCopyGate(BuildContext context, WidgetRef ref) async {
@@ -225,29 +454,14 @@ Future<bool> showLogoutCopyGate(BuildContext context, WidgetRef ref) async {
 
   if (!context.mounted) return false;
 
-  final proceed = await showDialog<bool>(
-    context: context,
-    builder: (dialogContext) => AlertDialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-      title: const Text('Log out?'),
-      content: const Text('You will need to sign in again to use Flexiyo.'),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(dialogContext).pop(false),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          style: FilledButton.styleFrom(
-            backgroundColor: Theme.of(dialogContext).colorScheme.error,
-            foregroundColor: Theme.of(dialogContext).colorScheme.onError,
-          ),
-          onPressed: () => Navigator.of(dialogContext).pop(true),
-          child: const Text('Log out'),
-        ),
-      ],
-    ),
+  return ConfirmPopup.show(
+    context,
+    title: 'Log out?',
+    message: 'You will need to sign in again to use Flexiyo.',
+    confirmLabel: 'Log out',
+    cancelLabel: 'Cancel',
+    destructive: true,
   );
-  return proceed == true;
 }
 
 Future<void> showHowToFindPassphraseModal(BuildContext context) {
@@ -387,6 +601,7 @@ class _InitializeVaultScreenState extends ConsumerState<InitializeVaultScreen> {
         mnemonic: mnemonic,
         vaultVersion: (vault['version'] as num?)?.toInt() ?? 1,
       );
+      await vaultService.setPassphraseSavedByUser(userId, true);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Key Vault created and unlocked.')),
@@ -395,7 +610,12 @@ class _InitializeVaultScreenState extends ConsumerState<InitializeVaultScreen> {
       }
     } catch (e) {
       if (mounted) {
-        setState(() => _error = 'Failed to create Key Vault: $e');
+        setState(
+          () => _error = formatVaultError(
+            e,
+            fallback: 'Failed to create Key Vault. Please try again.',
+          ),
+        );
       }
     } finally {
       KeyVaultCrypto.zeroBytes(mk);
@@ -467,15 +687,15 @@ class _InitializeVaultScreenState extends ConsumerState<InitializeVaultScreen> {
   }
 }
 
-class SetupKeyVaultScreen extends ConsumerStatefulWidget {
-  const SetupKeyVaultScreen({super.key});
+class UnlockKeyVaultScreen extends ConsumerStatefulWidget {
+  const UnlockKeyVaultScreen({super.key});
 
   @override
-  ConsumerState<SetupKeyVaultScreen> createState() =>
-      _SetupKeyVaultScreenState();
+  ConsumerState<UnlockKeyVaultScreen> createState() =>
+      _UnlockKeyVaultScreenState();
 }
 
-class _SetupKeyVaultScreenState extends ConsumerState<SetupKeyVaultScreen> {
+class _UnlockKeyVaultScreenState extends ConsumerState<UnlockKeyVaultScreen> {
   final _phraseCtrl = TextEditingController();
   Bip39Service? _bip39;
   List<String> _suggestions = const [];
@@ -598,7 +818,7 @@ class _SetupKeyVaultScreenState extends ConsumerState<SetupKeyVaultScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: FlexiyoAppBar(
-        title: 'Setup Key Vault',
+        title: 'Unlock Key Vault',
         fallbackRoute: '/settings',
         actions: [
           IconButton(
@@ -844,10 +1064,13 @@ class _KeyVaultPassphraseScreenState
         _cachedPhrase = null;
         _loading = false;
       });
-    } catch (_) {
+    } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = 'Could not load your Key Vault right now.';
+        _error = formatVaultError(
+          e,
+          fallback: 'Could not load your Key Vault right now.',
+        );
         _loading = false;
       });
     }
@@ -863,53 +1086,6 @@ class _KeyVaultPassphraseScreenState
   List<Map<String, dynamic>> get _purgedVaults =>
       _vaults.where((vault) => vault['purgedAt'] != null).take(2).toList();
 
-  Future<bool> _verifyLocalOwner() async {
-    final lock = ref.read(appLockProvider);
-    final notifier = ref.read(appLockProvider.notifier);
-    if (lock.mode == AppLockMode.pin) {
-      String? errorText;
-      var shakeTrigger = 0;
-      final ok = await Navigator.of(context).push<bool>(
-        MaterialPageRoute<bool>(
-          fullscreenDialog: true,
-          builder: (routeCtx) => StatefulBuilder(
-            builder: (routeCtx, setPinState) => Scaffold(
-              appBar: AppBar(
-                leading: IconButton(
-                  onPressed: () => Navigator.of(routeCtx).pop(false),
-                  icon: const HugeIcon(icon: HugeIcons.strokeRoundedCancel01),
-                ),
-              ),
-              body: AppLockPinView(
-                title: 'Enter App Lock PIN',
-                subtitle: 'Verify your identity to continue',
-                errorText: errorText,
-                shakeTrigger: shakeTrigger,
-                onSubmit: (pin) async {
-                  final verified = await notifier.verifyPin(pin);
-                  if (verified) {
-                    if (routeCtx.mounted) Navigator.of(routeCtx).pop(true);
-                    return true;
-                  }
-                  if (routeCtx.mounted) {
-                    setPinState(() {
-                      errorText = 'Incorrect PIN. Please try again.';
-                      shakeTrigger++;
-                    });
-                  }
-                  return false;
-                },
-              ),
-            ),
-          ),
-        ),
-      );
-      return ok == true;
-    }
-
-    return notifier.authenticateSystem(reason: 'Verify identity for Key Vault');
-  }
-
   Future<void> _showPassphraseForVault(String vaultId,
       {bool isPrimary = false}) async {
     if (kIsWeb) {
@@ -921,7 +1097,7 @@ class _KeyVaultPassphraseScreenState
     }
     final userId = ref.read(authProvider).user?.id;
     if (userId == null || userId.isEmpty) return;
-    final verified = await _verifyLocalOwner();
+    final verified = await _verifyLocalOwner(context, ref);
     if (!verified || !mounted) return;
 
     final vaultService = KeyVaultService(ref.read(secureKeysProvider));
@@ -1149,7 +1325,7 @@ class _KeyVaultPassphraseScreenState
     }
     final user = ref.read(authProvider).user;
     if (user == null || user.id.isEmpty) return;
-    final verified = await _verifyLocalOwner();
+    final verified = await _verifyLocalOwner(context, ref);
     if (!verified || !mounted) return;
     final vaultService = KeyVaultService(ref.read(secureKeysProvider));
     final vaultList = await vaultService.listVaults();
@@ -1511,88 +1687,36 @@ class _KeyVaultPassphraseScreenState
               ),
             const SizedBox(height: 12),
             if (showPassphraseBox) ...[
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  color: cs.surfaceContainerHighest,
-                  borderRadius: BorderRadius.circular(12),
+              _PassphraseBox(
+                revealed: isRevealed,
+                passphrase: cachedPhrase,
+                copied: isCopied,
+                onShow: () => _showPassphraseForVault(
+                  vaultId,
+                  isPrimary: isPrimary,
                 ),
-                child: !(isRevealed && hasCachedPhrase)
-                    ? Row(
-                        children: [
-                          const Expanded(
-                            child: Text('•••• •••• •••• ••••'),
-                          ),
-                          FilledButton.tonalIcon(
-                            onPressed: () => _showPassphraseForVault(
-                              vaultId,
-                              isPrimary: isPrimary,
-                            ),
-                            icon: const HugeIcon(
-                              icon: HugeIcons.strokeRoundedView,
-                              size: 18,
-                            ),
-                            label: const Text('Show passphrase'),
-                          ),
-                        ],
-                      )
-                    : Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              const Expanded(
-                                child: Text(
-                                  'Tip: Save this in your password manager',
-                                  style: TextStyle(fontSize: 12),
-                                ),
-                              ),
-                              IconButton(
-                                tooltip: 'Copy',
-                                icon: HugeIcon(
-                                  icon: isCopied
-                                      ? HugeIcons.strokeRoundedCheckmarkCircle02
-                                      : HugeIcons.strokeRoundedCopy01,
-                                  color: isCopied ? Colors.green : null,
-                                  size: 20,
-                                ),
-                                onPressed: () {
-                                  Clipboard.setData(
-                                    ClipboardData(text: cachedPhrase),
-                                  );
-                                  setState(() {
-                                    _copiedVaultId = vaultId;
-                                    if (isPrimary) _copied = true;
-                                  });
-                                  _copyResetTimer?.cancel();
-                                  _copyResetTimer = Timer(
-                                    const Duration(seconds: 2),
-                                    () {
-                                      if (mounted) {
-                                        setState(() {
-                                          if (_copiedVaultId == vaultId) {
-                                            _copiedVaultId = null;
-                                          }
-                                          if (isPrimary) _copied = false;
-                                        });
-                                      }
-                                    },
-                                  );
-                                },
-                              ),
-                            ],
-                          ),
-                          SelectableText(
-                            cachedPhrase,
-                            style: const TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
-                      ),
+                onCopy: () {
+                  if (!hasCachedPhrase) return;
+                  Clipboard.setData(ClipboardData(text: cachedPhrase));
+                  setState(() {
+                    _copiedVaultId = vaultId;
+                    if (isPrimary) _copied = true;
+                  });
+                  _copyResetTimer?.cancel();
+                  _copyResetTimer = Timer(
+                    const Duration(seconds: 2),
+                    () {
+                      if (mounted) {
+                        setState(() {
+                          if (_copiedVaultId == vaultId) {
+                            _copiedVaultId = null;
+                          }
+                          if (isPrimary) _copied = false;
+                        });
+                      }
+                    },
+                  );
+                },
               ),
             ] else if (isPrimary) ...[
               Container(
@@ -1828,7 +1952,14 @@ class _ChangePassphraseScreenState
           .sendVaultOtp('change');
       if (mounted) setState(() => _otpSent = true);
     } catch (e) {
-      if (mounted) setState(() => _error = 'Failed to send code: $e');
+      if (mounted) {
+        setState(
+          () => _error = formatVaultError(
+            e,
+            fallback: 'Failed to send verification code. Please try again.',
+          ),
+        );
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -1844,7 +1975,14 @@ class _ChangePassphraseScreenState
           .verifyVaultOtp(purpose: 'change', code: _otpCtrl.text);
       if (mounted) setState(() => _otpToken = token);
     } catch (e) {
-      if (mounted) setState(() => _error = 'Invalid or expired code: $e');
+      if (mounted) {
+        setState(
+          () => _error = formatVaultError(
+            e,
+            fallback: 'Invalid or expired verification code.',
+          ),
+        );
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -1905,7 +2043,14 @@ class _ChangePassphraseScreenState
         if (mounted) Navigator.of(context).maybePop(true);
       }
     } catch (e) {
-      if (mounted) setState(() => _error = 'Failed to change passphrase: $e');
+      if (mounted) {
+        setState(
+          () => _error = formatVaultError(
+            e,
+            fallback: 'Failed to change passphrase. Please try again.',
+          ),
+        );
+      }
     } finally {
       if (mk != null) KeyVaultCrypto.zeroBytes(mk);
       if (mounted) setState(() => _busy = false);
@@ -1965,7 +2110,7 @@ class _ChangePassphraseScreenState
               )
             else
               const Text(
-                'Device holds your unlocked Master Key from Server-Assisted Recovery. Tap below to generate a new 12-word Key Vault Passphrase.',
+                'Your Key Vault is unlocked on this device. Tap below to generate a new 12-word passphrase.',
               ),
             const SizedBox(height: 14),
             FilledButton(
@@ -2048,7 +2193,10 @@ class _RecoverOrResetVaultScreenState
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _loadError = 'Could not check your devices: $e';
+        _loadError = formatVaultError(
+          e,
+          fallback: 'Could not load recovery options. Please try again.',
+        );
         _loading = false;
       });
     }
@@ -2125,7 +2273,14 @@ class _RecoverOrResetVaultScreenState
         if (mounted) context.go('/inbox');
       }
     } catch (e) {
-      if (mounted) setState(() => _error = 'Recovery failed: $e');
+      if (mounted) {
+        setState(
+          () => _error = formatVaultError(
+            e,
+            fallback: 'Recovery failed. Please try again.',
+          ),
+        );
+      }
     } finally {
       if (mk != null) KeyVaultCrypto.zeroBytes(mk);
       if (pepper != null) KeyVaultCrypto.zeroBytes(pepper);
@@ -2314,7 +2469,11 @@ class _RecoverOrResetVaultScreenState
                                                     if (mounted) {
                                                       setState(
                                                         () => _error =
-                                                            'Failed to send code: $e',
+                                                            formatVaultError(
+                                                          e,
+                                                          fallback:
+                                                              'Failed to send verification code. Please try again.',
+                                                        ),
                                                       );
                                                     }
                                                   } finally {

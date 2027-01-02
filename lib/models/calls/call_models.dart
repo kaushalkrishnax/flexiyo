@@ -82,6 +82,7 @@ class CallSession {
     required this.isOutgoing,
     required this.local,
     required this.remote,
+    this.isInitiating = false,
     this.isGroupCall = false,
     this.participants = const <CallParticipant>[],
     this.ringingProfileIds = const <String>{},
@@ -109,6 +110,7 @@ class CallSession {
   final bool isOutgoing;
   final CallParticipant local;
   final CallParticipant remote;
+  final bool isInitiating;
   final bool isGroupCall;
   final List<CallParticipant> participants;
   final Set<String> ringingProfileIds;
@@ -169,6 +171,7 @@ class CallSession {
     bool? isOutgoing,
     CallParticipant? local,
     CallParticipant? remote,
+    bool? isInitiating,
     bool? isGroupCall,
     List<CallParticipant>? participants,
     Set<String>? ringingProfileIds,
@@ -196,6 +199,7 @@ class CallSession {
       isOutgoing: isOutgoing ?? this.isOutgoing,
       local: local ?? this.local,
       remote: remote ?? this.remote,
+      isInitiating: isInitiating ?? this.isInitiating,
       isGroupCall: isGroupCall ?? this.isGroupCall,
       participants: participants ?? this.participants,
       ringingProfileIds: ringingProfileIds ?? this.ringingProfileIds,

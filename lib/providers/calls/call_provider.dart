@@ -231,29 +231,8 @@ class CallController extends Notifier<CallSession?> {
             true
         ? 'group'
         : 'chat';
-    late final String callId;
-    try {
-      final response = await ApiService(SecureKeys.instance).startCallSession(
-        chatId: chatId,
-        originType: originType,
-        mode: type == CallMediaType.video ? 'video' : 'audio',
-        callId: requestedCallId,
-      );
-      callId = response['canonicalCallId'] as String? ??
-          (response['joinedExisting'] == true
-              ? response['callId'] as String? ?? requestedCallId
-              : requestedCallId);
-    } catch (error) {
-      debugPrint('[Calls] Could not start active call session: $error');
-      return;
-    }
-
-    final hasBt = await CallPlatformBridge.hasBluetoothAudio();
     final videoOn = type == CallMediaType.video;
-    final initialRoute = hasBt
-        ? AudioRoute.bluetooth
-        : (videoOn ? AudioRoute.speaker : AudioRoute.earpiece);
-
+    final initialRoute = videoOn ? AudioRoute.speaker : AudioRoute.earpiece;
     final local = _buildLocalParticipant(cameraOn: videoOn);
     final remote = CallParticipant(
       profileId: peerProfileId,
@@ -262,18 +241,66 @@ class CallController extends Notifier<CallSession?> {
       avatarUrl: peerAvatarUrl,
     );
 
+    // Show outgoing call UI immediately while negotiating the room session.
     state = CallSession(
-      callId: callId,
+      callId: requestedCallId,
       chatId: chatId,
       initialType: type,
       phase: CallPhase.outgoingRinging,
       isOutgoing: true,
+      isInitiating: true,
       local: local,
       remote: remote,
+      isGroupCall: originType == 'group',
       participants: <CallParticipant>[local, remote],
       audioRoute: initialRoute,
-      hasBluetooth: hasBt,
       startedAt: DateTime.now(),
+    );
+
+    late final String callId;
+    var joinedExisting = false;
+    try {
+      final response = await ApiService(SecureKeys.instance).startCallSession(
+        chatId: chatId,
+        originType: originType,
+        mode: type == CallMediaType.video ? 'video' : 'audio',
+        callId: requestedCallId,
+      );
+      joinedExisting = response['joinedExisting'] == true;
+      callId = response['canonicalCallId'] as String? ??
+          (joinedExisting
+              ? response['callId'] as String? ?? requestedCallId
+              : requestedCallId);
+    } catch (error) {
+      debugPrint('[Calls] Could not start active call session: $error');
+      await _cleanup(endReason: 'failed', errorMessage: 'Could not start call');
+      return;
+    }
+
+    if (state?.callId != requestedCallId) return;
+
+    if (joinedExisting) {
+      await _connectToExistingCall(
+        callId: callId,
+        chatId: chatId,
+        type: type,
+        local: local,
+        remote: remote,
+        isGroupCall: originType == 'group',
+      );
+      return;
+    }
+
+    final hasBt = await CallPlatformBridge.hasBluetoothAudio();
+    final resolvedRoute = hasBt ? AudioRoute.bluetooth : initialRoute;
+
+    if (state?.callId != requestedCallId) return;
+
+    state = state!.copyWith(
+      callId: callId,
+      isInitiating: false,
+      audioRoute: resolvedRoute,
+      hasBluetooth: hasBt,
     );
 
     _startRingTimeout();
@@ -286,8 +313,8 @@ class CallController extends Notifier<CallSession?> {
       peerAvatarUrl: remote.avatarUrl ?? '',
       isRinging: true,
       isMuted: false,
-      isSpeakerOn: initialRoute == AudioRoute.speaker ||
-          initialRoute == AudioRoute.bluetooth,
+      isSpeakerOn: resolvedRoute == AudioRoute.speaker ||
+          resolvedRoute == AudioRoute.bluetooth,
     ));
     ref.read(callSnapshotProvider.notifier).setStatus(
           callId,
@@ -305,7 +332,7 @@ class CallController extends Notifier<CallSession?> {
       final rtc = _attachNewRtc(peerProfileId: peerProfileId);
       await rtc.prepareLocalMedia(videoEnabled: videoOn, frontCamera: true);
       state = state?.copyWith(mediaRevision: (state?.mediaRevision ?? 0) + 1);
-      await rtc.applyAudioRoute(initialRoute);
+      await rtc.applyAudioRoute(resolvedRoute);
       await _openRoomSocket(callId);
 
       final offer = await rtc.createOffer();
@@ -344,6 +371,181 @@ class CallController extends Notifier<CallSession?> {
     } catch (err) {
       debugPrint('[Calls] startCall failed: $err');
       await _cleanup(endReason: 'failed', errorMessage: 'Could not start call');
+    }
+  }
+
+  Future<void> joinCall({
+    required String chatId,
+    String? callId,
+    required String peerProfileId,
+    required String peerUsername,
+    String? peerDisplayName,
+    String? peerAvatarUrl,
+    required CallMediaType type,
+    bool isGroupCall = false,
+    int participantCount = 0,
+  }) async {
+    final current = state;
+    if (current != null && current.isActive) {
+      if (current.chatId == chatId) {
+        if (current.phase == CallPhase.incomingRinging) {
+          await acceptIncomingCall();
+        } else {
+          maximizeCall();
+        }
+      }
+      return;
+    }
+
+    _ringTimer?.cancel();
+    await CallRingbackPlayer.instance.stop();
+    await CallPlatformBridge.stopRingtone();
+
+    final provisionalId =
+        (callId != null && callId.isNotEmpty) ? callId : const Uuid().v4();
+    final videoOn = type == CallMediaType.video;
+    final initialRoute = videoOn ? AudioRoute.speaker : AudioRoute.earpiece;
+    final local = _buildLocalParticipant(cameraOn: videoOn);
+    final remote = CallParticipant(
+      profileId: peerProfileId,
+      username: peerUsername,
+      displayName: peerDisplayName,
+      avatarUrl: peerAvatarUrl,
+      cameraOn: videoOn,
+    );
+
+    // Open connecting screen immediately without waiting on API or ringback.
+    state = CallSession(
+      callId: provisionalId,
+      chatId: chatId,
+      initialType: type,
+      phase: CallPhase.connecting,
+      isOutgoing: false,
+      local: local,
+      remote: remote,
+      isGroupCall: isGroupCall,
+      participants: <CallParticipant>[local, remote],
+      invitedParticipantCount: participantCount,
+      audioRoute: initialRoute,
+      startedAt: DateTime.now(),
+    );
+
+    final originType = ref
+                .read(chatsProvider)
+                .chats
+                .where((chat) => chat.id == chatId)
+                .firstOrNull
+                ?.isGroup ==
+            true
+        ? 'group'
+        : 'chat';
+    String canonicalCallId = provisionalId;
+    try {
+      final response = await ApiService(SecureKeys.instance).startCallSession(
+        chatId: chatId,
+        originType: originType,
+        mode: type == CallMediaType.video ? 'video' : 'audio',
+        callId: provisionalId,
+      );
+      canonicalCallId = response['canonicalCallId'] as String? ??
+          response['callId'] as String? ??
+          provisionalId;
+    } catch (error) {
+      debugPrint('[Calls] Could not join active call session: $error');
+      await _cleanup(endReason: 'failed', errorMessage: 'Could not join call');
+      return;
+    }
+
+    if (state?.callId != provisionalId) return;
+
+    await _connectToExistingCall(
+      callId: canonicalCallId,
+      chatId: chatId,
+      type: type,
+      local: local,
+      remote: remote,
+      isGroupCall: isGroupCall || originType == 'group',
+    );
+  }
+
+  Future<void> _connectToExistingCall({
+    required String callId,
+    required String chatId,
+    required CallMediaType type,
+    required CallParticipant local,
+    required CallParticipant remote,
+    required bool isGroupCall,
+  }) async {
+    _ringTimer?.cancel();
+    await CallRingbackPlayer.instance.stop();
+    await CallPlatformBridge.stopRingtone();
+
+    final hasBt = await CallPlatformBridge.hasBluetoothAudio();
+    final videoOn = type == CallMediaType.video;
+    final initialRoute = hasBt
+        ? AudioRoute.bluetooth
+        : (videoOn ? AudioRoute.speaker : AudioRoute.earpiece);
+
+    final current = state;
+    if (current == null) return;
+    state = current.copyWith(
+      callId: callId,
+      phase: CallPhase.connecting,
+      isOutgoing: false,
+      isInitiating: false,
+      isGroupCall: isGroupCall,
+      hasBluetooth: hasBt,
+      audioRoute: initialRoute,
+      local: local.copyWith(cameraOn: videoOn),
+    );
+
+    try {
+      final rtc = _attachNewRtc(peerProfileId: remote.profileId);
+      await rtc.prepareLocalMedia(videoEnabled: videoOn, frontCamera: true);
+      if (state?.callId != callId || _rtc != rtc) return;
+      state = state?.copyWith(mediaRevision: (state?.mediaRevision ?? 0) + 1);
+      await rtc.applyAudioRoute(initialRoute);
+      await _openRoomSocket(callId);
+      if (state?.callId != callId || _rtc != rtc) return;
+
+      final remoteIds = (state?.participants ?? const <CallParticipant>[])
+          .map((participant) => participant.profileId)
+          .where((profileId) =>
+              profileId.isNotEmpty && profileId != local.profileId)
+          .toSet();
+      if (remote.profileId.isNotEmpty) {
+        remoteIds.add(remote.profileId);
+      }
+      for (final peerProfileId in remoteIds) {
+        _sendRoomSignal(<String, dynamic>{
+          'callId': callId,
+          'callType': type == CallMediaType.video ? 'video' : 'voice',
+          'signalType': 'call_answer',
+          'cameraOn': videoOn,
+          'micOn': true,
+          'targetProfileId': peerProfileId,
+        });
+      }
+
+      unawaited(CallPlatformBridge.showOngoingCall(
+        callId: callId,
+        chatId: chatId,
+        callType: type,
+        peerName: remote.label,
+        peerAvatarUrl: remote.avatarUrl ?? '',
+        isMuted: false,
+        isSpeakerOn: initialRoute == AudioRoute.speaker ||
+            initialRoute == AudioRoute.bluetooth,
+      ));
+
+      ref.read(callSnapshotProvider.notifier).setStatus(
+            callId,
+            CallSnapshotStatus.join,
+            chatId: chatId,
+          );
+    } catch (err) {
+      debugPrint('[Calls] joinCall failed: $err');
+      await _cleanup(endReason: 'failed', errorMessage: 'Could not join call');
     }
   }
 
@@ -624,6 +826,17 @@ class CallController extends Notifier<CallSession?> {
   Future<void> endCall({String reason = 'hangup'}) async {
     final session = state;
     if (session == null) return;
+    if (session.isGroupCall && session.phase != CallPhase.outgoingRinging) {
+      if (_roomWs?.isConnected == true) {
+        _roomWs!.send(<String, dynamic>{
+          'type': 'call_leave',
+          'callId': session.callId,
+          'reason': reason,
+        });
+      }
+      await _cleanup(endReason: reason);
+      return;
+    }
     final event =
         session.phase == CallPhase.outgoingRinging ? 'call_cancel' : 'call_end';
     _sendRoomSignal(<String, dynamic>{

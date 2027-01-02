@@ -1,4 +1,4 @@
-export const MAX_FLICK_BYTES = 10 * 1024 * 1024;
+export const MAX_FLICK_BYTES = 25 * 1024 * 1024;
 export const MAX_CAPTION_LENGTH = 100;
 export const MAX_REACTION_LENGTH = 32;
 export const FLICK_TTL_SECONDS = 24 * 60 * 60;

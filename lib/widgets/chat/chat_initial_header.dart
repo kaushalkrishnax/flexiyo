@@ -284,35 +284,13 @@ class _ChatInitialHeaderState extends ConsumerState<ChatInitialHeader> {
                 ),
                 const FlexiyoGap.h(FlexiyoSpacing.s6),
                 Flexible(
-                  child: Wrap(
-                    alignment: WrapAlignment.center,
-                    children: [
-                      Text(
-                        'Messages are end-to-end encrypted. Check your ',
-                        style: TextStyle(
-                          fontSize: FlexiyoText.size2xs,
-                          color: cs.onSurfaceVariant,
-                        ),
-                      ),
-                      InkWell(
-                        onTap: () => context.push('/settings/vault/passphrase'),
-                        child: Text(
-                          'key vaults',
-                          style: TextStyle(
-                            fontSize: FlexiyoText.size2xs,
-                            color: cs.primary,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                      Text(
-                        ' now.',
-                        style: TextStyle(
-                          fontSize: FlexiyoText.size2xs,
-                          color: cs.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
+                  child: Text(
+                    'Messages are end-to-end encrypted.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: FlexiyoText.size2xs,
+                      color: cs.onSurfaceVariant,
+                    ),
                   ),
                 ),
               ],

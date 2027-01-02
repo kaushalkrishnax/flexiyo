@@ -875,6 +875,23 @@ class ChatNotifier extends StateNotifier<ChatState> {
         }
       case 'disappearing_timer_changed':
         _onDisappearingTimerChanged(event);
+      case 'call_state_changed':
+        final eventChatId = event['chatId']?.toString() ?? '';
+        final currentChat = state.chat;
+        if (currentChat != null &&
+            (eventChatId.isEmpty || eventChatId == chatId)) {
+          state = state.copyWith(
+            chat: currentChat.copyWith(
+              activeCallId: event['activeCallId']?.toString(),
+              activeCallMode: event['activeCallMode']?.toString(),
+              activeCallIsGroup: event['activeCallIsGroup'] == true,
+              activeCallParticipantCount:
+                  (event['activeCallParticipantCount'] as num?)?.toInt() ?? 0,
+              activeCallStartedAt:
+                  (event['activeCallStartedAt'] as num?)?.toInt(),
+            ),
+          );
+        }
       case 'p2p_state':
         _ref.read(p2pTransferProvider.notifier).handleServerStateEvent(event);
       case 'p2p_signal':

@@ -348,9 +348,9 @@ class _MinimizedCallPipState extends ConsumerState<_MinimizedCallPip> {
                               ),
                             ),
                             Positioned(
-                              left: 8,
-                              right: 8,
-                              bottom: 8,
+                              left: 16,
+                              right: 16,
+                              bottom: 10,
                               child: Row(
                                 mainAxisAlignment:
                                     MainAxisAlignment.spaceBetween,
@@ -362,7 +362,7 @@ class _MinimizedCallPipState extends ConsumerState<_MinimizedCallPip> {
                                           ? HugeIcons.strokeRoundedMic01
                                           : HugeIcons.strokeRoundedMicOff01,
                                       color: Colors.white,
-                                      size: 20,
+                                      size: 17,
                                     ),
                                   ),
                                   GestureDetector(
@@ -372,7 +372,7 @@ class _MinimizedCallPipState extends ConsumerState<_MinimizedCallPip> {
                                           ? HugeIcons.strokeRoundedVideo01
                                           : HugeIcons.strokeRoundedVideoOff,
                                       color: Colors.white,
-                                      size: 20,
+                                      size: 17,
                                     ),
                                   ),
                                   GestureDetector(
@@ -381,7 +381,7 @@ class _MinimizedCallPipState extends ConsumerState<_MinimizedCallPip> {
                                       icon:
                                           HugeIcons.strokeRoundedCallRinging03,
                                       color: Color(0xFFFF453A),
-                                      size: 20,
+                                      size: 17,
                                     ),
                                   ),
                                 ],
@@ -425,6 +425,8 @@ class _CallScreenState extends ConsumerState<CallScreen>
   bool _controlsVisible = true;
   Timer? _controlsTimer;
   static const Duration _controlsHideAfter = Duration(seconds: 5);
+  Offset? _localPipOffset;
+  bool _isDraggingLocalPip = false;
 
   @override
   void initState() {
@@ -850,8 +852,17 @@ class _CallScreenState extends ConsumerState<CallScreen>
 
     const double pipWidth = 108;
     const double pipHeight = 192; // 9:16 vertical floating PiP card.
-    final pipLeft = size.width - pipWidth - 16;
-    final pipTop = size.height - pipHeight - padding.bottom - 108;
+    final defaultPipLeft = size.width - pipWidth - 16;
+    final defaultPipTop = size.height - pipHeight - padding.bottom - 108;
+    final pipMinX = 8.0;
+    final pipMaxX =
+        (size.width - pipWidth - 8.0).clamp(pipMinX, double.infinity);
+    final pipMinY = padding.top + 8.0;
+    final pipMaxY = (size.height - pipHeight - padding.bottom - 8.0)
+        .clamp(pipMinY, double.infinity);
+    final currentPip = _localPipOffset ?? Offset(defaultPipLeft, defaultPipTop);
+    final pipLeft = currentPip.dx.clamp(pipMinX, pipMaxX);
+    final pipTop = currentPip.dy.clamp(pipMinY, pipMaxY);
 
     final localSurface = !isConnected && !session.local.cameraOn
         ? DecoratedBox(
@@ -945,7 +956,9 @@ class _CallScreenState extends ConsumerState<CallScreen>
           // group calls render the local user directly as a card in the grid.
           if (!showGroupGrid)
             AnimatedPositioned(
-              duration: const Duration(milliseconds: 420),
+              duration: _isDraggingLocalPip
+                  ? Duration.zero
+                  : const Duration(milliseconds: 300),
               curve: Curves.easeOutCubic,
               left: isConnected ? pipLeft : 0,
               top: isConnected ? pipTop : 0,
@@ -953,6 +966,42 @@ class _CallScreenState extends ConsumerState<CallScreen>
               height: isConnected ? pipHeight : size.height,
               child: GestureDetector(
                 onTap: isConnected ? controller.toggleSwap : null,
+                onPanStart: isConnected
+                    ? (_) => setState(() => _isDraggingLocalPip = true)
+                    : null,
+                onPanUpdate: isConnected
+                    ? (details) {
+                        setState(() {
+                          _localPipOffset = Offset(
+                            (currentPip.dx + details.delta.dx)
+                                .clamp(pipMinX, pipMaxX),
+                            (currentPip.dy + details.delta.dy)
+                                .clamp(pipMinY, pipMaxY),
+                          );
+                        });
+                      }
+                    : null,
+                onPanEnd: isConnected
+                    ? (details) {
+                        final pos = _localPipOffset ?? currentPip;
+                        final vx = details.velocity.pixelsPerSecond.dx;
+                        final double snappedX;
+                        if (vx.abs() > 260) {
+                          snappedX = vx > 0 ? pipMaxX : pipMinX;
+                        } else {
+                          snappedX = (pos.dx + pipWidth / 2) < size.width / 2
+                              ? pipMinX
+                              : pipMaxX;
+                        }
+                        setState(() {
+                          _isDraggingLocalPip = false;
+                          _localPipOffset = Offset(
+                            snappedX,
+                            pos.dy.clamp(pipMinY, pipMaxY),
+                          );
+                        });
+                      }
+                    : null,
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 420),
                   curve: Curves.easeOutCubic,
@@ -1003,7 +1052,9 @@ class _CallScreenState extends ConsumerState<CallScreen>
                               ? (session.errorMessage?.isNotEmpty == true
                                   ? session.errorMessage!
                                   : _endReasonLabel(session.endReason))
-                              : 'Ringing...',
+                              : session.isInitiating
+                                  ? 'Initiating call...'
+                                  : 'Ringing...',
                 ),
               ),
             ),

@@ -669,7 +669,7 @@ export class CallRoom {
       });
     }
     await this.syncParticipantRow(profileId, state, nowSec);
-    if (this.participants.size < 2) {
+    if (this.participants.size === 0 || (!this.meta?.isGroupCall && this.participants.size < 2)) {
       await this.endCallInternal();
       return;
     }
@@ -809,6 +809,9 @@ export class CallRoom {
       };
       const userIds = await this.findOriginUserIds(meta);
       await this.realtime.notifyInboxes(userIds, () => [event]);
+      if (meta.originType === 'chat') {
+        await this.realtime.broadcastToRoom(meta.originChatId, [event]);
+      }
     } catch {
       // Best effort sync.
     }
@@ -846,19 +849,21 @@ export class CallRoom {
         ]);
       }
       const userIds = await this.findOriginUserIds(meta);
-      await this.realtime.notifyInboxes(userIds, () => [
-        {
-          type: 'call_state_changed' as const,
-          chatId: meta.originChatId,
-          isGroup: meta.originType === 'group',
-          activeCallId: null,
-          activeCallMode: null,
-          activeCallIsGroup: false,
-          activeCallParticipantCount: 0,
-          activeCallStartedAt: null,
-          screenShareProfileId: null,
-        },
-      ]);
+      const clearedEvent = {
+        type: 'call_state_changed' as const,
+        chatId: meta.originChatId,
+        isGroup: meta.originType === 'group',
+        activeCallId: null,
+        activeCallMode: null,
+        activeCallIsGroup: false,
+        activeCallParticipantCount: 0,
+        activeCallStartedAt: null,
+        screenShareProfileId: null,
+      };
+      await this.realtime.notifyInboxes(userIds, () => [clearedEvent]);
+      if (meta.originType === 'chat') {
+        await this.realtime.broadcastToRoom(meta.originChatId, [clearedEvent]);
+      }
     } catch {
       // Best effort cleanup.
     }

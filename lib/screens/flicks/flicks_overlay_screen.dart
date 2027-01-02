@@ -1435,8 +1435,8 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
       bytes = await _mirrorFuture!;
     }
 
-    var savedLocally = false;
-    FlickItem? uploaded;
+    final mimeType = videoPath != null ? 'video/mp4' : 'image/jpeg';
+    final FlickItem uploaded;
     final auth = ref.read(authProvider);
     final profile = auth.activeProfile;
     final userId = auth.user?.id;
@@ -1450,12 +1450,13 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
               scope: _audienceScope,
               caption: _caption,
             );
-        uploaded = await ref.read(apiServiceProvider).uploadFlick(
+        final res = await ref.read(apiServiceProvider).uploadFlick(
               id: encrypted.flickId,
               bytes: encrypted.mediaCiphertext,
               cameraView: _cameraView,
               scope: _audienceScope,
               viewPolicy: _viewPolicy,
+              mimeType: mimeType,
               encryptionVersion: 2,
               keyEpoch: encrypted.keyEpoch,
               mediaNonce: encrypted.mediaNonce,
@@ -1464,7 +1465,7 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
               captionNonce: encrypted.captionNonce,
               captionAuthTag: encrypted.captionAuthTag,
             );
-        uploaded = uploaded.copyWith(
+        uploaded = res.copyWith(
           caption: _caption.isNotEmpty ? _caption : null,
           clearCaption: _caption.isEmpty,
         );
@@ -1474,40 +1475,33 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
               cameraView: _cameraView,
               scope: _audienceScope,
               viewPolicy: _viewPolicy,
+              mimeType: mimeType,
               caption: _caption,
             );
       }
     } catch (e) {
-      debugPrint('Flicks: upload failed, falling back locally ($e)');
-      savedLocally = true;
+      debugPrint('Flicks: upload failed ($e)');
+      if (!mounted) return;
+      setState(() {
+        _uploading = false;
+        _statusMessage = 'Upload failed. Please try again.';
+      });
+      messenger?.showSnackBar(
+        SnackBar(
+          content: Text('Failed to upload flick: $e'),
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 3),
+        ),
+      );
+      return;
     }
 
-    final now = DateTime.now().millisecondsSinceEpoch;
     LocalFlickStore.add(
-      item: uploaded ??
-          FlickItem(
-            id: 'local_$now',
-            profileId: profile?.id ?? auth.user?.id ?? 'me',
-            username: profile?.username ?? 'you',
-            cameraView: _cameraView,
-            viewPolicy: _viewPolicy,
-            flickUrl: '',
-            createdAt: now,
-            caption: _caption.isNotEmpty ? _caption : null,
-          ),
+      item: uploaded,
       bytes: bytes,
     );
 
     if (!mounted) return;
-    if (savedLocally) {
-      messenger?.showSnackBar(
-        const SnackBar(
-          content: Text('Saved locally; backend offline'),
-          behavior: SnackBarBehavior.floating,
-          duration: Duration(seconds: 2),
-        ),
-      );
-    }
     await _prepareGenieExit(bytes, _GenieDirection.downCenter);
     await Future.wait([
       if (_genieActive) _runGenieWarp(),
@@ -2259,8 +2253,8 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
             muted: _uploadMuted,
           ),
           Positioned(
-            bottom: 16,
-            right: 16,
+            bottom: 28,
+            right: 28,
             child: _FlickMuteButton(
               muted: _uploadMuted,
               onTap: _toggleUploadMuted,
@@ -2584,14 +2578,17 @@ class _FlicksActionRow extends StatelessWidget {
                         final scale = 1.0 - (shutterContract.value * 0.22);
                         return Transform.scale(scale: scale, child: child);
                       },
-                      child: Container(
-                        width: 64,
-                        height: 64,
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 220),
+                        curve: Curves.easeOutCubic,
+                        width: isRecordingVideo ? 30 : 64,
+                        height: isRecordingVideo ? 30 : 64,
                         decoration: BoxDecoration(
                           color: isRecordingVideo
                               ? gradientColors.first
                               : shutterColor,
-                          shape: BoxShape.circle,
+                          borderRadius:
+                              BorderRadius.circular(isRecordingVideo ? 8 : 32),
                         ),
                       ),
                     ),

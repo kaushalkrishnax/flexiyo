@@ -2359,22 +2359,45 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
               ],
             ),
       actions: [
-        if (conv != null && conv.hasActiveCall)
+        if (conv != null &&
+            (ref
+                    .watch(chatsProvider)
+                    .chats
+                    .where((c) => c.id == widget.chatId)
+                    .firstOrNull
+                    ?.hasActiveCall ??
+                conv.hasActiveCall))
           Padding(
             padding: const EdgeInsets.only(right: 12),
             child: FilledButton.icon(
               onPressed: () {
+                final liveChat = ref
+                        .read(chatsProvider)
+                        .chats
+                        .where((c) => c.id == widget.chatId)
+                        .firstOrNull ??
+                    conv;
                 unawaited(
-                  ref.read(callProvider.notifier).startCall(
+                  ref.read(callProvider.notifier).joinCall(
                         chatId: widget.chatId,
+                        callId: liveChat.activeCallId ?? conv.activeCallId,
                         peerProfileId: conv.otherProfileId,
                         peerUsername: conv.otherUsername,
                         peerDisplayName: conv.otherName,
                         peerAvatarUrl:
                             AvatarUrlResolver.getCached(conv.otherUsername),
-                        type: conv.activeCallMode == 'video'
-                            ? CallMediaType.video
-                            : CallMediaType.voice,
+                        type:
+                            (liveChat.activeCallMode ?? conv.activeCallMode) ==
+                                    'video'
+                                ? CallMediaType.video
+                                : CallMediaType.voice,
+                        isGroupCall: conv.isGroup ||
+                            liveChat.activeCallIsGroup ||
+                            conv.activeCallIsGroup,
+                        participantCount:
+                            liveChat.activeCallParticipantCount > 0
+                                ? liveChat.activeCallParticipantCount
+                                : conv.activeCallParticipantCount,
                       ),
                 );
               },
@@ -2393,7 +2416,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen>
                 color: Colors.white,
               ),
               label: const Text(
-                'Join call',
+                'Join',
                 style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
               ),
             ),

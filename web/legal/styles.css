@@ -342,16 +342,34 @@ h1 {
 }
 
 .card {
-  background: var(--fx-surface);
-  border: 1px solid var(--fx-border-subtle);
-  border-radius: var(--fx-radius-md);
-  padding: 24px 26px;
-  margin-bottom: 16px;
-  box-shadow: var(--fx-shadow-sm);
+  background: transparent;
+  border: none;
+  border-bottom: 1px solid var(--fx-border-subtle);
+  border-radius: 0;
+  padding: 24px 0;
+  margin-bottom: 0;
+  box-shadow: none;
   scroll-margin-top: 76px;
 }
 
+.card:last-of-type {
+  border-bottom: none;
+}
+
+.card.callout,
+.card.info,
+.card.warn,
+.card.danger,
+.card.ok {
+  border: 1px solid var(--fx-border-subtle);
+  border-radius: var(--fx-radius-md);
+  padding: 20px 24px;
+  margin: 16px 0;
+  box-shadow: var(--fx-shadow-sm);
+}
+
 .card.callout {
+  background: var(--fx-surface);
   border-left: 4px solid var(--fx-primary);
 }
 
@@ -712,6 +730,13 @@ code {
     padding: 20px 18px 18px;
   }
   .card {
+    padding: 20px 0;
+  }
+  .card.callout,
+  .card.info,
+  .card.warn,
+  .card.danger,
+  .card.ok {
     padding: 18px 18px;
   }
 }

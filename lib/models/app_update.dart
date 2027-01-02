@@ -6,6 +6,7 @@ class AppUpdateInfo {
   const AppUpdateInfo({
     required this.updateAvailable,
     required this.apkUrl,
+    this.digest,
     this.latestVersion,
     this.releaseName,
     this.releaseUrl,
@@ -17,6 +18,7 @@ class AppUpdateInfo {
 
   final bool updateAvailable;
   final String? apkUrl;
+  final String? digest;
   final String? latestVersion;
   final String? releaseName;
   final String? releaseUrl;
@@ -59,6 +61,7 @@ class AppUpdateInfo {
     return AppUpdateInfo(
       updateAvailable: json['updateAvailable'] == true,
       apkUrl: (json['apkUrl'] as String?) ?? (apk['url'] as String?),
+      digest: (json['digest'] as String?) ?? (apk['digest'] as String?),
       latestVersion:
           (json['latestVersion'] as String?) ?? (json['version'] as String?),
       releaseName: json['name'] as String?,
@@ -73,6 +76,7 @@ class AppUpdateInfo {
   Map<String, dynamic> toJson() => {
         'updateAvailable': updateAvailable,
         'apkUrl': apkUrl,
+        'digest': digest,
         'latestVersion': latestVersion,
         'name': releaseName,
         'releaseUrl': releaseUrl,

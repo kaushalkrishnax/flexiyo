@@ -1,6 +1,7 @@
 import type { SqlDatabase } from '../../core/db.js';
 import type {
   AuthExistingUser,
+  AuthProfileSummary,
   AuthRepository,
   AuthUserByUsername,
   AuthUserSummary,
@@ -177,6 +178,51 @@ export class AuthTursoRepository implements AuthRepository {
       email: row.email,
       createdAt: row.created_at,
     };
+  }
+
+  async listProfiles(userId: string): Promise<AuthProfileSummary[]> {
+    const rs = await this.db
+      .prepare(
+        `SELECT id, username, name, avatar_url, banner_url, bio_work, bio_text,
+                profile_number, profile_type, is_private, followers_count,
+                following_count, created_at, updated_at
+         FROM user_profiles
+         WHERE user_id = ?
+         ORDER BY profile_number ASC`,
+      )
+      .bind(userId)
+      .all<{
+        id: string;
+        username: string;
+        name: string | null;
+        avatar_url: string | null;
+        banner_url: string | null;
+        bio_work: string | null;
+        bio_text: string | null;
+        profile_number: number;
+        profile_type: string;
+        is_private: number;
+        followers_count: number;
+        following_count: number;
+        created_at: number;
+        updated_at: number;
+      }>();
+    return (rs.results ?? []).map((row) => ({
+      id: row.id,
+      username: row.username,
+      name: row.name,
+      avatar_url: row.avatar_url,
+      banner_url: row.banner_url,
+      bio_work: row.bio_work,
+      bio_text: row.bio_text,
+      profile_number: row.profile_number,
+      profile_type: row.profile_type,
+      is_private: row.is_private === 1,
+      followers_count: row.followers_count,
+      following_count: row.following_count,
+      created_at: row.created_at,
+      updated_at: row.updated_at,
+    }));
   }
 
   async findPasswordHash(userId: string): Promise<string | null> {

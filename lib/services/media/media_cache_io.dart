@@ -39,3 +39,15 @@ Future<MediaCacheFile> getCacheFile(String mediaId, String suffix) async {
     File(p.join(_cacheDir!.path, 'media_$mediaId.$suffix')),
   );
 }
+
+Future<void> clearAllCachedMedia() async {
+  try {
+    final dir = _cacheDir ?? await getTemporaryDirectory();
+    if (!await dir.exists()) return;
+    await for (final entity in dir.list()) {
+      if (entity is File && p.basename(entity.path).startsWith('media_')) {
+        await entity.delete();
+      }
+    }
+  } catch (_) {}
+}

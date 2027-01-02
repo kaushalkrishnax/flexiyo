@@ -156,11 +156,14 @@ export class AuthService {
   }
 
   async getMe(userId: string, sessionId?: number) {
-    const user = await this.authRepo.findMe(userId);
+    const [user, vaultSummary, profiles] = await Promise.all([
+      this.authRepo.findMe(userId),
+      this.authRepo.findVaultSummary(userId),
+      this.authRepo.listProfiles(userId),
+    ]);
     if (!user) {
       throw new AppError('USER_NOT_FOUND', 'User not found', 404);
     }
-    const vaultSummary = await this.authRepo.findVaultSummary(userId);
     return {
       id: user.id,
       sessionId,
@@ -169,6 +172,7 @@ export class AuthService {
       email: user.email ?? null,
       emailVerified: Boolean(user.email && user.email.trim().length > 0),
       createdAt: user.createdAt,
+      profiles,
       ...vaultSummary,
     };
   }
@@ -306,20 +310,27 @@ export class AuthService {
       if (!existingUser.googleId) updates.googleId = verifiedGoogleId;
       await this.authRepo.updateUserFields(existingUser.id, updates);
     } else {
-      const base = (displayName || verifiedEmail.split('@')[0] || 'user')
-        .toLowerCase()
-        .replace(/[^a-z0-9_.]/g, '')
-        .slice(0, 15);
-      const suffix = Math.floor(100000 + Math.random() * 900000);
-      username = `${base}.${suffix}`;
+      if (!input.username || !input.password) {
+        return {
+          requiresSignup: true,
+          email: verifiedEmail,
+          name: displayName ?? null,
+        };
+      }
+      const exists = await this.authRepo.usernameExists(input.username);
+      if (exists) {
+        throw new AppError('USERNAME_TAKEN', 'Username already taken', 409);
+      }
+      username = input.username;
       userId = generateId();
       profileId = generateId();
+      const passwordHash = await hashPassword(input.password);
 
       await this.authRepo.createAccountWithPrimaryProfile({
         userId,
         profileId,
         username,
-        passwordHash: '',
+        passwordHash,
         email: verifiedEmail,
         googleId: verifiedGoogleId,
         name: displayName ?? null,

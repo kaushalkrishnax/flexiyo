@@ -127,10 +127,14 @@ class ApiService {
 
   Future<Map<String, dynamic>> loginWithGoogle({
     required String idToken,
+    String? username,
+    String? password,
     int? replaceSessionId,
   }) async {
     return _authPost('/api/auth/google', {
       'idToken': idToken,
+      if (username != null && username.isNotEmpty) 'username': username,
+      if (password != null && password.isNotEmpty) 'password': password,
       if (replaceSessionId != null) 'replaceSessionId': replaceSessionId,
     });
   }
@@ -745,15 +749,6 @@ class ApiService {
     return Chat.fromJson(data as Map<String, dynamic>);
   }
 
-  Future<Chat> getOrCreateChat(String otherProfileId) async {
-    final data =
-        await _post('/api/chats', {'participantProfileId': otherProfileId});
-    final payload = data['chat'] is Map<String, dynamic>
-        ? data['chat'] as Map<String, dynamic>
-        : data;
-    return Chat.fromJson(payload);
-  }
-
   Future<void> updateDisappearingTimer(
     String chatId,
     int timerSeconds,
@@ -927,16 +922,6 @@ class ApiService {
     );
   }
 
-  Future<void> deleteMessagesForMe(
-    String chatId,
-    List<String> messageIds,
-  ) async {
-    await _post(
-      '/api/chats/$chatId/messages/delete-for-me',
-      {'messageIds': messageIds},
-    );
-  }
-
   Future<Map<String, dynamic>> getAccountSummary() async {
     final data = await _get('/api/account');
     return Map<String, dynamic>.from(data as Map);
@@ -1019,10 +1004,6 @@ class ApiService {
     return _post('/api/account/cancel-deletion', {});
   }
 
-  Future<void> revokeAccountSession(int sessionId) async {
-    await _delete('/api/account/sessions/$sessionId');
-  }
-
   Future<void> mountProfileOnDevice(String profileId, {int? sessionId}) async {
     await _post('/api/profiles/$profileId/mount', {
       if (sessionId != null) 'session_id': sessionId,
@@ -1065,12 +1046,25 @@ class ApiService {
   Future<Map<String, dynamic>> submitReport({
     required String type,
     required String contentId,
-    required String argon2idHash,
+    required String reason,
+    String? details,
   }) async {
     final data = await _post('/api/v1/reports', {
       'type': type,
       'contentId': contentId,
-      'argon2idHash': argon2idHash,
+      'reason': reason,
+      if (details != null && details.isNotEmpty) 'details': details,
+    });
+    return Map<String, dynamic>.from(data as Map);
+  }
+
+  Future<Map<String, dynamic>> listReports({
+    String? cursor,
+    int limit = 50,
+  }) async {
+    final data = await _get('/api/v1/reports', params: {
+      if (cursor != null && cursor.isNotEmpty) 'cursor': cursor,
+      'limit': limit.toString(),
     });
     return Map<String, dynamic>.from(data as Map);
   }
@@ -1144,47 +1138,55 @@ class ApiService {
     return Map<String, dynamic>.from(data as Map);
   }
 
-  // Builds the WebSocket URL for a given chat, appending the JWT token.
+  Future<String> issueWsTicket() async {
+    final map = await _post('/api/auth/ws-ticket', const {});
+    final ticket = map['ticket']?.toString();
+    if (ticket == null || ticket.isEmpty) {
+      throw const FlexiyoException('Unable to obtain WebSocket ticket');
+    }
+    return ticket;
+  }
+
   Future<String> buildWsUrl(String chatId, {String? profileId}) async {
-    final token = await _secureKeys.getJwt();
+    final ticket = await issueWsTicket();
     final deviceHash = await DeviceFingerprintService.getDeviceRateLimitHash();
     final base = AppConstants.apiBaseUrl
         .replaceFirst('https://', 'wss://')
         .replaceFirst('http://', 'ws://');
-    final encoded = Uri.encodeComponent(token ?? '');
+    final encoded = Uri.encodeComponent(ticket);
     final profileParam = profileId != null ? '&profileId=$profileId' : '';
-    return '$base/api/ws/$chatId?token=$encoded$profileParam&deviceHash=$deviceHash';
+    return '$base/api/ws/$chatId?ticket=$encoded$profileParam&deviceHash=$deviceHash';
   }
 
   Future<String> buildGroupWsUrl(String groupId, {String? profileId}) async {
-    final token = await _secureKeys.getJwt();
+    final ticket = await issueWsTicket();
     final deviceHash = await DeviceFingerprintService.getDeviceRateLimitHash();
     final base = AppConstants.apiBaseUrl
         .replaceFirst('https://', 'wss://')
         .replaceFirst('http://', 'ws://');
-    final encoded = Uri.encodeComponent(token ?? '');
+    final encoded = Uri.encodeComponent(ticket);
     final profileParam = profileId != null ? '&profileId=$profileId' : '';
-    return '$base/api/ws/groups/$groupId?token=$encoded$profileParam&deviceHash=$deviceHash';
+    return '$base/api/ws/groups/$groupId?ticket=$encoded$profileParam&deviceHash=$deviceHash';
   }
 
   Future<String> buildCallWsUrl(String callId, {String? profileId}) async {
-    final token = await _secureKeys.getJwt();
+    final ticket = await issueWsTicket();
     final base = AppConstants.apiBaseUrl
         .replaceFirst('https://', 'wss://')
         .replaceFirst('http://', 'ws://');
-    final encoded = Uri.encodeComponent(token ?? '');
+    final encoded = Uri.encodeComponent(ticket);
     final profileParam =
         profileId != null ? '&profileId=${Uri.encodeComponent(profileId)}' : '';
-    return '$base/api/ws/call/${Uri.encodeComponent(callId)}?token=$encoded$profileParam';
+    return '$base/api/ws/call/${Uri.encodeComponent(callId)}?ticket=$encoded$profileParam';
   }
 
   Future<String> buildInboxWsUrl() async {
-    final token = await _secureKeys.getJwt();
+    final ticket = await issueWsTicket();
     final base = AppConstants.apiBaseUrl
         .replaceFirst('https://', 'wss://')
         .replaceFirst('http://', 'ws://');
-    final encoded = Uri.encodeComponent(token ?? '');
-    return '$base/api/ws/inbox?token=$encoded';
+    final encoded = Uri.encodeComponent(ticket);
+    return '$base/api/ws/inbox?ticket=$encoded';
   }
 
   Future<dynamic> _get(

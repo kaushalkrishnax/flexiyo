@@ -8,11 +8,14 @@ import 'package:flexiyo/models/user.dart';
 import 'package:flexiyo/models/user_profile.dart';
 import 'package:flexiyo/providers/chat/chat_provider.dart';
 import 'package:flexiyo/services/api_service.dart';
+import 'package:flexiyo/services/beta_diagnostics.dart';
+import 'package:flexiyo/services/media/media_cache.dart';
 import 'package:flexiyo/services/push_service.dart';
 import 'package:flexiyo/storage/local_db.dart';
 import 'package:flexiyo/storage/secure_keys.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class AuthState {
   const AuthState({
@@ -354,7 +357,8 @@ class AuthController extends StateNotifier<AuthState> {
     }
   }
 
-  Future<bool> loginWithGoogle({
+  Future<({bool requiresSignup, bool needsUnlock, String? email, String? name})>
+      loginWithGoogle({
     required String idToken,
     int? replaceSessionId,
   }) async {
@@ -366,61 +370,108 @@ class AuthController extends StateNotifier<AuthState> {
         idToken: idToken,
         replaceSessionId: replaceSessionId,
       );
-      final token = result['token'] as String?;
-      final profileId = result['profile_id'] as String?;
-      final userMap = (result['user'] as Map<String, dynamic>?) ?? const {};
-      if (token == null || token.isEmpty) {
-        throw Exception('Google authentication failed.');
+      if (result['requiresSignup'] == true) {
+        state = state.copyWith(isLoading: false);
+        return (
+          requiresSignup: true,
+          needsUnlock: false,
+          email: result['email'] as String?,
+          name: result['name'] as String?,
+        );
       }
-
-      final user = userMap.containsKey('id')
-          ? User.fromJson(userMap)
-          : const User(id: 'google-user');
-
-      await _secureKeys.saveJwt(token);
-      if (profileId != null && profileId.isNotEmpty) {
-        await _secureKeys.saveActiveProfileId(profileId);
-      }
-      final hasKeyVault = result['hasKeyVault'] == true;
-      final hasPassword =
-          result['hasPassword'] is bool ? result['hasPassword'] as bool : false;
-      final serverPrimaryId = result['primary_vault_id'] as String?;
-      final vaultService = KeyVaultService(_secureKeys);
-      final localPrimaryId = await vaultService.readPrimaryVaultId(user.id);
-      final existingMk = await vaultService.readMasterKey(
-        userId: user.id,
-        vaultId: serverPrimaryId,
+      final needsUnlock = await _finishGoogleAuth(result);
+      return (
+        requiresSignup: false,
+        needsUnlock: needsUnlock,
+        email: null,
+        name: null,
       );
-      final needsUnlock = hasKeyVault &&
-          (existingMk == null ||
-              (serverPrimaryId != null && localPrimaryId != serverPrimaryId));
-
-      state = state.copyWith(
-        token: token,
-        user: user.copyWith(
-          primaryVaultId: serverPrimaryId,
-          hasKeyVault: hasKeyVault,
-          hasPassword: hasPassword,
-        ),
-        activeProfileId: profileId,
-        isLoading: false,
-        isInitialized: true,
-        requiresVaultUnlock: needsUnlock,
-        primaryVaultId: serverPrimaryId,
-      );
-      unawaited(_syncOwnProfiles(preferredProfileId: profileId));
-      unawaited(_registerForPush());
-      if (!hasKeyVault) {
-        final phrase = await _ensureVaultInBackground(userId: user.id);
-        if (phrase != null) {
-          state = state.copyWith(pendingGeneratedPassphrase: phrase);
-        }
-      }
-      return needsUnlock;
     } catch (error) {
       state = state.copyWith(isLoading: false);
       rethrow;
     }
+  }
+
+  Future<void> completeGoogleSignup({
+    required String idToken,
+    required String username,
+    required String password,
+  }) async {
+    state = state.copyWith(isLoading: true);
+    try {
+      final service =
+          ApiService(_secureKeys, onServerRejected: invalidateSession);
+      final result = await service.loginWithGoogle(
+        idToken: idToken,
+        username: username,
+        password: password,
+      );
+      await _finishGoogleAuth(result, password: password);
+    } catch (error) {
+      state = state.copyWith(isLoading: false);
+      rethrow;
+    }
+  }
+
+  Future<bool> _finishGoogleAuth(
+    Map<String, dynamic> result, {
+    String? password,
+  }) async {
+    final token = result['token'] as String?;
+    final profileId = result['profile_id'] as String?;
+    final userMap = (result['user'] as Map<String, dynamic>?) ?? const {};
+    if (token == null || token.isEmpty) {
+      throw Exception('Google authentication failed.');
+    }
+
+    final user = userMap.containsKey('id')
+        ? User.fromJson(userMap)
+        : const User(id: 'google-user');
+
+    await _secureKeys.saveJwt(token);
+    if (profileId != null && profileId.isNotEmpty) {
+      await _secureKeys.saveActiveProfileId(profileId);
+    }
+    final hasKeyVault = result['hasKeyVault'] == true;
+    final hasPassword = result['hasPassword'] is bool
+        ? result['hasPassword'] as bool
+        : (password != null && password.isNotEmpty);
+    final serverPrimaryId = result['primary_vault_id'] as String?;
+    final vaultService = KeyVaultService(_secureKeys);
+    final localPrimaryId = await vaultService.readPrimaryVaultId(user.id);
+    final existingMk = await vaultService.readMasterKey(
+      userId: user.id,
+      vaultId: serverPrimaryId,
+    );
+    final needsUnlock = hasKeyVault &&
+        (existingMk == null ||
+            (serverPrimaryId != null && localPrimaryId != serverPrimaryId));
+
+    state = state.copyWith(
+      token: token,
+      user: user.copyWith(
+        primaryVaultId: serverPrimaryId,
+        hasKeyVault: hasKeyVault,
+        hasPassword: hasPassword,
+      ),
+      activeProfileId: profileId,
+      isLoading: false,
+      isInitialized: true,
+      requiresVaultUnlock: needsUnlock,
+      primaryVaultId: serverPrimaryId,
+    );
+    unawaited(_syncOwnProfiles(preferredProfileId: profileId));
+    unawaited(_registerForPush());
+    if (!hasKeyVault) {
+      final phrase = await _ensureVaultInBackground(
+        userId: user.id,
+        password: hasPassword ? password : null,
+      );
+      if (phrase != null) {
+        state = state.copyWith(pendingGeneratedPassphrase: phrase);
+      }
+    }
+    return needsUnlock;
   }
 
   Future<void> updateEmail(String email) async {
@@ -576,9 +627,30 @@ class AuthController extends StateNotifier<AuthState> {
     await _secureKeys.clearActiveProfileId();
     await KeyVaultService(_secureKeys)
         .clearLocalMasterKey(userId: previousUserId);
+    await _clearUserPreferences();
+    await clearAllCachedMedia();
+    BetaDiagnostics.clear();
     await _ref?.read(chatsProvider.notifier).reset();
     await LocalDb.instance.clearAllUserData();
     state = const AuthState(isInitialized: true);
+  }
+
+  static Future<void> _clearUserPreferences() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final keysToRemove = prefs.getKeys().where((k) {
+        return k == 'flexiyo.search_history.v1' ||
+            k == 'flexiyo_device_udid_fallback' ||
+            k.startsWith('flexiyo.link_meta.') ||
+            k.startsWith('flexiyo.notif.') ||
+            k.startsWith('flexiyo_suggested_profiles_v1_') ||
+            k.startsWith('flicks_last_seen_rxn_') ||
+            k.startsWith('flexiyo.p2p.');
+      }).toList();
+      for (final key in keysToRemove) {
+        await prefs.remove(key);
+      }
+    } catch (_) {}
   }
 
   // Registers this device for background push notifications.

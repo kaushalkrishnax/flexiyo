@@ -14,8 +14,11 @@ class FakeAuthController extends AuthController {
   final Object? error;
 
   @override
-  Future<bool> login(
-      {required String username, required String password}) async {
+  Future<bool> login({
+    required String username,
+    required String password,
+    int? replaceSessionId,
+  }) async {
     state = state.copyWith(isLoading: true);
     if (error != null) {
       state = state.copyWith(isLoading: false);

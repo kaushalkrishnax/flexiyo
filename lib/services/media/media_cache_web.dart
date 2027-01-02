@@ -35,3 +35,7 @@ class WebMediaCacheFile implements MediaCacheFile {
 Future<MediaCacheFile> getCacheFile(String mediaId, String suffix) async {
   return WebMediaCacheFile('media_$mediaId.$suffix');
 }
+
+Future<void> clearAllCachedMedia() async {
+  _store.clear();
+}

@@ -1,5 +1,11 @@
+import { FcmWebPushAdapter } from '../adapters/fcm-web-push.adapter.js';
+import { resolveIdOrShortId } from '../core/base62.js';
+import { SystemClock } from '../core/clock.js';
+import { buildConfig } from '../core/config.js';
 import { createSqlDatabase, type SqlDatabase } from '../core/db.js';
 import { validateChatEnvelope } from '../modules/keys/keys.validation.js';
+import { PushService } from '../modules/push/push.service.js';
+import { PushTursoRepository } from '../modules/push/push.turso.repository.js';
 import { verifyJWT } from '../ports/crypto.port.js';
 import type { Env, JWTPayload } from '../types.js';
 import { serializeMessageContent } from '../core/message-content.js';
@@ -38,6 +44,7 @@ export class GroupRoom {
   private readonly state: DurableObjectState;
   private readonly env: Env;
   private readonly db: SqlDatabase;
+  private readonly pushService: PushService;
   private groupMeta: CachedGroupMeta | null = null;
   private readonly callParticipants = new Map<string, Set<string>>();
 
@@ -45,6 +52,18 @@ export class GroupRoom {
     this.state = state;
     this.env = env;
     this.db = createSqlDatabase(env);
+    const config = buildConfig(env);
+    this.pushService = new PushService(
+      new PushTursoRepository(this.db),
+      new FcmWebPushAdapter({
+        fcmServiceAccount: config.fcmServiceAccount,
+        vapidPublicKey: config.vapidPublicKey,
+        vapidPrivateKey: config.vapidPrivateKey,
+        vapidSubject: config.vapidSubject,
+      }),
+      config,
+      new SystemClock(),
+    );
     state.setWebSocketAutoResponse(new WebSocketRequestResponsePair(PING_FRAME, PONG_FRAME));
   }
 
@@ -65,8 +84,9 @@ export class GroupRoom {
       return new Response('Expected WebSocket upgrade', { status: 426 });
     }
     const url = new URL(request.url);
-    const token = url.searchParams.get('token');
-    const groupId = url.searchParams.get('groupId');
+    const token = url.searchParams.get('ticket');
+    const rawGroupId = url.searchParams.get('groupId');
+    const groupId = rawGroupId ? (resolveIdOrShortId(rawGroupId) ?? rawGroupId) : null;
     const profileId = url.searchParams.get('profileId');
     const deviceIdRaw = url.searchParams.get('deviceId');
 
@@ -83,8 +103,8 @@ export class GroupRoom {
     } catch {
       payload = null;
     }
-    if (!payload) {
-      return new Response(JSON.stringify({ error: 'Invalid or expired token' }), { status: 401 });
+    if (!payload || payload['typ'] !== 'ws_ticket') {
+      return new Response(JSON.stringify({ error: 'Invalid or expired ticket' }), { status: 401 });
     }
     const jwtPayload = payload as unknown as JWTPayload;
     const parsedDeviceId = deviceIdRaw ? Number(deviceIdRaw) : null;
@@ -399,49 +419,100 @@ export class GroupRoom {
       this.sendFrame(ws, JSON.stringify({ type: 'ack', ok: true, messageId: msgId, status: 'sent', requestId }));
 
       this.state.waitUntil(
-        this.db.batch([
-          this.db
+        (async () => {
+          try {
+            await this.db.batch([
+              this.db
+                .prepare(
+                  `INSERT OR IGNORE INTO group_messages (
+                     id, group_id, sender_profile_id, sender_device_id, type,
+                     reply_to_id, effect_id, v0_content, key_epoch,
+                     is_forwarded, is_pinned, created_at, expires_at, vault_id
+                   ) VALUES (?, ?, ?, ?, 'signal', ?, ?, ?, ?, ?, 0, ?, ?,
+                     (SELECT vault_id FROM group_key_epochs WHERE group_id = ? AND epoch = ?))`,
+                )
+                .bind(
+                  msgId,
+                  session.groupId,
+                  session.profileId,
+                  session.deviceId,
+                  replyToId,
+                  effectId,
+                  serializeMessageContent(
+                    check.envelope.ciphertext,
+                    check.envelope.nonce,
+                    check.envelope.authTag,
+                    check.envelope.keyEpoch,
+                  ),
+                  check.envelope.keyEpoch,
+                  msg.isForwarded === true ? 1 : 0,
+                  now,
+                  expiresAt,
+                  session.groupId,
+                  check.envelope.keyEpoch,
+                ),
+              this.db
+                .prepare(
+                  'UPDATE groups SET last_message_at = ?, last_message_sender_profile_id = ?, updated_at = ? WHERE id = ?',
+                )
+                .bind(now, session.profileId, now, session.groupId),
+              this.db
+                .prepare(
+                  `UPDATE group_user_state
+                   SET unread_count = unread_count + 1, updated_at = ?
+                   WHERE group_id = ? AND profile_id <> ? AND is_restricted = 0 AND is_blocked = 0`,
+                )
+                .bind(now, session.groupId, session.profileId),
+            ]);
+          } catch (error) {
+            console.error('Group message persist failed', error);
+            return;
+          }
+
+          const connectedProfiles = new Set<string>();
+          for (const peer of this.state.getWebSockets()) {
+            const pMeta = this.readMeta(peer);
+            if (pMeta) connectedProfiles.add(pMeta.profileId);
+          }
+
+          const recipientsRes = await this.db
             .prepare(
-              `INSERT OR IGNORE INTO group_messages (
-                 id, group_id, sender_profile_id, sender_device_id, type,
-                 reply_to_id, effect_id, v0_content, key_epoch,
-                 is_forwarded, is_pinned, created_at, expires_at, vault_id
-               ) VALUES (?, ?, ?, ?, 'signal', ?, ?, ?, ?, ?, 0, ?, ?,
-                 (SELECT vault_id FROM group_key_epochs WHERE group_id = ? AND epoch = ?))`,
+              `SELECT gm.profile_id
+               FROM group_members gm
+               LEFT JOIN group_user_state gus
+                 ON gus.group_id = gm.group_id AND gus.profile_id = gm.profile_id
+               WHERE gm.group_id = ?
+                 AND gm.status = 'active'
+                 AND gm.profile_id <> ?
+                 AND COALESCE(gus.is_muted, 0) = 0
+                 AND COALESCE(gus.is_blocked, 0) = 0`,
             )
-            .bind(
-              msgId,
-              session.groupId,
-              session.profileId,
-              session.deviceId,
-              replyToId,
-              effectId,
-              serializeMessageContent(
-                check.envelope.ciphertext,
-                check.envelope.nonce,
-                check.envelope.authTag,
-                check.envelope.keyEpoch,
-              ),
-              check.envelope.keyEpoch,
-              msg.isForwarded === true ? 1 : 0,
-              now,
-              expiresAt,
-              session.groupId,
-              check.envelope.keyEpoch,
+            .bind(session.groupId, session.profileId)
+            .all<{ profile_id: string }>();
+
+          const recipientIds = (recipientsRes.results ?? [])
+            .map((r) => r.profile_id)
+            .filter((pid) => !connectedProfiles.has(pid));
+
+          await Promise.allSettled(
+            recipientIds.map((recipientProfileId) =>
+              this.pushService.sendMessagePush({
+                senderProfileId: session.profileId,
+                recipientProfileId,
+                chatId: session.groupId,
+                isGroup: true,
+                recipientHasActiveSocket: false,
+                messageId: msgId,
+                ciphertext: check.envelope.ciphertext,
+                nonce: check.envelope.nonce,
+                authTag: check.envelope.authTag,
+                keyEpoch: check.envelope.keyEpoch,
+                senderDeviceId: session.deviceId ?? undefined,
+                createdAt: now,
+              }),
             ),
-          this.db
-            .prepare(
-              'UPDATE groups SET last_message_at = ?, last_message_sender_profile_id = ?, updated_at = ? WHERE id = ?',
-            )
-            .bind(now, session.profileId, now, session.groupId),
-          this.db
-            .prepare(
-              `UPDATE group_user_state
-               SET unread_count = unread_count + 1, updated_at = ?
-               WHERE group_id = ? AND profile_id <> ? AND is_restricted = 0 AND is_blocked = 0`,
-            )
-            .bind(now, session.groupId, session.profileId),
-        ]),
+          );
+        })(),
       );
     }
   }

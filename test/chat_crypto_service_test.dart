@@ -17,6 +17,11 @@ class _MemorySecureStore implements SecureKeyValueStore {
   }
 
   @override
+  Future<void> deleteByPrefix(String prefix) async {
+    _values.removeWhere((k, _) => k.startsWith(prefix));
+  }
+
+  @override
   Future<String?> readString(String key) async => _values[key];
 
   @override
@@ -25,19 +30,8 @@ class _MemorySecureStore implements SecureKeyValueStore {
   }
 }
 
-class _EnvelopeApi extends ApiService {
-  _EnvelopeApi(this.envelope) : super(SecureKeys.instance);
-
-  final Map<String, dynamic> envelope;
-
-  @override
-  Future<Map<String, dynamic>> fetchChatKeyEnvelopes(
-    String chatId, {
-    int? epoch,
-  }) async =>
-      {
-        'envelopes': [envelope]
-      };
+class _StubApi extends ApiService {
+  _StubApi() : super(SecureKeys.instance);
 }
 
 void main() {
@@ -46,58 +40,16 @@ void main() {
     const chatId = '0123456789abcdefghijAB';
     const messageId = 'message-2';
     const epoch = 3;
-    const deviceId = 7;
     final chatKey =
         Uint8List.fromList(List<int>.generate(32, (index) => 255 - index));
     final store = LocalChatKeyStore(_MemorySecureStore());
-    final x25519 = X25519();
-    final identityPair = await x25519.newKeyPair();
-    final identityPrivateKey = await identityPair.extractPrivateKeyBytes();
-    final identityPublicKey = await identityPair.extractPublicKey();
-
-    final ephemeralPair = await x25519.newKeyPair();
-    final ephemeralPublicKey = await ephemeralPair.extractPublicKey();
-    final sharedSecret = await x25519.sharedSecretKey(
-      keyPair: ephemeralPair,
-      remotePublicKey: SimplePublicKey(
-        identityPublicKey.bytes,
-        type: KeyPairType.x25519,
-      ),
-    );
-    final envelopeNonce = Xchacha20.poly1305Aead().newNonce();
-    final envelopeAad = utf8.encode(jsonEncode([
-      'flexiyo-key-envelope-v2',
-      chatId,
-      epoch,
-      deviceId,
-    ]));
-    final wrappingKey = await Hkdf(
-      hmac: Hmac.sha256(),
-      outputLength: 32,
-    ).deriveKey(
-      secretKey: sharedSecret,
-      nonce: envelopeNonce,
-      info: envelopeAad,
-    );
-    final sealedKey = await Xchacha20.poly1305Aead().encrypt(
-      chatKey,
-      secretKey: wrappingKey,
-      nonce: envelopeNonce,
-      aad: envelopeAad,
-    );
-    final api = _EnvelopeApi({
-      'epoch': epoch,
-      'ephemeralPublicKey': base64Encode(ephemeralPublicKey.bytes),
-      'nonce': base64Encode(envelopeNonce),
-      'ciphertext': base64Encode(sealedKey.cipherText),
-      'mac': base64Encode(sealedKey.mac.bytes),
-    });
-    final service = ChatCryptoService(api: api, store: store);
-    await service.importAccountIdentityKeyPair(
+    await store.saveChatKey(
       userId: userId,
-      privateSeed: Uint8List.fromList(identityPrivateKey),
-      deviceId: deviceId,
+      chatId: chatId,
+      epoch: epoch,
+      key: chatKey,
     );
+    final service = ChatCryptoService(api: _StubApi(), store: store);
 
     final messageNonce = Xchacha20.poly1305Aead().newNonce();
     final messageAad = utf8.encode(jsonEncode([

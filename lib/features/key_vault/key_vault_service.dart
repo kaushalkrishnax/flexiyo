@@ -159,14 +159,23 @@ class KeyVaultService {
     await _secureKeys.saveString(_staleKey(userId), '1');
   }
 
-  Future<void> clearLocalMasterKey({String? userId}) async {
-    await _secureKeys.deleteString(masterKeyStorageKey);
+  Future<void> clearLocalMasterKey({String? userId}) =>
+      clearLocalMasterKeyIn(_secureKeys, userId: userId);
+
+  static Future<void> clearLocalMasterKeyIn(
+    SecureKeyValueStore store, {
+    String? userId,
+  }) async {
+    await store.deleteString(masterKeyStorageKey);
     if (userId != null && userId.isNotEmpty) {
-      await _secureKeys.deleteString(_mkKey(userId));
-      await _secureKeys.deleteString(_passphraseKey(userId));
-      await _secureKeys.deleteString(_primaryVaultIdKey(userId));
-      await _secureKeys.deleteString(_versionKey(userId));
-      await _secureKeys.deleteString(_staleKey(userId));
+      await store.deleteString(_mkKey(userId));
+      await store.deleteString(_passphraseKey(userId));
+      await store.deleteString(_primaryVaultIdKey(userId));
+      await store.deleteString(_versionKey(userId));
+      await store.deleteString(_staleKey(userId));
+      await store.deleteByPrefix('flexiyo.vault.mk.$userId.');
+      await store.deleteByPrefix('flexiyo.vault.passphrase.$userId.');
+      await store.deleteByPrefix('flexiyo.vault.$userId.');
     }
   }
 

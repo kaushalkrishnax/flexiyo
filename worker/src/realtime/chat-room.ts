@@ -162,11 +162,11 @@ export class ChatRoom {
     }
 
     const url = new URL(request.url);
-    const token = url.searchParams.get('token');
+    const token = url.searchParams.get('ticket');
 
     if (!token) {
       return new Response(
-        JSON.stringify({ error: 'Missing token query parameter' }),
+        JSON.stringify({ error: 'Missing ticket query parameter' }),
         { status: 401, headers: { 'Content-Type': 'application/json' } },
       );
     }
@@ -178,9 +178,9 @@ export class ChatRoom {
       payload = null;
     }
 
-    if (!payload) {
+    if (!payload || payload['typ'] !== 'ws_ticket') {
       return new Response(
-        JSON.stringify({ error: 'Invalid or expired token' }),
+        JSON.stringify({ error: 'Invalid or expired ticket' }),
         { status: 401, headers: { 'Content-Type': 'application/json' } },
       );
     }
@@ -1109,7 +1109,7 @@ export class ChatRoom {
              (id, chat_id, sender_profile_id, sender_device_id, type,
               reply_to_id, effect_id, created_at, expires_at,
               v0_content, key_epoch, vault_id)
-           VALUES (?, ?, ?, ?, 'signal', ?, ?, ?, ?, ?,
+           VALUES (?, ?, ?, ?, 'signal', ?, ?, ?, ?, ?, ?,
              (SELECT vault_id FROM chat_key_epochs WHERE chat_id = ? AND epoch = ?))`,
         )
         .bind(

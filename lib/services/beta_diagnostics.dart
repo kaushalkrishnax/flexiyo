@@ -26,4 +26,6 @@ class BetaDiagnostics {
   static List<String> recentLogs() => List.unmodifiable(_ringBuffer);
 
   static String dumpReport() => _ringBuffer.join('\n');
+
+  static void clear() => _ringBuffer.clear();
 }

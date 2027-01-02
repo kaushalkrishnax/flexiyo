@@ -16,6 +16,23 @@ export interface AuthUserSummary {
   createdAt: number;
 }
 
+export interface AuthProfileSummary {
+  id: string;
+  username: string;
+  name: string | null;
+  avatar_url: string | null;
+  banner_url: string | null;
+  bio_work: string | null;
+  bio_text: string | null;
+  profile_number: number;
+  profile_type: string;
+  is_private: boolean;
+  followers_count: number;
+  following_count: number;
+  created_at: number;
+  updated_at: number;
+}
+
 export interface AuthExistingUser {
   id: string;
   email: string | null;
@@ -54,6 +71,7 @@ export interface AuthRepository {
   reactivateProfile(profileId: string, nowSec: number): Promise<void>;
   revokeToken(jti: string, userId: string, expiresAt: number): Promise<void>;
   findMe(userId: string): Promise<AuthUserSummary | null>;
+  listProfiles(userId: string): Promise<AuthProfileSummary[]>;
   findPasswordHash(userId: string): Promise<string | null>;
   findVaultSummary(userId: string): Promise<AuthVaultSummary>;
   findByGoogleId(googleId: string): Promise<AuthExistingUser | null>;

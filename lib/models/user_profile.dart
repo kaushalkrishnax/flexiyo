@@ -35,7 +35,6 @@ class UserProfile {
     this.bioLinks,
     this.avatarUrl,
     this.bannerUrl,
-    this.postsCount = 0,
     this.followersCount = 0,
     this.followingCount = 0,
     this.matesCount = 0,
@@ -61,7 +60,6 @@ class UserProfile {
   final List<BioLink>? bioLinks;
   final String? avatarUrl;
   final String? bannerUrl;
-  final int postsCount;
   final int followersCount;
   final int followingCount;
   final int matesCount;
@@ -136,7 +134,6 @@ class UserProfile {
       bioLinks: parsedLinks,
       avatarUrl: json['avatar_url'] as String?,
       bannerUrl: json['banner_url'] as String?,
-      postsCount: (json['posts_count'] as num?)?.toInt() ?? 0,
       followersCount: (json['followers_count'] as num?)?.toInt() ?? 0,
       followingCount: (json['following_count'] as num?)?.toInt() ?? 0,
       matesCount: (json['mates_count'] as num?)?.toInt() ?? 0,
@@ -166,7 +163,6 @@ class UserProfile {
             : null,
         'avatar_url': avatarUrl,
         'banner_url': bannerUrl,
-        'posts_count': postsCount,
         'followers_count': followersCount,
         'following_count': followingCount,
         'mates_count': matesCount,
@@ -191,7 +187,6 @@ class UserProfile {
     List<BioLink>? bioLinks,
     String? avatarUrl,
     String? bannerUrl,
-    int? postsCount,
     int? followersCount,
     int? followingCount,
     int? matesCount,
@@ -217,7 +212,6 @@ class UserProfile {
       bioLinks: bioLinks ?? this.bioLinks,
       avatarUrl: avatarUrl ?? this.avatarUrl,
       bannerUrl: bannerUrl ?? this.bannerUrl,
-      postsCount: postsCount ?? this.postsCount,
       followersCount: followersCount ?? this.followersCount,
       followingCount: followingCount ?? this.followingCount,
       matesCount: matesCount ?? this.matesCount,

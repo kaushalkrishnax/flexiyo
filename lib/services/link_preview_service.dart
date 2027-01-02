@@ -3,7 +3,6 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 @immutable
 class LinkMetadata {
@@ -126,7 +125,7 @@ class LinkPreviewService {
       connectTimeout: const Duration(seconds: 5),
       receiveTimeout: const Duration(seconds: 6),
       followRedirects: true,
-      maxRedirects: 4,
+      maxRedirects: 2,
       responseType: ResponseType.plain,
       headers: {
         'Accept': 'text/html,application/xhtml+xml',
@@ -165,28 +164,29 @@ class LinkPreviewService {
     return _cache[normalizeUrl(rawUrl)];
   }
 
-  static const String _prefsPrefix = 'flexiyo.link_meta.';
-
-  Future<LinkMetadata?> _readFromDisk(String normalized) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString('$_prefsPrefix$normalized');
-      if (raw == null || raw.isEmpty) return null;
-      final map = jsonDecode(raw) as Map<String, dynamic>;
-      final meta = LinkMetadata.fromJson(map);
-      _cache[normalized] = meta;
-      return meta;
-    } catch (_) {
-      return null;
+  static bool isPublicHttpUrl(Uri uri) {
+    if (uri.scheme != 'https' && uri.scheme != 'http') return false;
+    final host = uri.host.toLowerCase();
+    if (host.isEmpty) return false;
+    if (host == 'localhost' || host.endsWith('.local') || host == '::1') {
+      return false;
     }
-  }
-
-  Future<void> _saveToDisk(String normalized, LinkMetadata meta) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString(
-          '$_prefsPrefix$normalized', jsonEncode(meta.toJson()));
-    } catch (_) {}
+    final ipv4 = RegExp(r'^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$')
+        .firstMatch(host);
+    if (ipv4 != null) {
+      final a = int.tryParse(ipv4.group(1)!) ?? 999;
+      final b = int.tryParse(ipv4.group(2)!) ?? 999;
+      if (a == 0 || a == 10 || a == 127) return false;
+      if (a == 169 && b == 254) return false;
+      if (a == 172 && b >= 16 && b <= 31) return false;
+      if (a == 192 && b == 168) return false;
+    }
+    if (host.startsWith('fc') ||
+        host.startsWith('fd') ||
+        host.startsWith('fe80:')) {
+      return false;
+    }
+    return true;
   }
 
   Future<LinkMetadata?> fetchMetadata(String rawUrl) {
@@ -197,26 +197,16 @@ class LinkPreviewService {
     final existing = _inFlight[normalized];
     if (existing != null) return existing;
 
-    final future = _fetchWithDiskCache(normalized).whenComplete(() {
+    final future = _doFetch(normalized).whenComplete(() {
       _inFlight.remove(normalized);
     });
     _inFlight[normalized] = future;
     return future;
   }
 
-  Future<LinkMetadata?> _fetchWithDiskCache(String normalized) async {
-    final disk = await _readFromDisk(normalized);
-    if (disk != null) return disk;
-    final fetched = await _doFetch(normalized);
-    if (fetched != null) {
-      unawaited(_saveToDisk(normalized, fetched));
-    }
-    return fetched;
-  }
-
   Future<LinkMetadata?> _doFetch(String url) async {
     final uri = Uri.tryParse(url);
-    if (uri == null || uri.host.isEmpty) {
+    if (uri == null || !isPublicHttpUrl(uri)) {
       _cache[url] = null;
       return null;
     }

@@ -6,6 +6,7 @@ import 'package:dio/dio.dart';
 import 'package:flexiyo/core/constants.dart';
 import 'package:flexiyo/services/media/media_cache.dart';
 import 'package:flexiyo/storage/secure_keys.dart';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -397,8 +398,7 @@ class MediaService {
       if (status == 429) throw Exception('Daily download limit reached');
       rethrow;
     } catch (e) {
-      // ignore: avoid_print
-      print('media fetch failed: $e');
+      debugPrint('media fetch failed (${e.runtimeType})');
       rethrow;
     }
 

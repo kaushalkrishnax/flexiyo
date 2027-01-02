@@ -150,8 +150,7 @@ class _MediaImageBubbleState extends ConsumerState<MediaImageBubble> {
     } on MediaExpiredException {
       if (mounted) setState(() => _expired = true);
     } catch (e) {
-      // ignore: avoid_print
-      print('media image load failed: $e');
+      debugPrint('media image load failed (${e.runtimeType})');
       // Fall through to the retry tile.
     } finally {
       if (mounted) setState(() => _loading = false);

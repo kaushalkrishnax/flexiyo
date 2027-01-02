@@ -130,7 +130,6 @@ class LocalDb {
         bio_links TEXT,
         avatar_url TEXT,
         banner_url TEXT,
-        posts_count INTEGER NOT NULL DEFAULT 0,
         followers_count INTEGER NOT NULL DEFAULT 0,
         following_count INTEGER NOT NULL DEFAULT 0,
         mates_count INTEGER NOT NULL DEFAULT 0,

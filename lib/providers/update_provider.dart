@@ -19,6 +19,7 @@ class UpdateState {
     this.prompt = UpdatePrompt.none,
     this.latestVersion,
     this.apkUrl,
+    this.apkDigest,
     this.releaseName,
     this.releaseUrl,
     this.releaseNotes = '',
@@ -38,6 +39,7 @@ class UpdateState {
   final UpdatePrompt prompt;
   final String? latestVersion;
   final String? apkUrl;
+  final String? apkDigest;
   final String? releaseName;
   final String? releaseUrl;
   final String releaseNotes;
@@ -71,6 +73,7 @@ class UpdateState {
     UpdatePrompt? prompt,
     String? latestVersion,
     String? apkUrl,
+    String? apkDigest,
     String? releaseName,
     String? releaseUrl,
     String? releaseNotes,
@@ -89,6 +92,7 @@ class UpdateState {
       prompt: prompt ?? this.prompt,
       latestVersion: latestVersion ?? this.latestVersion,
       apkUrl: apkUrl ?? this.apkUrl,
+      apkDigest: apkDigest ?? this.apkDigest,
       releaseName: releaseName ?? this.releaseName,
       releaseUrl: releaseUrl ?? this.releaseUrl,
       releaseNotes: releaseNotes ?? this.releaseNotes,
@@ -162,6 +166,7 @@ class UpdateController extends StateNotifier<UpdateState> {
       prompt: UpdatePrompt.none,
       latestVersion: info.latestVersion,
       apkUrl: info.apkUrl,
+      apkDigest: info.digest,
       releaseName: info.releaseName,
       releaseUrl: info.releaseUrl,
       releaseNotes: info.releaseNotes,
@@ -190,6 +195,7 @@ class UpdateController extends StateNotifier<UpdateState> {
       prompt: UpdatePrompt.none,
       latestVersion: info.latestVersion,
       apkUrl: info.apkUrl,
+      apkDigest: info.digest,
       releaseName: info.releaseName,
       releaseUrl: info.releaseUrl,
       releaseNotes: info.releaseNotes,
@@ -276,6 +282,7 @@ class UpdateController extends StateNotifier<UpdateState> {
     try {
       await _service.downloadAndInstall(
         apkUrl: apkUrl,
+        expectedDigest: state.apkDigest,
         onProgress: setProgress,
       );
       state = state.copyWith(downloadState: UpdateDownloadState.installing);

@@ -1,5 +1,6 @@
 import { IRequest, Router } from 'itty-router';
 import { isAppError } from '../../core/app-error.js';
+import { signJWT } from '../../ports/crypto.port.js';
 import { appErrorToResponse, jsonResponse } from '../../core/http.js';
 import { readJsonBody } from '../../core/validation.js';
 import { authMiddleware } from '../../middleware/auth.js';
@@ -167,6 +168,26 @@ export function createAuthRouter(getService: (request: Request, env: Env) => Aut
   );
 
   router.post(
+    '/ws-ticket',
+    rateLimitMiddleware({ limit: 60, windowMs: 60_000 }) as never,
+    (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
+    async (request: IRequest, env: Env): Promise<Response> => {
+      const authReq = request as unknown as AuthenticatedRequest;
+      const ticket = await signJWT(
+        {
+          sub: authReq.user.sub,
+          username: authReq.user.username,
+          jti: crypto.randomUUID(),
+          typ: 'ws_ticket',
+        },
+        env.JWT_SECRET,
+        30,
+      );
+      return jsonResponse({ ticket, expiresIn: 30 }, 200);
+    },
+  );
+
+  router.post(
     '/verify-password',
     rateLimitMiddleware({ limit: 10, windowMs: 60_000 }) as never,
     (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
@@ -193,6 +214,26 @@ export function createAuthRouter(getService: (request: Request, env: Env) => Aut
 
 export function createAuthV1Router(getService: (request: Request, env: Env) => AuthService) {
   const router = Router({ base: '/api/v1/auth' });
+
+  router.post(
+    '/ws-ticket',
+    rateLimitMiddleware({ limit: 60, windowMs: 60_000 }) as never,
+    (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
+    async (request: IRequest, env: Env): Promise<Response> => {
+      const authReq = request as unknown as AuthenticatedRequest;
+      const ticket = await signJWT(
+        {
+          sub: authReq.user.sub,
+          username: authReq.user.username,
+          jti: crypto.randomUUID(),
+          typ: 'ws_ticket',
+        },
+        env.JWT_SECRET,
+        30,
+      );
+      return jsonResponse({ ticket, expiresIn: 30 }, 200);
+    },
+  );
 
   router.post(
     '/verify-password',

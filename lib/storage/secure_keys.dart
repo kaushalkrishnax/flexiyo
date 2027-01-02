@@ -7,6 +7,7 @@ abstract interface class SecureKeyValueStore {
   Future<void> saveString(String key, String value);
   Future<String?> readString(String key);
   Future<void> deleteString(String key);
+  Future<void> deleteByPrefix(String prefix);
 }
 
 class SecureKeys implements SecureKeyValueStore {
@@ -88,6 +89,16 @@ class SecureKeys implements SecureKeyValueStore {
   @override
   Future<void> deleteString(String key) async {
     await _storage.delete(key: key);
+  }
+
+  @override
+  Future<void> deleteByPrefix(String prefix) async {
+    final all = await _storage.readAll();
+    for (final key in all.keys) {
+      if (key.startsWith(prefix)) {
+        await _storage.delete(key: key);
+      }
+    }
   }
 }
 

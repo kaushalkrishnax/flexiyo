@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Privacy Policy — Flexiyo</title>
-  <meta name="description" content="How Flexiyo collects, encrypts, stores, and deletes your personal data.">
+  <meta name="description" content="How Flexiyo collects, encrypts, stores, moderates, shares, and deletes your personal data.">
   <link rel="icon" type="image/png" href="/favicon.png">
   <link rel="stylesheet" href="/legal/styles.css">
 </head>
@@ -29,81 +29,149 @@
     <div class="page-hero">
       <span class="badge">Privacy Policy</span>
       <h1>Privacy Policy</h1>
-      <p class="meta">Last Updated: December 29, 2026 &middot; Contact: <a href="mailto:support@flexiyo.kkrx.dev">support@flexiyo.kkrx.dev</a></p>
+      <p class="meta">Last Updated: January 2, 2027 &middot; Contact: <a href="mailto:support@flexiyo.kkrx.dev">support@flexiyo.kkrx.dev</a></p>
     </div>
 
     <section class="card callout">
       <h2>1. Who We Are &amp; Scope</h2>
-      <p>This Privacy Policy explains how <strong>Flexiyo</strong> (developed by Kaushal, operated at <code>flexiyo.kkrx.dev</code>) handles information across the Flexiyo Android app, web app, and backend services. For any privacy question or request, email <a href="mailto:support@flexiyo.kkrx.dev">support@flexiyo.kkrx.dev</a>.</p>
+      <p>This Privacy Policy explains how <strong>Flexiyo</strong> (published on Google Play by <strong>Astha Kumari</strong>, with <strong>Kaushal Krishna</strong> as lead developer, operated at <code>flexiyo.kkrx.dev</code>) handles personal data across the Flexiyo Android app, web app, and backend services. For any privacy question, data-rights request, grievance, or appeal, email <a href="mailto:support@flexiyo.kkrx.dev">support@flexiyo.kkrx.dev</a>.</p>
+      <p><strong>Privacy &amp; Grievance Contact:</strong> Astha Kumari, Ranchi, Jharkhand, India &middot; <a href="mailto:support@flexiyo.kkrx.dev">support@flexiyo.kkrx.dev</a>. As a small independent project, Flexiyo does not currently have a separately appointed Data Protection Officer or EU/UK representative; one will be appointed if required by applicable law.</p>
     </section>
 
     <section class="card">
-      <h2>2. Data We Collect &amp; Why</h2>
+      <h2>2. Data We Collect &amp; How It Is Protected</h2>
+      <p>Not every field stored by Flexiyo is end-to-end encrypted. Below is the exact split between encrypted content, plaintext server data, and data stored locally on your device.</p>
+
+      <h3>Encrypted Content</h3>
+      <p>1:1 and group message bodies, attachments, voice notes, and encrypted Flick captions and media are encrypted on your device with a per-user Master Key (<code>MK</code>) before upload. Because Server-Assisted Recovery is ON by default, this is <strong>not</strong> strict zero-knowledge end-to-end encryption unless you disable Server Recovery in Key Vault settings (see Section 3).</p>
+
+      <h3>Plaintext Content &amp; Metadata Stored on Our Servers</h3>
+      <p>The following data is protected in transit by HTTPS/WSS TLS and by database access controls, but is <strong>not</strong> end-to-end encrypted:</p>
       <ul>
-        <li><strong>Account &amp; profile information:</strong> display name, username, email address (for authentication, one-time verification codes, data exports, and account notices), hashed login password, bio, avatar, banner, and follower/following/close-friends relationships.</li>
-        <li><strong>User content:</strong> text messages, photos, videos, voice notes, Flicks, reactions, and file attachments you choose to send or share.</li>
-        <li><strong>Device &amp; session metadata:</strong> platform, device name, app or browser version, active session timestamps, and Firebase Cloud Messaging (FCM) push notification tokens for message and call alerts.</li>
+        <li><strong>Account &amp; identity:</strong> email address, optional recovery email and verification status, account name, optional date of birth (<code>dob</code>), Google Sign-In identifier (when using Google Sign-In), salted password hash, and account reset/deletion timestamps.</li>
+        <li><strong>Profile information:</strong> username, display name, pronouns, bio text, bio work, bio links, location text (<code>based_in</code>), avatar and banner image URLs, privacy flag, counters, and visibility timestamps.</li>
+        <li><strong>Device &amp; session metadata:</strong> platform, device name, app or browser version, installation ID, session IDs and token identifiers (<code>jti</code>), unlocked vault IDs, and session timestamps.</li>
+        <li><strong>Social graph &amp; interactions:</strong> followers, following, close friends, blocks, pending requests (including optional request message text), message and Flick reaction emojis and who sent them, and media/Flick view counts and view logs.</li>
+        <li><strong>Ephemeral &amp; legacy content:</strong> 24-hour status notes (text, audience, color, music metadata) and legacy plaintext Flick captions where present.</li>
+        <li><strong>Notifications &amp; push credentials:</strong> notification events (actor, recipient, type, target ID, emoji, read state) and push delivery tokens (Firebase Cloud Messaging tokens or Web Push subscription endpoints and keys).</li>
+        <li><strong>Safety &amp; moderation records:</strong> reports submitted via in-app reporting, including reason category, optional free-text details, status, resolution notes, reporter and reported profile IDs, and reporter session ID. (Encrypted reported message snapshots are RSA-OAEP encrypted for authorized safety review; reporter identity is never shown to the reported user.)</li>
+        <li><strong>Operational &amp; security records:</strong> OTP verification hashes and attempt counts, token revocations, rate-limit counters, export/reset job records, and P2P transfer session metadata.</li>
+      </ul>
+
+      <h3>Security &amp; Recovery Metadata</h3>
+      <p>Encrypted Key Vault wrapper (<code>encrypted_mk</code>), salt and KDF parameters, user identity public/private key envelopes (private envelope wrapped under your Master Key), and — when Server-Assisted Recovery is enabled — <code>recovery_blob</code> and <code>ServerKEK</code>-encrypted <code>per_user_pepper_enc</code>.</p>
+
+      <h3>Data Stored Locally on Your Device</h3>
+      <ul>
+        <li><strong>Local database &amp; caches:</strong> decrypted message text, chat previews, and cached temporary media files (14-day TTL for unlimited media) stored in the app's local storage so chats open quickly offline.</li>
+        <li><strong>Preferences &amp; metadata:</strong> search history, fetched link-preview metadata, notification preferences, suggested profiles, theme/app-lock settings, and device fingerprint fallbacks.</li>
+        <li><strong>Session &amp; key material:</strong> stored via platform secure storage (Android Keystore / Apple Keychain) on native apps, and in browser storage (<code>localStorage</code> / IndexedDB) on the web app.</li>
+      </ul>
+
+      <h3>Calls, Transfers &amp; Search Queries</h3>
+      <ul>
+        <li><strong>Peer-to-peer calls &amp; file transfers:</strong> 1:1 voice/video calls, screen sharing, and direct file transfers use WebRTC DTLS-SRTP encryption in transit and are not stored on Flexiyo servers.</li>
         <li><strong>Search queries:</strong> sent only when you actively search for GIFs/stickers (KLIPY) or music cards (Apple iTunes Search API).</li>
-        <li><strong>Security &amp; recovery metadata:</strong> encrypted Key Vault wrapper (<code>encrypted_mk</code>), salt/KDF parameters, and (when Server-Assisted Recovery is enabled) <code>recovery_blob</code> and <code>ServerKEK</code>-encrypted <code>per_user_pepper_enc</code>.</li>
-        <li><strong>Safety &amp; moderation records:</strong> reports submitted via in-app reporting, including the target ID, reason category (such as Child Safety / CSAE), optional details, and report status. Your identity is never shown to the reported user.</li>
       </ul>
     </section>
 
     <section class="card">
       <h2>3. Encryption &amp; Key Vault (Honest Disclosure)</h2>
-      <p>All network traffic between Flexiyo apps and our servers uses HTTPS/WSS TLS encryption in transit.</p>
+      <p>All network traffic between Flexiyo apps and our servers uses HTTPS/WSS TLS encryption in transit. Login passwords are stored using salted PBKDF2-HMAC-SHA256 hashing (we never store plaintext passwords).</p>
+
       <h3>Server-Assisted Recovery (ON by default)</h3>
-      <p>Messages and media are encrypted in transit and at rest with a per-user Master Key (<code>MK</code>). By default, a secondary recovery wrapper uses your login password, a <code>ServerKEK</code>-encrypted per-user pepper, and an Email OTP so you can unlock chats on a new device if you forget your 12-word Key Vault Passphrase. While enabled, this protects against database-only leaks, but it is <strong>not</strong> strict zero-knowledge end-to-end encryption because our server handles login credentials over TLS and holds <code>ServerKEK</code>.</p>
+      <p>Messages and media are encrypted at rest with a per-user Master Key (<code>MK</code>). By default, a secondary recovery wrapper uses your login password, a <code>ServerKEK</code>-encrypted per-user pepper, and an Email OTP so you can unlock chats on a new device if you forget your 12-word Key Vault Passphrase. While enabled, this protects against database-only leaks, but it is <strong>not</strong> strict zero-knowledge end-to-end encryption because our server handles login credentials over TLS and holds <code>ServerKEK</code>.</p>
+
       <h3>Strict E2EE Mode (Opt-in)</h3>
       <p>You can turn on <strong>Strict E2EE Mode</strong> anytime in <code>Settings &rarr; Flexiyo Accounts &rarr; Key Vault</code>. Turning Server Recovery off permanently deletes the server-side recovery wrapper and pepper metadata, leaving only your 12-word BIP-39 Key Vault Passphrase or an already logged-in device able to unlock chats. If you lose both your passphrase and all logged-in devices, older encrypted chats cannot be recovered by Flexiyo.</p>
+
       <h3>Time Machine &amp; Offline Exports</h3>
       <p>User-requested export archives (<code>.zip</code>) contain encrypted data and <strong>only</strong> the offline passphrase wrapper (<code>/key_blob.json</code>). Server recovery secrets and peppers are never included.</p>
     </section>
 
     <section class="card">
-      <h2>4. Third-Party Services &amp; APIs (No Ads)</h2>
-      <p><strong>Flexiyo contains no ads.</strong> Ad rendering and OpenRTB ad tracking parameters have been removed.</p>
+      <h2>4. Third-Party Services, Sub-Processors &amp; Transfers</h2>
+      <p><strong>Flexiyo contains no ads, no analytics SDKs, and no third-party tracking.</strong> We do not sell or share personal data for cross-context behavioral advertising.</p>
       <ul>
-        <li><strong>Cloudflare</strong> (Workers, Pages, R2 storage, DNS) — API hosting, static web hosting, and encrypted media/export storage.</li>
-        <li><strong>Turso (libSQL)</strong> — database hosting for accounts, encrypted messages, and operational metadata.</li>
-        <li><strong>Firebase Cloud Messaging (FCM)</strong> — push notification delivery for messages and incoming calls.</li>
+        <li><strong>Cloudflare</strong> (Workers, Pages, R2 storage, DNS, TURN/WebRTC — US/global) — API hosting, static web hosting, encrypted media/export storage, and call/transfer relay credentials.</li>
+        <li><strong>Cloudflare Workers AI (image safety moderation)</strong> — when you upload a profile avatar, banner, or AI sticker cutout, the image bytes are sent to Cloudflare Workers AI (<code>@cf/meta/llama-4-scout-17b-16e-instruct</code>, fallback <code>@cf/mistralai/mistral-small-3.1-24b-instruct</code>) solely to detect unsafe, sexual, or violent content. We do not use these images to train models. Rejections are automated and can be appealed to <a href="mailto:support@flexiyo.kkrx.dev">support@flexiyo.kkrx.dev</a> for human review.</li>
+        <li><strong>Turso (libSQL)</strong> (US/global) — primary database hosting for accounts, encrypted messages, plaintext metadata listed in Section 2, and operational records.</li>
+        <li><strong>Google / Firebase</strong> — Firebase Cloud Messaging (FCM) for Android push notification delivery (receives push token, encrypted message payload fields, and social notification text), and <strong>Google Sign-In</strong> (receives OAuth ID token, email, and name when you choose Google Sign-In).</li>
+        <li><strong>Web Push (VAPID)</strong> — browser push delivery using your browser vendor's push service (receives push subscription endpoint and encryption keys).</li>
+        <li><strong>Brevo</strong> (EU) — transactional email delivery for OTP verification codes, data export links, and account notices.</li>
         <li><strong>KLIPY API</strong> — GIF and sticker search with attribution watermark (no ads; receives your search query and minimal technical request metadata).</li>
         <li><strong>Apple iTunes Search API</strong> — music card metadata and 30-second audio previews (receives your search query only when you search music).</li>
-        <li><strong>Brevo</strong> — transactional email delivery for OTP verification codes, data export links, and account notices.</li>
-        <li><strong>Cloudflare TURN / WebRTC</strong> — peer-to-peer and relayed 1:1 voice/video calls, screen sharing, and direct file transfers.</li>
+        <li><strong>GitHub Releases</strong> — Android app update checks and APK downloads (receives standard HTTP request metadata).</li>
+        <li><strong>Link previews (client-side)</strong> — when your device loads link previews for URLs in chats, those requests are fetched directly from your device, not proxied through Flexiyo servers.</li>
+        <li><strong>NCMEC &amp; law enforcement</strong> — confirmed CSAM reports as described in our <a href="/child-safety">Child Safety Standards</a>.</li>
+      </ul>
+      <p><strong>International transfers:</strong> Because our infrastructure operates globally, personal data may be processed outside your country of residence. Where required by law, transfers rely on Standard Contractual Clauses (SCCs), adequacy decisions, or other approved transfer mechanisms. A current sub-processor list and Data Processing Addendum (DPA) are available on request at <a href="mailto:support@flexiyo.kkrx.dev">support@flexiyo.kkrx.dev</a>.</p>
+    </section>
+
+    <section class="card">
+      <h2>5. Legal Bases for Processing (GDPR, UK GDPR &amp; Equivalent Laws)</h2>
+      <ul>
+        <li><strong>Contract performance:</strong> creating your account, delivering messages and calls, syncing sessions, and providing requested exports.</li>
+        <li><strong>Consent:</strong> optional profile fields, push notifications, Google Sign-In, non-essential web storage where required, and parental/guardian consent where required for minors.</li>
+        <li><strong>Legitimate interests:</strong> security, rate limiting, fraud/abuse prevention, automated image safety moderation, and maintaining service reliability.</li>
+        <li><strong>Legal obligations:</strong> child safety reporting (CSAM), responding to valid legal process, and honoring statutory data-rights requests.</li>
       </ul>
     </section>
 
     <section class="card">
-      <h2>5. Data Retention &amp; Deletion</h2>
+      <h2>6. Data Retention &amp; Deletion</h2>
       <ul>
-        <li><strong>Temporary media retention:</strong> default <code>MEDIA_TTL_DAYS</code> is <strong>14 days</strong> for server-hosted temporary media objects (configurable via server environment).</li>
+        <li><strong>Messages &amp; chats:</strong> retained until message expiration, deletion by you, account reset, or permanent account deletion.</li>
+        <li><strong>Temporary media:</strong> default <code>MEDIA_TTL_DAYS</code> is <strong>14 days</strong> for server-hosted temporary media objects (configurable via server environment).</li>
+        <li><strong>Status notes:</strong> automatically expire after <strong>24 hours</strong>.</li>
         <li><strong>Data exports (Download All Data):</strong> password-gated download page expires <strong>24 hours</strong> after email delivery; presigned download URLs expire in <strong>30 minutes</strong>; encrypted R2 export archives are purged automatically at <code>max(48 hours from request, 24 hours after email delivery)</code>.</li>
+        <li><strong>Push tokens:</strong> retained until you unregister, log out of the device, or delete your account.</li>
         <li><strong>Reset Account (48-hour countdown):</strong> deletes your sent messages, Flicks, and owned media up to reset time while keeping your account, login, and relationships.</li>
-        <li><strong>Delete Account (30-day grace period):</strong> permanently deletes your account and associated personal data after 30 days. See <a href="/delete-account">Account Deletion</a> for full details and web deletion requests.</li>
+        <li><strong>Delete Account (30-day grace period):</strong> permanently deletes your account and associated personal data after 30 days. See <a href="/delete-account">Account Deletion</a> for details and web deletion requests.</li>
+        <li><strong>Safety &amp; security records:</strong> moderation reports, token revocations, and abuse-prevention logs are retained as needed for safety, legal compliance, and resolving appeals. Reporter identity is visible only to authorized safety staff, never to the reported user.</li>
       </ul>
     </section>
 
     <section class="card">
-      <h2>6. Your Rights &amp; Choices</h2>
+      <h2>7. Device Storage &amp; Cookies (Web)</h2>
+      <p>The Flexiyo web app does not use advertising or analytics cookies. It uses browser <code>localStorage</code>, IndexedDB, and service-worker push storage strictly to keep you signed in, cache data and media for performance, store your local preferences, and deliver web push notifications. Where local law (such as the ePrivacy Directive or GDPR) requires consent for non-essential browser storage, we seek consent or limit storage to what is strictly necessary to provide the service you request.</p>
+    </section>
+
+    <section class="card">
+      <h2>8. Data Breach Notification</h2>
+      <p>If we confirm a personal data breach affecting your information, we will notify affected users and relevant regulators without undue delay and within applicable statutory deadlines (including within <strong>72 hours</strong> to EU/UK supervisory authorities where required by law).</p>
+    </section>
+
+    <section class="card">
+      <h2>9. Your Rights &amp; Choices</h2>
+      <p>Depending on where you live (including under the EU GDPR, UK GDPR, California CCPA/CPRA and other US state laws, Canada PIPEDA/Law 25, Brazil LGPD, India DPDP Act, Singapore PDPA, Australia Privacy Act, South Africa POPIA, Nigeria NDPA, Saudi/UAE PDPL, Japan APPI, Korea PIPA, and similar laws), you may have the right to:</p>
       <ul>
-        <li>Export your data anytime via <strong>Download All Data</strong> in account settings.</li>
-        <li>Toggle <strong>Strict E2EE Mode</strong> in <code>Settings &rarr; Flexiyo Accounts &rarr; Key Vault</code>.</li>
-        <li>Revoke active device sessions in <code>Settings &rarr; Linked devices</code>.</li>
-        <li>Block, restrict, or report users and content directly inside the app.</li>
-        <li>Request permanent account deletion in-app or at <a href="/delete-account">flexiyo.kkrx.dev/delete-account</a>.</li>
-        <li>Contact <a href="mailto:support@flexiyo.kkrx.dev">support@flexiyo.kkrx.dev</a> for access, correction, or privacy inquiries.</li>
+        <li>Access, receive a copy of, or port your personal data (use <strong>Download All Data</strong> in account settings).</li>
+        <li>Correct inaccurate or incomplete personal data.</li>
+        <li>Delete/erase your account and personal data (in-app or at <a href="/delete-account">flexiyo.kkrx.dev/delete-account</a>).</li>
+        <li>Restrict or object to certain processing, and withdraw consent at any time.</li>
+        <li>Request human review and appeal automated moderation decisions (including AI image rejections).</li>
+        <li>Opt out of the sale or sharing of personal data or limit sensitive personal information use — we do not sell or share personal data and run no ads.</li>
+        <li>Toggle <strong>Strict E2EE Mode</strong> in <code>Settings &rarr; Flexiyo Accounts &rarr; Key Vault</code> and revoke linked device sessions in <code>Settings &rarr; Linked devices</code>.</li>
+        <li>Lodge a complaint with your local supervisory authority or regulator (for example, the ICO in the UK, CNIL in France, ANPD in Brazil, CPPA in California, PDPC in Singapore, or Data Protection Board in India).</li>
       </ul>
+      <p>Submit privacy requests by emailing <a href="mailto:support@flexiyo.kkrx.dev">support@flexiyo.kkrx.dev</a>. We respond within <strong>30 days</strong> (or shorter where local law requires).</p>
     </section>
 
     <section class="card">
-      <h2>7. Children's Privacy</h2>
-      <p>Flexiyo is intended for users aged <strong>13 and older</strong>. We maintain zero tolerance for Child Sexual Abuse and Exploitation (CSAE) and Child Sexual Abuse Material (CSAM). Read our full <a href="/child-safety">Child Safety Standards</a>.</p>
+      <h2>10. Children's Privacy &amp; Regional Age Rules</h2>
+      <p>Minimum age requirements depend on your country's digital-consent laws: <strong>13</strong> in the US, UK, and EU member states that set 13; <strong>16</strong> in EU member states that set 16; <strong>18</strong> in India; <strong>16</strong> in Saudi Arabia; and <strong>13</strong> in South Africa and Nigeria (with parental consent required where local law mandates it for minors). Where parental or guardian consent is required, we do not knowingly collect a minor's personal data without it.</p>
+      <p>We maintain zero tolerance for Child Sexual Abuse and Exploitation (CSAE) and Child Sexual Abuse Material (CSAM). Read our full <a href="/child-safety">Child Safety Standards</a>.</p>
+    </section>
+
+    <section class="card">
+      <h2>11. Changes to This Policy</h2>
+      <p>If we make material changes to this Privacy Policy, we will update the "Last Updated" date above and provide advance notice (targeting <strong>30 days</strong> where practical) inside the app or by email before material changes take effect.</p>
     </section>
   </main>
 
   <footer class="site-footer">
-    <span>&copy; 2026 Flexiyo</span>
+    <span>&copy; 2027 Flexiyo</span>
     <div class="footer-links">
       <a href="/privacy">Privacy</a>
       <a href="/child-safety">Child Safety</a>

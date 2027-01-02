@@ -284,7 +284,7 @@ export class CallRoom {
       return new Response('Expected WebSocket upgrade', { status: 426 });
     }
     const url = new URL(request.url);
-    const token = url.searchParams.get('token');
+    const token = url.searchParams.get('ticket');
     const callId = url.searchParams.get('callId');
     const profileId = url.searchParams.get('profileId');
     if (!token || !callId || !profileId) {
@@ -297,8 +297,8 @@ export class CallRoom {
     } catch {
       payload = null;
     }
-    if (!payload) {
-      return Response.json({ error: 'Invalid or expired token' }, { status: 401 });
+    if (!payload || payload['typ'] !== 'ws_ticket') {
+      return Response.json({ error: 'Invalid or expired ticket' }, { status: 401 });
     }
     const jwtPayload = payload as unknown as JWTPayload;
 
@@ -764,24 +764,6 @@ export class CallRoom {
             ),
           this.db
             .prepare(
-              `UPDATE group_user_state SET
-                 active_call_id = ?,
-                 active_call_mode = ?,
-                 active_call_is_group = ?,
-                 active_call_participant_count = ?,
-                 active_call_started_at = ?
-               WHERE group_id = ?`,
-            )
-            .bind(
-              active ? meta.callId : null,
-              active ? meta.mode : null,
-              active ? isGroupFlag : 0,
-              count,
-              active ? meta.startedAt : null,
-              meta.originChatId,
-            ),
-          this.db
-            .prepare(
               `UPDATE calls SET is_group_call = ?, participant_count = ?, transport = ?, screen_share_profile_id = ? WHERE id = ?`,
             )
             .bind(isGroupFlag, count, meta.transport, meta.screenShareProfileId, meta.callId),
@@ -797,24 +779,6 @@ export class CallRoom {
                  active_call_participant_count = ?,
                  active_call_started_at = ?
                WHERE id = ?`,
-            )
-            .bind(
-              active ? meta.callId : null,
-              active ? meta.mode : null,
-              active ? isGroupFlag : 0,
-              count,
-              active ? meta.startedAt : null,
-              meta.originChatId,
-            ),
-          this.db
-            .prepare(
-              `UPDATE chat_user_state SET
-                 active_call_id = ?,
-                 active_call_mode = ?,
-                 active_call_is_group = ?,
-                 active_call_participant_count = ?,
-                 active_call_started_at = ?
-               WHERE chat_id = ?`,
             )
             .bind(
               active ? meta.callId : null,
@@ -865,17 +829,6 @@ export class CallRoom {
                WHERE id = ? AND active_call_id = ?`,
             )
             .bind(meta.originChatId, meta.callId),
-          this.db
-            .prepare(
-              `UPDATE group_user_state SET
-                 active_call_id = NULL,
-                 active_call_mode = NULL,
-                 active_call_is_group = 0,
-                 active_call_participant_count = 0,
-                 active_call_started_at = NULL
-               WHERE group_id = ? AND active_call_id = ?`,
-            )
-            .bind(meta.originChatId, meta.callId),
         ]);
       } else {
         await this.db.batch([
@@ -888,17 +841,6 @@ export class CallRoom {
                  active_call_participant_count = 0,
                  active_call_started_at = NULL
                WHERE id = ? AND active_call_id = ?`,
-            )
-            .bind(meta.originChatId, meta.callId),
-          this.db
-            .prepare(
-              `UPDATE chat_user_state SET
-                 active_call_id = NULL,
-                 active_call_mode = NULL,
-                 active_call_is_group = 0,
-                 active_call_participant_count = 0,
-                 active_call_started_at = NULL
-               WHERE chat_id = ? AND active_call_id = ?`,
             )
             .bind(meta.originChatId, meta.callId),
         ]);

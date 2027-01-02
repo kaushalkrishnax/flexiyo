@@ -155,21 +155,21 @@ export default {
     const inboxMatch = url.pathname === '/api/ws/inbox';
     const callWsMatch = url.pathname.match(/^\/api\/ws\/call\/([^/]+)$/);
     if (callWsMatch) {
-      const token = url.searchParams.get('token');
-      if (!token) {
-        return new Response(JSON.stringify({ error: 'Missing token' }), {
+      const ticket = url.searchParams.get('ticket');
+      if (!ticket) {
+        return new Response(JSON.stringify({ error: 'Missing ticket' }), {
           status: 401,
           headers: { 'Content-Type': 'application/json' },
         });
       }
       let payload: Record<string, unknown> | null = null;
       try {
-        payload = await verifyJWT(token, env.JWT_SECRET);
+        payload = await verifyJWT(ticket, env.JWT_SECRET);
       } catch {
         payload = null;
       }
-      if (!payload || typeof payload.sub !== 'string') {
-        return new Response(JSON.stringify({ error: 'Invalid or expired token' }), {
+      if (!payload || payload.typ !== 'ws_ticket' || typeof payload.sub !== 'string') {
+        return new Response(JSON.stringify({ error: 'Invalid or expired ticket' }), {
           status: 401,
           headers: { 'Content-Type': 'application/json' },
         });
@@ -196,7 +196,7 @@ export default {
       const doId = env.CALL_ROOM.idFromName(callId);
       const stub = env.CALL_ROOM.get(doId);
       const doUrl = new URL('https://internal/ws');
-      doUrl.searchParams.set('token', token);
+      doUrl.searchParams.set('ticket', ticket);
       doUrl.searchParams.set('callId', callId);
       doUrl.searchParams.set('profileId', profileRow.id);
       return stub.fetch(
@@ -209,10 +209,10 @@ export default {
     const groupWsMatch = url.pathname.match(/^\/api\/ws\/groups\/([^/]+)$/);
     const wsMatch = !groupWsMatch ? url.pathname.match(/^\/api\/ws\/([^/]+)$/) : null;
     if ((inboxMatch || groupWsMatch || wsMatch) && request.headers.get('Upgrade')?.toLowerCase() === 'websocket') {
-      const token = url.searchParams.get('token');
+      const ticket = url.searchParams.get('ticket');
 
-      if (!token) {
-        return new Response(JSON.stringify({ error: 'Missing token' }), {
+      if (!ticket) {
+        return new Response(JSON.stringify({ error: 'Missing ticket' }), {
           status: 401,
           headers: { 'Content-Type': 'application/json' },
         });
@@ -220,17 +220,17 @@ export default {
 
       let payload: Record<string, unknown> | null;
       try {
-        payload = await verifyJWT(token, env.JWT_SECRET);
+        payload = await verifyJWT(ticket, env.JWT_SECRET);
       } catch (error) {
         console.error('WebSocket authentication failed', error);
-        return new Response(JSON.stringify({ error: 'Invalid or expired token' }), {
+        return new Response(JSON.stringify({ error: 'Invalid or expired ticket' }), {
           status: 401,
           headers: { 'Content-Type': 'application/json' },
         });
       }
       const userId = payload?.['sub'];
-      if (typeof userId !== 'string') {
-        return new Response(JSON.stringify({ error: 'Invalid or expired token' }), {
+      if (!payload || payload['typ'] !== 'ws_ticket' || typeof userId !== 'string') {
+        return new Response(JSON.stringify({ error: 'Invalid or expired ticket' }), {
           status: 401,
           headers: { 'Content-Type': 'application/json' },
         });
@@ -240,7 +240,7 @@ export default {
         const doId = env.CHAT_ROOM.idFromName(`inbox:${userId}`);
         const stub = env.CHAT_ROOM.get(doId);
         return stub.fetch(
-          new Request(`https://internal/ws?token=${encodeURIComponent(token)}`, {
+          new Request(`https://internal/ws?ticket=${encodeURIComponent(ticket)}`, {
             headers: request.headers,
             method: request.method,
           }),
@@ -269,7 +269,7 @@ export default {
         const doId = env.GROUP_ROOM.idFromName(groupId);
         const stub = env.GROUP_ROOM.get(doId);
         const doUrl = new URL('https://internal/ws');
-        doUrl.searchParams.set('token', token);
+        doUrl.searchParams.set('ticket', ticket);
         doUrl.searchParams.set('groupId', groupId);
         doUrl.searchParams.set('profileId', profileRow.id);
         const deviceIdParam = url.searchParams.get('deviceId');
@@ -332,7 +332,7 @@ export default {
       const deviceHashParam =
         url.searchParams.get('deviceHash') ?? request.headers.get('X-Device-Rate-Limit-Hash');
       const doUrl = new URL('https://internal/ws');
-      doUrl.searchParams.set('token', token);
+      doUrl.searchParams.set('ticket', ticket);
       doUrl.searchParams.set('profileId', profileId);
       if (deviceIdParam) doUrl.searchParams.set('deviceId', deviceIdParam);
       if (deviceHashParam) doUrl.searchParams.set('deviceHash', deviceHashParam);

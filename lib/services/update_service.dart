@@ -1,7 +1,8 @@
 import 'dart:async';
 import 'dart:io' if (dart.library.html) 'package:flexiyo/core/io_stub.dart'
-    show Directory;
+    show Directory, File;
 
+import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:flexiyo/core/exceptions.dart';
 import 'package:flexiyo/models/app_update.dart';
@@ -109,9 +110,10 @@ class UpdateService {
     await prefs.setString(_seenVersionKey, version);
   }
 
-  // Downloads the APK, reports progress in `[0, 1]`, then opens the installer.
+  // Downloads the APK, reports progress in `[0, 1]`, verifies SHA-256 when provided, then opens the installer.
   Future<String> downloadAndInstall({
     required String apkUrl,
+    String? expectedDigest,
     void Function(double progress)? onProgress,
   }) async {
     if (!_isAndroid) {
@@ -128,8 +130,28 @@ class UpdateService {
 
     final apkPath = await _downloadApk(apkUrl, onProgress);
 
+    final normalizedDigest = _normalizeSha256(expectedDigest);
+    if (normalizedDigest != null) {
+      final file = File(apkPath);
+      final actual =
+          (await sha256.bind(file.openRead()).first).toString().toLowerCase();
+      if (actual != normalizedDigest) {
+        if (await file.exists()) await file.delete();
+        throw const FlexiyoException(
+          'Downloaded update failed integrity verification.',
+        );
+      }
+    }
+
     await installApk(apkPath);
     return apkPath;
+  }
+
+  static String? _normalizeSha256(String? raw) {
+    if (raw == null) return null;
+    final cleaned = raw.trim().toLowerCase().replaceFirst('sha256:', '');
+    if (cleaned.length != 64) return null;
+    return cleaned;
   }
 
   Future<String> _downloadApk(

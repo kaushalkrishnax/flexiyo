@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flexiyo/core/constants.dart';
 import 'package:flexiyo/storage/secure_keys.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -27,18 +28,23 @@ class NotificationSettings {
   const NotificationSettings({
     this.receiveMode = NotificationAudience.everyone,
     this.showContentMode = NotificationAudience.everyone,
+    this.syncError,
   });
 
   final NotificationAudience receiveMode;
   final NotificationAudience showContentMode;
+  final String? syncError;
 
   NotificationSettings copyWith({
     NotificationAudience? receiveMode,
     NotificationAudience? showContentMode,
+    String? syncError,
+    bool clearSyncError = false,
   }) {
     return NotificationSettings(
       receiveMode: receiveMode ?? this.receiveMode,
       showContentMode: showContentMode ?? this.showContentMode,
+      syncError: clearSyncError ? null : (syncError ?? this.syncError),
     );
   }
 }
@@ -64,7 +70,9 @@ class NotificationSettingsNotifier extends StateNotifier<NotificationSettings> {
           showContentMode: content,
         );
       }
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('notification prefs read failed (${e.runtimeType})');
+    }
 
     try {
       final token = await SecureKeys.instance.getJwt();
@@ -85,7 +93,14 @@ class NotificationSettingsNotifier extends StateNotifier<NotificationSettings> {
       );
       state = remote;
       await _persistLocal(remote);
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('notification settings load failed (${e.runtimeType})');
+      if (mounted) {
+        state = state.copyWith(
+          syncError: 'Could not refresh notification settings.',
+        );
+      }
+    }
   }
 
   Future<void> _persistLocal(NotificationSettings next) async {
@@ -93,7 +108,9 @@ class NotificationSettingsNotifier extends StateNotifier<NotificationSettings> {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_receiveKey, next.receiveMode.apiValue);
       await prefs.setString(_contentKey, next.showContentMode.apiValue);
-    } catch (_) {}
+    } catch (e) {
+      debugPrint('notification prefs write failed (${e.runtimeType})');
+    }
   }
 
   Future<void> _syncRemote(NotificationSettings next) async {
@@ -108,11 +125,21 @@ class NotificationSettingsNotifier extends StateNotifier<NotificationSettings> {
         },
         options: Options(headers: {'Authorization': 'Bearer $token'}),
       );
-    } catch (_) {}
+      if (mounted && state.syncError != null) {
+        state = state.copyWith(clearSyncError: true);
+      }
+    } catch (e) {
+      debugPrint('notification settings sync failed (${e.runtimeType})');
+      if (mounted) {
+        state = state.copyWith(
+          syncError: 'Notification settings will retry when you are back online.',
+        );
+      }
+    }
   }
 
   Future<void> setReceiveMode(NotificationAudience mode) async {
-    final next = state.copyWith(receiveMode: mode);
+    final next = state.copyWith(receiveMode: mode, clearSyncError: true);
     state = next;
     await _persistLocal(next);
     unawaited(_syncRemote(next));
@@ -120,11 +147,13 @@ class NotificationSettingsNotifier extends StateNotifier<NotificationSettings> {
 
   Future<void> setShowContentMode(NotificationAudience mode) async {
     if (state.receiveMode == NotificationAudience.disabled) return;
-    final next = state.copyWith(showContentMode: mode);
+    final next = state.copyWith(showContentMode: mode, clearSyncError: true);
     state = next;
     await _persistLocal(next);
     unawaited(_syncRemote(next));
   }
+
+  Future<void> retrySync() => _syncRemote(state);
 }
 
 final notificationSettingsProvider =

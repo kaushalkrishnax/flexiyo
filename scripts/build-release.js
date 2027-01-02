@@ -2,12 +2,13 @@
 
 // Builds release artifacts for a target platform and archives them to dist/.
 //
-//   node scripts/build-release.js --platform android  # per-ABI APKs
-//   node scripts/build-release.js --platform aab      # universal Android App Bundle
-//   node scripts/build-release.js --platform play     # production Play Store AAB
-//   node scripts/build-release.js --platform ios      # unsigned iOS .app
-//   node scripts/build-release.js --platform app      # signed iOS IPA
-//   node scripts/build-release.js --platform macos    # universal macOS .app (arm64 + x86_64)
+//   node scripts/build-release.js --platform android        # prod per-ABI APKs
+//   node scripts/build-release.js --platform android --dev  # dev (.dev) release APK
+//   node scripts/build-release.js --platform aab            # universal Android App Bundle
+//   node scripts/build-release.js --platform play           # production Play Store AAB
+//   node scripts/build-release.js --platform ios            # unsigned iOS .app
+//   node scripts/build-release.js --platform app            # signed iOS IPA
+//   node scripts/build-release.js --platform macos          # universal macOS .app (arm64 + x86_64)
 
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -19,7 +20,9 @@ const ROOT = path.resolve(__dirname, '..');
 
 const platformArg = process.argv[2];
 const platform = process.argv[3];
-const extraFlutterArgs = process.argv.slice(4);
+const rawExtraArgs = process.argv.slice(4);
+const isDev = rawExtraArgs.includes('--dev');
+const extraFlutterArgs = rawExtraArgs.filter((arg) => arg !== '--dev');
 const supported = new Set(['android', 'aab', 'play', 'ios', 'app', 'macos']);
 
 if (platformArg !== '--platform' || !supported.has(platform)) {
@@ -61,8 +64,25 @@ function getCurrentVersion() {
   return match[1].trim().split('+')[0];
 }
 
+function hasDefine(args, key) {
+  return args.some((arg) => arg.startsWith(`--dart-define=${key}=`));
+}
+
 function dartDefines(version) {
   const defines = [`--dart-define=APP_VERSION=${version}`, ...extraFlutterArgs];
+  if (!hasDefine(extraFlutterArgs, 'APP_ENV')) {
+    defines.push(`--dart-define=APP_ENV=${isDev ? 'dev' : 'prod'}`);
+  }
+  if (!hasDefine(extraFlutterArgs, 'API_BASE_URL')) {
+    defines.push(
+      `--dart-define=API_BASE_URL=${isDev ? 'https://api-dev.flexiyo.kkrx.dev' : 'https://api.flexiyo.kkrx.dev'}`,
+    );
+  }
+  if (!hasDefine(extraFlutterArgs, 'APP_BASE_URL')) {
+    defines.push(
+      `--dart-define=APP_BASE_URL=${isDev ? 'https://dev.flexiyo.kkrx.dev' : 'https://flexiyo.kkrx.dev'}`,
+    );
+  }
   if (process.env.KLIPY_API_KEY) {
     defines.push(`--dart-define=KLIPY_API_KEY=${process.env.KLIPY_API_KEY}`);
   }
@@ -71,7 +91,46 @@ function dartDefines(version) {
 
 const version = getCurrentVersion();
 
-if (platform === 'android') {
+if (platform === 'android' && isDev) {
+  const outputDir = path.join(ROOT, 'dist', 'android');
+  const apkOutputRoot = path.join(ROOT, 'build', 'app', 'outputs', 'flutter-apk');
+  const sourceCandidates = [
+    path.join(apkOutputRoot, 'app-developmentsideload-release.apk'),
+    path.join(apkOutputRoot, `Flexiyo-${version}-DEV-RELEASE.apk`),
+  ];
+
+  fs.rmSync(apkOutputRoot, { recursive: true, force: true });
+
+  runFlutter([
+    'build',
+    'apk',
+    '--release',
+    '--flavor',
+    'developmentSideload',
+    '--obfuscate',
+    '--split-debug-info=dist/symbols/android-dev',
+    ...dartDefines(version),
+  ]);
+
+  const sourceApk =
+    sourceCandidates.find((candidate) => fs.existsSync(candidate)) ||
+    (fs.existsSync(apkOutputRoot)
+      ? fs
+          .readdirSync(apkOutputRoot)
+          .filter((name) => name.endsWith('.apk') && !name.includes('androidTest'))
+          .map((name) => path.join(apkOutputRoot, name))[0]
+      : undefined);
+
+  if (!sourceApk) {
+    console.error(`Expected dev APK not found in ${apkOutputRoot}`);
+    process.exit(1);
+  }
+
+  fs.mkdirSync(outputDir, { recursive: true });
+  const targetApk = path.join(outputDir, `Flexiyo-${version}-DEV-RELEASE.apk`);
+  fs.copyFileSync(sourceApk, targetApk);
+  console.log(`\nDev Release APK:\n${path.relative(ROOT, targetApk)}`);
+} else if (platform === 'android') {
   const bundleOutputRoot = path.join(ROOT, 'build', 'app', 'outputs', 'bundle');
   fs.rmSync(bundleOutputRoot, { recursive: true, force: true });
 

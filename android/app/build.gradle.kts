@@ -61,8 +61,8 @@ android {
         }
         create("development") {
             dimension = "environment"
-            applicationIdSuffix = ".debug"
-            manifestPlaceholders["appName"] = "Flexiyo Debug"
+            applicationIdSuffix = ".dev"
+            manifestPlaceholders["appName"] = "Flexiyo Dev"
         }
         create("play") {
             dimension = "distribution"
@@ -111,12 +111,13 @@ android {
             val output = this as? com.android.build.gradle.internal.api.BaseVariantOutputImpl
             val abi = output?.getFilter(com.android.build.OutputFile.ABI)
             val vName = variant.versionName ?: "1.0.0"
+            val envTag = if (variant.flavorName.startsWith("development")) "-DEV" else ""
             val buildTypeTag = variant.buildType.name.uppercase()
             if (output != null) {
                 if (abi != null) {
-                    output.outputFileName = "Flexiyo-$vName-$abi-$buildTypeTag.apk"
+                    output.outputFileName = "Flexiyo-$vName$envTag-$abi-$buildTypeTag.apk"
                 } else {
-                    output.outputFileName = "Flexiyo-$vName-$buildTypeTag.apk"
+                    output.outputFileName = "Flexiyo-$vName$envTag-$buildTypeTag.apk"
                 }
             }
         }
@@ -143,7 +144,7 @@ configurations.configureEach {
     exclude(group = "com.microsoft.onnxruntime", module = "onnxruntime-android")
 }
 
-// Development flavor uses a .debug applicationId without a Firebase client entry.
+// Development flavor uses a .dev applicationId without a Firebase client entry.
 tasks.configureEach {
     if (name.contains("Development") && name.endsWith("GoogleServices")) {
         enabled = false

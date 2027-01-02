@@ -2,17 +2,24 @@
 class AppConstants {
   AppConstants._();
 
-  static const String productionApiUrl =
-      'https://flexiyo.kaushalkrishnax.workers.dev';
+  static const String appEnv = String.fromEnvironment(
+    'APP_ENV',
+    defaultValue: 'prod',
+  );
+
+  static const bool isDev = appEnv == 'dev';
+
+  static const String productionApiUrl = 'https://api.flexiyo.kkrx.dev';
+  static const String devApiUrl = 'https://api-dev.flexiyo.kkrx.dev';
 
   static const String appBaseUrl = String.fromEnvironment(
     'APP_BASE_URL',
-    defaultValue: 'https://flexiyo.kkrx.dev',
+    defaultValue: isDev ? 'https://dev.flexiyo.kkrx.dev' : 'https://flexiyo.kkrx.dev',
   );
 
   static const String apiBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: productionApiUrl,
+    defaultValue: isDev ? devApiUrl : productionApiUrl,
   );
 
   static const String appName = 'Flexiyo';

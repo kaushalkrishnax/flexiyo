@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "cf dev",
     "deploy": "cf deploy",
+    "deploy:dev": "cf deploy --mode dev",
     "type-check": "tsc --noEmit",
     "test": "vitest run --max-workers=1",
     "test:watch": "vitest --max-workers=1",

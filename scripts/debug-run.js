@@ -2,7 +2,7 @@
 
 // Launches Flutter in debug mode for a target platform.
 //
-//   node scripts/debug-run.js --platform android  # development flavor (.debug)
+//   node scripts/debug-run.js --platform android  # development flavor (.dev)
 //   node scripts/debug-run.js --platform ios
 //   node scripts/debug-run.js --platform macos
 

@@ -6,7 +6,7 @@ export interface Env {
   GROUP_ROOM: DurableObjectNamespace;
   CALL_ROOM: DurableObjectNamespace;
   JWT_SECRET: string;
-  CORS_ORIGIN: string;
+  ALLOWED_ORIGINS?: string;
   BREVO_API_KEY?: string;
   BREVO_SENDER_EMAIL?: string;
   BREVO_SENDER_NAME?: string;

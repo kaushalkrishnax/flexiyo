@@ -45,9 +45,10 @@ function parsePositiveInt(raw: string | undefined, fallback: number): number {
 }
 
 export function buildConfig(env: Env): AppConfig {
+  const firstAllowedOrigin = env.ALLOWED_ORIGINS?.split(',')[0]?.trim().replace(/\/+$/, '') || 'https://flexiyo.kkrx.dev';
   return {
     jwtSecret: env.JWT_SECRET,
-    corsOrigin: env.CORS_ORIGIN || 'https://flexiyo.kkrx.dev',
+    corsOrigin: firstAllowedOrigin,
     googleOauthClientId: env.GOOGLE_OAUTH_CLIENT_ID?.trim() || undefined,
     brevoApiKey: env.BREVO_API_KEY?.trim() || undefined,
     brevoSenderEmail: (env.BREVO_SENDER_EMAIL || 'noreply@flexiyo.kkrx.dev').trim(),
@@ -59,7 +60,7 @@ export function buildConfig(env: Env): AppConfig {
     vapidPrivateKey: env.VAPID_PRIVATE_KEY?.trim() || undefined,
     vapidSubject: env.VAPID_SUBJECT?.trim() || 'mailto:noreply.flexiyo@gmail.com',
     userWorkersAiPerDayLimit: parsePositiveInt(env.USER_WORKERS_AI_PER_DAY_LIMIT, 100),
-    mediaTtlDays: parsePositiveInt(env.MEDIA_TTL_DAYS, 14),
+    mediaTtlDays: parsePositiveInt(env.MEDIA_TTL_DAYS, 15),
     mediaDailyUploadBytes: parsePositiveInt(env.MEDIA_DAILY_UPLOAD_BYTES, 52_428_800),
     mediaDailyDownloadBytes: parsePositiveInt(env.MEDIA_DAILY_DOWNLOAD_BYTES, 209_715_200),
     mediaMaxUploadBytes: parsePositiveInt(env.MEDIA_MAX_UPLOAD_BYTES, 26_214_400),
@@ -82,6 +83,6 @@ export function buildConfig(env: Env): AppConfig {
       ? parsePositiveInt(env.SERVER_KEK_PREVIOUS_VERSION, 0) || undefined
       : undefined,
     maxGroupMembers: parsePositiveInt(env.MAX_GROUP_MEMBERS, 250),
-    appBaseUrl: (env.APP_BASE_URL || env.CORS_ORIGIN || 'https://flexiyo.kkrx.dev').trim().replace(/\/+$/, ''),
+    appBaseUrl: (env.APP_BASE_URL || firstAllowedOrigin).trim().replace(/\/+$/, ''),
   };
 }

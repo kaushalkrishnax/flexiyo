@@ -1,24 +1,27 @@
 import type { Env } from '../types.js';
 
-const ALLOWED_ORIGINS = [
-  'https://flexiyo.kkrx.dev',
-  'https://kkrx.dev',
-  'http://localhost:3000',
-  'http://localhost:8080',
-];
+function parseAllowedOrigins(env: Env): string[] {
+  if (!env.ALLOWED_ORIGINS) return [];
+  return env.ALLOWED_ORIGINS.split(',')
+    .map((entry) => entry.trim().replace(/\/+$/, ''))
+    .filter((entry) => entry.length > 0);
+}
+
+function isLocalhostOrigin(origin: string): boolean {
+  return (
+    origin.startsWith('http://localhost:') ||
+    origin.startsWith('http://127.0.0.1:')
+  );
+}
 
 export function corsHeaders(env: Env, request?: Request): Record<string, string> {
-  const origin = request?.headers.get('Origin');
-  let allowedOrigin = env.CORS_ORIGIN || 'https://flexiyo.kkrx.dev';
+  const origin = request?.headers.get('Origin')?.trim().replace(/\/+$/, '');
+  const allowedList = parseAllowedOrigins(env);
+  const defaultOrigin = allowedList[0] ?? '';
+  let allowedOrigin = defaultOrigin;
 
   if (origin) {
-    if (
-      ALLOWED_ORIGINS.includes(origin) ||
-      origin.endsWith('.flexiyo.kkrx.dev') ||
-      origin.startsWith('http://localhost:') ||
-      origin.startsWith('http://127.0.0.1:') ||
-      origin === env.CORS_ORIGIN
-    ) {
+    if (allowedList.includes(origin) || isLocalhostOrigin(origin)) {
       allowedOrigin = origin;
     }
   }

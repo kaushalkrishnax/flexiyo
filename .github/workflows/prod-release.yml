@@ -1,0 +1,596 @@
+name: Production Release
+
+on:
+  push:
+    branches:
+      - prod
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Pipeline target to run
+        required: true
+        type: choice
+        default: all
+        options:
+          - all
+          - github-apk
+          - play-store
+          - backend
+          - web
+
+concurrency:
+  group: prod-release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  check-github-version:
+    name: Check GitHub Version
+    runs-on: ubuntu-latest
+    outputs:
+      version_name: ${{ steps.parse.outputs.version_name }}
+      version_code: ${{ steps.parse.outputs.version_code }}
+      tag: ${{ steps.parse.outputs.tag }}
+      is_prerelease: ${{ steps.parse.outputs.is_prerelease }}
+      github_release_exists: ${{ steps.check.outputs.exists }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Parse pubspec version
+        id: parse
+        shell: bash
+        run: |
+          RAW_VERSION="$(grep -E '^version:' pubspec.yaml | head -n 1 | awk '{print $2}' | tr -d '\r')"
+          if [[ -z "$RAW_VERSION" || "$RAW_VERSION" != *"+"* ]]; then
+            echo "::error::Could not parse name+code version from pubspec.yaml"
+            exit 1
+          fi
+          VERSION_NAME="${RAW_VERSION%%+*}"
+          VERSION_CODE="${RAW_VERSION##*+}"
+          if ! [[ "$VERSION_CODE" =~ ^[0-9]+$ ]]; then
+            echo "::error::version_code must be numeric, got '$VERSION_CODE'"
+            exit 1
+          fi
+          IS_PRERELEASE="false"
+          if [[ "$VERSION_NAME" == *"-beta"* || "$VERSION_NAME" == *"-alpha"* || "$VERSION_NAME" == *"-rc"* || "$VERSION_NAME" == *"-dev"* ]]; then
+            IS_PRERELEASE="true"
+          fi
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VERSION_NAME" >> "$GITHUB_OUTPUT"
+          echo "is_prerelease=$IS_PRERELEASE" >> "$GITHUB_OUTPUT"
+          echo "Parsed version: $VERSION_NAME (code $VERSION_CODE, prerelease=$IS_PRERELEASE)"
+
+      - name: Check existing GitHub release and tags
+        id: check
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION_NAME: ${{ steps.parse.outputs.version_name }}
+          TAG: ${{ steps.parse.outputs.tag }}
+        run: |
+          EXISTS="false"
+          if gh release view "$TAG" >/dev/null 2>&1 || gh release view "$VERSION_NAME" >/dev/null 2>&1; then
+            EXISTS="true"
+          elif git ls-remote --tags origin "refs/tags/$TAG" "refs/tags/$VERSION_NAME" | grep -q .; then
+            EXISTS="true"
+          fi
+          PREV_TAG="$(gh release list --limit 1 --json tagName --jq '.[0].tagName // empty' 2>/dev/null || true)"
+          if [[ -n "$PREV_TAG" && ( "$PREV_TAG" == "$TAG" || "$PREV_TAG" == "$VERSION_NAME" ) ]]; then
+            echo "::warning::version_name ($VERSION_NAME) matches previous release $PREV_TAG; GitHub APK release will be skipped."
+          fi
+          echo "exists=$EXISTS" >> "$GITHUB_OUTPUT"
+          echo "GitHub release already exists: $EXISTS"
+
+  migrate-db:
+    name: Migrate Turso Production DB
+    if: github.event_name == 'push' || inputs.target == 'all' || inputs.target == 'backend'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install worker dependencies
+        working-directory: worker
+        run: bun install --frozen-lockfile || bun install
+
+      - name: Run Turso production migrations
+        env:
+          TURSO_DB_URL: ${{ secrets.TURSO_DB_URL }}
+          TURSO_DB_TOKEN: ${{ secrets.TURSO_DB_TOKEN }}
+        run: |
+          if [[ -z "$TURSO_DB_URL" || -z "$TURSO_DB_TOKEN" ]]; then
+            echo "::error::Missing TURSO_DB_URL or TURSO_DB_TOKEN secret."
+            exit 1
+          fi
+          bun run scripts/migrate-turso.js
+
+  deploy-worker:
+    name: Deploy Production Worker
+    needs: [migrate-db]
+    if: github.event_name == 'push' || inputs.target == 'all' || inputs.target == 'backend'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install worker dependencies
+        working-directory: worker
+        run: bun install --frozen-lockfile || bun install
+
+      - name: Deploy top-level production Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [[ -z "$CLOUDFLARE_API_TOKEN" || -z "$CLOUDFLARE_ACCOUNT_ID" ]]; then
+            echo "::error::Missing CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID secret."
+            exit 1
+          fi
+          bun run worker:deploy
+
+  deploy-pages:
+    name: Deploy Production Pages
+    needs: [deploy-worker]
+    if: |
+      always() &&
+      (
+        inputs.target == 'web' ||
+        (
+          (github.event_name == 'push' || inputs.target == 'all') &&
+          needs.deploy-worker.result == 'success'
+        )
+      )
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: |
+          bun install --frozen-lockfile || bun install
+          flutter pub get
+
+      - name: Build Flutter web release
+        env:
+          KLIPY_API_KEY: ${{ secrets.KLIPY_API_KEY }}
+        run: |
+          EXTRA_DEFINES=""
+          if [[ -n "$KLIPY_API_KEY" ]]; then
+            EXTRA_DEFINES="--dart-define=KLIPY_API_KEY=$KLIPY_API_KEY"
+          fi
+          flutter build web --release \
+            --dart-define=APP_ENV=prod \
+            --dart-define=API_BASE_URL=https://api.flexiyo.kkrx.dev \
+            --dart-define=APP_BASE_URL=https://flexiyo.kkrx.dev \
+            $EXTRA_DEFINES
+
+      - name: Deploy to Cloudflare Pages
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PAGES_PROJECT: ${{ secrets.CLOUDFLARE_PAGES_PROJECT }}
+        run: |
+          if [[ -z "$CLOUDFLARE_API_TOKEN" || -z "$CLOUDFLARE_ACCOUNT_ID" ]]; then
+            echo "::error::Missing CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID secret."
+            exit 1
+          fi
+          PROJECT_NAME="${PAGES_PROJECT:-flexiyo}"
+          bunx wrangler pages deploy build/web --project-name "$PROJECT_NAME" --branch prod --commit-dirty=true
+
+  release-github-apk:
+    name: Build & Release GitHub APKs
+    needs: [check-github-version]
+    if: |
+      (github.event_name == 'push' || inputs.target == 'all' || inputs.target == 'github-apk') &&
+      needs.check-github-version.outputs.github_release_exists != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install Flutter packages
+        run: flutter pub get
+
+      - name: Configure Android signing keystore
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [[ -z "$ANDROID_KEYSTORE_BASE64" || -z "$ANDROID_KEYSTORE_PASSWORD" || -z "$ANDROID_KEY_ALIAS" || -z "$ANDROID_KEY_PASSWORD" ]]; then
+            echo "::error::Missing Android signing secrets (ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD)."
+            exit 1
+          fi
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/upload-keystore.jks
+          {
+            echo "storePassword=$ANDROID_KEYSTORE_PASSWORD"
+            echo "keyPassword=$ANDROID_KEY_PASSWORD"
+            echo "keyAlias=$ANDROID_KEY_ALIAS"
+            echo "storeFile=upload-keystore.jks"
+          } > android/key.properties
+
+      - name: Build signed production APKs
+        env:
+          KLIPY_API_KEY: ${{ secrets.KLIPY_API_KEY }}
+        run: |
+          node scripts/build-release.js --platform android \
+            --dart-define=APP_ENV=prod \
+            --dart-define=API_BASE_URL=https://api.flexiyo.kkrx.dev \
+            --dart-define=APP_BASE_URL=https://flexiyo.kkrx.dev
+
+      - name: Upload temporary APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: flexiyo-android-apks-${{ needs.check-github-version.outputs.version_name }}
+          path: dist/android/*.apk
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.check-github-version.outputs.tag }}
+          VERSION_NAME: ${{ needs.check-github-version.outputs.version_name }}
+          IS_PRERELEASE: ${{ needs.check-github-version.outputs.is_prerelease }}
+        run: |
+          PRERELEASE_FLAG=""
+          if [[ "$IS_PRERELEASE" == "true" ]]; then
+            PRERELEASE_FLAG="--prerelease"
+          fi
+          gh release create "$TAG" dist/android/*.apk \
+            --title "Flexiyo $VERSION_NAME" \
+            --generate-notes \
+            $PRERELEASE_FLAG
+
+      - name: Cleanup keystore
+        if: always()
+        run: rm -f android/app/upload-keystore.jks android/key.properties
+
+  release-play-store:
+    name: Build & Upload Play Store AAB
+    needs: [check-github-version, migrate-db, deploy-worker]
+    if: |
+      always() &&
+      needs.check-github-version.result == 'success' &&
+      (
+        inputs.target == 'play-store' ||
+        (
+          (github.event_name == 'push' || inputs.target == 'all') &&
+          needs.migrate-db.result == 'success' &&
+          needs.deploy-worker.result == 'success'
+        )
+      )
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Validate Play Store secrets and version code
+        shell: bash
+        env:
+          PLAY_STORE_TRACKS: ${{ secrets.PLAY_STORE_TRACKS }}
+          PLAY_STORE_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_STORE_SERVICE_ACCOUNT_JSON }}
+          VERSION_CODE: ${{ needs.check-github-version.outputs.version_code }}
+          PACKAGE_NAME: com.flexiyo.flexiyo
+        run: |
+          if [[ -z "${PLAY_STORE_TRACKS// }" ]]; then
+            echo "::error::Missing PLAY_STORE_TRACKS secret. Set it to a comma-separated list of Play Console track names before running Play Store release."
+            exit 1
+          fi
+          if [[ -z "${PLAY_STORE_SERVICE_ACCOUNT_JSON// }" ]]; then
+            echo "::error::Missing PLAY_STORE_SERVICE_ACCOUNT_JSON secret."
+            exit 1
+          fi
+          IFS=',' read -ra TRACK_ARR <<< "$PLAY_STORE_TRACKS"
+          for raw in "${TRACK_ARR[@]}"; do
+            trimmed="$(echo "$raw" | xargs)"
+            if [[ -n "$trimmed" ]]; then
+              echo "::add-mask::$trimmed"
+            fi
+          done
+          node --input-type=module << 'EOF'
+          import crypto from 'node:crypto';
+
+          const packageName = process.env.PACKAGE_NAME;
+          const versionCode = Number(process.env.VERSION_CODE);
+          const tracks = process.env.PLAY_STORE_TRACKS.split(',')
+            .map((t) => t.trim())
+            .filter(Boolean);
+          if (tracks.length === 0) {
+            console.error('::error::PLAY_STORE_TRACKS contains no valid track names.');
+            process.exit(1);
+          }
+          const sa = JSON.parse(process.env.PLAY_STORE_SERVICE_ACCOUNT_JSON);
+          const now = Math.floor(Date.now() / 1000);
+          const b64url = (obj) =>
+            Buffer.from(JSON.stringify(obj)).toString('base64url');
+          const unsigned = `${b64url({ alg: 'RS256', typ: 'JWT' })}.${b64url({
+            iss: sa.client_email,
+            scope: 'https://www.googleapis.com/auth/androidpublisher',
+            aud: 'https://oauth2.googleapis.com/token',
+            iat: now,
+            exp: now + 3600,
+          })}`;
+          const sign = crypto.createSign('RSA-SHA256');
+          sign.update(unsigned);
+          const jwt = `${unsigned}.${sign.sign(sa.private_key).toString('base64url')}`;
+
+          const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: new URLSearchParams({
+              grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+              assertion: jwt,
+            }),
+          });
+          if (!tokenRes.ok) {
+            console.error(`::error::Google OAuth token exchange failed (${tokenRes.status}).`);
+            process.exit(1);
+          }
+          const { access_token: token } = await tokenRes.json();
+          const base = `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${packageName}`;
+          const authHeader = { Authorization: `Bearer ${token}` };
+
+          const editRes = await fetch(`${base}/edits`, {
+            method: 'POST',
+            headers: authHeader,
+          });
+          if (!editRes.ok) {
+            console.error(`::error::Failed to create Play Console edit (${editRes.status}).`);
+            process.exit(1);
+          }
+          const { id: editId } = await editRes.json();
+          try {
+            for (const track of tracks) {
+              const res = await fetch(
+                `${base}/edits/${editId}/tracks/${encodeURIComponent(track)}`,
+                { headers: authHeader },
+              );
+              if (res.status === 404) continue;
+              if (!res.ok) {
+                console.error(`::error::Failed to read Play Console track (${res.status}).`);
+                process.exit(1);
+              }
+              const data = await res.json();
+              const existingCodes = (data.releases ?? [])
+                .flatMap((r) => (r.versionCodes ?? []).map(Number))
+                .filter((n) => Number.isFinite(n));
+              const maxExisting = existingCodes.length > 0 ? Math.max(...existingCodes) : 0;
+              if (versionCode <= maxExisting) {
+                console.error(
+                  `::error::pubspec version_code (${versionCode}) must be strictly greater than existing Play track version code (${maxExisting}).`,
+                );
+                process.exit(1);
+              }
+            }
+            console.log(`Play version check passed for ${tracks.length} configured track(s).`);
+          } finally {
+            await fetch(`${base}/edits/${editId}`, {
+              method: 'DELETE',
+              headers: authHeader,
+            }).catch(() => {});
+          }
+          EOF
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install Flutter packages
+        run: flutter pub get
+
+      - name: Configure Android signing keystore
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [[ -z "$ANDROID_KEYSTORE_BASE64" || -z "$ANDROID_KEYSTORE_PASSWORD" || -z "$ANDROID_KEY_ALIAS" || -z "$ANDROID_KEY_PASSWORD" ]]; then
+            echo "::error::Missing Android signing secrets."
+            exit 1
+          fi
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/upload-keystore.jks
+          {
+            echo "storePassword=$ANDROID_KEYSTORE_PASSWORD"
+            echo "keyPassword=$ANDROID_KEY_PASSWORD"
+            echo "keyAlias=$ANDROID_KEY_ALIAS"
+            echo "storeFile=upload-keystore.jks"
+          } > android/key.properties
+
+      - name: Build signed production AAB
+        env:
+          KLIPY_API_KEY: ${{ secrets.KLIPY_API_KEY }}
+        run: |
+          node scripts/build-release.js --platform play \
+            --dart-define=APP_ENV=prod \
+            --dart-define=API_BASE_URL=https://api.flexiyo.kkrx.dev \
+            --dart-define=APP_BASE_URL=https://flexiyo.kkrx.dev
+
+      - name: Upload temporary AAB artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: flexiyo-play-aab-${{ needs.check-github-version.outputs.version_name }}
+          path: dist/android/*.aab
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Upload AAB to Play Console tracks
+        shell: bash
+        env:
+          PLAY_STORE_TRACKS: ${{ secrets.PLAY_STORE_TRACKS }}
+          PLAY_STORE_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_STORE_SERVICE_ACCOUNT_JSON }}
+          VERSION_CODE: ${{ needs.check-github-version.outputs.version_code }}
+          VERSION_NAME: ${{ needs.check-github-version.outputs.version_name }}
+          PACKAGE_NAME: com.flexiyo.flexiyo
+        run: |
+          node --input-type=module << 'EOF'
+          import crypto from 'node:crypto';
+          import fs from 'node:fs';
+          import path from 'node:path';
+
+          const packageName = process.env.PACKAGE_NAME;
+          const versionCode = process.env.VERSION_CODE;
+          const versionName = process.env.VERSION_NAME;
+          const tracks = process.env.PLAY_STORE_TRACKS.split(',')
+            .map((t) => t.trim())
+            .filter(Boolean);
+          const aabDir = 'dist/android';
+          const aabName = fs.readdirSync(aabDir).find((f) => f.endsWith('.aab'));
+          if (!aabName) {
+            console.error('::error::No .aab file found in dist/android');
+            process.exit(1);
+          }
+          const aabBytes = fs.readFileSync(path.join(aabDir, aabName));
+          const sa = JSON.parse(process.env.PLAY_STORE_SERVICE_ACCOUNT_JSON);
+          const now = Math.floor(Date.now() / 1000);
+          const b64url = (obj) =>
+            Buffer.from(JSON.stringify(obj)).toString('base64url');
+          const unsigned = `${b64url({ alg: 'RS256', typ: 'JWT' })}.${b64url({
+            iss: sa.client_email,
+            scope: 'https://www.googleapis.com/auth/androidpublisher',
+            aud: 'https://oauth2.googleapis.com/token',
+            iat: now,
+            exp: now + 3600,
+          })}`;
+          const sign = crypto.createSign('RSA-SHA256');
+          sign.update(unsigned);
+          const jwt = `${unsigned}.${sign.sign(sa.private_key).toString('base64url')}`;
+
+          const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: new URLSearchParams({
+              grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+              assertion: jwt,
+            }),
+          });
+          if (!tokenRes.ok) {
+            console.error(`::error::Google OAuth token exchange failed (${tokenRes.status}).`);
+            process.exit(1);
+          }
+          const { access_token: token } = await tokenRes.json();
+          const apiBase = `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${packageName}`;
+          const uploadBase = `https://androidpublisher.googleapis.com/upload/androidpublisher/v3/applications/${packageName}`;
+          const authHeader = { Authorization: `Bearer ${token}` };
+
+          const editRes = await fetch(`${apiBase}/edits`, {
+            method: 'POST',
+            headers: authHeader,
+          });
+          if (!editRes.ok) {
+            console.error(`::error::Failed to create Play edit (${editRes.status}).`);
+            process.exit(1);
+          }
+          const { id: editId } = await editRes.json();
+
+          const uploadRes = await fetch(
+            `${uploadBase}/edits/${editId}/bundles?uploadType=media`,
+            {
+              method: 'POST',
+              headers: {
+                ...authHeader,
+                'Content-Type': 'application/octet-stream',
+              },
+              body: aabBytes,
+            },
+          );
+          if (!uploadRes.ok) {
+            console.error(`::error::Failed to upload AAB bundle (${uploadRes.status}).`);
+            process.exit(1);
+          }
+
+          for (const track of tracks) {
+            const trackRes = await fetch(
+              `${apiBase}/edits/${editId}/tracks/${encodeURIComponent(track)}`,
+              {
+                method: 'PUT',
+                headers: {
+                  ...authHeader,
+                  'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                  track,
+                  releases: [
+                    {
+                      name: versionName,
+                      status: 'completed',
+                      versionCodes: [versionCode],
+                    },
+                  ],
+                }),
+              },
+            );
+            if (!trackRes.ok) {
+              console.error(`::error::Failed to update Play track (${trackRes.status}).`);
+              process.exit(1);
+            }
+          }
+
+          const commitRes = await fetch(`${apiBase}/edits/${editId}:commit`, {
+            method: 'POST',
+            headers: authHeader,
+          });
+          if (!commitRes.ok) {
+            console.error(`::error::Failed to commit Play edit (${commitRes.status}).`);
+            process.exit(1);
+          }
+          console.log(`Uploaded version ${versionName} (${versionCode}) to ${tracks.length} configured track(s).`);
+          EOF
+
+      - name: Cleanup keystore
+        if: always()
+        run: rm -f android/app/upload-keystore.jks android/key.properties

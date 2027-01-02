@@ -39,7 +39,7 @@ bun install
 
    ```
    JWT_SECRET=dev-local-secret-at-least-32-characters-long
-   CORS_ORIGIN=http://localhost:8787
+   ALLOWED_ORIGINS=http://localhost:8787
    TURSO_DB_TOKEN=...
    BREVO_API_KEY=...
    ```
@@ -71,7 +71,7 @@ See [`.env.example`](.env.example) for the full template.
 | `BREVO_API_KEY` | `worker/.dev.vars` / Worker secret | Brevo transactional email API key |
 | `BREVO_SENDER_EMAIL` | `worker/cloudflare.config.ts` | Verified Brevo sender email |
 | `BREVO_SENDER_NAME` | `worker/cloudflare.config.ts` | Verified Brevo sender name |
-| `CORS_ORIGIN` | `worker/cloudflare.config.ts` | Allowed CORS origin |
+| `ALLOWED_ORIGINS` | `worker/cloudflare.config.ts` | Allowed CORS origins (comma-separated) |
 | `KLIPY_API_KEY` | `.env` (`--dart-define-from-file=.env`) | KLIPY GIF API key (client-side only) |
 | `API_BASE_URL` | Flutter `--dart-define` | Optional API base URL override for dev |
 

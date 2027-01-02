@@ -21,6 +21,11 @@ Flexiyo (`v1.0.7-beta.3`) is an end-to-end encrypted messenger across Flutter (A
 - **UI Standardization Foundation:**
   - Extended `FlexiyoSpacing`/`Radius`/`Height`/`Text` tokens and added `FlexiyoGap`, `FlexiyoViewState`, `showFlexiyoSheet`, `FlexiyoOptionRow`/`Group`, `FlexiyoFilterBar`, and `FlexiyoAsyncView`.
   - Tokenized `FlexiyoAppBar`/`FlexiyoActionButton`, delegated `ConfirmPopup.show` to `showAppPopup`, fixed hardcoded dark sheet color in `share_with_audience_sheet.dart`, and migrated 5 high-traffic sheets onto `showFlexiyoSheet`.
+- **Prod / Dev Environments & Production CI/CD:**
+  - Split `worker/cloudflare.config.ts` into `flexiyo` (`api.flexiyo.kkrx.dev`) and `--mode dev` `flexiyo-dev` (`api-dev.flexiyo.kkrx.dev`) with isolated R2 buckets, DO bindings, and `TURSO_DB_URL` secret on dev.
+  - Switched Worker CORS to env-driven `ALLOWED_ORIGINS` (prod `https://flexiyo.kkrx.dev`, dev `https://dev.flexiyo.kkrx.dev`) with no Android app ID checks.
+  - Drove Flutter `API_BASE_URL` / `APP_ENV` / `APP_BASE_URL` via `--dart-define`, switched Android dev flavor to `com.flexiyo.flexiyo.dev` (`Flexiyo Dev`), moved `autoVerify` App Links to `production` manifest only, and added `worker:deploy:dev` / `build:android:dev`.
+  - Added `.github/workflows/prod-release.yml` for the `prod` branch and `workflow_dispatch` targets (`all`, `github-apk`, `play-store`, `backend`) with version check, Turso migrations, Worker deploy, GitHub APK release, and fail-fast Play Store AAB upload.
 
 ## Implemented areas in v1.0.6
 

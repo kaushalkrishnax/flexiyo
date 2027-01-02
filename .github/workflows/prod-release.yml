@@ -188,6 +188,18 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Validate web build secrets
+        shell: bash
+        env:
+          KLIPY_API_KEY: ${{ secrets.KLIPY_API_KEY }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [[ -z "$KLIPY_API_KEY" || -z "$CLOUDFLARE_API_TOKEN" || -z "$CLOUDFLARE_ACCOUNT_ID" ]]; then
+            echo "::error::Missing KLIPY_API_KEY, CLOUDFLARE_API_TOKEN, or CLOUDFLARE_ACCOUNT_ID secret."
+            exit 1
+          fi
+
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
 
@@ -206,15 +218,11 @@ jobs:
         env:
           KLIPY_API_KEY: ${{ secrets.KLIPY_API_KEY }}
         run: |
-          EXTRA_DEFINES=""
-          if [[ -n "$KLIPY_API_KEY" ]]; then
-            EXTRA_DEFINES="--dart-define=KLIPY_API_KEY=$KLIPY_API_KEY"
-          fi
           flutter build web --release \
             --dart-define=APP_ENV=prod \
             --dart-define=API_BASE_URL=https://api.flexiyo.kkrx.dev \
             --dart-define=APP_BASE_URL=https://flexiyo.kkrx.dev \
-            $EXTRA_DEFINES
+            --dart-define=KLIPY_API_KEY="$KLIPY_API_KEY"
 
       - name: Deploy to Cloudflare Pages
         env:
@@ -222,10 +230,6 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           PAGES_PROJECT: ${{ secrets.CLOUDFLARE_PAGES_PROJECT }}
         run: |
-          if [[ -z "$CLOUDFLARE_API_TOKEN" || -z "$CLOUDFLARE_ACCOUNT_ID" ]]; then
-            echo "::error::Missing CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID secret."
-            exit 1
-          fi
           PROJECT_NAME="${PAGES_PROJECT:-flexiyo}"
           bunx wrangler pages deploy build/web --project-name "$PROJECT_NAME" --branch prod --commit-dirty=true
 
@@ -239,6 +243,43 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Configure Android secrets
+        shell: bash
+        env:
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KLIPY_API_KEY: ${{ secrets.KLIPY_API_KEY }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [[ -z "$GOOGLE_SERVICES_JSON_BASE64" ]]; then
+            echo "::error::Missing GOOGLE_SERVICES_JSON_BASE64 secret."
+            exit 1
+          fi
+          if [[ -z "$ANDROID_KEYSTORE_BASE64" || -z "$ANDROID_KEYSTORE_PASSWORD" || -z "$ANDROID_KEY_ALIAS" || -z "$ANDROID_KEY_PASSWORD" ]]; then
+            echo "::error::Missing Android signing secrets (ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD)."
+            exit 1
+          fi
+          if [[ -z "$KLIPY_API_KEY" ]]; then
+            echo "::error::Missing KLIPY_API_KEY secret."
+            exit 1
+          fi
+          if [[ -z "$CLOUDFLARE_API_TOKEN" || -z "$CLOUDFLARE_ACCOUNT_ID" ]]; then
+            echo "::error::Missing CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID secret."
+            exit 1
+          fi
+          printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > android/app/google-services.json
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/upload-keystore.jks
+          {
+            echo "storePassword=$ANDROID_KEYSTORE_PASSWORD"
+            echo "keyPassword=$ANDROID_KEY_PASSWORD"
+            echo "keyAlias=$ANDROID_KEY_ALIAS"
+            echo "storeFile=upload-keystore.jks"
+          } > android/key.properties
 
       - name: Setup Java 17
         uses: actions/setup-java@v4
@@ -263,26 +304,6 @@ jobs:
       - name: Install Flutter packages
         run: flutter pub get
 
-      - name: Configure Android signing keystore
-        shell: bash
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          if [[ -z "$ANDROID_KEYSTORE_BASE64" || -z "$ANDROID_KEYSTORE_PASSWORD" || -z "$ANDROID_KEY_ALIAS" || -z "$ANDROID_KEY_PASSWORD" ]]; then
-            echo "::error::Missing Android signing secrets (ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD)."
-            exit 1
-          fi
-          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/upload-keystore.jks
-          {
-            echo "storePassword=$ANDROID_KEYSTORE_PASSWORD"
-            echo "keyPassword=$ANDROID_KEY_PASSWORD"
-            echo "keyAlias=$ANDROID_KEY_ALIAS"
-            echo "storeFile=upload-keystore.jks"
-          } > android/key.properties
-
       - name: Build signed production APKs
         env:
           KLIPY_API_KEY: ${{ secrets.KLIPY_API_KEY }}
@@ -290,18 +311,14 @@ jobs:
           node scripts/build-release.js --platform android \
             --dart-define=APP_ENV=prod \
             --dart-define=API_BASE_URL=https://api.flexiyo.kkrx.dev \
-            --dart-define=APP_BASE_URL=https://flexiyo.kkrx.dev
+            --dart-define=APP_BASE_URL=https://flexiyo.kkrx.dev \
+            --dart-define=KLIPY_API_KEY="$KLIPY_API_KEY"
 
       - name: Upload GDD AI Pack artifacts to R2
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          if [[ -z "$CLOUDFLARE_API_TOKEN" || -z "$CLOUDFLARE_ACCOUNT_ID" ]]; then
-            echo "::error::Missing CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID secret."
-            exit 1
-          fi
-          node scripts/upload-gdd-r2.js
+        run: node scripts/upload-gdd-r2.js
 
       - name: Upload temporary APK artifact
         uses: actions/upload-artifact@v4
@@ -337,9 +354,9 @@ jobs:
               $PRERELEASE_FLAG
           fi
 
-      - name: Cleanup keystore
+      - name: Cleanup generated secrets
         if: always()
-        run: rm -f android/app/upload-keystore.jks android/key.properties
+        run: rm -f android/app/upload-keystore.jks android/key.properties android/app/google-services.json
 
   release-play-store:
     name: Build & Upload Play Store AAB
@@ -359,6 +376,37 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Configure Android secrets
+        shell: bash
+        env:
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          KLIPY_API_KEY: ${{ secrets.KLIPY_API_KEY }}
+        run: |
+          if [[ -z "$GOOGLE_SERVICES_JSON_BASE64" ]]; then
+            echo "::error::Missing GOOGLE_SERVICES_JSON_BASE64 secret."
+            exit 1
+          fi
+          if [[ -z "$ANDROID_KEYSTORE_BASE64" || -z "$ANDROID_KEYSTORE_PASSWORD" || -z "$ANDROID_KEY_ALIAS" || -z "$ANDROID_KEY_PASSWORD" ]]; then
+            echo "::error::Missing Android signing secrets."
+            exit 1
+          fi
+          if [[ -z "$KLIPY_API_KEY" ]]; then
+            echo "::error::Missing KLIPY_API_KEY secret."
+            exit 1
+          fi
+          printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > android/app/google-services.json
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/upload-keystore.jks
+          {
+            echo "storePassword=$ANDROID_KEYSTORE_PASSWORD"
+            echo "keyPassword=$ANDROID_KEY_PASSWORD"
+            echo "keyAlias=$ANDROID_KEY_ALIAS"
+            echo "storeFile=upload-keystore.jks"
+          } > android/key.properties
 
       - name: Setup Node 22
         uses: actions/setup-node@v4
@@ -388,7 +436,7 @@ jobs:
               echo "::add-mask::$trimmed"
             fi
           done
-          node --input-type=module << 'EOF'
+          node --input-type=module << 'NODE_EOF'
           import crypto from 'node:crypto';
 
           const packageName = process.env.PACKAGE_NAME;
@@ -470,7 +518,7 @@ jobs:
               headers: authHeader,
             }).catch(() => {});
           }
-          EOF
+          NODE_EOF
 
       - name: Setup Java 17
         uses: actions/setup-java@v4
@@ -487,26 +535,6 @@ jobs:
       - name: Install Flutter packages
         run: flutter pub get
 
-      - name: Configure Android signing keystore
-        shell: bash
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          if [[ -z "$ANDROID_KEYSTORE_BASE64" || -z "$ANDROID_KEYSTORE_PASSWORD" || -z "$ANDROID_KEY_ALIAS" || -z "$ANDROID_KEY_PASSWORD" ]]; then
-            echo "::error::Missing Android signing secrets."
-            exit 1
-          fi
-          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/upload-keystore.jks
-          {
-            echo "storePassword=$ANDROID_KEYSTORE_PASSWORD"
-            echo "keyPassword=$ANDROID_KEY_PASSWORD"
-            echo "keyAlias=$ANDROID_KEY_ALIAS"
-            echo "storeFile=upload-keystore.jks"
-          } > android/key.properties
-
       - name: Build signed production AAB
         env:
           KLIPY_API_KEY: ${{ secrets.KLIPY_API_KEY }}
@@ -514,7 +542,8 @@ jobs:
           node scripts/build-release.js --platform play \
             --dart-define=APP_ENV=prod \
             --dart-define=API_BASE_URL=https://api.flexiyo.kkrx.dev \
-            --dart-define=APP_BASE_URL=https://flexiyo.kkrx.dev
+            --dart-define=APP_BASE_URL=https://flexiyo.kkrx.dev \
+            --dart-define=KLIPY_API_KEY="$KLIPY_API_KEY"
 
       - name: Upload temporary AAB artifact
         uses: actions/upload-artifact@v4
@@ -534,7 +563,7 @@ jobs:
           RELEASE_NOTES: ${{ needs.check-github-version.outputs.release_notes }}
           PACKAGE_NAME: com.flexiyo.flexiyo
         run: |
-          node --input-type=module << 'EOF'
+          node --input-type=module << 'NODE_EOF'
           import crypto from 'node:crypto';
           import fs from 'node:fs';
           import path from 'node:path';
@@ -674,8 +703,8 @@ jobs:
             process.exit(1);
           }
           console.log(`Uploaded version ${versionName} (${versionCode}) to ${tracks.length} configured track(s).`);
-          EOF
+          NODE_EOF
 
-      - name: Cleanup keystore
+      - name: Cleanup generated secrets
         if: always()
-        run: rm -f android/app/upload-keystore.jks android/key.properties
+        run: rm -f android/app/upload-keystore.jks android/key.properties android/app/google-services.json

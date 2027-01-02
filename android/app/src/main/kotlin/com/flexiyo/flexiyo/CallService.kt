@@ -551,11 +551,11 @@ class CallService : Service() {
         }
         val muteLabel = if (isMuted) {
             SpannableString("Unmute").apply {
-                setSpan(ForegroundColorSpan(0xFFFFFFFF.toInt()), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                setSpan(ForegroundColorSpan(0x99FFFFFF.toInt()), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
         } else {
             SpannableString("Mute").apply {
-                setSpan(ForegroundColorSpan(0xFF9E9E9E.toInt()), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                setSpan(ForegroundColorSpan(0xFFFFFFFF.toInt()), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
         }
         val muteIcon = if (isMuted) {
@@ -563,7 +563,15 @@ class CallService : Service() {
         } else {
             R.drawable.ic_call_mic
         }
-        val speakerLabel = if (isSpeaker) "Speaker On" else "Speaker"
+        val speakerLabel = if (isSpeaker) {
+            SpannableString("Speaker").apply {
+                setSpan(ForegroundColorSpan(0xFFFFFFFF.toInt()), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        } else {
+            SpannableString("Speaker").apply {
+                setSpan(ForegroundColorSpan(0x99FFFFFF.toInt()), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
         val speakerIcon = if (isSpeaker) {
             R.drawable.ic_call_speaker_on
         } else {
@@ -578,8 +586,8 @@ class CallService : Service() {
             .setOnlyAlertOnce(true)
             .setUsesChronometer(!isRinging)
             .setContentIntent(openPending)
-            .addAction(muteIcon, muteLabel, mutePending)
             .addAction(speakerIcon, speakerLabel, speakerPending)
+            .addAction(muteIcon, muteLabel, mutePending)
             .setStyle(
                 NotificationCompat.CallStyle.forOngoingCall(
                     person,

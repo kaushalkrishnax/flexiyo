@@ -358,6 +358,14 @@ class CallWebRtcService {
     if (remote == null || _disposed || !_renderersReady) return;
     if (kIsWeb && force && remoteRenderer.srcObject == remote) {
       remoteRenderer.srcObject = null;
+      Future<void>.microtask(() {
+        if (_disposed || !_renderersReady || _remoteVideoStream != remote) {
+          return;
+        }
+        remoteRenderer.srcObject = remote;
+        onRenderersUpdated?.call();
+      });
+      return;
     }
     remoteRenderer.srcObject = remote;
   }
@@ -629,8 +637,11 @@ class CallWebRtcService {
     await _ensureVideoTransceiverSendRecv();
     final alreadySending = await _videoTransceiverIsSending();
     if (_videoSender != null) {
+      final hadTrack = _videoSender!.track != null;
       await _videoSender!.replaceTrack(track);
-      if (!alreadySending) {
+      // Web browsers require renegotiation when attaching a track to a
+      // previously trackless sender so SDP includes its msid.
+      if (!alreadySending || !hadTrack) {
         onRenegotiationNeeded?.call();
       }
       return;
@@ -718,7 +729,15 @@ class CallWebRtcService {
         stream = await navigator.mediaDevices.getDisplayMedia(
           <String, dynamic>{
             'video': true,
-            'audio': true,
+            'audio': kIsWeb
+                ? <String, dynamic>{
+                    'echoCancellation': false,
+                    'noiseSuppression': false,
+                    'autoGainControl': false,
+                  }
+                : true,
+            if (kIsWeb) 'systemAudio': 'include',
+            if (kIsWeb) 'selfBrowserSurface': 'exclude',
           },
         );
       } catch (_) {
@@ -767,7 +786,7 @@ class CallWebRtcService {
       }
 
       if (!_isScreenSharing) return false;
-      localRenderer.srcObject = stream;
+      localRenderer.srcObject = null;
       onRenderersUpdated?.call();
       return true;
     } catch (err) {

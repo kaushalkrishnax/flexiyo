@@ -196,7 +196,7 @@ class FlexiyoBottomNavBar extends StatelessWidget {
                                     ),
                                   )
                                 : HugeIcon(
-                                    icon: HugeIcons.strokeRoundedCamera01,
+                                    icon: HugeIcons.strokeRoundedAperture,
                                     size: iconSize,
                                     strokeWidth: 1.7,
                                     color: inactiveColor,

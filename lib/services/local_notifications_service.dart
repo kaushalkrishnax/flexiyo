@@ -1,9 +1,12 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flexiyo/core/theme/app_theme_preset.dart';
 import 'package:flexiyo/core/theme/flexiyo_tokens.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:image/image.dart' as img;
 import 'package:shared_preferences/shared_preferences.dart';
 
 class LocalNotificationsService {
@@ -203,6 +206,100 @@ class LocalNotificationsService {
     } catch (_) {}
   }
 
+  Future<ByteArrayAndroidBitmap?> _resolveAvatarBitmap({
+    String? avatarUrl,
+    required String fallbackName,
+  }) async {
+    if (kIsWeb) return null;
+    final trimmedUrl = avatarUrl?.trim() ?? '';
+    if (trimmedUrl.startsWith('http://') || trimmedUrl.startsWith('https://')) {
+      HttpClient? client;
+      try {
+        client = HttpClient()..connectionTimeout = const Duration(seconds: 3);
+        final req = await client.getUrl(Uri.parse(trimmedUrl));
+        final res = await req.close().timeout(const Duration(seconds: 3));
+        if (res.statusCode == 200) {
+          final chunks = <int>[];
+          await for (final chunk in res) {
+            chunks.addAll(chunk);
+            if (chunks.length > 2 * 1024 * 1024) break;
+          }
+          if (chunks.isNotEmpty) {
+            final decoded = img.decodeImage(Uint8List.fromList(chunks));
+            if (decoded != null) {
+              final cropped = img.copyResizeCropSquare(decoded, size: 128);
+              final circular = _cropCircle(cropped);
+              return ByteArrayAndroidBitmap(
+                Uint8List.fromList(img.encodePng(circular)),
+              );
+            }
+          }
+        }
+      } catch (_) {
+      } finally {
+        client?.close(force: true);
+      }
+    }
+
+    try {
+      final initialBytes = _buildInitialAvatarPng(fallbackName);
+      return ByteArrayAndroidBitmap(initialBytes);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  img.Image _cropCircle(img.Image src) {
+    final size = src.width;
+    final r = size / 2.0;
+    final rSq = r * r;
+    final out = img.Image(width: size, height: size, numChannels: 4);
+    for (var y = 0; y < size; y++) {
+      final dy = y + 0.5 - r;
+      for (var x = 0; x < size; x++) {
+        final dx = x + 0.5 - r;
+        if (dx * dx + dy * dy <= rSq) {
+          out.setPixel(x, y, src.getPixel(x, y));
+        }
+      }
+    }
+    return out;
+  }
+
+  Uint8List _buildInitialAvatarPng(String name) {
+    const size = 128;
+    final trimmed = name.trim();
+    final initial = trimmed.isNotEmpty
+        ? trimmed.replaceFirst('@', '').substring(0, 1).toUpperCase()
+        : '?';
+    const palette = <List<int>>[
+      [209, 29, 137],
+      [0, 180, 216],
+      [99, 102, 241],
+      [16, 185, 129],
+      [245, 158, 11],
+      [239, 68, 68],
+    ];
+    final color = palette[trimmed.hashCode.abs() % palette.length];
+    final canvas = img.Image(width: size, height: size, numChannels: 4);
+    img.fillCircle(
+      canvas,
+      x: size ~/ 2,
+      y: size ~/ 2,
+      radius: size ~/ 2,
+      color: img.ColorRgba8(color[0], color[1], color[2], 255),
+    );
+    img.drawString(
+      canvas,
+      initial,
+      font: img.arial48,
+      x: (size - 30) ~/ 2,
+      y: (size - 48) ~/ 2,
+      color: img.ColorRgba8(255, 255, 255, 255),
+    );
+    return Uint8List.fromList(img.encodePng(canvas));
+  }
+
   Future<void> showChatMessageNotification({
     required String chatId,
     required String messageId,
@@ -210,11 +307,16 @@ class LocalNotificationsService {
     required String title,
     required String body,
     required bool showContent,
+    String? avatarUrl,
     bool silent = false,
   }) async {
     try {
       await ensureInitialized();
       final iconName = await _resolveNotificationIcon();
+      final largeIcon = await _resolveAvatarBitmap(
+        avatarUrl: avatarUrl,
+        fallbackName: title,
+      );
       final payload = jsonEncode({
         'type': 'chat_message',
         'chatId': chatId,
@@ -227,6 +329,7 @@ class LocalNotificationsService {
           'Messages',
           channelDescription: 'Incoming encrypted chat messages',
           icon: iconName,
+          largeIcon: largeIcon,
           importance: Importance.high,
           priority: Priority.high,
           groupKey: 'flexiyo_chat_$chatId',
@@ -270,16 +373,22 @@ class LocalNotificationsService {
     required String title,
     required String body,
     required Map<String, dynamic> data,
+    String? avatarUrl,
   }) async {
     try {
       await ensureInitialized();
       final iconName = await _resolveNotificationIcon();
+      final largeIcon = await _resolveAvatarBitmap(
+        avatarUrl: avatarUrl,
+        fallbackName: title,
+      );
       final details = NotificationDetails(
         android: AndroidNotificationDetails(
           'flexiyo_social',
           'Social Notifications',
           channelDescription: 'Notes, flicks, and activity notifications',
           icon: iconName,
+          largeIcon: largeIcon,
           importance: Importance.high,
           priority: Priority.high,
           autoCancel: true,
@@ -315,15 +424,21 @@ class LocalNotificationsService {
     required String title,
     required String body,
     required String tag,
+    String? avatarUrl,
   }) async {
     try {
       await ensureInitialized();
       final iconName = await _resolveNotificationIcon();
+      final largeIcon = await _resolveAvatarBitmap(
+        avatarUrl: avatarUrl,
+        fallbackName: title,
+      );
       final details = NotificationDetails(
         android: AndroidNotificationDetails(
           'flexiyo_p2p_invites',
           'Direct File Requests',
           icon: iconName,
+          largeIcon: largeIcon,
           importance: Importance.high,
           priority: Priority.high,
           tag: tag,

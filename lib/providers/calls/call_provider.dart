@@ -30,6 +30,7 @@ class CallController extends Notifier<CallSession?> {
   Timer? _ringTimer;
   Timer? _endResetTimer;
   Timer? _iceDisconnectTimer;
+  Timer? _reconnectTimeoutTimer;
   Timer? _renegotiateTimer;
   final Map<String, ({String sdp, String type})> _pendingRemoteOffers =
       <String, ({String sdp, String type})>{};
@@ -285,7 +286,8 @@ class CallController extends Notifier<CallSession?> {
       peerAvatarUrl: remote.avatarUrl ?? '',
       isRinging: true,
       isMuted: false,
-      isSpeakerOn: initialRoute == AudioRoute.speaker,
+      isSpeakerOn: initialRoute == AudioRoute.speaker ||
+          initialRoute == AudioRoute.bluetooth,
     ));
     ref.read(callSnapshotProvider.notifier).setStatus(
           callId,
@@ -583,7 +585,8 @@ class CallController extends Notifier<CallSession?> {
         peerName: session.remote.label,
         peerAvatarUrl: session.remote.avatarUrl ?? '',
         isMuted: !session.local.micOn,
-        isSpeakerOn: session.audioRoute == AudioRoute.speaker,
+        isSpeakerOn: session.audioRoute == AudioRoute.speaker ||
+            session.audioRoute == AudioRoute.bluetooth,
       );
 
       ref.read(callSnapshotProvider.notifier).setStatus(
@@ -663,7 +666,8 @@ class CallController extends Notifier<CallSession?> {
         screenSharing: updated.local.screenSharing,
         isRinging: updated.isRinging,
         isMuted: !updated.local.micOn,
-        isSpeakerOn: updated.audioRoute == AudioRoute.speaker,
+        isSpeakerOn: updated.audioRoute == AudioRoute.speaker ||
+            updated.audioRoute == AudioRoute.bluetooth,
       ));
     }
   }
@@ -713,7 +717,8 @@ class CallController extends Notifier<CallSession?> {
         peerAvatarUrl: updated.remote.avatarUrl ?? '',
         screenSharing: updated.local.screenSharing,
         isMuted: !updated.local.micOn,
-        isSpeakerOn: updated.audioRoute == AudioRoute.speaker,
+        isSpeakerOn: updated.audioRoute == AudioRoute.speaker ||
+            updated.audioRoute == AudioRoute.bluetooth,
       ));
     }
   }
@@ -764,7 +769,8 @@ class CallController extends Notifier<CallSession?> {
         screenSharing: updated.local.screenSharing,
         isRinging: updated.isRinging,
         isMuted: !updated.local.micOn,
-        isSpeakerOn: updated.audioRoute == AudioRoute.speaker,
+        isSpeakerOn: updated.audioRoute == AudioRoute.speaker ||
+            updated.audioRoute == AudioRoute.bluetooth,
       ));
     }
   }
@@ -795,7 +801,8 @@ class CallController extends Notifier<CallSession?> {
         screenSharing: updated.local.screenSharing,
         isRinging: updated.isRinging,
         isMuted: !updated.local.micOn,
-        isSpeakerOn: updated.audioRoute == AudioRoute.speaker,
+        isSpeakerOn: updated.audioRoute == AudioRoute.speaker ||
+            updated.audioRoute == AudioRoute.bluetooth,
       ));
     }
   }
@@ -821,7 +828,8 @@ class CallController extends Notifier<CallSession?> {
         peerAvatarUrl: updated.remote.avatarUrl ?? '',
         screenSharing: false,
         isMuted: !updated.local.micOn,
-        isSpeakerOn: updated.audioRoute == AudioRoute.speaker,
+        isSpeakerOn: updated.audioRoute == AudioRoute.speaker ||
+            updated.audioRoute == AudioRoute.bluetooth,
       ));
       return;
     }
@@ -839,7 +847,8 @@ class CallController extends Notifier<CallSession?> {
             peerAvatarUrl: session.remote.avatarUrl ?? '',
             isRinging: session.isRinging,
             isMuted: !session.local.micOn,
-            isSpeakerOn: session.audioRoute == AudioRoute.speaker,
+            isSpeakerOn: session.audioRoute == AudioRoute.speaker ||
+                session.audioRoute == AudioRoute.bluetooth,
           ),
           onStartFailed: () async {
             await CallPlatformBridge.showOngoingCall(
@@ -851,7 +860,8 @@ class CallController extends Notifier<CallSession?> {
               screenSharing: false,
               isRinging: session.isRinging,
               isMuted: !session.local.micOn,
-              isSpeakerOn: session.audioRoute == AudioRoute.speaker,
+              isSpeakerOn: session.audioRoute == AudioRoute.speaker ||
+                  session.audioRoute == AudioRoute.bluetooth,
             );
           },
         ) ??
@@ -877,7 +887,8 @@ class CallController extends Notifier<CallSession?> {
         screenSharing: updated.local.screenSharing,
         isRinging: updated.isRinging,
         isMuted: !updated.local.micOn,
-        isSpeakerOn: updated.audioRoute == AudioRoute.speaker,
+        isSpeakerOn: updated.audioRoute == AudioRoute.speaker ||
+            updated.audioRoute == AudioRoute.bluetooth,
       ));
     }
   }
@@ -982,6 +993,8 @@ class CallController extends Notifier<CallSession?> {
     }
     _ringTimer?.cancel();
     _iceDisconnectTimer?.cancel();
+    _reconnectTimeoutTimer?.cancel();
+    _reconnectTimeoutTimer = null;
     _iceRestartAttempts = 0;
     unawaited(CallRingbackPlayer.instance.stop());
     state = session.copyWith(
@@ -1052,6 +1065,12 @@ class CallController extends Notifier<CallSession?> {
       } else if (iceState ==
           RTCIceConnectionState.RTCIceConnectionStateDisconnected) {
         _iceDisconnectTimer?.cancel();
+        _reconnectTimeoutTimer?.cancel();
+        _reconnectTimeoutTimer = Timer(const Duration(seconds: 20), () {
+          if (isActiveRtc()) {
+            unawaited(_cleanup(endReason: 'connection_failed'));
+          }
+        });
         _iceDisconnectTimer = Timer(const Duration(seconds: 3), () {
           if (isActiveRtc()) {
             unawaited(_triggerIceRestart(peerProfileId: peerId));
@@ -1060,6 +1079,11 @@ class CallController extends Notifier<CallSession?> {
       } else if (iceState ==
           RTCIceConnectionState.RTCIceConnectionStateFailed) {
         _iceDisconnectTimer?.cancel();
+        _reconnectTimeoutTimer ??= Timer(const Duration(seconds: 20), () {
+          if (isActiveRtc()) {
+            unawaited(_cleanup(endReason: 'connection_failed'));
+          }
+        });
         unawaited(_triggerIceRestart(peerProfileId: peerId));
       }
     };
@@ -1453,7 +1477,8 @@ class CallController extends Notifier<CallSession?> {
             peerName: session.remote.label,
             peerAvatarUrl: session.remote.avatarUrl ?? '',
             isMuted: !session.local.micOn,
-            isSpeakerOn: session.audioRoute == AudioRoute.speaker,
+            isSpeakerOn: session.audioRoute == AudioRoute.speaker ||
+                session.audioRoute == AudioRoute.bluetooth,
           ));
         }
         final inviteChatId =
@@ -1588,6 +1613,8 @@ class CallController extends Notifier<CallSession?> {
             session.remote;
         final startedScreenShare =
             !remoteParticipant.screenSharing && nextScreenSharing;
+        final stoppedScreenShare =
+            remoteParticipant.screenSharing && !nextScreenSharing;
         _updateCallParticipant(
           senderProfileId,
           (participant) => participant.copyWith(
@@ -1597,8 +1624,38 @@ class CallController extends Notifier<CallSession?> {
           ),
         );
         if (startedScreenShare) {
+          final current = state;
+          if (current != null) {
+            state = current.copyWith(
+              screenShareProfileId: senderProfileId,
+              maximizedProfileId: senderProfileId,
+            );
+          }
           unawaited(CallRingbackPlayer.instance.playScreenShareStart());
+        } else if (stoppedScreenShare) {
+          final current = state;
+          if (current != null &&
+              current.maximizedProfileId == senderProfileId) {
+            state = current.copyWith(
+              screenShareProfileId: null,
+              maximizedProfileId: null,
+            );
+          }
         }
+        break;
+
+      case 'speaking_start':
+        _updateCallParticipant(
+          senderProfileId,
+          (participant) => participant.copyWith(isSpeaking: true),
+        );
+        break;
+
+      case 'speaking_stop':
+        _updateCallParticipant(
+          senderProfileId,
+          (participant) => participant.copyWith(isSpeaking: false),
+        );
         break;
 
       case 'call_decline':
@@ -1734,6 +1791,8 @@ class CallController extends Notifier<CallSession?> {
     _ringTimer = null;
     _iceDisconnectTimer?.cancel();
     _iceDisconnectTimer = null;
+    _reconnectTimeoutTimer?.cancel();
+    _reconnectTimeoutTimer = null;
     _renegotiateTimer?.cancel();
     _renegotiateTimer = null;
     _iceRestartAttempts = 0;

@@ -1,15 +1,19 @@
 import 'dart:async';
+import 'dart:io' as io;
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:camera/camera.dart';
 import 'package:flexiyo/core/screen_security.dart';
 import 'package:flexiyo/models/flick.dart';
+import 'package:flexiyo/services/media/media_service.dart' show ViewPolicy;
+import 'package:flexiyo/providers/app_theme_provider.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/providers/flicks_badge_provider.dart';
 import 'package:flexiyo/providers/chat_crypto_provider.dart';
 import 'package:flexiyo/screens/flicks/your_flicks_screen.dart';
 import 'package:flexiyo/services/api_service.dart';
+import 'package:flexiyo/services/flick_media_service.dart';
 import 'package:flexiyo/services/private_feed_reply_sender.dart';
 import 'package:flexiyo/widgets/chat/avatar.dart';
 import 'package:flexiyo/widgets/common/private_feed_reply_composer.dart';
@@ -18,7 +22,11 @@ import 'package:flexiyo/widgets/context_menu.dart';
 import 'package:flexiyo/widgets/emoji_reactions_drawer.dart';
 import 'package:flexiyo/widgets/flicks/flick_aperture_clipper.dart';
 import 'package:flexiyo/widgets/flicks/flick_caption_editor_dialog.dart';
+import 'package:flexiyo/widgets/flicks/flick_countdown_ring.dart';
+import 'package:flexiyo/widgets/flicks/flick_video_view.dart';
 import 'package:flexiyo/widgets/flicks/flicks_ambient_backdrop.dart';
+import 'package:flexiyo/widgets/media/media_image_bubble.dart'
+    show ViewPolicyGlyph;
 import 'package:flexiyo/widgets/safety/report_sheet.dart';
 import 'package:flutter/foundation.dart' show compute;
 import 'package:material_ui/material_ui.dart';
@@ -32,6 +40,12 @@ import 'package:rive/rive.dart' as rive show Animation;
 import 'package:shared_preferences/shared_preferences.dart';
 
 const String _kLastCameraViewKey = 'flexiyo.flicks.camera_view';
+const String _kLastViewPolicyKey = 'flexiyo.flicks.view_policy';
+const String _kLastUploadMutedKey = 'flexiyo.flicks.upload_muted';
+const String _kLastViewerMutedKey = 'flexiyo.flicks.viewer_muted';
+const Duration _kMaxVideoDuration = Duration(seconds: 30);
+const Duration _kImageViewTimerDuration = Duration(seconds: 10);
+const Duration _kVideoHoldThreshold = Duration(milliseconds: 200);
 
 Uint8List _processSquareCapture(({Uint8List bytes, bool mirror}) input) {
   try {
@@ -298,7 +312,7 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
   CameraController? _cameraController;
   FlickCameraView _cameraView = FlickCameraView.front;
   FlickAudienceScope _audienceScope = FlickAudienceScope.friends;
-  final FlickViewPolicy _viewPolicy = FlickViewPolicy.once;
+  FlickViewPolicy _viewPolicy = FlickViewPolicy.once;
   bool _cameraInitializing = false;
   bool _flashOn = false;
   String? _cameraError;
@@ -306,8 +320,14 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
   double _maxZoom = 1.0;
   double _currentZoom = 1.0;
   double _baseZoom = 1.0;
+  double _cameraFlipTurns = 0.0;
 
   Uint8List? _capturedBytes;
+  String? _capturedVideoPath;
+  bool _isRecordingVideo = false;
+  bool _uploadMuted = false;
+  bool _viewerMuted = false;
+  Timer? _recordHoldTimer;
   bool _capturedNeedsMirror = false;
   Future<Uint8List>? _mirrorFuture;
   String _caption = '';
@@ -316,6 +336,7 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
   bool _hideCanvasForShut = false;
   bool _longPressInspecting = false;
   String? _statusMessage;
+  String? _timedFlickId;
 
   final GlobalKey _backdropKey = GlobalKey();
   final GlobalKey _stageKey = GlobalKey();
@@ -329,6 +350,8 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
   late final AnimationController _openRevealController;
   late final AnimationController _longPressController;
   late final AnimationController _shutterContractController;
+  late final AnimationController _recordProgressController;
+  late final AnimationController _viewTimerController;
   late final AnimationController _genieController;
   late final FlicksRippleController _rippleController;
 
@@ -362,6 +385,24 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
       vsync: this,
       duration: const Duration(milliseconds: 220),
     );
+    _recordProgressController = AnimationController(
+      vsync: this,
+      duration: _kMaxVideoDuration,
+    )..addStatusListener((status) {
+        if (status == AnimationStatus.completed && _isRecordingVideo) {
+          unawaited(_stopVideoRecording());
+        }
+      });
+    _viewTimerController = AnimationController(
+      vsync: this,
+      duration: _kImageViewTimerDuration,
+    )..addStatusListener((status) {
+        if (status == AnimationStatus.completed &&
+            _mode == _FlicksMode.browsing &&
+            _currentIndex < _flicks.length) {
+          _recordViewOnce(_flicks[_currentIndex]);
+        }
+      });
     _genieController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 420),
@@ -398,6 +439,9 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
     _openRevealController.dispose();
     _longPressController.dispose();
     _shutterContractController.dispose();
+    _recordHoldTimer?.cancel();
+    _recordProgressController.dispose();
+    _viewTimerController.dispose();
     _genieController.dispose();
     _rippleController.dispose();
     _outgoingImage?.dispose();
@@ -451,8 +495,145 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
       if (savedView != null && mounted) {
         _cameraView = FlickCameraView.fromApi(savedView);
       }
+      final savedPolicy = prefs.getString(_kLastViewPolicyKey);
+      if (savedPolicy != null && mounted) {
+        _viewPolicy = FlickViewPolicy.fromApi(savedPolicy);
+      }
+      if (mounted) {
+        _uploadMuted = prefs.getBool(_kLastUploadMutedKey) ?? false;
+        _viewerMuted = prefs.getBool(_kLastViewerMutedKey) ?? false;
+      }
     } catch (_) {}
     await _loadInitialFlicks();
+  }
+
+  Future<void> _toggleUploadMuted() async {
+    unawaited(HapticFeedback.selectionClick());
+    final next = !_uploadMuted;
+    setState(() => _uploadMuted = next);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_kLastUploadMutedKey, next);
+    } catch (_) {}
+  }
+
+  Future<void> _toggleViewerMuted() async {
+    unawaited(HapticFeedback.selectionClick());
+    final next = !_viewerMuted;
+    setState(() => _viewerMuted = next);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_kLastViewerMutedKey, next);
+    } catch (_) {}
+  }
+
+  void _onShutterDown() {
+    if (_isRecordingVideo || _mode != _FlicksMode.camera) return;
+    _recordHoldTimer?.cancel();
+    _recordHoldTimer = Timer(_kVideoHoldThreshold, () {
+      if (mounted && _mode == _FlicksMode.camera && !_isRecordingVideo) {
+        unawaited(_startVideoRecording());
+      }
+    });
+  }
+
+  void _onShutterUp() {
+    final timer = _recordHoldTimer;
+    _recordHoldTimer = null;
+    if (_isRecordingVideo) {
+      unawaited(_stopVideoRecording());
+    } else if (timer != null && timer.isActive) {
+      timer.cancel();
+      unawaited(_capturePhoto());
+    }
+  }
+
+  void _onShutterCancel() {
+    _recordHoldTimer?.cancel();
+    _recordHoldTimer = null;
+    if (_isRecordingVideo) {
+      unawaited(_stopVideoRecording());
+    }
+  }
+
+  Future<void> _cycleViewPolicy() async {
+    unawaited(HapticFeedback.selectionClick());
+    final next = _viewPolicy.next;
+    setState(() => _viewPolicy = next);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_kLastViewPolicyKey, next.apiValue);
+    } catch (_) {}
+  }
+
+  void _startViewTimerForFlick(FlickItem flick, {Duration? videoDuration}) {
+    final target = videoDuration != null
+        ? (videoDuration > _kMaxVideoDuration
+            ? _kMaxVideoDuration
+            : videoDuration)
+        : _kImageViewTimerDuration;
+    _timedFlickId = flick.id;
+    _viewTimerController
+      ..stop()
+      ..duration = target
+      ..forward(from: 0.0);
+  }
+
+  Future<void> _startVideoRecording() async {
+    if (_isRecordingVideo || _mode != _FlicksMode.camera) return;
+    final ctrl = _cameraController;
+    if (ctrl == null ||
+        !ctrl.value.isInitialized ||
+        ctrl.value.isRecordingVideo) {
+      return;
+    }
+    try {
+      await ctrl.startVideoRecording();
+      if (!mounted) return;
+      unawaited(HapticFeedback.mediumImpact());
+      setState(() => _isRecordingVideo = true);
+      unawaited(_shutterContractController.forward(from: 0));
+      unawaited(_recordProgressController.forward(from: 0));
+    } catch (_) {
+      if (mounted) setState(() => _isRecordingVideo = false);
+    }
+  }
+
+  Future<void> _stopVideoRecording() async {
+    if (!_isRecordingVideo) return;
+    _recordProgressController.stop();
+    unawaited(_shutterContractController.reverse());
+    final ctrl = _cameraController;
+    if (ctrl == null || !ctrl.value.isRecordingVideo) {
+      if (mounted) {
+        setState(() {
+          _isRecordingVideo = false;
+          _recordProgressController.value = 0;
+        });
+      }
+      return;
+    }
+    try {
+      final file = await ctrl.stopVideoRecording();
+      final thumb = await FlickMediaService.extractVideoThumbnail(file.path);
+      if (!mounted) return;
+      setState(() {
+        _isRecordingVideo = false;
+        _recordProgressController.value = 0;
+        _capturedVideoPath = file.path;
+        _capturedBytes = thumb;
+        _capturedNeedsMirror = _cameraView == FlickCameraView.front;
+        _mode = _FlicksMode.preview;
+        _caption = '';
+      });
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _isRecordingVideo = false;
+          _recordProgressController.value = 0;
+        });
+      }
+    }
   }
 
   void _onRiveLoaded(RiveLoaded state) {
@@ -981,7 +1162,7 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
       final controller = CameraController(
         selected,
         ResolutionPreset.max,
-        enableAudio: false,
+        enableAudio: true,
         imageFormatGroup: ImageFormatGroup.jpeg,
       );
       _cameraController = controller;
@@ -1029,10 +1210,39 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
     final next = _cameraView == FlickCameraView.front
         ? FlickCameraView.rear
         : FlickCameraView.front;
+    if (mounted) {
+      setState(() => _cameraFlipTurns += 0.5);
+    }
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_kLastCameraViewKey, next.apiValue);
     } catch (_) {}
+
+    final ctrl = _cameraController;
+    if (_isRecordingVideo && ctrl != null && ctrl.value.isInitialized) {
+      try {
+        if (_cameras.isEmpty) {
+          _cameras = await availableCameras();
+        }
+        final targetDir = next == FlickCameraView.front
+            ? CameraLensDirection.front
+            : CameraLensDirection.back;
+        final match = _cameras.where((c) => c.lensDirection == targetDir);
+        if (match.isEmpty) return;
+        await ctrl.setDescription(match.first);
+        if (!mounted) return;
+        setState(() => _cameraView = next);
+        // Re-apply torch/screen-flash live for the newly active lens.
+        if (next == FlickCameraView.rear && _flashOn) {
+          await ctrl.setFlashMode(FlashMode.torch).catchError((_) {});
+        } else if (next == FlickCameraView.front) {
+          await ctrl.setFlashMode(FlashMode.off).catchError((_) {});
+        }
+        _syncFlashEffects();
+      } catch (_) {}
+      return;
+    }
+
     await _initCamera(preferred: next);
   }
 
@@ -1143,6 +1353,13 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
     if (_uploading || _busyTransition || _mode != _FlicksMode.preview) return;
     _busyTransition = true;
     try {
+      final videoPath = _capturedVideoPath;
+      _capturedVideoPath = null;
+      if (videoPath != null) {
+        unawaited(
+          io.File(videoPath).delete().catchError((_) => io.File(videoPath)),
+        );
+      }
       final bytes = _capturedBytes;
       final needsMirror = _capturedNeedsMirror;
       if (mounted) {
@@ -1202,10 +1419,13 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
 
   Future<void> _uploadCapturedFlick() async {
     if (_uploading || _mode != _FlicksMode.preview) return;
-    var bytes = _capturedBytes;
-    if (bytes == null) return;
-
     final messenger = ScaffoldMessenger.maybeOf(context);
+    final videoPath = _capturedVideoPath;
+    var bytes = videoPath != null
+        ? await io.File(videoPath).readAsBytes()
+        : _capturedBytes;
+    if (bytes == null || !mounted) return;
+
     setState(() {
       _uploading = true;
       _statusMessage = null;
@@ -1718,12 +1938,32 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
                                         flashOn: _flashOn,
                                         uploading: _uploading,
                                         isScreenFlash: isScreenFlash,
+                                        isRecordingVideo: _isRecordingVideo,
+                                        viewPolicy: _viewPolicy,
+                                        recordProgress:
+                                            _recordProgressController,
+                                        gradientColors: [
+                                          ref
+                                              .watch(appThemePresetProvider)
+                                              .gradientStart,
+                                          ref
+                                              .watch(appThemePresetProvider)
+                                              .gradientEnd,
+                                        ],
                                         shutterContract:
                                             _shutterContractController,
                                         deleteButtonKey: _deleteButtonKey,
                                         uploadButtonKey: _uploadButtonKey,
                                         onToggleFlash: _toggleFlash,
                                         onCapture: _capturePhoto,
+                                        onShutterDown: _onShutterDown,
+                                        onShutterUp: _onShutterUp,
+                                        onShutterCancel: _onShutterCancel,
+                                        onStartVideoRecord:
+                                            _startVideoRecording,
+                                        onStopVideoRecord: _stopVideoRecording,
+                                        onCycleViewPolicy: _cycleViewPolicy,
+                                        cameraFlipTurns: _cameraFlipTurns,
                                         onSwitchCamera: _toggleCamera,
                                         onDiscard: _discardCapturedFlick,
                                         onUpload: _uploadCapturedFlick,
@@ -1891,34 +2131,73 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
   Widget _buildApertureContent(FlickItem? currentFlick) {
     Widget inner;
     if (_mode == _FlicksMode.browsing && currentFlick != null) {
+      if (_timedFlickId != currentFlick.id) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted &&
+              _mode == _FlicksMode.browsing &&
+              _timedFlickId != currentFlick.id) {
+            _startViewTimerForFlick(currentFlick);
+          }
+        });
+      }
       final bytes = _imageCache[currentFlick.id];
       inner = GestureDetector(
         onTap: _advanceCurrentFlick,
         child: Container(
           color: const Color(0xFF141820),
-          child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 240),
-            switchInCurve: Curves.easeOutCubic,
-            switchOutCurve: Curves.easeInCubic,
-            child: bytes != null
-                ? Image.memory(
-                    bytes,
-                    key: ValueKey('flick_img_${currentFlick.id}'),
-                    fit: BoxFit.cover,
-                    gaplessPlayback: true,
-                    width: double.infinity,
-                    height: double.infinity,
-                  )
-                : Center(
-                    key: ValueKey('flick_loading_${currentFlick.id}'),
-                    child: _loadingCurrentImage
-                        ? const CircularProgressIndicator(strokeWidth: 2.2)
-                        : const Icon(
-                            Icons.broken_image_outlined,
-                            color: Colors.white54,
-                            size: 32,
-                          ),
-                  ),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 240),
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeInCubic,
+                child: bytes != null
+                    ? Image.memory(
+                        bytes,
+                        key: ValueKey('flick_img_${currentFlick.id}'),
+                        fit: BoxFit.cover,
+                        gaplessPlayback: true,
+                        width: double.infinity,
+                        height: double.infinity,
+                      )
+                    : Center(
+                        key: ValueKey('flick_loading_${currentFlick.id}'),
+                        child: _loadingCurrentImage
+                            ? const CircularProgressIndicator(strokeWidth: 2.2)
+                            : const Icon(
+                                Icons.broken_image_outlined,
+                                color: Colors.white54,
+                                size: 32,
+                              ),
+                      ),
+              ),
+              Positioned(
+                top: 16,
+                right: 16,
+                child: AnimatedBuilder(
+                  animation: _viewTimerController,
+                  builder: (context, _) {
+                    final progress = 1.0 - _viewTimerController.value;
+                    final totalSecs =
+                        (_viewTimerController.duration?.inSeconds ?? 10);
+                    final secsLeft = (totalSecs * progress).ceil();
+                    return FlickCountdownRing(
+                      progress: progress,
+                      secondsLeft: secsLeft > 0 ? secsLeft : 0,
+                    );
+                  },
+                ),
+              ),
+              Positioned(
+                bottom: 16,
+                left: 16,
+                child: _FlickMuteButton(
+                  muted: _viewerMuted,
+                  onTap: _toggleViewerMuted,
+                ),
+              ),
+            ],
           ),
         ),
       );
@@ -1970,6 +2249,25 @@ class _FlicksOverlayScreenState extends ConsumerState<FlicksOverlayScreen>
           ),
         );
       }
+    } else if (_mode == _FlicksMode.preview && _capturedVideoPath != null) {
+      inner = Stack(
+        fit: StackFit.expand,
+        children: [
+          FlickVideoView(
+            filePath: _capturedVideoPath!,
+            mirror: _capturedNeedsMirror,
+            muted: _uploadMuted,
+          ),
+          Positioned(
+            bottom: 16,
+            right: 16,
+            child: _FlickMuteButton(
+              muted: _uploadMuted,
+              onTap: _toggleUploadMuted,
+            ),
+          ),
+        ],
+      );
     } else if (_mode == _FlicksMode.preview && _capturedBytes != null) {
       inner = Transform.flip(
         flipX: _capturedNeedsMirror,
@@ -2124,11 +2422,22 @@ class _FlicksActionRow extends StatelessWidget {
     required this.flashOn,
     required this.uploading,
     required this.isScreenFlash,
+    required this.isRecordingVideo,
+    required this.viewPolicy,
+    required this.recordProgress,
+    required this.gradientColors,
     required this.shutterContract,
     required this.deleteButtonKey,
     required this.uploadButtonKey,
     required this.onToggleFlash,
     required this.onCapture,
+    required this.onShutterDown,
+    required this.onShutterUp,
+    required this.onShutterCancel,
+    required this.onStartVideoRecord,
+    required this.onStopVideoRecord,
+    required this.onCycleViewPolicy,
+    required this.cameraFlipTurns,
     required this.onSwitchCamera,
     required this.onDiscard,
     required this.onUpload,
@@ -2138,11 +2447,22 @@ class _FlicksActionRow extends StatelessWidget {
   final bool flashOn;
   final bool uploading;
   final bool isScreenFlash;
+  final bool isRecordingVideo;
+  final FlickViewPolicy viewPolicy;
+  final Animation<double> recordProgress;
+  final List<Color> gradientColors;
   final Animation<double> shutterContract;
   final GlobalKey deleteButtonKey;
   final GlobalKey uploadButtonKey;
   final VoidCallback onToggleFlash;
   final VoidCallback onCapture;
+  final VoidCallback onShutterDown;
+  final VoidCallback onShutterUp;
+  final VoidCallback onShutterCancel;
+  final VoidCallback onStartVideoRecord;
+  final VoidCallback onStopVideoRecord;
+  final VoidCallback onCycleViewPolicy;
+  final double cameraFlipTurns;
   final VoidCallback onSwitchCamera;
   final VoidCallback onDiscard;
   final VoidCallback onUpload;
@@ -2157,9 +2477,6 @@ class _FlicksActionRow extends StatelessWidget {
         ? const Color(0xFF1F1F26)
         : theme.colorScheme.surfaceContainerHighest;
     final sideFg = useDarkControls ? Colors.white : theme.colorScheme.onSurface;
-    final sideDisabledFg = useDarkControls
-        ? Colors.white38
-        : theme.colorScheme.onSurface.withValues(alpha: 0.38);
     final shutterColor =
         useDarkControls ? Colors.white : theme.colorScheme.onSurface;
     final uploadIconColor =
@@ -2227,23 +2544,39 @@ class _FlicksActionRow extends StatelessWidget {
             )
           else
             GestureDetector(
-              onTap: onCapture,
+              onTapDown: (_) => onShutterDown(),
+              onTapUp: (_) => onShutterUp(),
+              onTapCancel: onShutterCancel,
               child: SizedBox(
                 width: 78,
                 height: 78,
                 child: Stack(
                   alignment: Alignment.center,
                   children: [
-                    Container(
-                      width: 78,
-                      height: 78,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: shutterColor,
-                          width: 2.5,
-                        ),
-                      ),
+                    AnimatedBuilder(
+                      animation: recordProgress,
+                      builder: (context, _) {
+                        if (isRecordingVideo) {
+                          return CustomPaint(
+                            size: const Size(78, 78),
+                            painter: _ShutterProgressPainter(
+                              progress: recordProgress.value,
+                              colors: gradientColors,
+                            ),
+                          );
+                        }
+                        return Container(
+                          width: 78,
+                          height: 78,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: shutterColor,
+                              width: 2.5,
+                            ),
+                          ),
+                        );
+                      },
                     ),
                     AnimatedBuilder(
                       animation: shutterContract,
@@ -2255,7 +2588,9 @@ class _FlicksActionRow extends StatelessWidget {
                         width: 64,
                         height: 64,
                         decoration: BoxDecoration(
-                          color: shutterColor,
+                          color: isRecordingVideo
+                              ? gradientColors.first
+                              : shutterColor,
                           shape: BoxShape.circle,
                         ),
                       ),
@@ -2265,19 +2600,162 @@ class _FlicksActionRow extends StatelessWidget {
               ),
             ),
           const SizedBox(width: 28),
-          _ActionRowSideButton(
-            icon: isPreview
-                ? HugeIcons.strokeRoundedEdit03
-                : HugeIcons.strokeRoundedRefreshCcw,
-            bgColor: sideBg,
-            iconColor: isPreview ? sideDisabledFg : sideFg,
-            tooltip: isPreview ? 'Edit (coming soon)' : 'Switch camera',
-            onTap: isPreview ? null : onSwitchCamera,
-          ),
+          if (isPreview)
+            Tooltip(
+              message: viewPolicy.label,
+              child: Semantics(
+                button: true,
+                label: viewPolicy.label,
+                child: Material(
+                  color: sideBg,
+                  shape: const CircleBorder(),
+                  child: InkWell(
+                    onTap: onCycleViewPolicy,
+                    customBorder: const CircleBorder(),
+                    child: SizedBox(
+                      width: 60,
+                      height: 60,
+                      child: Center(
+                        child: viewPolicy == FlickViewPolicy.unlimited
+                            ? HugeIcon(
+                                icon: HugeIcons.strokeRoundedInfinity01,
+                                color: sideFg,
+                                size: 28,
+                              )
+                            : ViewPolicyGlyph(
+                                policy: viewPolicy == FlickViewPolicy.once
+                                    ? ViewPolicy.once
+                                    : ViewPolicy.twice,
+                                size: 28,
+                                color: sideFg,
+                              ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            )
+          else
+            Tooltip(
+              message: 'Switch camera',
+              child: Material(
+                color: sideBg,
+                shape: const CircleBorder(),
+                child: InkWell(
+                  onTap: onSwitchCamera,
+                  customBorder: const CircleBorder(),
+                  child: SizedBox(
+                    width: 60,
+                    height: 60,
+                    child: Center(
+                      child: AnimatedRotation(
+                        turns: cameraFlipTurns,
+                        duration: const Duration(milliseconds: 280),
+                        curve: Curves.easeOutCubic,
+                        child: HugeIcon(
+                          icon: HugeIcons.strokeRoundedRefreshCcw,
+                          color: sideFg,
+                          size: 28,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
         ],
       ),
     );
   }
+}
+
+class _FlickMuteButton extends StatelessWidget {
+  const _FlickMuteButton({
+    required this.muted,
+    required this.onTap,
+  });
+
+  final bool muted;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bg = isDark
+        ? Colors.black.withValues(alpha: 0.62)
+        : Colors.white.withValues(alpha: 0.82);
+    final fg = isDark ? Colors.white : const Color(0xFF0F172A);
+    return Tooltip(
+      message: muted ? 'Unmute audio' : 'Mute audio',
+      child: Material(
+        color: bg,
+        shape: const CircleBorder(),
+        elevation: 4,
+        shadowColor: Colors.black.withValues(alpha: 0.45),
+        child: InkWell(
+          onTap: onTap,
+          customBorder: const CircleBorder(),
+          child: SizedBox(
+            width: 38,
+            height: 38,
+            child: Center(
+              child: HugeIcon(
+                icon: muted
+                    ? HugeIcons.strokeRoundedVolumeOff
+                    : HugeIcons.strokeRoundedVolume02,
+                color: fg,
+                size: 19,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ShutterProgressPainter extends CustomPainter {
+  _ShutterProgressPainter({
+    required this.progress,
+    required this.colors,
+  });
+
+  final double progress;
+  final List<Color> colors;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const strokeWidth = 4.0;
+    final center = Offset(size.width / 2, size.height / 2);
+    final radius = (math.min(size.width, size.height) - strokeWidth) / 2;
+    final rect = Rect.fromCircle(center: center, radius: radius);
+
+    final trackPaint = Paint()
+      ..color = Colors.white.withValues(alpha: 0.25)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth;
+    canvas.drawCircle(center, radius, trackPaint);
+
+    if (progress <= 0) return;
+
+    final gradPaint = Paint()
+      ..shader = SweepGradient(
+        startAngle: -math.pi / 2,
+        endAngle: 1.5 * math.pi,
+        colors: colors,
+        transform: const GradientRotation(-math.pi / 2),
+      ).createShader(rect)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeWidth
+      ..strokeCap = StrokeCap.round;
+
+    canvas.drawArc(
+        rect, -math.pi / 2, 2 * math.pi * progress, false, gradPaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _ShutterProgressPainter oldDelegate) =>
+      oldDelegate.progress != progress || oldDelegate.colors != colors;
 }
 
 class _ActionRowSideButton extends StatelessWidget {

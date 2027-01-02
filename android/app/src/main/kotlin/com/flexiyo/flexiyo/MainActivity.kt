@@ -9,13 +9,20 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.app.DownloadManager
+import android.app.PendingIntent
 import android.app.PictureInPictureParams
+import android.app.RemoteAction
+import android.content.res.Configuration
+import android.graphics.drawable.Icon
 import android.os.Environment
 import android.util.Rational
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.media.MediaMetadataRetriever
+import android.graphics.Bitmap
+import java.io.ByteArrayOutputStream
 import android.Manifest
 import androidx.core.content.ContextCompat
 import android.net.Uri
@@ -114,6 +121,26 @@ class MainActivity : FlutterFragmentActivity() {
                 "getInitialShare" -> {
                     result.success(pendingSharePayload)
                     pendingSharePayload = null
+                }
+                else -> result.notImplemented()
+            }
+        }
+        val flickMediaChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "com.flexiyo.flexiyo/flick_media",
+        )
+        flickMediaChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "extractVideoThumbnail" -> {
+                    val videoPath = call.argument<String>("videoPath")
+                    if (videoPath.isNullOrBlank()) {
+                        result.success(null)
+                        return@setMethodCallHandler
+                    }
+                    Thread {
+                        val bytes = extractSquareVideoThumbnail(videoPath)
+                        runOnUiThread { result.success(bytes) }
+                    }.start()
                 }
                 else -> result.notImplemented()
             }
@@ -364,8 +391,29 @@ class MainActivity : FlutterFragmentActivity() {
                 }
 
                 "enterPipMode" -> {
-                    val entered = tryEnterPipMode()
+                    val entered = tryEnterPipMode(
+                        callId = call.argument<String>("callId").orEmpty(),
+                        chatId = call.argument<String>("chatId").orEmpty(),
+                        callType = call.argument<String>("callType") ?: "voice",
+                        peerName = call.argument<String>("peerName").orEmpty(),
+                        peerAvatarUrl = call.argument<String>("peerAvatarUrl").orEmpty(),
+                        isMuted = call.argument<Boolean>("isMuted") ?: false,
+                        isSpeakerOn = call.argument<Boolean>("isSpeakerOn") ?: false,
+                    )
                     result.success(entered)
+                }
+
+                "updatePipParams" -> {
+                    updatePipParams(
+                        callId = call.argument<String>("callId").orEmpty(),
+                        chatId = call.argument<String>("chatId").orEmpty(),
+                        callType = call.argument<String>("callType") ?: "voice",
+                        peerName = call.argument<String>("peerName").orEmpty(),
+                        peerAvatarUrl = call.argument<String>("peerAvatarUrl").orEmpty(),
+                        isMuted = call.argument<Boolean>("isMuted") ?: false,
+                        isSpeakerOn = call.argument<Boolean>("isSpeakerOn") ?: false,
+                    )
+                    result.success(null)
                 }
 
                 "stopRingtone" -> {
@@ -426,6 +474,34 @@ class MainActivity : FlutterFragmentActivity() {
                     result.success(null)
                 }
 
+                "canUseFullScreenIntent" -> {
+                    val allowed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+                        nm.canUseFullScreenIntent()
+                    } else {
+                        true
+                    }
+                    result.success(allowed)
+                }
+
+                "openFullScreenIntentSettings" -> {
+                    try {
+                        val settingsIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                            Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT).apply {
+                                data = Uri.parse("package:$packageName")
+                            }
+                        } else {
+                            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                            }
+                        }
+                        startActivity(settingsIntent)
+                        result.success(true)
+                    } catch (_: Exception) {
+                        result.success(false)
+                    }
+                }
+
                 else -> result.notImplemented()
             }
         }
@@ -434,18 +510,175 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
 
-    private fun tryEnterPipMode(): Boolean {
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration,
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        callsChannel?.invokeMethod("onPipModeChanged", isInPictureInPictureMode)
+    }
+
+    private fun buildPipParams(
+        callId: String,
+        chatId: String,
+        callType: String,
+        peerName: String,
+        peerAvatarUrl: String,
+        isMuted: Boolean,
+        isSpeakerOn: Boolean,
+    ): PictureInPictureParams {
+        val builder = PictureInPictureParams.Builder()
+            .setAspectRatio(Rational(9, 16))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val actions = listOf(
+                buildPipAction(
+                    requestCode = 9101,
+                    action = CallActionReceiver.ACTION_TOGGLE_MUTE,
+                    iconRes = if (isMuted) android.R.drawable.ic_lock_silent_mode else android.R.drawable.ic_btn_speak_now,
+                    title = if (isMuted) "Unmute" else "Mute",
+                    callId = callId,
+                    chatId = chatId,
+                    callType = callType,
+                    peerName = peerName,
+                    peerAvatarUrl = peerAvatarUrl,
+                ),
+                buildPipAction(
+                    requestCode = 9102,
+                    action = CallActionReceiver.ACTION_TOGGLE_SPEAKER,
+                    iconRes = if (isSpeakerOn) android.R.drawable.ic_lock_silent_mode_off else android.R.drawable.stat_sys_speakerphone,
+                    title = if (isSpeakerOn) "Speaker off" else "Speaker on",
+                    callId = callId,
+                    chatId = chatId,
+                    callType = callType,
+                    peerName = peerName,
+                    peerAvatarUrl = peerAvatarUrl,
+                ),
+                buildPipAction(
+                    requestCode = 9103,
+                    action = CallActionReceiver.ACTION_END,
+                    iconRes = android.R.drawable.ic_menu_close_clear_cancel,
+                    title = "Hang up",
+                    callId = callId,
+                    chatId = chatId,
+                    callType = callType,
+                    peerName = peerName,
+                    peerAvatarUrl = peerAvatarUrl,
+                ),
+            )
+            builder.setActions(actions)
+        }
+        return builder.build()
+    }
+
+    private fun buildPipAction(
+        requestCode: Int,
+        action: String,
+        iconRes: Int,
+        title: String,
+        callId: String,
+        chatId: String,
+        callType: String,
+        peerName: String,
+        peerAvatarUrl: String,
+    ): RemoteAction {
+        val intent = Intent(this, CallActionReceiver::class.java).apply {
+            this.action = action
+            putExtra(CallService.EXTRA_CALL_ID, callId)
+            putExtra(CallService.EXTRA_CHAT_ID, chatId)
+            putExtra(CallService.EXTRA_CALL_TYPE, callType)
+            putExtra(CallService.EXTRA_CALLER_USERNAME, peerName)
+            putExtra(CallService.EXTRA_CALLER_AVATAR_URL, peerAvatarUrl)
+        }
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val pendingIntent = PendingIntent.getBroadcast(this, requestCode, intent, flags)
+        return RemoteAction(Icon.createWithResource(this, iconRes), title, title, pendingIntent)
+    }
+
+    private fun tryEnterPipMode(
+        callId: String,
+        chatId: String,
+        callType: String,
+        peerName: String,
+        peerAvatarUrl: String,
+        isMuted: Boolean,
+        isSpeakerOn: Boolean,
+    ): Boolean {
         return try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val params = PictureInPictureParams.Builder()
-                    .setAspectRatio(Rational(9, 16))
-                    .build()
-                enterPictureInPictureMode(params)
+                enterPictureInPictureMode(
+                    buildPipParams(
+                        callId = callId,
+                        chatId = chatId,
+                        callType = callType,
+                        peerName = peerName,
+                        peerAvatarUrl = peerAvatarUrl,
+                        isMuted = isMuted,
+                        isSpeakerOn = isSpeakerOn,
+                    ),
+                )
             } else {
                 false
             }
         } catch (_: Exception) {
             false
+        }
+    }
+
+    private fun updatePipParams(
+        callId: String,
+        chatId: String,
+        callType: String,
+        peerName: String,
+        peerAvatarUrl: String,
+        isMuted: Boolean,
+        isSpeakerOn: Boolean,
+    ) {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                setPictureInPictureParams(
+                    buildPipParams(
+                        callId = callId,
+                        chatId = chatId,
+                        callType = callType,
+                        peerName = peerName,
+                        peerAvatarUrl = peerAvatarUrl,
+                        isMuted = isMuted,
+                        isSpeakerOn = isSpeakerOn,
+                    ),
+                )
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun extractSquareVideoThumbnail(videoPath: String): ByteArray? {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(videoPath)
+            val frame = retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                ?: return null
+            val side = minOf(frame.width, frame.height)
+            val x = (frame.width - side) / 2
+            val y = (frame.height - side) / 2
+            val square = Bitmap.createBitmap(frame, x, y, side, side)
+            val scaled = if (side > 720) {
+                Bitmap.createScaledBitmap(square, 720, 720, true)
+            } else {
+                square
+            }
+            val out = ByteArrayOutputStream()
+            scaled.compress(Bitmap.CompressFormat.JPEG, 85, out)
+            if (scaled !== square) scaled.recycle()
+            if (square !== frame) square.recycle()
+            frame.recycle()
+            out.toByteArray()
+        } catch (_: Throwable) {
+            null
+        } finally {
+            try {
+                retriever.release()
+            } catch (_: Throwable) {
+            }
         }
     }
 

@@ -14,7 +14,6 @@ import {
 import {
   chatKeyEditSchema,
   chatKeyMessageSchema,
-  deleteForMeSchema,
   reactionSchema,
 } from './messages.dto.js';
 import type { MessagesService } from './messages.service.js';
@@ -110,33 +109,6 @@ export function createMessagesRouter(
           data: parsed.data,
         });
         return jsonResponse(result.body, result.status);
-      } catch (error) {
-        if (isAppError(error)) return appErrorToResponse(error);
-        throw error;
-      }
-    },
-  );
-
-  router.post(
-    '/:id/messages/delete-for-me',
-    (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
-    async (request: IRequest, env: Env): Promise<Response> => {
-      const authReq = request as unknown as AuthenticatedRequest;
-      const { id: rawChatId } = request.params as { id: string };
-      const chatId = decodeChatId(rawChatId);
-      const bodyResult = await readJsonBody(request);
-      if (!bodyResult.ok) return bodyResult.response;
-      const parsed = deleteForMeSchema.safeParse(bodyResult.body);
-      if (!parsed.success) {
-        return jsonResponse({ error: 'Invalid message IDs' }, 400);
-      }
-      try {
-        const result = await getService(request, env).deleteForMe(
-          chatId,
-          authReq.profileId,
-          parsed.data.messageIds,
-        );
-        return jsonResponse(result, 200);
       } catch (error) {
         if (isAppError(error)) return appErrorToResponse(error);
         throw error;

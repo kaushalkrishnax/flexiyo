@@ -3,9 +3,42 @@ import type { Clock } from '../../core/clock.js';
 import { parseMessageContent } from '../../core/message-content.js';
 import type { CreateReportInput } from './reports.dto.js';
 import type { ReportsRepository } from './reports.repository.interface.js';
+import type { ReporterReportItem, ReportTimelineEvent } from './reports.types.js';
 
 const MAX_REPORTS_PER_HOUR = 15;
 const RATE_WINDOW_SEC = 3600;
+const DEFAULT_LIST_LIMIT = 50;
+const MAX_LIST_LIMIT = 100;
+
+function formatTargetLabel(
+  type: ReporterReportItem['type'],
+  targetUsername: string | null,
+  targetName: string | null,
+): string {
+  const handle = targetUsername ? `@${targetUsername}` : null;
+  if (type === 'profile') {
+    if (targetName && handle) return `${targetName} (${handle})`;
+    return handle ?? 'Profile';
+  }
+  if (type === 'flick') return handle ? `Flick by ${handle}` : 'Flick';
+  if (type === 'chat') return handle ? `Chat with ${handle}` : 'Chat';
+  return handle ? `Message from ${handle}` : 'Message';
+}
+
+function buildTimeline(
+  status: string,
+  createdAt: number,
+  updatedAt: number,
+  resolvedAt: number | null,
+): ReportTimelineEvent[] {
+  const events: ReportTimelineEvent[] = [{ status: 'pending', at: createdAt }];
+  if (status === 'reviewing') {
+    events.push({ status: 'reviewing', at: updatedAt });
+  } else if (status === 'resolved' || status === 'dismissed') {
+    events.push({ status, at: resolvedAt ?? updatedAt });
+  }
+  return events;
+}
 
 export class ReportsService {
   constructor(
@@ -35,6 +68,7 @@ export class ReportsService {
     }
 
     const id = crypto.randomUUID();
+    const details = input.details?.trim() || null;
     let reportedProfileId: string | null = null;
     let payload: Record<string, unknown>;
 
@@ -61,6 +95,8 @@ export class ReportsService {
       payload = {
         id,
         type: 'message',
+        reason: input.reason,
+        details,
         metadata: {
           messageId,
           chatId: target.chatId,
@@ -79,21 +115,31 @@ export class ReportsService {
       payload = {
         id,
         type: 'chat',
+        reason: input.reason,
+        details,
         metadata: { chatId },
         context: { messages: { previousCursor: [], nextCursor: messages } },
       };
     } else if (input.type === 'profile') {
       const profileId = input.contentId;
-      // : STUB
       const profile = await this.repo.findProfile(profileId);
       if (!profile) {
         throw new AppError('NOT_FOUND', 'Reported profile was not found', 404);
+      }
+      if (profile.id === reporterProfileId) {
+        throw new AppError('INVALID_TARGET', 'You cannot report your own content', 400);
       }
       reportedProfileId = profile.id;
       payload = {
         id,
         type: 'profile',
-        metadata: { profileId: profile.id },
+        reason: input.reason,
+        details,
+        metadata: {
+          profileId: profile.id,
+          username: profile.username,
+          name: profile.name,
+        },
         context: {},
       };
     } else {
@@ -102,11 +148,16 @@ export class ReportsService {
       if (!flick) {
         throw new AppError('NOT_FOUND', 'Reported flick was not found', 404);
       }
+      if (flick.profileId === reporterProfileId) {
+        throw new AppError('INVALID_TARGET', 'You cannot report your own content', 400);
+      }
       reportedProfileId = flick.profileId;
       const r2ObjectId = await this.encryptFlickMedia(flick.flickUrl, id);
       payload = {
         id,
         type: 'flick',
+        reason: input.reason,
+        details,
         metadata: {
           flickId,
           caption: null,
@@ -124,6 +175,8 @@ export class ReportsService {
       reportedProfileId,
       reporterSessionId,
       type: input.type,
+      reason: input.reason,
+      details,
       content,
       createdAt: nowSec,
     });
@@ -131,6 +184,61 @@ export class ReportsService {
     return {
       reportId: id,
       status: 'pending',
+    };
+  }
+
+  async listReportsForReporter(
+    reporterProfileId: string,
+    cursor?: string | null,
+    limit = DEFAULT_LIST_LIMIT,
+  ): Promise<{ reports: ReporterReportItem[]; nextCursor: string | null }> {
+    const safeLimit = Math.min(Math.max(1, limit), MAX_LIST_LIMIT);
+    let beforeCreatedAt: number | null = null;
+    let beforeId: string | null = null;
+
+    if (cursor) {
+      const sep = cursor.indexOf(':');
+      if (sep > 0) {
+        const parsedTs = Number.parseInt(cursor.slice(0, sep), 10);
+        const parsedId = cursor.slice(sep + 1);
+        if (Number.isFinite(parsedTs) && parsedId.length > 0) {
+          beforeCreatedAt = parsedTs;
+          beforeId = parsedId;
+        }
+      }
+    }
+
+    const rows = await this.repo.listByReporter(
+      reporterProfileId,
+      safeLimit + 1,
+      beforeCreatedAt,
+      beforeId,
+    );
+    const hasMore = rows.length > safeLimit;
+    const page = hasMore ? rows.slice(0, safeLimit) : rows;
+
+    const reports: ReporterReportItem[] = page.map((row) => {
+      const isResolved = row.status === 'resolved' || row.status === 'dismissed';
+      const item: ReporterReportItem = {
+        id: row.id,
+        type: row.type,
+        reason: row.reason ?? 'other',
+        status: row.status,
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+        targetLabel: formatTargetLabel(row.type, row.targetUsername, row.targetName),
+        timeline: buildTimeline(row.status, row.createdAt, row.updatedAt, row.resolvedAt),
+      };
+      if (isResolved && row.resolutionNote) {
+        item.resolvedNote = row.resolutionNote;
+      }
+      return item;
+    });
+
+    const last = page.at(-1);
+    return {
+      reports,
+      nextCursor: hasMore && last ? `${last.createdAt}:${last.id}` : null,
     };
   }
 
@@ -149,12 +257,33 @@ export class ReportsService {
       false,
       ['encrypt'],
     );
-    const sealed = await crypto.subtle.encrypt(
+    // Hybrid AES-GCM + RSA-OAEP so payloads >190 bytes encrypt cleanly.
+    const aesKey = crypto.getRandomValues(new Uint8Array(32));
+    const nonce = crypto.getRandomValues(new Uint8Array(12));
+    const aesCryptoKey = await crypto.subtle.importKey(
+      'raw',
+      aesKey,
+      { name: 'AES-GCM' },
+      false,
+      ['encrypt'],
+    );
+    const ciphertext = new Uint8Array(await crypto.subtle.encrypt(
+      { name: 'AES-GCM', iv: nonce },
+      aesCryptoKey,
+      new TextEncoder().encode(plaintext),
+    ));
+    const sealedKey = new Uint8Array(await crypto.subtle.encrypt(
       { name: 'RSA-OAEP' },
       key,
-      new TextEncoder().encode(plaintext),
-    );
-    return btoa(String.fromCharCode(...new Uint8Array(sealed)));
+      aesKey,
+    ));
+    aesKey.fill(0);
+    return JSON.stringify({
+      v: 1,
+      nonce: btoa(String.fromCharCode(...nonce)),
+      key: btoa(String.fromCharCode(...sealedKey)),
+      ciphertext: btoa(String.fromCharCode(...ciphertext)),
+    });
   }
 
   private async encryptFlickMedia(sourceKey: string, reportId: string): Promise<string> {

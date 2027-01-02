@@ -50,9 +50,12 @@ export class MediaTursoRepository implements MediaRepository {
       .prepare(
         `SELECT 1 AS ok FROM chats
          WHERE id = ? AND (profile_a_id = ? OR profile_b_id = ?)
+         UNION ALL
+         SELECT 1 AS ok FROM group_members
+         WHERE group_id = ? AND profile_id = ? AND status = 'active'
          LIMIT 1`,
       )
-      .bind(chatId, profileId, profileId)
+      .bind(chatId, profileId, profileId, chatId, profileId)
       .first<{ ok: number }>();
     return Boolean(row);
   }

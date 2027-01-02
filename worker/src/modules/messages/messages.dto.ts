@@ -38,10 +38,6 @@ export const chatKeyEditSchema = z.object({
   version: z.number().int().positive(),
 });
 
-export const deleteForMeSchema = z.object({
-  messageIds: z.array(idSchema('messageId')).min(1).max(100),
-});
-
 export const reactionSchema = z.object({
   emoji: z.string().min(1).max(10),
 });

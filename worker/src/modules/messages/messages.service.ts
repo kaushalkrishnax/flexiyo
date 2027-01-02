@@ -333,7 +333,6 @@ export class MessagesService {
         chatId: uuidToBase62(params.chatId),
         senderId: params.profileId,
         senderDeviceId: params.deviceId,
-        encryptedPayload: v2.ciphertext,
         ciphertext: v2.ciphertext,
         nonce: v2.nonce,
         authTag: v2.authTag,
@@ -355,17 +354,6 @@ export class MessagesService {
         isPinned: false,
       },
     };
-  }
-
-  async deleteForMe(chatId: string, profileId: string, messageIdsInput: string[]) {
-    const chat = await this.messagesRepo.findChatForMember(chatId, profileId);
-    if (!chat) throw new AppError('CHAT_NOT_FOUND', 'Chat not found', 404);
-    const messageIds = [...new Set(messageIdsInput)];
-    const count = await this.messagesRepo.countExistingInChat(chatId, messageIds);
-    if (count !== messageIds.length) {
-      throw new AppError('MESSAGES_NOT_FOUND', 'One or more messages were not found', 404);
-    }
-    return { deleted: messageIds.length, scope: 'local' };
   }
 
   async deleteMessagesGlobal(chatId: string, messageIds: string[]): Promise<void> {
@@ -500,7 +488,6 @@ export class MessagesService {
       chatId: uuidToBase62(params.chatId),
       senderId: params.profileId,
       senderDeviceId: message.sender_device_id,
-      encryptedPayload: params.data.ciphertext,
       ciphertext: params.data.ciphertext,
       nonce: params.data.nonce,
       authTag: params.data.authTag,

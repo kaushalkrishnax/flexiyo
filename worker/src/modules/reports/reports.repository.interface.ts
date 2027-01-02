@@ -1,8 +1,4 @@
-import type { CreateReportRecord, ReportTargetType } from './reports.types.js';
-
-export interface ResolvedReportTarget {
-  ownerUserId: string | null;
-}
+import type { CreateReportRecord, ReporterReportRow } from './reports.types.js';
 
 export interface ReportsRepository {
   findProfile(profileId: string): Promise<{ id: string; username: string; name: string | null } | null>;
@@ -36,11 +32,12 @@ export interface ReportsRepository {
     reporterProfileId: string,
   ): Promise<{ chatId: string; ownerProfileId: string | null; ownerUserId: string | null; vaultId: string | null } | null>;
   holdMessage(messageId: string, chatId: string, isGroup: boolean): Promise<boolean>;
-  resolveTarget(
-    targetType: ReportTargetType,
-    targetId: string,
-    reporterProfileId: string,
-  ): Promise<ResolvedReportTarget | null>;
-  countRecentByReporter(reporterUserId: string, sinceSec: number): Promise<number>;
+  countRecentByReporter(reporterProfileId: string, sinceSec: number): Promise<number>;
   createReport(record: CreateReportRecord): Promise<void>;
+  listByReporter(
+    reporterProfileId: string,
+    limit: number,
+    beforeCreatedAt?: number | null,
+    beforeId?: string | null,
+  ): Promise<ReporterReportRow[]>;
 }

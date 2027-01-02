@@ -1,16 +1,19 @@
 import type { SqlDatabase } from '../../core/db.js';
-import type { ReportsRepository, ResolvedReportTarget } from './reports.repository.interface.js';
-import type { CreateReportRecord, ReportTargetType } from './reports.types.js';
+import type { ReportsRepository } from './reports.repository.interface.js';
+import type {
+  CreateReportRecord,
+  ReporterReportRow,
+  ReportTargetType,
+} from './reports.types.js';
 
 export class ReportsTursoRepository implements ReportsRepository {
   constructor(private readonly db: SqlDatabase) {}
 
   async findProfile(profileId: string): Promise<{ id: string; username: string; name: string | null } | null> {
-    const row = await this.db
+    return this.db
       .prepare('SELECT id, username, name FROM user_profiles WHERE id = ? LIMIT 1')
       .bind(profileId)
       .first<{ id: string; username: string; name: string | null }>();
-    return row;
   }
 
   async findFlick(flickId: string): Promise<{ id: string; profileId: string; flickUrl: string; captionCiphertext: string | null } | null> {
@@ -64,7 +67,7 @@ export class ReportsTursoRepository implements ReportsRepository {
         vaultId: row.vault_id,
         v0Content: row.v0_content,
         v1Content: row.v1_content,
-v2Content: row.v2_content,
+        v2Content: row.v2_content,
       } : null);
   }
 
@@ -168,72 +171,14 @@ v2Content: row.v2_content,
     return (updated.meta.changes ?? 0) === 1;
   }
 
-  async resolveTarget(
-    targetType: ReportTargetType,
-    targetId: string,
-    reporterProfileId: string,
-  ): Promise<ResolvedReportTarget | null> {
-    if (targetType === 'profile') {
-      const row = await this.db
-        .prepare('SELECT user_id FROM user_profiles WHERE id = ? LIMIT 1')
-        .bind(targetId)
-        .first<{ user_id: string }>();
-      return row ? { ownerUserId: row.user_id } : null;
-    }
-
-    if (targetType === 'flick') {
-      const row = await this.db
-        .prepare(
-          `SELECT up.user_id
-           FROM flicks f
-           JOIN user_profiles up ON up.id = f.profile_id
-           WHERE f.id = ?
-           LIMIT 1`,
-        )
-        .bind(targetId)
-        .first<{ user_id: string }>();
-      return row ? { ownerUserId: row.user_id } : null;
-    }
-
-    if (targetType === 'chat') {
-      const row = await this.db
-        .prepare(
-          `SELECT
-             CASE WHEN c.profile_a_id = ? THEN upb.user_id ELSE upa.user_id END AS other_user_id
-           FROM chats c
-           JOIN user_profiles upa ON upa.id = c.profile_a_id
-           JOIN user_profiles upb ON upb.id = c.profile_b_id
-           WHERE c.id = ? AND (c.profile_a_id = ? OR c.profile_b_id = ?)
-           LIMIT 1`,
-        )
-        .bind(reporterProfileId, targetId, reporterProfileId, reporterProfileId)
-        .first<{ other_user_id: string }>();
-      return row ? { ownerUserId: row.other_user_id } : null;
-    }
-
-
-    const row = await this.db
-      .prepare(
-        `SELECT up.user_id
-         FROM messages m
-         JOIN chats c ON c.id = m.chat_id
-         LEFT JOIN user_profiles up ON up.id = m.sender_profile_id
-         WHERE m.id = ? AND (c.profile_a_id = ? OR c.profile_b_id = ?)
-         LIMIT 1`,
-      )
-      .bind(targetId, reporterProfileId, reporterProfileId)
-      .first<{ user_id: string | null }>();
-    return row ? { ownerUserId: row.user_id ?? null } : null;
-  }
-
-  async countRecentByReporter(reporterUserId: string, sinceSec: number): Promise<number> {
+  async countRecentByReporter(reporterProfileId: string, sinceSec: number): Promise<number> {
     const row = await this.db
       .prepare(
         `SELECT COUNT(*) AS cnt
          FROM ugc_reports
          WHERE reporter_profile_id = ? AND created_at >= ?`,
       )
-      .bind(reporterUserId, sinceSec)
+      .bind(reporterProfileId, sinceSec)
       .first<{ cnt: number }>();
     return Number(row?.cnt ?? 0);
   }
@@ -247,11 +192,13 @@ v2Content: row.v2_content,
            reported_profile_id,
            reporter_session_id,
            type,
+           reason,
+           details,
            status,
            content,
            created_at,
            updated_at
-         ) VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?)`,
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)`,
       )
       .bind(
         record.id,
@@ -259,10 +206,77 @@ v2Content: row.v2_content,
         record.reportedProfileId,
         record.reporterSessionId,
         record.type,
+        record.reason,
+        record.details,
         record.content,
         record.createdAt,
         record.createdAt,
       )
       .run();
+  }
+
+  async listByReporter(
+    reporterProfileId: string,
+    limit: number,
+    beforeCreatedAt?: number | null,
+    beforeId?: string | null,
+  ): Promise<ReporterReportRow[]> {
+    const cursorClause =
+      beforeCreatedAt != null && beforeId
+        ? 'AND (r.created_at < ? OR (r.created_at = ? AND r.id < ?))'
+        : '';
+    const binds: unknown[] = [reporterProfileId];
+    if (cursorClause) {
+      binds.push(beforeCreatedAt, beforeCreatedAt, beforeId);
+    }
+    binds.push(limit);
+
+    // Never select admin-encrypted content, reporter_session_id, or reported_profile_id.
+    const result = await this.db
+      .prepare(
+        `SELECT
+           r.id,
+           r.type,
+           r.reason,
+           r.status,
+           r.created_at,
+           r.updated_at,
+           r.resolved_at,
+           r.resolution_note,
+           up.username AS target_username,
+           up.name AS target_name
+         FROM ugc_reports r
+         LEFT JOIN user_profiles up ON up.id = r.reported_profile_id
+         WHERE r.reporter_profile_id = ?
+           ${cursorClause}
+         ORDER BY r.created_at DESC, r.id DESC
+         LIMIT ?`,
+      )
+      .bind(...binds)
+      .all<{
+        id: string;
+        type: ReportTargetType;
+        reason: string | null;
+        status: string;
+        created_at: number;
+        updated_at: number;
+        resolved_at: number | null;
+        resolution_note: string | null;
+        target_username: string | null;
+        target_name: string | null;
+      }>();
+
+    return (result.results ?? []).map((row) => ({
+      id: row.id,
+      type: row.type,
+      reason: row.reason,
+      status: row.status,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+      resolvedAt: row.resolved_at,
+      resolutionNote: row.resolution_note,
+      targetUsername: row.target_username,
+      targetName: row.target_name,
+    }));
   }
 }

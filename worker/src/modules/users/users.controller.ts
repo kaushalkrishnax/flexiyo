@@ -10,21 +10,6 @@ export function createUsersRouter(getService: (request: Request, env: Env) => Us
   const router = Router({ base: '/api/users' });
 
   router.get(
-    '/me',
-    (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
-    async (request: IRequest, env: Env): Promise<Response> => {
-      const authReq = request as unknown as AuthenticatedRequest;
-      try {
-        const result = await getService(request, env).getMe(authReq.user.sub);
-        return jsonResponse(result, 200);
-      } catch (error) {
-        if (isAppError(error)) return appErrorToResponse(error);
-        throw error;
-      }
-    },
-  );
-
-  router.get(
     '/me/notifications',
     (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
     async (request: IRequest, env: Env): Promise<Response> => {

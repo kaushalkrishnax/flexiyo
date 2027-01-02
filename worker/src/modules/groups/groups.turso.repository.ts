@@ -477,11 +477,11 @@ export class GroupsTursoRepository {
       ...params.envelopes.map((env) =>
         this.db
           .prepare(
-            `INSERT INTO group_key_envelopes (
-               id, group_id, epoch, recipient_user_id, sender_device_id,
-               ephemeral_public_key, nonce, ciphertext, mac, vault_id, created_at
+            `INSERT INTO key_envelopes (
+               id, scope_type, scope_id, epoch, recipient_user_id, sender_device_id,
+               ephemeral_public_key, nonce, ciphertext, mac, vault_id, metadata_json, created_at
              )
-             SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+             SELECT ?, 'group', ?, ?, ?, ?, ?, ?, ?, ?, ?, '{}', ?
              WHERE EXISTS (SELECT 1 FROM group_key_epochs WHERE group_id = ? AND epoch = ?)`,
           )
           .bind(
@@ -519,9 +519,9 @@ export class GroupsTursoRepository {
     const epochBind = epoch == null ? [] : [Number.isInteger(epoch) ? epoch : -1];
     const res = await this.db
       .prepare(
-        `SELECT group_id, epoch, recipient_user_id, ephemeral_public_key, nonce, ciphertext, mac, vault_id
-         FROM group_key_envelopes
-         WHERE group_id = ? AND recipient_user_id = ?${epochClause}
+        `SELECT scope_id AS group_id, epoch, recipient_user_id, ephemeral_public_key, nonce, ciphertext, mac, vault_id
+         FROM key_envelopes
+         WHERE scope_type = 'group' AND scope_id = ? AND recipient_user_id = ?${epochClause}
          ORDER BY epoch ASC`,
       )
       .bind(groupId, userId, ...epochBind)
@@ -667,7 +667,7 @@ export class GroupsTursoRepository {
              id, group_id, sender_profile_id, sender_device_id, type,
              reply_to_id, effect_id, v0_content, key_epoch,
              is_forwarded, is_pinned, created_at, expires_at, vault_id
-           ) VALUES (?, ?, ?, ?, 'signal', ?, ?, ?, ?, 0, ?, ?,
+           ) VALUES (?, ?, ?, ?, 'signal', ?, ?, ?, ?, ?, 0, ?, ?,
              (SELECT vault_id FROM group_key_epochs WHERE group_id = ? AND epoch = ?))`,
         )
         .bind(

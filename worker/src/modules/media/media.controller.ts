@@ -1,5 +1,6 @@
 import { IRequest, Router } from 'itty-router';
 import { isAppError } from '../../core/app-error.js';
+import { resolveIdOrShortId } from '../../core/base62.js';
 import { appErrorToResponse, errorResponse, jsonResponse } from '../../core/http.js';
 import { authMiddleware } from '../../middleware/auth.js';
 import type { AuthenticatedRequest, Env } from '../../types.js';
@@ -54,7 +55,7 @@ export function createMediaRouter(getService: (request: Request, env: Env) => Me
       const profileId = authReq.profileId;
 
       const url = new URL(request.url);
-      const chatId = url.searchParams.get('chatId');
+      const rawChatId = url.searchParams.get('chatId');
       const kindRaw = url.searchParams.get('kind') ?? 'image';
       const viewPolicyRaw = url.searchParams.get('viewPolicy') ?? 'unlimited';
       const durationMsRaw = url.searchParams.get('durationMs');
@@ -65,8 +66,12 @@ export function createMediaRouter(getService: (request: Request, env: Env) => Me
         : 'unlimited';
       const durationMs = durationMsRaw ? parseInt(durationMsRaw, 10) : null;
 
-      if (!chatId) {
+      if (!rawChatId) {
         return errorResponse('chatId is required', 400);
+      }
+      const chatId = resolveIdOrShortId(rawChatId);
+      if (!chatId) {
+        return errorResponse('Invalid chatId', 400);
       }
 
       const service = getService(request, env);

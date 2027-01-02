@@ -493,8 +493,8 @@ describe('v1.0.7 feature acceptance tests', () => {
       msgBatch.push(
         db
           .prepare(
-            `INSERT INTO messages (id, chat_id, sender_profile_id, type, created_at, ciphertext, nonce, auth_tag, key_epoch, is_pinned)
-             VALUES (?, 'c1', ?, 'signal', ?, ?, 'n', 't', 1, ?)`,
+            `INSERT INTO messages (id, chat_id, sender_profile_id, type, created_at, v0_content, is_pinned)
+             VALUES (?, 'c1', ?, 'signal', ?, json_object('c', ?, 'n', 'n', 't', 't', 'k', 1), ?)`,
           )
           .bind(`msg-${String(i).padStart(4, '0')}`, i % 2 === 0 ? 'profile-u1' : 'profile-u2', 200 + i, payload, i === 5 ? 1 : 0),
       );
@@ -661,14 +661,14 @@ describe('v1.0.7 feature acceptance tests', () => {
       .run();
     await db
       .prepare(
-        `INSERT INTO messages (id, chat_id, sender_profile_id, type, created_at, ciphertext, nonce, auth_tag, key_epoch, is_pinned)
-         VALUES ('m1', 'c1', 'profile-u1', 'signal', 200, 'hi', 'n', 't', 1, 1)`,
+        `INSERT INTO messages (id, chat_id, sender_profile_id, type, created_at, v0_content, is_pinned)
+         VALUES ('m1', 'c1', 'profile-u1', 'signal', 200, json_object('c', 'hi', 'n', 'n', 't', 't', 'k', 1), 1)`,
       )
       .run();
     await db
       .prepare(
-        `INSERT INTO messages (id, chat_id, sender_profile_id, type, created_at, ciphertext, nonce, auth_tag, key_epoch, is_pinned)
-         VALUES ('m2', 'c1', 'profile-u2', 'signal', 250, 'yo', 'n', 't', 1, 0)`,
+        `INSERT INTO messages (id, chat_id, sender_profile_id, type, created_at, v0_content, is_pinned)
+         VALUES ('m2', 'c1', 'profile-u2', 'signal', 250, json_object('c', 'yo', 'n', 'n', 't', 't', 'k', 1), 0)`,
       )
       .run();
 

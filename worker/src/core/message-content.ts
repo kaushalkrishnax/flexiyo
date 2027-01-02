@@ -31,3 +31,15 @@ export function parseMessageContent(raw: string | null): MessageContent | null {
     return null;
   }
 }
+
+export function resolveLatestMessageContent(
+  v0Raw: string | null | undefined,
+  v1Raw: string | null | undefined,
+  v2Raw: string | null | undefined,
+): MessageContent | null {
+  return (
+    parseMessageContent(v2Raw ?? null)
+    ?? parseMessageContent(v1Raw ?? null)
+    ?? parseMessageContent(v0Raw ?? null)
+  );
+}

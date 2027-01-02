@@ -1,6 +1,6 @@
 import type { MessageRow } from '../../types.js';
 import { uuidToBase62 } from '../../core/base62.js';
-import { parseMessageContent } from '../../core/message-content.js';
+import { resolveLatestMessageContent } from '../../core/message-content.js';
 
 export type MessageEditDenial = 'not_sender' | 'unsent' | 'expired';
 export type MessageSendDenial =
@@ -43,21 +43,20 @@ export function getMessageEditDenial(input: {
 }
 
 export function rowToMessageResponse(row: MessageRow) {
-  const v0 = parseMessageContent(row.v0_content ?? null);
+  const latest = resolveLatestMessageContent(row.v0_content, row.v1_content, row.v2_content);
   return {
     id: row.id,
     chatId: uuidToBase62(row.chat_id),
     senderId: row.sender_profile_id,
     senderDeviceId: row.sender_device_id ?? null,
-    encryptedPayload: v0?.c ?? null,
     encryptionVersion: 2 as const,
-    ciphertext: v0?.c ?? null,
-    nonce: v0?.n ?? null,
-    authTag: v0?.t ?? null,
+    ciphertext: latest?.c ?? null,
+    nonce: latest?.n ?? null,
+    authTag: latest?.t ?? null,
     v0Content: row.v0_content ?? null,
     v1Content: row.v1_content ?? null,
     v2Content: row.v2_content ?? null,
-    keyEpoch: row.key_epoch ?? null,
+    keyEpoch: latest?.k ?? row.key_epoch ?? null,
     vaultId: row.vault_id ?? null,
     messageType: row.type,
     replyToId: row.reply_to_id,

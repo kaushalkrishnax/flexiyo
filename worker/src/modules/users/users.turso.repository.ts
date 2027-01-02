@@ -1,28 +1,9 @@
 import type { SqlDatabase } from '../../core/db.js';
 import type { UsersRepository } from './users.repository.interface.js';
-import type { UserMeRecord, UserNotificationPrefs, UserSearchResult } from './users.types.js';
+import type { UserNotificationPrefs, UserSearchResult } from './users.types.js';
 
 export class UsersTursoRepository implements UsersRepository {
   constructor(private readonly db: SqlDatabase) {}
-
-  async findMe(userId: string): Promise<UserMeRecord | null> {
-    return this.db
-      .prepare(
-        `SELECT
-           u.id AS id,
-           up.id AS profile_id,
-           up.username AS username,
-           u.email AS email,
-           u.created_at AS created_at
-         FROM users u
-         LEFT JOIN user_profiles up
-           ON up.user_id = u.id AND up.profile_number = 1
-         WHERE u.id = ?
-         LIMIT 1`,
-      )
-      .bind(userId)
-      .first<UserMeRecord>();
-  }
 
   async getNotificationPrefs(userId: string): Promise<UserNotificationPrefs> {
     const row = await this.db

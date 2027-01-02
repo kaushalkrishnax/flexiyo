@@ -56,7 +56,6 @@ export class ChatsService {
         status: 200 as const,
         body: {
           id: uuidToBase62(existing.id),
-          shortId: uuidToBase62(existing.id),
           conversant: {
             id: otherId,
             profile_id: otherId,
@@ -75,7 +74,6 @@ export class ChatsService {
 
     const isPrivate = await this.chatsRepo.isPrivateProfile(participant.id);
     const iFollowThem = await this.chatsRepo.isFollowing(params.myProfileId, participant.id);
-    const theyFollowMe = await this.chatsRepo.isFollowing(participant.id, params.myProfileId);
     if (isPrivate && !iFollowThem) {
       throw new AppError(
         'FOLLOW_REQUIRED',
@@ -84,8 +82,7 @@ export class ChatsService {
       );
     }
 
-    const isMutual = iFollowThem && theyFollowMe;
-    const restrictedProfileId = isMutual ? null : participant.id;
+    const restrictedProfileId = null;
     const convId = generateId();
     const publicChatId = uuidToBase62(convId);
     const now = this.clock.nowSeconds();

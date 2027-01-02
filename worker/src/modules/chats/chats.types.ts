@@ -84,7 +84,6 @@ export function mapChatRow(row: ChatListRow): Record<string, unknown> {
     row.conversant_deactivated_at == null && row.is_blocked_by_other !== 1;
   return {
     id: shortId,
-    shortId,
     isGroup: false,
     conversant: isAvailable
       ? {

@@ -228,7 +228,7 @@ export class MessagesTursoRepository implements MessagesRepository {
              (id, chat_id, sender_profile_id, sender_device_id, type,
               reply_to_id, effect_id, created_at, expires_at,
               v0_content, key_epoch, is_forwarded, is_pinned, vault_id)
-           VALUES (?, ?, ?, ?, 'signal', ?, ?, ?, ?, ?, ?, 0,
+           VALUES (?, ?, ?, ?, 'signal', ?, ?, ?, ?, ?, ?, ?, 0,
              (SELECT vault_id FROM chat_key_epochs WHERE chat_id = ? AND epoch = ?))`,
         )
         .bind(
@@ -273,6 +273,14 @@ export class MessagesTursoRepository implements MessagesRepository {
         this.db
           .prepare('UPDATE media SET attached = 1 WHERE id = ? AND chat_id = ? AND sender_profile_id = ?')
           .bind(mid, params.chatId, params.senderProfileId),
+      ),
+      ...params.attachedMediaIds.map((mid, position) =>
+        this.db
+          .prepare(
+            `INSERT OR IGNORE INTO media_attachments (owner_type, owner_id, media_id, position, metadata_json)
+             VALUES ('message', ?, ?, ?, '{}')`,
+          )
+          .bind(params.id, mid, position),
       ),
     ]);
   }

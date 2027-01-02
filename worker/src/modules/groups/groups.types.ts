@@ -1,4 +1,4 @@
-import { parseMessageContent } from '../../core/message-content.js';
+import { resolveLatestMessageContent } from '../../core/message-content.js';
 export type GroupRole = 'admin' | 'staff' | 'regular' | 'rookie';
 export type GroupMemberStatus = 'pending' | 'active' | 'rejected' | 'banned';
 
@@ -109,7 +109,7 @@ export interface GroupMessageRow {
 }
 
 export function rowToGroupMessageResponse(row: GroupMessageRow) {
-  const v0 = parseMessageContent(row.v0_content ?? null);
+  const latest = resolveLatestMessageContent(row.v0_content, row.v1_content, row.v2_content);
   return {
     id: row.id,
     groupId: row.group_id,
@@ -117,13 +117,13 @@ export function rowToGroupMessageResponse(row: GroupMessageRow) {
     senderLabel: row.sender_label ?? null,
     senderDeviceId: row.sender_device_id ?? null,
     encryptionVersion: 2 as const,
-    ciphertext: v0?.c ?? null,
-    nonce: v0?.n ?? null,
-    authTag: v0?.t ?? null,
+    ciphertext: latest?.c ?? null,
+    nonce: latest?.n ?? null,
+    authTag: latest?.t ?? null,
     v0Content: row.v0_content ?? null,
     v1Content: row.v1_content ?? null,
     v2Content: row.v2_content ?? null,
-    keyEpoch: row.key_epoch ?? null,
+    keyEpoch: latest?.k ?? row.key_epoch ?? null,
     vaultId: row.vault_id ?? null,
     messageType: row.type,
     replyToId: row.reply_to_id,

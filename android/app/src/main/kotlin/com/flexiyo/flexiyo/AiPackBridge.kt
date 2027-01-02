@@ -31,7 +31,7 @@ class AiPackBridge(
     private var engineInstance: Any? = null
 
     private val distributionManager = DistributionAiPackManager(
-        context = activity.applicationContext,
+        activity = activity,
         moduleName = MODULE_NAME,
     ) { statusName, progress, errorCode ->
         emitEvent(

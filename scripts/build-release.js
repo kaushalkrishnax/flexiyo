@@ -80,7 +80,7 @@ function dartDefines(version) {
   }
   if (!hasDefine(extraFlutterArgs, 'APP_BASE_URL')) {
     defines.push(
-      `--dart-define=APP_BASE_URL=${isDev ? 'https://dev.flexiyo.kkrx.dev' : 'https://flexiyo.kkrx.dev'}`,
+      `--dart-define=APP_BASE_URL=${isDev ? 'https://main.flexiyo.pages.dev' : 'https://flexiyo.kkrx.dev'}`,
     );
   }
   if (process.env.KLIPY_API_KEY) {

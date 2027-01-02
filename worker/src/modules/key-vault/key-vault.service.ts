@@ -16,7 +16,6 @@ import type { RealtimePort } from '../../ports/realtime.port.js';
 import type {
   ChangePassphraseInput,
   CommitRecoveryInput,
-  DisableRecoveryInput,
   InitializeVaultInput,
   PrepareRecoveryInput,
   RecoverPassphraseInput,
@@ -540,7 +539,7 @@ export class KeyVaultService {
     if (!this.pepperCipher.isConfigured()) {
       throw new AppError(
         'SERVER_KEK_NOT_CONFIGURED',
-        'Server Assisted Recovery is not configured on this server',
+        'Passphrase recovery is not configured on this server',
         503,
       );
     }
@@ -554,7 +553,7 @@ export class KeyVaultService {
     if (!authInfo || !authInfo.passwordHash) {
       throw new AppError(
         'PASSWORD_NOT_SET',
-        'Set a login password before enabling Server Assisted Recovery',
+        'Set a login password before setting up passphrase recovery',
         400,
       );
     }
@@ -607,7 +606,7 @@ export class KeyVaultService {
     if (!authInfo || !authInfo.passwordHash) {
       throw new AppError(
         'PASSWORD_NOT_SET',
-        'Set a login password before enabling Server Assisted Recovery',
+        'Set a login password before setting up passphrase recovery',
         400,
       );
     }
@@ -670,11 +669,14 @@ export class KeyVaultService {
     }
 
     const vault = await this.repo.getVault(userId);
-    if (!vault || !vault.serverRecoveryEnabled || !vault.recoveryBlob || !vault.perUserPepperEnc) {
+    if (!vault) {
+      throw new AppError('VAULT_NOT_FOUND', 'No Key Vault found on this account', 404);
+    }
+    if (!vault.recoveryBlob || !vault.perUserPepperEnc) {
       throw new AppError(
-        'RECOVERY_NOT_ENABLED',
-        'Server Assisted Recovery is not enabled for this account',
-        404,
+        'RECOVERY_UNAVAILABLE',
+        'Passphrase recovery data is missing for this account',
+        409,
       );
     }
     if (vault.recoveryLockedUntil && vault.recoveryLockedUntil > nowSec) {
@@ -708,7 +710,7 @@ export class KeyVaultService {
     if (!authInfo || !authInfo.passwordHash) {
       throw new AppError(
         'RECOVERY_NOT_ENABLED',
-        'Server Assisted Recovery requires a login password',
+        'Passphrase recovery requires a login password',
         404,
       );
     }
@@ -733,7 +735,7 @@ export class KeyVaultService {
     if (!this.pepperCipher.isConfigured()) {
       throw new AppError(
         'SERVER_KEK_NOT_CONFIGURED',
-        'Server Assisted Recovery is not configured on this server',
+        'Passphrase recovery is not configured on this server',
         503,
       );
     }
@@ -808,34 +810,6 @@ export class KeyVaultService {
       });
     }
     return toVaultDto(updated, updated.vaultId);
-  }
-
-  async disableRecovery(userId: string, input: DisableRecoveryInput): Promise<VaultDto> {
-    const nowSec = this.clock.nowSeconds();
-    const tokenHash = await sha256Hex(input.vaultOtpToken);
-    const otpValid = await this.repo.consumeOtpToken({
-      tokenHash,
-      userId,
-      purpose: 'toggle_recovery',
-      allowUnifiedKeyVault: true,
-      nowSec,
-    });
-    if (!otpValid) {
-      throw new AppError('INVALID_OTP_TOKEN', 'Verification code expired or already used', 403);
-    }
-
-    const updated = await this.repo.disableServerRecovery(userId, nowSec);
-    if (!updated) {
-      throw new AppError('VAULT_NOT_FOUND', 'Key vault not found', 404);
-    }
-
-    await this.realtime
-      .notifyInboxes([userId], () => [
-        { type: 'vault_recovery_updated', serverRecoveryEnabled: false },
-      ])
-      .catch(() => {});
-
-    return toVaultDto(updated);
   }
 
   async changePassphrase(userId: string, input: ChangePassphraseInput): Promise<VaultDto> {

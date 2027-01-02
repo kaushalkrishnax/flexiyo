@@ -10,7 +10,6 @@ import type { AuthenticatedRequest, Env } from '../../types.js';
 import {
   changePassphraseSchema,
   commitRecoverySchema,
-  disableRecoverySchema,
   initializeVaultSchema,
   identityKeySchema,
   prepareRecoverySchema,
@@ -405,28 +404,6 @@ export function createKeyVaultRouter(
           authReq.user.sub,
           parsed.data,
         );
-        return jsonResponse(vault, 200);
-      } catch (error) {
-        if (isAppError(error)) return appErrorToResponse(error);
-        throw error;
-      }
-    },
-  );
-
-  router.delete(
-    '/recovery',
-    rateLimitMiddleware({ limit: 10, windowMs: 60_000 }) as never,
-    (req: IRequest, env: Env) => authMiddleware(req as unknown as Request, env),
-    async (request: IRequest, env: Env): Promise<Response> => {
-      const authReq = request as unknown as AuthenticatedRequest;
-      const bodyResult = await readJsonBody(request);
-      if (!bodyResult.ok) return bodyResult.response;
-      const parsed = disableRecoverySchema.safeParse(bodyResult.body);
-      if (!parsed.success) {
-        return jsonResponse({ error: 'Validation failed', details: parsed.error.flatten() }, 400);
-      }
-      try {
-        const vault = await getService(request, env).disableRecovery(authReq.user.sub, parsed.data);
         return jsonResponse(vault, 200);
       } catch (error) {
         if (isAppError(error)) return appErrorToResponse(error);

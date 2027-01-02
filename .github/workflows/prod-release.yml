@@ -218,6 +218,9 @@ jobs:
         with:
           node-version: '22'
 
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
@@ -255,6 +258,17 @@ jobs:
             --dart-define=APP_ENV=prod \
             --dart-define=API_BASE_URL=https://api.flexiyo.kkrx.dev \
             --dart-define=APP_BASE_URL=https://flexiyo.kkrx.dev
+
+      - name: Upload GDD AI Pack artifacts to R2
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [[ -z "$CLOUDFLARE_API_TOKEN" || -z "$CLOUDFLARE_ACCOUNT_ID" ]]; then
+            echo "::error::Missing CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID secret."
+            exit 1
+          fi
+          node scripts/upload-gdd-r2.js
 
       - name: Upload temporary APK artifact
         uses: actions/upload-artifact@v4

@@ -109,11 +109,6 @@ export const recoverPassphraseSchema = z.object({
   cipherAlgo: z.string().min(1).max(64),
 });
 
-export const disableRecoverySchema = z.object({
-  vaultOtpToken: z.string().min(16).max(256),
-  acknowledgedStrictE2ee: z.literal(true),
-});
-
 export const resetVaultSchema = z.object({
   vaultOtpToken: z.string().min(16).max(256).optional(),
   acknowledgedDataLoss: z.literal(true).optional(),
@@ -134,5 +129,4 @@ export type PrepareRecoveryInput = z.infer<typeof prepareRecoverySchema>;
 export type CommitRecoveryInput = z.infer<typeof commitRecoverySchema>;
 export type UnlockRecoveryInput = z.infer<typeof unlockRecoverySchema>;
 export type RecoverPassphraseInput = z.infer<typeof recoverPassphraseSchema>;
-export type DisableRecoveryInput = z.infer<typeof disableRecoverySchema>;
 export type ResetVaultInput = z.infer<typeof resetVaultSchema>;

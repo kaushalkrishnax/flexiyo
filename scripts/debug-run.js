@@ -34,8 +34,23 @@ function getCurrentVersion() {
   return match[1].trim().split('+')[0];
 }
 
-function dartDefines(version) {
+function hasDefine(args, key) {
+  return args.some((arg) => arg.startsWith(`--dart-define=${key}=`));
+}
+
+function dartDefines(version, { defaultDev = false } = {}) {
   const defines = [`--dart-define=APP_VERSION=${version}`, ...extraFlutterArgs];
+  if (defaultDev) {
+    if (!hasDefine(extraFlutterArgs, 'APP_ENV')) {
+      defines.push('--dart-define=APP_ENV=dev');
+    }
+    if (!hasDefine(extraFlutterArgs, 'API_BASE_URL')) {
+      defines.push('--dart-define=API_BASE_URL=https://api-dev.flexiyo.kkrx.dev');
+    }
+    if (!hasDefine(extraFlutterArgs, 'APP_BASE_URL')) {
+      defines.push('--dart-define=APP_BASE_URL=https://main.flexiyo.pages.dev');
+    }
+  }
   if (process.env.KLIPY_API_KEY) {
     defines.push(`--dart-define=KLIPY_API_KEY=${process.env.KLIPY_API_KEY}`);
   }
@@ -98,7 +113,7 @@ if (platform === 'android') {
     }
     args.push('-d', deviceId);
   }
-  args.push(...dartDefines(version));
+  args.push(...dartDefines(version, { defaultDev: true }));
   runFlutter(args);
 } else if (platform === 'ios') {
   if (process.platform !== 'darwin') {

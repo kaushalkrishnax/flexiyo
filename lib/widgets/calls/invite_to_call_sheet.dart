@@ -3,16 +3,19 @@ import 'package:flexiyo/models/calls/call_models.dart';
 import 'package:flexiyo/providers/calls/call_provider.dart';
 import 'package:flexiyo/providers/chat/chat_provider.dart';
 import 'package:flexiyo/widgets/chat/avatar.dart';
+import 'package:flexiyo/widgets/common/flexiyo_sheet.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
 
 Future<void> showInviteToCallSheet(BuildContext context) {
-  return showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    backgroundColor: Colors.transparent,
+  return showFlexiyoSheet<void>(
+    context,
+    spec: const FlexiyoSheetSpec(
+      draggable: false,
+      showHandle: false,
+      backgroundColor: Colors.transparent,
+    ),
     builder: (ctx) => const InviteToCallSheet(),
   );
 }

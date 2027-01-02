@@ -32,6 +32,7 @@ abstract final class FlexiyoColors {
 
 abstract final class FlexiyoRadius {
   static const double xs = 4.0;
+  static const double xs2 = 6.0;
   static const double sm = 8.0;
   static const double base = 12.0;
   static const double md = 16.0;
@@ -42,9 +43,13 @@ abstract final class FlexiyoRadius {
 }
 
 abstract final class FlexiyoSpacing {
+  static const double s1 = 1.0;
   static const double s2 = 2.0;
+  static const double s3 = 3.0;
   static const double s4 = 4.0;
+  static const double s5 = 5.0;
   static const double s6 = 6.0;
+  static const double s7 = 7.0;
   static const double s8 = 8.0;
   static const double s10 = 10.0;
   static const double s12 = 12.0;
@@ -55,9 +60,21 @@ abstract final class FlexiyoSpacing {
   static const double s24 = 24.0;
   static const double s28 = 28.0;
   static const double s32 = 32.0;
+  static const double s36 = 36.0;
+  static const double s40 = 40.0;
+  static const double s48 = 48.0;
+  static const double s58 = 58.0;
+}
+
+abstract final class FlexiyoHeight {
+  static const double compact = 32.0;
+  static const double sm = 36.0;
+  static const double md = 44.0;
+  static const double lg = 50.0;
 }
 
 abstract final class FlexiyoText {
+  static const double size3xs = 10.0;
   static const double size2xs = 12.0;
   static const double sizeXs = 13.0;
   static const double sizeSm = 15.0;
@@ -65,6 +82,7 @@ abstract final class FlexiyoText {
   static const double sizeMd = 18.0;
   static const double sizeLg = 20.0;
   static const double sizeXl = 22.0;
+  static const double size4xl = 32.0;
 }
 
 abstract final class FlexiyoMotion {

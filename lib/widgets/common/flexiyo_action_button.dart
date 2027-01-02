@@ -48,7 +48,7 @@ class FlexiyoActionButton extends StatelessWidget {
           horizontal: FlexiyoSpacing.s14,
           vertical: FlexiyoSpacing.s6,
         ),
-        minimumSize: Size(minWidth, 32),
+        minimumSize: Size(minWidth, FlexiyoHeight.compact),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(FlexiyoRadius.sm),

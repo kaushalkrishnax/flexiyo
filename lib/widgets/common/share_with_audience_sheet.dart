@@ -1,6 +1,7 @@
 import 'package:flexiyo/models/flick.dart';
 import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/widgets/chat/avatar.dart';
+import 'package:flexiyo/widgets/common/flexiyo_sheet.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons/hugeicons.dart';
 import 'package:material_ui/material_ui.dart';
@@ -27,12 +28,11 @@ class ShareWithAudienceSheet extends ConsumerStatefulWidget {
     BuildContext context, {
     required String initialAudience,
   }) {
-    return showModalBottomSheet<ShareWithAudienceResult>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: const Color(0xFF1A1C22),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+    return showFlexiyoSheet<ShareWithAudienceResult>(
+      context,
+      spec: const FlexiyoSheetSpec(
+        draggable: false,
+        showHandle: false,
       ),
       builder: (_) => ShareWithAudienceSheet(initialAudience: initialAudience),
     );
@@ -89,12 +89,11 @@ class _ShareWithAudienceSheetState
         if (c.isCloseFriend) c.profileId,
     };
 
-    final saved = await showModalBottomSheet<bool>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: const Color(0xFF1A1C22),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+    final saved = await showFlexiyoSheet<bool>(
+      context,
+      spec: const FlexiyoSheetSpec(
+        draggable: false,
+        showHandle: false,
       ),
       builder: (sheetCtx) {
         return StatefulBuilder(

@@ -1,5 +1,6 @@
 import 'package:flexiyo/core/theme/flexiyo_tokens.dart';
 import 'package:flexiyo/models/group.dart';
+import 'package:flexiyo/widgets/common/flexiyo_sheet.dart';
 import 'package:flexiyo/widgets/chat/avatar.dart';
 import 'package:flexiyo/widgets/groups/group_avatar.dart';
 import 'package:flexiyo/widgets/media/compact_search_bar.dart';
@@ -34,12 +35,14 @@ class ForwardSheet extends StatefulWidget {
             List<SuggestedProfile> targets, String message)
         onSendToNewGroup,
   }) {
-    return showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      enableDrag: false,
-      backgroundColor: Colors.transparent,
+    return showFlexiyoSheet<void>(
+      context,
+      spec: const FlexiyoSheetSpec(
+        draggable: false,
+        enableDrag: false,
+        showHandle: false,
+        backgroundColor: Colors.transparent,
+      ),
       builder: (_) => ForwardSheet(
         recipients: recipients,
         groups: groups,

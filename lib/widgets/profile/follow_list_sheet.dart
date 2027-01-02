@@ -2,6 +2,7 @@ import 'package:flexiyo/models/user_profile.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
 import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/services/suggested_profiles_cache.dart';
+import 'package:flexiyo/widgets/common/flexiyo_sheet.dart';
 import 'package:flexiyo/widgets/common/flexiyo_spinner.dart';
 import 'package:flexiyo/widgets/profile/banner_network_painter.dart';
 import 'package:material_ui/material_ui.dart';
@@ -30,31 +31,22 @@ class FollowListSheet extends ConsumerStatefulWidget {
     required FollowListKind kind,
     List<UserProfile>? initialProfiles,
   }) {
-    final cs = Theme.of(context).colorScheme;
-    return showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      enableDrag: false,
-      backgroundColor: cs.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-      ),
-      builder: (_) => DraggableScrollableSheet(
+    return showFlexiyoSheet<void>(
+      context,
+      spec: const FlexiyoSheetSpec(
         initialChildSize: 0.60,
         minChildSize: 0.25,
         maxChildSize: 1.0,
         snap: true,
-        snapSizes: const [0.60, 1.0],
-        snapAnimationDuration: const Duration(milliseconds: 180),
-        shouldCloseOnMinExtent: true,
-        expand: false,
-        builder: (_, scrollController) => FollowListSheet(
-          profileId: profileId,
-          kind: kind,
-          initialProfiles: initialProfiles,
-          scrollController: scrollController,
-        ),
+        snapSizes: [0.60, 1.0],
+        enableDrag: false,
+        showHandle: false,
+      ),
+      scrollBuilder: (_, scrollController) => FollowListSheet(
+        profileId: profileId,
+        kind: kind,
+        initialProfiles: initialProfiles,
+        scrollController: scrollController,
       ),
     );
   }

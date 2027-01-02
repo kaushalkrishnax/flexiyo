@@ -1,5 +1,6 @@
 import 'package:flexiyo/models/user_profile.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
+import 'package:flexiyo/widgets/common/flexiyo_sheet.dart';
 import 'package:flexiyo/widgets/profile/banner_network_painter.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -15,11 +16,11 @@ class ProfileSwitcherSheet extends ConsumerWidget {
     BuildContext context, {
     ValueChanged<UserProfile>? onProfileSelected,
   }) {
-    return showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: Theme.of(context).colorScheme.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+    return showFlexiyoSheet<void>(
+      context,
+      spec: const FlexiyoSheetSpec(
+        draggable: false,
+        showHandle: false,
       ),
       builder: (_) =>
           ProfileSwitcherSheet(onProfileSelected: onProfileSelected),

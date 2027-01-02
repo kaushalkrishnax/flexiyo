@@ -111,6 +111,8 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
       idSeed: idSeed,
       title: title,
       body: body,
+      avatarUrl:
+          data['actorAvatarUrl']?.toString() ?? data['avatarUrl']?.toString(),
       data: Map<String, dynamic>.from(data),
     );
     return;
@@ -177,6 +179,9 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
     title: senderName,
     body: body,
     showContent: showContent,
+    avatarUrl: data['groupAvatarUrl']?.toString() ??
+        data['avatarUrl']?.toString() ??
+        data['senderAvatarUrl']?.toString(),
   );
 }
 

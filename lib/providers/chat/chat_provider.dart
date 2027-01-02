@@ -508,7 +508,7 @@ class ChatsNotifier extends StateNotifier<ChatsState> {
   Future<void> _resync() async {
     if (_resyncing) return;
     if (_lastSyncAt != null &&
-        DateTime.now().difference(_lastSyncAt!) < const Duration(seconds: 30)) {
+        DateTime.now().difference(_lastSyncAt!) < const Duration(seconds: 15)) {
       return;
     }
     _resyncing = true;

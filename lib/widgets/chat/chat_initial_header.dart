@@ -9,6 +9,7 @@ import 'package:flexiyo/services/api_service.dart';
 import 'package:flexiyo/services/group_api_service.dart';
 import 'package:flexiyo/storage/secure_keys.dart';
 import 'package:flexiyo/widgets/chat/avatar.dart';
+import 'package:flexiyo/widgets/common/flexiyo_gap.dart';
 import 'package:flexiyo/widgets/groups/group_avatar.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -265,38 +266,31 @@ class _ChatInitialHeaderState extends ConsumerState<ChatInitialHeader> {
           ],
           const SizedBox(height: FlexiyoSpacing.s16),
           Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            padding: const EdgeInsets.symmetric(
+              horizontal: FlexiyoSpacing.s12,
+              vertical: 7,
+            ),
             decoration: BoxDecoration(
               color: cs.surfaceContainerHighest,
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(FlexiyoRadius.sm),
             ),
-            child: Wrap(
-              alignment: WrapAlignment.center,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
-                  'Messages are end-to-end encrypted. Check your ',
-                  style: TextStyle(
-                    fontSize: FlexiyoText.size2xs,
-                    color: cs.onSurfaceVariant,
-                  ),
+                HugeIcon(
+                  icon: HugeIcons.strokeRoundedLock,
+                  size: 13,
+                  color: cs.onSurfaceVariant,
                 ),
-                InkWell(
-                  onTap: () => context.push('/settings/vault/passphrase'),
+                const FlexiyoGap.h(FlexiyoSpacing.s6),
+                Flexible(
                   child: Text(
-                    'key vaults',
+                    'Messages are end-to-end encrypted.',
+                    textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: FlexiyoText.size2xs,
-                      color: cs.primary,
-                      fontWeight: FontWeight.w700,
+                      color: cs.onSurfaceVariant,
                     ),
-                  ),
-                ),
-                Text(
-                  ' now.',
-                  style: TextStyle(
-                    fontSize: FlexiyoText.size2xs,
-                    color: cs.onSurfaceVariant,
                   ),
                 ),
               ],

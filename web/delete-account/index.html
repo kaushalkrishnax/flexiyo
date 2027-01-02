@@ -26,44 +26,51 @@
   </header>
 
   <main class="container">
-    <div class="page-hero">
-      <span class="badge">Account Deletion</span>
+    <section class="page-hero">
+      <span class="badge danger">Account Deletion</span>
       <h1>Delete Your Flexiyo Account</h1>
-      <p class="meta">Last Updated: December 29, 2026 &middot; Contact: <a href="mailto:support@flexiyo.kkrx.dev">support@flexiyo.kkrx.dev</a></p>
-    </div>
+      <p class="hero-lead">You can delete your account permanently inside the app or request deletion right here from the web without reinstalling Flexiyo.</p>
+      <p class="meta">
+        <span><strong>Last Updated:</strong> January 2, 2027</span>
+        <span><strong>Contact:</strong> <a href="mailto:support@flexiyo.kkrx.dev">support@flexiyo.kkrx.dev</a></span>
+      </p>
+    </section>
 
     <div class="grid-2">
       <section class="card danger">
         <h2>Delete Account (Permanent)</h2>
-        <p><strong>30-day grace period.</strong> Permanently deletes your profile, login credentials, email, messages, Flicks, media, and Key Vault after 30 days. You can cancel by logging back in during the 30-day grace period.</p>
+        <p><strong>30-day grace period.</strong> Permanently removes your account, login credentials, email, profiles, messages, Flicks, owned media, and Key Vault after 30 days. Logging back in during the grace period cancels deletion.</p>
       </section>
       <section class="card">
         <h2>Reset Account (Content Wipe)</h2>
-        <p><strong>48-hour countdown.</strong> Deletes your sent messages, Flicks, and owned media up to reset time while keeping your account, username, login, and relationships active.</p>
+        <p><strong>48-hour countdown.</strong> Wipes your sent messages, Flicks, and owned media up to reset time while keeping your account, username, login, and relationships active.</p>
       </section>
     </div>
 
     <section class="card">
-      <h2>Option 1: Delete Directly Inside the App</h2>
-      <ol>
-        <li>Open <strong>Flexiyo</strong> on Android or web and sign in.</li>
-        <li>Go to <strong>Settings &rarr; Flexiyo Accounts</strong>.</li>
-        <li>Tap <strong>Delete Account</strong> and confirm.</li>
-        <li>Your account enters a 30-day grace period, after which permanent deletion completes automatically.</li>
+      <h2><span class="section-num">1</span>Option 1: Delete Directly Inside the App</h2>
+      <ol class="steps">
+        <li><span class="step-badge">1</span><div>Open <strong>Flexiyo</strong> on Android or web and sign in.</div></li>
+        <li><span class="step-badge">2</span><div>Go to <strong>Settings &rarr; Flexiyo Accounts</strong>.</div></li>
+        <li><span class="step-badge">3</span><div>Tap <strong>Delete Account</strong> and confirm the prompt.</div></li>
+        <li><span class="step-badge">4</span><div>Your account enters a <strong>30-day grace period</strong>, after which permanent deletion runs automatically.</div></li>
       </ol>
+      <div class="note-box info">
+        <strong>Optional local backups:</strong> Logging out or deleting your Flexiyo account disconnects any local Google Drive session, but does <strong>not</strong> delete encrypted backup files stored inside your personal Google Drive <code>appDataFolder</code>. You can manage or remove them in Google Drive settings under <em>Manage apps</em>.
+      </div>
     </section>
 
     <section class="card">
-      <h2>Option 2: Request Deletion via Web (No App Reinstall Required)</h2>
-      <p>If you uninstalled Flexiyo or cannot sign in, submit a deletion request below. We verify ownership via your registered email address before executing permanent deletion.</p>
+      <h2><span class="section-num">2</span>Option 2: Request Deletion via Web</h2>
+      <p>If you uninstalled Flexiyo or cannot sign in, fill out the form below. We verify ownership via your registered email address before scheduling permanent deletion.</p>
       <form id="delete-form">
         <div class="field">
           <label for="username">Username / Handle</label>
-          <input id="username" name="username" type="text" required placeholder="@yourhandle">
+          <input id="username" name="username" type="text" required placeholder="@yourhandle" autocomplete="username">
         </div>
         <div class="field">
           <label for="email">Registered Email Address</label>
-          <input id="email" name="email" type="email" required placeholder="you@example.com">
+          <input id="email" name="email" type="email" required placeholder="you@example.com" autocomplete="email">
         </div>
         <div class="field">
           <label for="notes">Optional Note</label>
@@ -73,8 +80,12 @@
           <input id="confirm" name="confirm" type="checkbox" required>
           <span>I confirm that I want to permanently delete my Flexiyo account and associated personal data after the 30-day grace period.</span>
         </label>
-        <button class="btn" type="submit">Open Pre-Filled Deletion Email</button>
+        <div class="btn-row">
+          <button class="btn" type="submit">Open Pre-Filled Deletion Email</button>
+          <button class="btn secondary" type="button" id="copy-template">Copy request text</button>
+        </div>
       </form>
+      <div id="form-status" class="status-msg" role="status" aria-live="polite"></div>
 
       <div class="fallback-box">
         <span>No mail app configured? Email us directly at <a href="mailto:support@flexiyo.kkrx.dev?subject=Account%20Deletion%20Request">support@flexiyo.kkrx.dev</a></span>
@@ -83,17 +94,52 @@
     </section>
 
     <section class="card">
-      <h2>Data Deleted vs. Temporarily Retained</h2>
-      <ul>
-        <li><strong>Permanently deleted:</strong> account record, email, password hash, profiles, bio/avatar/banner, messages, Flicks, owned media, Key Vault wrappers, push tokens, and active sessions.</li>
-        <li><strong>Temporarily retained during cleanup:</strong> active encrypted export archives purge automatically at <code>max(48 hours from request, 24 hours after email delivery)</code>; temporary media objects expire per <code>MEDIA_TTL_DAYS</code> (default 14 days). Minimal security or abuse-prevention records may be retained strictly if required by law.</li>
-        <li><strong>Timeline:</strong> Up to 30-day grace period plus automated cleanup sweep.</li>
-      </ul>
+      <h2><span class="section-num">3</span>What Is Deleted vs. Temporarily Retained</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Category</th>
+              <th>Status &amp; Timeline</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Account, credentials &amp; profiles</strong></td>
+              <td>Permanently deleted after the 30-day grace period (email, Google ID, password hash, bio, avatar, banner)</td>
+            </tr>
+            <tr>
+              <td><strong>Messages, Flicks &amp; groups</strong></td>
+              <td>Permanently deleted from your account and owned media purged after grace period</td>
+            </tr>
+            <tr>
+              <td><strong>Key Vault &amp; recovery wrappers</strong></td>
+              <td>Permanently deleted after grace period (purged vaults expire within 15 days of a vault reset)</td>
+            </tr>
+            <tr>
+              <td><strong>Sessions &amp; push tokens</strong></td>
+              <td>Revoked immediately on deletion scheduling and removed on cleanup</td>
+            </tr>
+            <tr>
+              <td><strong>Active export ZIPs</strong></td>
+              <td>Auto-purged at <code>max(48 hours from request, 24 hours after email delivery)</code></td>
+            </tr>
+            <tr>
+              <td><strong>Temporary media (R2)</strong></td>
+              <td>Expires automatically per <code>MEDIA_TTL_DAYS</code> (default <strong>15 days</strong>)</td>
+            </tr>
+            <tr>
+              <td><strong>Safety &amp; legal records</strong></td>
+              <td>Minimal abuse-prevention or legal-compliance records retained strictly if required by law</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </section>
   </main>
 
   <footer class="site-footer">
-    <span>&copy; 2026 Flexiyo</span>
+    <span>&copy; 2027 Flexiyo</span>
     <div class="footer-links">
       <a href="/privacy">Privacy</a>
       <a href="/child-safety">Child Safety</a>
@@ -103,37 +149,6 @@
     </div>
   </footer>
 
-  <script>
-    // Build a pre-filled mailto request without sending data to any external script.
-    document.getElementById('delete-form').addEventListener('submit', function (event) {
-      event.preventDefault();
-      var username = document.getElementById('username').value.trim();
-      var email = document.getElementById('email').value.trim();
-      var notes = document.getElementById('notes').value.trim();
-      var body = [
-        'Please permanently delete my Flexiyo account and associated personal data.',
-        '',
-        'Username: ' + username,
-        'Registered email: ' + email,
-        notes ? 'Note: ' + notes : '',
-        '',
-        'I understand deletion is permanent after the 30 day grace period.'
-      ].filter(Boolean).join('\n');
-      var url = 'mailto:support@flexiyo.kkrx.dev?subject=' +
-        encodeURIComponent('Account Deletion Request - ' + username) +
-        '&body=' + encodeURIComponent(body);
-      window.location.href = url;
-    });
-
-    document.getElementById('copy-email').addEventListener('click', function () {
-      var btn = this;
-      if (navigator.clipboard) {
-        navigator.clipboard.writeText('support@flexiyo.kkrx.dev').then(function () {
-          btn.textContent = 'Copied';
-          setTimeout(function () { btn.textContent = 'Copy email'; }, 2000);
-        });
-      }
-    });
-  </script>
+  <script src="/legal/delete-account.js" defer></script>
 </body>
 </html>

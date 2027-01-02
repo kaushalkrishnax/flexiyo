@@ -177,7 +177,7 @@ export function createAuthRouter(getService: (request: Request, env: Env) => Aut
         {
           sub: authReq.user.sub,
           username: authReq.user.username,
-          jti: crypto.randomUUID(),
+          jti: authReq.user.jti,
           typ: 'ws_ticket',
         },
         env.JWT_SECRET,
@@ -225,7 +225,7 @@ export function createAuthV1Router(getService: (request: Request, env: Env) => A
         {
           sub: authReq.user.sub,
           username: authReq.user.username,
-          jti: crypto.randomUUID(),
+          jti: authReq.user.jti,
           typ: 'ws_ticket',
         },
         env.JWT_SECRET,

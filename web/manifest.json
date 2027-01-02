@@ -5,7 +5,7 @@
     "display": "standalone",
     "background_color": "#0175C2",
     "theme_color": "#0175C2",
-    "description": "Private messaging with encryption in transit and at rest, optional Strict E2EE Mode, photo sharing, and voice notes.",
+    "description": "Private messaging with encryption in transit and at rest, Key Vault recovery, photo sharing, voice notes, and calls.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

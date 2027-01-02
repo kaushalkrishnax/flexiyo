@@ -11,12 +11,29 @@ enum FlickCameraView {
 
 enum FlickViewPolicy {
   once,
-  twice;
+  twice,
+  unlimited;
 
   String get apiValue => name;
 
+  String get label => switch (this) {
+        FlickViewPolicy.once => 'View once',
+        FlickViewPolicy.twice => 'View twice',
+        FlickViewPolicy.unlimited => 'Unlimited views',
+      };
+
+  FlickViewPolicy get next => switch (this) {
+        FlickViewPolicy.once => FlickViewPolicy.twice,
+        FlickViewPolicy.twice => FlickViewPolicy.unlimited,
+        FlickViewPolicy.unlimited => FlickViewPolicy.once,
+      };
+
   static FlickViewPolicy fromApi(String? raw) {
-    return raw == 'twice' ? FlickViewPolicy.twice : FlickViewPolicy.once;
+    return switch (raw) {
+      'twice' => FlickViewPolicy.twice,
+      'unlimited' => FlickViewPolicy.unlimited,
+      _ => FlickViewPolicy.once,
+    };
   }
 }
 

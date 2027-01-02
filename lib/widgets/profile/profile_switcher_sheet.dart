@@ -111,7 +111,7 @@ class ProfileSwitcherSheet extends ConsumerWidget {
               ),
               onTap: () {
                 Navigator.of(context).pop();
-                context.push('/settings/accounts/profiles');
+                context.push('/settings/accounts');
               },
             ),
           ],

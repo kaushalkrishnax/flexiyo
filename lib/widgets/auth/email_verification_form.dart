@@ -263,7 +263,7 @@ class _EmailVerificationFormState extends ConsumerState<EmailVerificationForm> {
                   iconColor: const Color(0xFF38BDF8),
                   title: 'Account Recovery',
                   desc:
-                      'An email lets you recover your account, verify Key Vault changes, and use Server-Assisted Recovery if enabled.',
+                      'An email lets you recover your account and verify Key Vault changes.',
                   isDark: isDark,
                 ),
                 const SizedBox(height: 12),

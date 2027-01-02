@@ -6,10 +6,13 @@ import 'package:flexiyo/core/theme/flexiyo_tokens.dart';
 import 'package:flexiyo/models/calls/call_models.dart';
 import 'package:flexiyo/providers/calls/call_provider.dart';
 import 'package:flexiyo/services/calls/call_avatar_gradient.dart';
+import 'package:flexiyo/services/calls/call_platform_bridge.dart';
 import 'package:flexiyo/services/calls/call_webrtc_service.dart';
 import 'package:flexiyo/widgets/calls/group_call_grid.dart';
 import 'package:flexiyo/widgets/calls/invite_to_call_sheet.dart';
 import 'package:flexiyo/widgets/chat/avatar.dart';
+import 'package:flexiyo/widgets/confirm_popup.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
@@ -35,6 +38,16 @@ class _CallOverlayHostState extends ConsumerState<CallOverlayHost>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.detached) {
+      final session = ref.read(callProvider);
+      if (session != null && session.isActive) {
+        unawaited(ref.read(callProvider.notifier).endCall());
+      }
+    }
   }
 
   @override
@@ -83,6 +96,16 @@ class _MinimizedCallPipState extends ConsumerState<_MinimizedCallPip> {
   String? _loadedKey;
   Offset? _offset;
   bool _isDragging = false;
+  bool _showOverlayControls = false;
+  Timer? _overlayTimer;
+
+  CallParticipant get _featuredParticipant {
+    final remotes = widget.session.remoteParticipants;
+    if (remotes.length <= 1) return widget.session.remote;
+    return remotes.where((p) => p.isSpeaking).firstOrNull ??
+        remotes.where((p) => p.screenSharing).firstOrNull ??
+        widget.session.remote;
+  }
 
   @override
   void initState() {
@@ -91,16 +114,41 @@ class _MinimizedCallPipState extends ConsumerState<_MinimizedCallPip> {
   }
 
   @override
+  void dispose() {
+    _overlayTimer?.cancel();
+    super.dispose();
+  }
+
+  void _revealOverlayControls({bool autoHide = true}) {
+    _overlayTimer?.cancel();
+    if (!_showOverlayControls) {
+      setState(() => _showOverlayControls = true);
+    }
+    if (autoHide) {
+      _overlayTimer = Timer(const Duration(seconds: 3), () {
+        if (mounted) setState(() => _showOverlayControls = false);
+      });
+    }
+  }
+
+  void _hideOverlayControls() {
+    _overlayTimer?.cancel();
+    if (_showOverlayControls) {
+      setState(() => _showOverlayControls = false);
+    }
+  }
+
+  @override
   void didUpdateWidget(covariant _MinimizedCallPip oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.session.remote.username != widget.session.remote.username ||
-        oldWidget.session.remote.avatarUrl != widget.session.remote.avatarUrl) {
+    final featured = _featuredParticipant;
+    if (_loadedKey != '${featured.avatarUrl ?? ''}|${featured.username}') {
       _loadGradient();
     }
   }
 
   Future<void> _loadGradient() async {
-    final remote = widget.session.remote;
+    final remote = _featuredParticipant;
     final key = '${remote.avatarUrl ?? ''}|${remote.username}';
     if (_loadedKey == key) return;
     _loadedKey = key;
@@ -118,129 +166,234 @@ class _MinimizedCallPipState extends ConsumerState<_MinimizedCallPip> {
     final size = MediaQuery.sizeOf(context);
     final padding = MediaQuery.paddingOf(context);
     final controller = ref.read(callProvider.notifier);
-    final rtc = controller.rtc;
-    const double pipWidth = 108;
-    const double pipHeight = 192;
+    final featured = _featuredParticipant;
+    final rtc = controller.rtcFor(featured.profileId) ?? controller.rtc;
+    const double pipWidth = 136;
+    const double pipHeight = 224;
 
-    final defaultLeft = size.width - pipWidth - 16;
+    final defaultLeft = size.width - pipWidth - 10;
     final defaultTop = size.height - pipHeight - padding.bottom - 92;
     final current = _offset ?? Offset(defaultLeft, defaultTop);
 
     final showVideo = widget.session.isConnected &&
         rtc != null &&
-        (widget.session.remote.cameraOn || widget.session.remote.screenSharing);
+        (featured.cameraOn || featured.screenSharing);
+    final avatarUrl = featured.avatarUrl?.trim();
+    final hasAvatar = avatarUrl != null && avatarUrl.isNotEmpty;
+
+    final minX = 8.0;
+    final maxX = (size.width - pipWidth - 8.0).clamp(minX, double.infinity);
+    final minY = padding.top + 8.0;
+    final maxY = (size.height - pipHeight - padding.bottom - 8.0)
+        .clamp(minY, double.infinity);
 
     return AnimatedPositioned(
-      duration: _isDragging ? Duration.zero : const Duration(milliseconds: 220),
-      curve: Curves.easeOutCubic,
-      left: current.dx.clamp(8.0, size.width - pipWidth - 8.0),
-      top: current.dy.clamp(
-          padding.top + 8.0, size.height - pipHeight - padding.bottom - 8.0),
-      child: GestureDetector(
-        onTap: controller.maximizeCall,
-        onPanStart: (_) {
-          setState(() => _isDragging = true);
-        },
-        onPanUpdate: (details) {
-          setState(() {
-            _offset = current + details.delta;
-          });
-        },
-        onPanEnd: (_) {
-          final pos = _offset ?? current;
-          if (pos.dx < -16 || pos.dx > size.width - pipWidth + 16) {
-            setState(() => _isDragging = false);
-            controller.dismissPip();
-            return;
-          }
-          final leftEdge = 8.0;
-          final rightEdge =
-              (size.width - pipWidth - 8.0).clamp(8.0, double.infinity);
-          final topCorner = padding.top + 8.0;
-          final bottomCorner = (size.height - pipHeight - padding.bottom - 12.0)
-              .clamp(topCorner, double.infinity);
-          final snappedX =
-              (pos.dx + pipWidth / 2) < size.width / 2 ? leftEdge : rightEdge;
-          final snappedY = (pos.dy + pipHeight / 2) < size.height / 2
-              ? topCorner
-              : bottomCorner;
-          setState(() {
-            _isDragging = false;
-            _offset = Offset(snappedX, snappedY);
-          });
-        },
-        child: Material(
-          color: Colors.transparent,
-          elevation: 10,
-          borderRadius: BorderRadius.circular(18),
-          clipBehavior: Clip.antiAlias,
-          child: Container(
-            width: pipWidth,
-            height: pipHeight,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(
-                color: Colors.white.withValues(alpha: 0.22),
-                width: 1,
+      duration: _isDragging ? Duration.zero : const Duration(milliseconds: 260),
+      curve: Curves.easeOutQuart,
+      left: _isDragging ? current.dx : current.dx.clamp(minX, maxX),
+      top: current.dy.clamp(minY, maxY),
+      child: MouseRegion(
+        onEnter: (_) => _revealOverlayControls(autoHide: false),
+        onExit: (_) => _hideOverlayControls(),
+        child: GestureDetector(
+          onTap: () {
+            if (_showOverlayControls) {
+              _hideOverlayControls();
+            } else {
+              _revealOverlayControls();
+            }
+          },
+          onPanStart: (_) {
+            setState(() => _isDragging = true);
+          },
+          onPanUpdate: (details) {
+            setState(() {
+              _offset = Offset(
+                current.dx + details.delta.dx,
+                (current.dy + details.delta.dy).clamp(minY, maxY),
+              );
+            });
+          },
+          onPanEnd: (details) {
+            final pos = _offset ?? current;
+            final vx = details.velocity.pixelsPerSecond.dx;
+            // Only dismiss on an intentional hard fling off-screen.
+            if ((pos.dx < minX - 48 && vx < -1200) ||
+                (pos.dx > maxX + 48 && vx > 1200)) {
+              setState(() => _isDragging = false);
+              controller.dismissPip();
+              return;
+            }
+            // Snap smoothly to left or right edge while keeping vertical position.
+            final double snappedX;
+            if (vx.abs() > 260) {
+              snappedX = vx > 0 ? maxX : minX;
+            } else {
+              snappedX = (pos.dx + pipWidth / 2) < size.width / 2 ? minX : maxX;
+            }
+            setState(() {
+              _isDragging = false;
+              _offset = Offset(snappedX, pos.dy.clamp(minY, maxY));
+            });
+          },
+          child: Material(
+            color: Colors.transparent,
+            elevation: 10,
+            borderRadius: BorderRadius.circular(18),
+            clipBehavior: Clip.antiAlias,
+            child: Container(
+              width: pipWidth,
+              height: pipHeight,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.22),
+                  width: 1,
+                ),
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: _gradient,
+                ),
               ),
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: _gradient,
-              ),
-            ),
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                showVideo
-                    ? RTCVideoView(
-                        rtc.remoteRenderer,
-                        key: const ValueKey('pip_remote_rtc_view'),
-                        mirror: false,
-                        objectFit:
-                            RTCVideoViewObjectFit.RTCVideoViewObjectFitContain,
-                      )
-                    : Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            _RoundedParticipantAvatar(
-                              username: widget.session.remote.username,
-                              avatarUrl: widget.session.remote.avatarUrl,
-                              size: 48,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (showVideo)
+                    RTCVideoView(
+                      rtc.remoteRenderer,
+                      key: ValueKey('pip_remote_rtc_${featured.profileId}'),
+                      mirror: false,
+                      objectFit:
+                          RTCVideoViewObjectFit.RTCVideoViewObjectFitCover,
+                    )
+                  else ...[
+                    if (hasAvatar)
+                      Image.network(
+                        avatarUrl,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => const SizedBox.shrink(),
+                      ),
+                    BackdropFilter(
+                      filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+                      child: ColoredBox(
+                        color: Colors.black
+                            .withValues(alpha: hasAvatar ? 0.34 : 0.14),
+                      ),
+                    ),
+                    Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _RoundedParticipantAvatar(
+                            username: featured.username,
+                            avatarUrl: featured.avatarUrl,
+                            size: 48,
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            widget.session.isConnected
+                                ? 'In call'
+                                : 'Calling...',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              shadows: [
+                                Shadow(color: Colors.black54, blurRadius: 6),
+                              ],
                             ),
-                            const SizedBox(height: 8),
-                            Text(
-                              widget.session.isConnected
-                                  ? 'In call'
-                                  : 'Calling...',
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w600,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  if (!featured.micOn && !_showOverlayControls)
+                    Positioned(
+                      top: 8,
+                      right: 8,
+                      child: Container(
+                        padding: const EdgeInsets.all(5),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: 0.56),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const HugeIcon(
+                          icon: HugeIcons.strokeRoundedMicOff01,
+                          color: Colors.white,
+                          size: 13,
+                        ),
+                      ),
+                    ),
+                  AnimatedOpacity(
+                    opacity: _showOverlayControls ? 1.0 : 0.0,
+                    duration: const Duration(milliseconds: 160),
+                    child: IgnorePointer(
+                      ignoring: !_showOverlayControls,
+                      child: ColoredBox(
+                        color: Colors.black.withValues(alpha: 0.42),
+                        child: Stack(
+                          children: [
+                            Center(
+                              child: GestureDetector(
+                                onTap: controller.maximizeCall,
+                                child: const Padding(
+                                  padding: EdgeInsets.all(8),
+                                  child: HugeIcon(
+                                    icon: HugeIcons.strokeRoundedFullScreen,
+                                    color: Colors.white,
+                                    size: 26,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            Positioned(
+                              left: 16,
+                              right: 16,
+                              bottom: 10,
+                              child: Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  GestureDetector(
+                                    onTap: controller.toggleMute,
+                                    child: HugeIcon(
+                                      icon: widget.session.local.micOn
+                                          ? HugeIcons.strokeRoundedMic01
+                                          : HugeIcons.strokeRoundedMicOff01,
+                                      color: Colors.white,
+                                      size: 17,
+                                    ),
+                                  ),
+                                  GestureDetector(
+                                    onTap: controller.toggleCamera,
+                                    child: HugeIcon(
+                                      icon: widget.session.local.cameraOn
+                                          ? HugeIcons.strokeRoundedVideo01
+                                          : HugeIcons.strokeRoundedVideoOff,
+                                      color: Colors.white,
+                                      size: 17,
+                                    ),
+                                  ),
+                                  GestureDetector(
+                                    onTap: () => controller.endCall(),
+                                    child: const HugeIcon(
+                                      icon:
+                                          HugeIcons.strokeRoundedCallRinging03,
+                                      color: Color(0xFFFF453A),
+                                      size: 17,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ],
                         ),
                       ),
-                if (!widget.session.remote.micOn)
-                  Positioned(
-                    top: 8,
-                    right: 8,
-                    child: Container(
-                      padding: const EdgeInsets.all(5),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.56),
-                        shape: BoxShape.circle,
-                      ),
-                      child: const HugeIcon(
-                        icon: HugeIcons.strokeRoundedMicOff01,
-                        color: Colors.white,
-                        size: 13,
-                      ),
                     ),
                   ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -258,7 +411,8 @@ class CallScreen extends ConsumerStatefulWidget {
   ConsumerState<CallScreen> createState() => _CallScreenState();
 }
 
-class _CallScreenState extends ConsumerState<CallScreen> {
+class _CallScreenState extends ConsumerState<CallScreen>
+    with WidgetsBindingObserver {
   List<Color> _localGradient = CallAvatarGradient.fallbackFor('local');
   List<Color> _remoteGradient = CallAvatarGradient.fallbackFor('remote');
   bool _inviteSheetOpen = false;
@@ -271,13 +425,51 @@ class _CallScreenState extends ConsumerState<CallScreen> {
   bool _controlsVisible = true;
   Timer? _controlsTimer;
   static const Duration _controlsHideAfter = Duration(seconds: 5);
+  Offset? _localPipOffset;
+  bool _isDraggingLocalPip = false;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadGradients();
     _syncTimer();
     _startControlsTimer();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(_maybePromptFullScreenIntent());
+    });
+  }
+
+  static const String _fullScreenPromptKey =
+      'flexiyo.calls.full_screen_prompt_dismissed';
+
+  Future<void> _maybePromptFullScreenIntent() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    final allowed = await CallPlatformBridge.canUseFullScreenIntent();
+    if (allowed || !mounted) return;
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getBool(_fullScreenPromptKey) == true || !mounted) return;
+    final openSettings = await ConfirmPopup.show(
+      context,
+      title: 'Enable full-screen calls',
+      message:
+          'Allow full-screen notifications so incoming calls ring and appear over your lock screen.',
+      confirmLabel: 'Open settings',
+      cancelLabel: 'Not now',
+      destructive: false,
+    );
+    if (openSettings) {
+      await CallPlatformBridge.openFullScreenIntentSettings();
+    } else {
+      await prefs.setBool(_fullScreenPromptKey, true);
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      _showControls();
+    }
   }
 
   @override
@@ -292,11 +484,20 @@ class _CallScreenState extends ConsumerState<CallScreen> {
     if (oldWidget.session.connectedAt != widget.session.connectedAt ||
         oldWidget.session.phase != widget.session.phase) {
       _syncTimer();
+      if (widget.session.phase == CallPhase.connected) {
+        _startControlsTimer();
+      } else {
+        _controlsTimer?.cancel();
+        if (!_controlsVisible) {
+          setState(() => _controlsVisible = true);
+        }
+      }
     }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _durationTimer?.cancel();
     _controlsTimer?.cancel();
     super.dispose();
@@ -320,10 +521,26 @@ class _CallScreenState extends ConsumerState<CallScreen> {
 
   void _startControlsTimer() {
     _controlsTimer?.cancel();
+    if (widget.session.phase != CallPhase.connected) {
+      if (!_controlsVisible) {
+        setState(() => _controlsVisible = true);
+      }
+      return;
+    }
     _controlsTimer = Timer(_controlsHideAfter, () {
-      if (!mounted) return;
+      if (!mounted || widget.session.phase != CallPhase.connected) return;
       setState(() => _controlsVisible = false);
     });
+  }
+
+  void _toggleControls() {
+    if (_controlsVisible) {
+      _controlsTimer?.cancel();
+      setState(() => _controlsVisible = false);
+      return;
+    }
+    setState(() => _controlsVisible = true);
+    _startControlsTimer();
   }
 
   void _showControls() {
@@ -635,8 +852,17 @@ class _CallScreenState extends ConsumerState<CallScreen> {
 
     const double pipWidth = 108;
     const double pipHeight = 192; // 9:16 vertical floating PiP card.
-    final pipLeft = size.width - pipWidth - 16;
-    final pipTop = size.height - pipHeight - padding.bottom - 108;
+    final defaultPipLeft = size.width - pipWidth - 16;
+    final defaultPipTop = size.height - pipHeight - padding.bottom - 108;
+    final pipMinX = 8.0;
+    final pipMaxX =
+        (size.width - pipWidth - 8.0).clamp(pipMinX, double.infinity);
+    final pipMinY = padding.top + 8.0;
+    final pipMaxY = (size.height - pipHeight - padding.bottom - 8.0)
+        .clamp(pipMinY, double.infinity);
+    final currentPip = _localPipOffset ?? Offset(defaultPipLeft, defaultPipTop);
+    final pipLeft = currentPip.dx.clamp(pipMinX, pipMaxX);
+    final pipTop = currentPip.dy.clamp(pipMinY, pipMaxY);
 
     final localSurface = !isConnected && !session.local.cameraOn
         ? DecoratedBox(
@@ -671,12 +897,15 @@ class _CallScreenState extends ConsumerState<CallScreen> {
     );
 
     final remotes = session.remoteParticipants;
-    final localPresenterFocused = session.local.screenSharing &&
+    final showGroupGrid = isConnected && remotes.length > 1;
+    final gridParticipants = <CallParticipant>[
+      ...remotes,
+      session.local,
+    ];
+    final localPresenterFocused = !showGroupGrid &&
+        session.local.screenSharing &&
         (session.maximizedProfileId == null ||
             session.maximizedProfileId == session.local.profileId);
-    final showGroupGrid = isConnected &&
-        !localPresenterFocused &&
-        (remotes.length > 1 || session.maximizedProfileId != null);
     final renderersByProfile = <String, RTCVideoRenderer>{
       for (final participant in remotes)
         if (controller.rtcFor(participant.profileId) != null)
@@ -686,24 +915,21 @@ class _CallScreenState extends ConsumerState<CallScreen> {
     };
 
     final mainSurface = isConnected
-        ? (localPresenterFocused
-            ? localSurface
-            : showGroupGrid
-                ? Padding(
-                    padding: EdgeInsets.only(
-                      top: padding.top + 64,
-                      bottom: padding.bottom + 104,
-                    ),
-                    child: GroupCallGrid(
-                      participants: remotes,
-                      maximizedProfileId: session.maximizedProfileId,
-                      onDoubleTapParticipant:
-                          controller.toggleMaximizeParticipant,
-                      onTapStripParticipant: (pid) =>
-                          controller.toggleMaximizeParticipant(pid),
-                      renderersByProfile: renderersByProfile,
-                    ),
-                  )
+        ? (showGroupGrid
+            ? GroupCallGrid(
+                participants: gridParticipants,
+                maximizedProfileId: session.maximizedProfileId,
+                onDoubleTapParticipant: controller.toggleMaximizeParticipant,
+                onTapStripParticipant: (pid) =>
+                    controller.toggleMaximizeParticipant(pid),
+                renderersByProfile: renderersByProfile,
+                localProfileId: session.local.profileId,
+                mirrorLocal:
+                    session.isFrontCamera && !session.local.screenSharing,
+                onStopSharing: controller.toggleScreenShare,
+              )
+            : localPresenterFocused
+                ? localSurface
                 : (isSwapped ? localSurface : remoteSurface))
         : const SizedBox.shrink();
 
@@ -715,54 +941,101 @@ class _CallScreenState extends ConsumerState<CallScreen> {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          if (isConnected) Positioned.fill(child: mainSurface),
-
-          // Tap anywhere on the call surface to fade the controls back in and
-          // reset the auto hide timer.
+          // Tap anywhere behind/on empty call surface to toggle controls visibility
+          // without swallowing taps on buttons like "Stop Sharing".
           Positioned.fill(
             child: GestureDetector(
               behavior: HitTestBehavior.translucent,
-              onTap: _showControls,
+              onTap: _toggleControls,
               child: const SizedBox.expand(),
             ),
           ),
 
-          // Local preview starts full screen while outgoing ringing and shrinks smoothly to bottom right 9:16 PiP when connected.
-          AnimatedPositioned(
-            duration: const Duration(milliseconds: 420),
-            curve: Curves.easeOutCubic,
-            left: isConnected ? pipLeft : 0,
-            top: isConnected ? pipTop : 0,
-            width: isConnected ? pipWidth : size.width,
-            height: isConnected ? pipHeight : size.height,
-            child: GestureDetector(
-              onTap: isConnected ? controller.toggleSwap : null,
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 420),
-                curve: Curves.easeOutCubic,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(isConnected ? 18 : 0),
-                  border: isConnected
-                      ? Border.all(
-                          color: Colors.white.withValues(alpha: 0.24),
-                          width: 1,
-                        )
-                      : null,
-                  boxShadow: isConnected
-                      ? [
-                          BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.45),
-                            blurRadius: 18,
-                            offset: const Offset(0, 8),
-                          ),
-                        ]
-                      : null,
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: isConnected ? pipSurface : localSurface,
+          if (isConnected)
+            Positioned.fill(
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onTap: _toggleControls,
+                child: mainSurface,
               ),
             ),
-          ),
+
+          // Floating local preview applies only to 1:1 calls / outgoing ringing;
+          // group calls render the local user directly as a card in the grid.
+          if (!showGroupGrid)
+            AnimatedPositioned(
+              duration: _isDraggingLocalPip
+                  ? Duration.zero
+                  : const Duration(milliseconds: 300),
+              curve: Curves.easeOutCubic,
+              left: isConnected ? pipLeft : 0,
+              top: isConnected ? pipTop : 0,
+              width: isConnected ? pipWidth : size.width,
+              height: isConnected ? pipHeight : size.height,
+              child: GestureDetector(
+                onTap: isConnected ? controller.toggleSwap : null,
+                onPanStart: isConnected
+                    ? (_) => setState(() => _isDraggingLocalPip = true)
+                    : null,
+                onPanUpdate: isConnected
+                    ? (details) {
+                        setState(() {
+                          _localPipOffset = Offset(
+                            (currentPip.dx + details.delta.dx)
+                                .clamp(pipMinX, pipMaxX),
+                            (currentPip.dy + details.delta.dy)
+                                .clamp(pipMinY, pipMaxY),
+                          );
+                        });
+                      }
+                    : null,
+                onPanEnd: isConnected
+                    ? (details) {
+                        final pos = _localPipOffset ?? currentPip;
+                        final vx = details.velocity.pixelsPerSecond.dx;
+                        final double snappedX;
+                        if (vx.abs() > 260) {
+                          snappedX = vx > 0 ? pipMaxX : pipMinX;
+                        } else {
+                          snappedX = (pos.dx + pipWidth / 2) < size.width / 2
+                              ? pipMinX
+                              : pipMaxX;
+                        }
+                        setState(() {
+                          _isDraggingLocalPip = false;
+                          _localPipOffset = Offset(
+                            snappedX,
+                            pos.dy.clamp(pipMinY, pipMaxY),
+                          );
+                        });
+                      }
+                    : null,
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 420),
+                  curve: Curves.easeOutCubic,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(isConnected ? 18 : 0),
+                    border: isConnected
+                        ? Border.all(
+                            color: Colors.white.withValues(alpha: 0.24),
+                            width: 1,
+                          )
+                        : null,
+                    boxShadow: isConnected
+                        ? [
+                            BoxShadow(
+                              color: Colors.black.withValues(alpha: 0.45),
+                              blurRadius: 18,
+                              offset: const Offset(0, 8),
+                            ),
+                          ]
+                        : null,
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: isConnected ? pipSurface : localSurface,
+                ),
+              ),
+            ),
 
           Positioned(
             top: session.phase == CallPhase.outgoingRinging
@@ -780,12 +1053,16 @@ class _CallScreenState extends ConsumerState<CallScreen> {
                   durationLabel: session.phase == CallPhase.connected
                       ? _formatDuration(_elapsed)
                       : session.phase == CallPhase.connecting
-                          ? 'Connecting...'
+                          ? (session.connectedAt != null
+                              ? 'Reconnecting...'
+                              : 'Connecting...')
                           : session.phase == CallPhase.ended
                               ? (session.errorMessage?.isNotEmpty == true
                                   ? session.errorMessage!
                                   : _endReasonLabel(session.endReason))
-                              : 'Ringing...',
+                              : session.isInitiating
+                                  ? 'Initiating call...'
+                                  : 'Ringing...',
                 ),
               ),
             ),
@@ -826,14 +1103,26 @@ class _CallScreenState extends ConsumerState<CallScreen> {
                       GestureDetector(
                         behavior: HitTestBehavior.opaque,
                         onTap: () => setState(() => _inviteSheetOpen = true),
-                        child: const SizedBox(
+                        child: SizedBox(
                           width: 44,
                           height: 44,
                           child: Center(
-                            child: HugeIcon(
-                              icon: HugeIcons.strokeRoundedUserGroup,
-                              color: Colors.white,
-                              size: 24,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Colors.black.withValues(alpha: 0.55),
+                                    blurRadius: 12,
+                                    spreadRadius: 1,
+                                  ),
+                                ],
+                              ),
+                              child: const HugeIcon(
+                                icon: HugeIcons.strokeRoundedUserGroup,
+                                color: Colors.white,
+                                size: 24,
+                              ),
                             ),
                           ),
                         ),
@@ -860,18 +1149,7 @@ class _CallScreenState extends ConsumerState<CallScreen> {
                     onToggleCamera: controller.toggleCamera,
                     onFlipCamera: controller.flipCamera,
                     onCycleAudioRoute: controller.cycleAudioRoute,
-                    onToggleScreenShare: () {
-                      if (session.someoneElseSharing) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content:
-                                Text('Someone is already sharing their screen'),
-                          ),
-                        );
-                        return;
-                      }
-                      controller.toggleScreenShare();
-                    },
+                    onToggleScreenShare: controller.toggleScreenShare,
                     onEndCall: () => controller.endCall(reason: 'hangup'),
                   ),
                 ),
@@ -948,81 +1226,53 @@ class _ParticipantSurface extends StatelessWidget {
     final showVideo =
         hasTrack && (participant.cameraOn || participant.screenSharing);
 
-    // Local screen share: render the shared screen video (zoomable) with a
-    // stop sharing overlay when a track is available.
+    // Never render a local preview of our own shared screen (prevents mirror loop).
     if (isLocal && participant.screenSharing) {
-      final stopOverlay = Positioned.fill(
-        child: Align(
-          alignment: Alignment.bottomCenter,
-          child: Padding(
-            padding: const EdgeInsets.only(bottom: 24),
-            child: FilledButton.icon(
-              onPressed: onStopSharing,
-              style: FilledButton.styleFrom(
-                backgroundColor: const Color(0xFFFF3B30),
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 12,
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: gradient,
+          ),
+        ),
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const HugeIcon(
+                icon: HugeIcons.strokeRoundedScreenShare,
+                color: Colors.white,
+                size: 46,
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'You are sharing your screen',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
-              icon: const Icon(Icons.stop_rounded, size: 20),
-              label: const Text('Stop Sharing'),
-            ),
-          ),
-        ),
-      );
-      if (!showVideo) {
-        return DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: gradient,
-            ),
-          ),
-          child: Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const HugeIcon(
-                  icon: HugeIcons.strokeRoundedScreenShare,
-                  color: Colors.white,
-                  size: 46,
-                ),
-                const SizedBox(height: 12),
-                const Text(
-                  'You are sharing your screen',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
+              if (onStopSharing != null && !isCompact) ...[
+                const SizedBox(height: 20),
+                FilledButton.icon(
+                  onPressed: onStopSharing,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFFFF3B30),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 12,
+                    ),
                   ),
+                  icon: const Icon(Icons.stop_rounded, size: 20),
+                  label: const Text('Stop Sharing'),
                 ),
               ],
-            ),
+            ],
           ),
-        );
-      }
-      final rawVideo = ColoredBox(
-        color: Colors.black,
-        child: RTCVideoView(
-          renderer!,
-          key: videoKey,
-          mirror: mirror,
-          objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitContain,
         ),
-      );
-      return Stack(
-        fit: StackFit.expand,
-        children: [
-          InteractiveViewer(
-            minScale: 1.0,
-            maxScale: 4.0,
-            child: rawVideo,
-          ),
-          stopOverlay,
-        ],
       );
     }
 
@@ -1032,7 +1282,10 @@ class _ParticipantSurface extends StatelessWidget {
         renderer!,
         key: videoKey,
         mirror: mirror,
-        objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitContain,
+        // Preserve aspect ratio when maximized; fill compact cards fully.
+        objectFit: isCompact
+            ? RTCVideoViewObjectFit.RTCVideoViewObjectFitCover
+            : RTCVideoViewObjectFit.RTCVideoViewObjectFitContain,
       ),
     );
 
@@ -1383,8 +1636,8 @@ class _CallGlassPillControls extends StatelessWidget {
         (defaultTargetPlatform == TargetPlatform.android ||
             defaultTargetPlatform == TargetPlatform.iOS);
     final glassBg = isDark
-        ? cs.surfaceContainerHighest.withValues(alpha: 0.62)
-        : cs.surface.withValues(alpha: 0.72);
+        ? cs.surfaceContainerHighest.withValues(alpha: 0.36)
+        : cs.surface.withValues(alpha: 0.44);
     final glassBorder = isDark
         ? Colors.white.withValues(alpha: 0.14)
         : Colors.black.withValues(alpha: 0.10);
@@ -1392,7 +1645,7 @@ class _CallGlassPillControls extends StatelessWidget {
     final audioIcon = switch (session.audioRoute) {
       AudioRoute.bluetooth => HugeIcons.strokeRoundedAirpod03,
       AudioRoute.speaker => HugeIcons.strokeRoundedVolume02,
-      AudioRoute.earpiece => HugeIcons.strokeRoundedVolumeOff,
+      AudioRoute.earpiece => HugeIcons.strokeRoundedVolume02,
       AudioRoute.muted => HugeIcons.strokeRoundedVolumeOff,
     };
     final audioTooltip = switch (session.audioRoute) {
@@ -1507,10 +1760,7 @@ class _CallGlassPillControls extends StatelessWidget {
                       size: 24,
                       color: session.local.screenSharing
                           ? Colors.white
-                          : session.someoneElseSharing
-                              ? (isDark ? Colors.white : Colors.black)
-                                  .withValues(alpha: 0.35)
-                              : (isDark ? Colors.white : Colors.black),
+                          : (isDark ? Colors.white : Colors.black),
                     ),
                   ),
                   _PillIconButton(
@@ -1520,7 +1770,7 @@ class _CallGlassPillControls extends StatelessWidget {
                     activeIconColor: cs.onError,
                     onTap: onEndCall,
                     child: HugeIcon(
-                      icon: HugeIcons.strokeRoundedCallEnd04,
+                      icon: HugeIcons.strokeRoundedCallRinging03,
                       size: 26,
                       color: cs.onError,
                     ),

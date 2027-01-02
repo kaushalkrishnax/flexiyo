@@ -79,25 +79,11 @@ export function createMediaRouter(getService: (request: Request, env: Env) => Me
         await service.authorizeUpload(userId, profileId, chatId);
 
         const maxUpload = service.maxUploadBytes;
-        const declaredRaw = request.headers.get('content-length');
-        const declaredLen = declaredRaw != null ? Number(declaredRaw) : NaN;
-        const canStream =
-          Number.isInteger(declaredLen) &&
-          declaredLen > 0 &&
-          declaredLen <= maxUpload &&
-          request.body != null;
-
-        let size: number;
-        let bufferedBody: ArrayBuffer | null = null;
-        if (canStream) {
-          size = declaredLen;
-        } else {
-          bufferedBody = await readBoundedBody(request as unknown as Request, maxUpload);
-          if (!bufferedBody) {
-            return errorResponse('File is empty or too large', 413);
-          }
-          size = bufferedBody.byteLength;
+        const bufferedBody = await readBoundedBody(request as unknown as Request, maxUpload);
+        if (!bufferedBody) {
+          return errorResponse('File is empty or too large', 413);
         }
+        const size = bufferedBody.byteLength;
 
         const day = await service.reserveUploadQuota(userId, size);
         const dto = await service.storeUploadedMedia({
@@ -115,13 +101,7 @@ export function createMediaRouter(getService: (request: Request, env: Env) => Me
               httpMetadata: { contentType: 'application/octet-stream' },
               customMetadata,
             };
-            if (canStream && request.body) {
-              const fixedStream = new FixedLengthStream(size);
-              const pipePromise = request.body.pipeTo(fixedStream.writable);
-              await Promise.all([pipePromise, env.MEDIA.put(r2Key, fixedStream.readable, putOptions)]);
-            } else {
-              await env.MEDIA.put(r2Key, bufferedBody, putOptions);
-            }
+            await env.MEDIA.put(r2Key, bufferedBody, putOptions);
           },
         });
         return jsonResponse(dto, 201);

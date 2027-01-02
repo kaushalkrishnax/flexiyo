@@ -31,9 +31,11 @@ describe('WebSocket ticket authentication', () => {
     expect(typeof body.ticket).toBe('string');
 
     const claims = await verifyJWT(body.ticket, testEnv.JWT_SECRET);
+    const sessionClaims = await verifyJWT(token, testEnv.JWT_SECRET);
     expect(claims).not.toBeNull();
     expect(claims?.sub).toBe('ws-user');
     expect(claims?.typ).toBe('ws_ticket');
+    expect(claims?.jti).toBe(sessionClaims?.jti);
     expect((claims!.exp as number) - (claims!.iat as number)).toBe(30);
   });
 

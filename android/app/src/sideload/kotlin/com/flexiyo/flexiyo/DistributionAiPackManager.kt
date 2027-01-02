@@ -1,6 +1,6 @@
 package com.flexiyo.flexiyo
 
-import android.content.Context
+import android.app.Activity
 import com.jeppeman.globallydynamic.globalsplitinstall.GlobalSplitInstallManager
 import com.jeppeman.globallydynamic.globalsplitinstall.GlobalSplitInstallManagerFactory
 import com.jeppeman.globallydynamic.globalsplitinstall.GlobalSplitInstallRequest
@@ -9,13 +9,13 @@ import com.jeppeman.globallydynamic.globalsplitinstall.GlobalSplitInstallUpdated
 
 // Installs and manages the dynamic AI pack via self hosted GloballyDynamic for sideload builds only.
 class DistributionAiPackManager(
-    context: Context,
+    private val activity: Activity,
     private val moduleName: String,
     private val onState: (status: String, progress: Double, errorCode: Int) -> Unit,
 ) {
     private val manager: GlobalSplitInstallManager? by lazy {
         try {
-            GlobalSplitInstallManagerFactory.create(context.applicationContext)
+            GlobalSplitInstallManagerFactory.create(activity.applicationContext)
         } catch (_: Throwable) {
             null
         }

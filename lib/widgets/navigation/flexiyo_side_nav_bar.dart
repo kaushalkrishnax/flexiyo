@@ -131,7 +131,7 @@ class FlexiyoSideNavBar extends StatelessWidget {
                       )
                     else
                       HugeIcon(
-                        icon: HugeIcons.strokeRoundedCamera01,
+                        icon: HugeIcons.strokeRoundedAperture,
                         size: 26,
                         strokeWidth: 1.7,
                         color: inactiveColor,

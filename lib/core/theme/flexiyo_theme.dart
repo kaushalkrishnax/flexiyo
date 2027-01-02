@@ -275,15 +275,22 @@ class AppTheme {
     );
   }
 
+  static Color _contrastOn(Color bg) =>
+      ThemeData.estimateBrightnessForColor(bg) == Brightness.dark
+          ? Colors.white
+          : const Color(0xFF0F172A);
+
   static ThemeData buildLightTheme(AppThemePreset preset) {
+    final onPrimary = _contrastOn(preset.accent);
+    final onSecondary = _contrastOn(preset.secondary);
     final colorScheme = ColorScheme(
       brightness: Brightness.light,
       primary: preset.accent,
-      onPrimary: preset.lightOnAccent,
+      onPrimary: onPrimary,
       primaryContainer: FlexiyoColors.bgLightElevated,
       onPrimaryContainer: FlexiyoColors.textLightPrimary,
       secondary: preset.secondary,
-      onSecondary: preset.lightOnAccent,
+      onSecondary: onSecondary,
       secondaryContainer: FlexiyoColors.bgLightPrimary,
       onSecondaryContainer: FlexiyoColors.textLightSecondary,
       surface: FlexiyoColors.bgLightSurface,
@@ -318,14 +325,16 @@ class AppTheme {
   }
 
   static ThemeData buildDarkTheme(AppThemePreset preset) {
+    final onPrimary = _contrastOn(preset.darkAccent);
+    final onSecondary = _contrastOn(preset.secondary);
     final colorScheme = ColorScheme(
       brightness: Brightness.dark,
       primary: preset.darkAccent,
-      onPrimary: preset.darkOnAccent,
+      onPrimary: onPrimary,
       primaryContainer: FlexiyoColors.bgDarkElevated,
       onPrimaryContainer: FlexiyoColors.textDarkPrimary,
       secondary: preset.secondary,
-      onSecondary: FlexiyoColors.bgDark,
+      onSecondary: onSecondary,
       secondaryContainer: FlexiyoColors.bgDarkPrimary,
       onSecondaryContainer: FlexiyoColors.textDarkSecondary,
       surface: FlexiyoColors.bgDarkSurface,

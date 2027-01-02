@@ -15,6 +15,7 @@ class CallPlatformBridge {
 
   static bool _handlerInstalled = false;
   static void Function(CallActionPayload payload)? onCallAction;
+  static void Function(bool isInPip)? onPipModeChanged;
 
   static bool get _isAndroid =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
@@ -28,6 +29,8 @@ class CallPlatformBridge {
           call.arguments as Map<dynamic, dynamic>,
         );
         onCallAction?.call(payload);
+      } else if (call.method == 'onPipModeChanged' && call.arguments is bool) {
+        onPipModeChanged?.call(call.arguments as bool);
       }
     });
   }
@@ -153,14 +156,59 @@ class CallPlatformBridge {
     }
   }
 
-  static Future<bool> enterPipMode() async {
+  static Future<bool> enterPipMode({
+    String callId = '',
+    String chatId = '',
+    CallMediaType callType = CallMediaType.voice,
+    String peerName = '',
+    String peerAvatarUrl = '',
+    bool isMuted = false,
+    bool isSpeakerOn = false,
+  }) async {
     if (!_isAndroid) return false;
     try {
-      final result = await _channel.invokeMethod<bool>('enterPipMode');
+      final result = await _channel.invokeMethod<bool>(
+        'enterPipMode',
+        <String, dynamic>{
+          'callId': callId,
+          'chatId': chatId,
+          'callType': callType == CallMediaType.video ? 'video' : 'voice',
+          'peerName': peerName,
+          'peerAvatarUrl': peerAvatarUrl,
+          'isMuted': isMuted,
+          'isSpeakerOn': isSpeakerOn,
+        },
+      );
       return result ?? false;
     } catch (_) {
       return false;
     }
+  }
+
+  static Future<void> updatePipParams({
+    required String callId,
+    required String chatId,
+    required CallMediaType callType,
+    required String peerName,
+    String peerAvatarUrl = '',
+    required bool isMuted,
+    required bool isSpeakerOn,
+  }) async {
+    if (!_isAndroid) return;
+    try {
+      await _channel.invokeMethod<void>(
+        'updatePipParams',
+        <String, dynamic>{
+          'callId': callId,
+          'chatId': chatId,
+          'callType': callType == CallMediaType.video ? 'video' : 'voice',
+          'peerName': peerName,
+          'peerAvatarUrl': peerAvatarUrl,
+          'isMuted': isMuted,
+          'isSpeakerOn': isSpeakerOn,
+        },
+      );
+    } catch (_) {}
   }
 
   static Future<void> stopRingtone() async {
@@ -255,6 +303,24 @@ class CallPlatformBridge {
     if (!_isAndroid) return;
     try {
       await _channel.invokeMethod<void>('resetAudioMode');
+    } catch (_) {}
+  }
+
+  static Future<bool> canUseFullScreenIntent() async {
+    if (!_isAndroid) return true;
+    try {
+      final allowed =
+          await _channel.invokeMethod<bool>('canUseFullScreenIntent');
+      return allowed ?? true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  static Future<void> openFullScreenIntentSettings() async {
+    if (!_isAndroid) return;
+    try {
+      await _channel.invokeMethod<bool>('openFullScreenIntentSettings');
     } catch (_) {}
   }
 }

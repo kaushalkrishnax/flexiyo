@@ -191,6 +191,7 @@ class InboxChatTile extends StatefulWidget {
     this.isSelected = false,
     this.onLongPress,
     this.onCameraTap,
+    this.onJoinCall,
   });
 
   final Chat chat;
@@ -200,6 +201,7 @@ class InboxChatTile extends StatefulWidget {
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
   final VoidCallback? onCameraTap;
+  final VoidCallback? onJoinCall;
 
   @override
   State<InboxChatTile> createState() => InboxChatTileState();
@@ -304,7 +306,7 @@ class InboxChatTileState extends State<InboxChatTile> {
     } else if (isSeen) {
       rawSubtitle = chat.isGroup
           ? 'Seen by ${chat.memberCount > 0 ? chat.memberCount : 'some'} members'
-          : 'Seen by @${chat.otherUsername}';
+          : seenStatusLabel(peerSeenAt);
       appendTimestamp = false;
     } else if (chat.lastMessageIsMine) {
       rawSubtitle = sentStatusLabel(chat.lastMessageAt);
@@ -441,7 +443,7 @@ class InboxChatTileState extends State<InboxChatTile> {
             if (widget.chat.hasActiveCall) ...[
               const SizedBox(width: 6),
               FilledButton.icon(
-                onPressed: widget.onTap,
+                onPressed: widget.onJoinCall ?? widget.onTap,
                 style: FilledButton.styleFrom(
                   backgroundColor: const Color(0xFF34C759),
                   foregroundColor: Colors.white,

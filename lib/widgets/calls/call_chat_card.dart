@@ -126,13 +126,17 @@ class CallChatCard extends ConsumerWidget {
                 ? '$durationStr · $timeStr'
                 : timeStr;
 
-    final bool showActionButton =
-        isJoinable || (isCalling && isMine) || (isCalling && !isMine);
+    final bool showActionButton = isJoinable ||
+        (isCalling && isMine) ||
+        (isCalling && !isMine) ||
+        isMissedOrDeclined;
     final String actionLabel = isJoinable
         ? 'Join'
         : isCalling
             ? (isMine ? 'Cancel' : 'Join')
-            : '';
+            : isMissedOrDeclined
+                ? 'Call back'
+                : '';
 
     final Color actionBg = isJoinable || (isCalling && !isMine)
         ? const Color(0xFF34C759)

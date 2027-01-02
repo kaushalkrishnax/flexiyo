@@ -1,6 +1,6 @@
 package com.flexiyo.flexiyo
 
-import android.content.Context
+import android.app.Activity
 import com.google.android.play.core.splitinstall.SplitInstallManager
 import com.google.android.play.core.splitinstall.SplitInstallManagerFactory
 import com.google.android.play.core.splitinstall.SplitInstallRequest
@@ -9,13 +9,17 @@ import com.google.android.play.core.splitinstall.model.SplitInstallSessionStatus
 
 // Installs and manages the dynamic AI pack strictly through Google Play Feature Delivery.
 class DistributionAiPackManager(
-    context: Context,
+    private val activity: Activity,
     private val moduleName: String,
     private val onState: (status: String, progress: Double, errorCode: Int) -> Unit,
 ) {
+    companion object {
+        private const val CONFIRM_REQUEST_CODE = 9412
+    }
+
     private val manager: SplitInstallManager? by lazy {
         try {
-            SplitInstallManagerFactory.create(context.applicationContext)
+            SplitInstallManagerFactory.create(activity.applicationContext)
         } catch (_: Throwable) {
             null
         }
@@ -25,6 +29,21 @@ class DistributionAiPackManager(
 
     private val listener = SplitInstallStateUpdatedListener { state ->
         if (!state.moduleNames().contains(moduleName)) return@SplitInstallStateUpdatedListener
+        if (state.status() == SplitInstallSessionStatus.REQUIRES_USER_CONFIRMATION) {
+            val started = try {
+                manager?.startConfirmationDialogForResult(
+                    state,
+                    activity,
+                    CONFIRM_REQUEST_CODE,
+                ) == true
+            } catch (_: Throwable) {
+                false
+            }
+            if (started) {
+                onState("pending", 0.0, state.errorCode())
+                return@SplitInstallStateUpdatedListener
+            }
+        }
         val statusName = when (state.status()) {
             SplitInstallSessionStatus.PENDING -> "pending"
             SplitInstallSessionStatus.DOWNLOADING -> "downloading"

@@ -7,7 +7,7 @@ export default defineConfig(({ mode }) => {
 	const isDev = mode === "dev";
 	const workerName = isDev ? "flexiyo-dev" : "flexiyo";
 	const webOrigin = isDev
-		? "https://dev.flexiyo.kkrx.dev"
+		? "https://main.flexiyo.pages.dev"
 		: "https://flexiyo.kkrx.dev";
 	const apiDomain = isDev
 		? "api-dev.flexiyo.kkrx.dev"

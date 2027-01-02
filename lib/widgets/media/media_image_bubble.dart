@@ -12,7 +12,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:hugeicons/hugeicons.dart';
 
-// Chat image bubble; view limited recipient media stays locked until tapped.
+// Chat image bubble; view limited media stays as a locked card until tapped.
 class MediaImageBubble extends ConsumerStatefulWidget {
   const MediaImageBubble({
     super.key,
@@ -35,7 +35,7 @@ class _MediaImageBubbleState extends ConsumerState<MediaImageBubble> {
   ScrollPosition? _scrollPosition;
 
   MediaRef get _ref => widget.message.mediaRef!;
-  bool get _locked => !widget.isMine && _ref.policy != ViewPolicy.unlimited;
+  bool get _locked => _ref.policy != ViewPolicy.unlimited;
 
   @override
   void initState() {
@@ -194,6 +194,35 @@ class _MediaImageBubbleState extends ConsumerState<MediaImageBubble> {
       );
     }
 
+    if (_locked) {
+      return GestureDetector(
+        onTap: _open,
+        child: _tile(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const HugeIcon(
+                icon: HugeIcons.strokeRoundedCamera01,
+                color: Colors.white70,
+                size: 30,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Tap to view',
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.92),
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 8),
+              ViewPolicyChip(policy: _ref.policy, compact: true),
+            ],
+          ),
+        ),
+      );
+    }
+
     if (_bytes != null) {
       return GestureDetector(
         onTap: _open,
@@ -222,35 +251,6 @@ class _MediaImageBubbleState extends ConsumerState<MediaImageBubble> {
         width: 210,
         height: 240,
         borderRadius: BorderRadius.circular(18),
-      );
-    }
-
-    if (_locked) {
-      return GestureDetector(
-        onTap: _open,
-        child: _tile(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              const HugeIcon(
-                icon: HugeIcons.strokeRoundedCamera01,
-                color: Colors.white70,
-                size: 30,
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'Tap to view',
-                style: TextStyle(
-                  color: Colors.white.withValues(alpha: 0.92),
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(height: 8),
-              ViewPolicyChip(policy: _ref.policy, compact: true),
-            ],
-          ),
-        ),
       );
     }
 

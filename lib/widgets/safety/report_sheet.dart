@@ -68,7 +68,7 @@ Future<void> showReportSheet(
 }) async {
   await showAppPopup<void>(
     context: context,
-    mobileFullScreen: false,
+    mobileFullScreen: true,
     builder: (ctx) => _ReportSheetContent(
       parentContext: context,
       ref: ref,

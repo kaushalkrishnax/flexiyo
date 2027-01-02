@@ -17,13 +17,13 @@ abstract final class FlexiyoColors {
   static const Color textDarkMuted = Color(0xFF9299A3);
   static const Color errorDark = Color(0xFFFF453A);
 
-  static const Color bgLight = Color(0xFFF8FAFC);
+  static const Color bgLight = Color(0xFFFAFBFD);
   static const Color bgLightSurface = Color(0xFFFFFFFF);
-  static const Color bgLightPrimary = Color(0xFFF1F5F9);
-  static const Color bgLightElevated = Color(0xFFE2E8F0);
-  static const Color bgLightHover = Color(0xFFCBD5E1);
-  static const Color borderLightSubtle = Color(0x1F0F172A);
-  static const Color borderLightDefault = Color(0xFF94A3B8);
+  static const Color bgLightPrimary = Color(0xFFF4F6F9);
+  static const Color bgLightElevated = Color(0xFFECEFF4);
+  static const Color bgLightHover = Color(0xFFE4E8EF);
+  static const Color borderLightSubtle = Color(0x140F172A);
+  static const Color borderLightDefault = Color(0xFFCBD5E1);
   static const Color textLightPrimary = Color(0xFF0F172A);
   static const Color textLightSecondary = Color(0xFF334155);
   static const Color textLightMuted = Color(0xFF64748B);

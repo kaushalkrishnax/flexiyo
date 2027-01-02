@@ -343,8 +343,23 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         ),
                   ),
                 ),
-                if (isAuthenticated && user != null)
+                if (isAuthenticated && user != null) ...[
+                  ListTile(
+                    leading: const HugeIcon(
+                      icon: HugeIcons.strokeRoundedGoogleDrive,
+                    ),
+                    title: const Text('Backup & Restore'),
+                    subtitle: const Text(
+                      'Encrypted Google Drive backup for chats and messages',
+                    ),
+                    trailing: const HugeIcon(
+                      icon: HugeIcons.strokeRoundedArrowRight01,
+                      size: 18,
+                    ),
+                    onTap: () => context.push('/settings/backup'),
+                  ),
                   const P2pAutoAcceptSettingsSection(showHeader: false),
+                ],
                 AnimatedContainer(
                   key: _aiPackKey,
                   duration: const Duration(milliseconds: 280),
@@ -713,55 +728,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   Future<bool> _showSingleLogoutDialog(
     BuildContext context,
     WidgetRef ref,
-  ) async {
-    final result = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => _LogoutConfirmDialog(ref: ref),
-    );
-    return result == true;
-  }
-}
-
-class _LogoutConfirmDialog extends StatefulWidget {
-  const _LogoutConfirmDialog({required this.ref});
-
-  final WidgetRef ref;
-
-  @override
-  State<_LogoutConfirmDialog> createState() => _LogoutConfirmDialogState();
-}
-
-class _LogoutConfirmDialogState extends State<_LogoutConfirmDialog> {
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final message = 'You will need to sign in again to use Flexiyo.';
-    return AlertDialog(
-      title: const Text('Log out?'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            message,
-            style: null,
-          ),
-        ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(false),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          style: FilledButton.styleFrom(
-            backgroundColor: theme.colorScheme.error,
-            foregroundColor: theme.colorScheme.onError,
-          ),
-          onPressed: () => Navigator.of(context).pop(true),
-          child: const Text('Log out'),
-        ),
-      ],
+  ) {
+    return ConfirmPopup.show(
+      context,
+      title: 'Log out?',
+      message: 'You will need to sign in again to use Flexiyo.',
+      confirmLabel: 'Log out',
+      cancelLabel: 'Cancel',
+      destructive: true,
     );
   }
 }

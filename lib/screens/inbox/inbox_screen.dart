@@ -1,9 +1,11 @@
 import 'dart:async';
 
 import 'package:flexiyo/core/app_version.dart';
+import 'package:flexiyo/models/calls/call_models.dart';
 import 'package:flexiyo/models/chat.dart';
 import 'package:flexiyo/models/user_profile.dart';
 import 'package:flexiyo/providers/auth_provider.dart';
+import 'package:flexiyo/providers/calls/call_provider.dart';
 import 'package:flexiyo/providers/chat/chat_provider.dart';
 import 'package:flexiyo/providers/chat_crypto_provider.dart';
 import 'package:flexiyo/providers/notes_provider.dart';
@@ -602,6 +604,24 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen>
       isDark: isDark,
       isSelected: widget.selectedChatId == conv.id,
       onTap: () => context.go('/c/${conv.id}'),
+      onJoinCall: () {
+        final callType = conv.activeCallMode == 'video'
+            ? CallMediaType.video
+            : CallMediaType.voice;
+        unawaited(
+          ref.read(callProvider.notifier).joinCall(
+                chatId: conv.id,
+                callId: conv.activeCallId,
+                peerProfileId: conv.otherProfileId,
+                peerUsername: conv.otherUsername,
+                peerDisplayName: conv.otherName,
+                peerAvatarUrl: conv.otherAvatarUrl,
+                type: callType,
+                isGroupCall: conv.isGroup || conv.activeCallIsGroup,
+                participantCount: conv.activeCallParticipantCount,
+              ),
+        );
+      },
       onCameraTap: () => _openChatCamera(conv),
       onLongPress: () {
         AppPopupMenu.showInboxModal(

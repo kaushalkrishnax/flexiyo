@@ -14,7 +14,8 @@ class AppConstants {
 
   static const String appBaseUrl = String.fromEnvironment(
     'APP_BASE_URL',
-    defaultValue: isDev ? 'https://dev.flexiyo.kkrx.dev' : 'https://flexiyo.kkrx.dev',
+    defaultValue:
+        isDev ? 'https://main.flexiyo.pages.dev' : 'https://flexiyo.kkrx.dev',
   );
 
   static const String apiBaseUrl = String.fromEnvironment(

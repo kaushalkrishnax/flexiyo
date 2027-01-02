@@ -358,6 +358,14 @@ class CallWebRtcService {
     if (remote == null || _disposed || !_renderersReady) return;
     if (kIsWeb && force && remoteRenderer.srcObject == remote) {
       remoteRenderer.srcObject = null;
+      Future<void>.microtask(() {
+        if (_disposed || !_renderersReady || _remoteVideoStream != remote) {
+          return;
+        }
+        remoteRenderer.srcObject = remote;
+        onRenderersUpdated?.call();
+      });
+      return;
     }
     remoteRenderer.srcObject = remote;
   }
@@ -629,8 +637,11 @@ class CallWebRtcService {
     await _ensureVideoTransceiverSendRecv();
     final alreadySending = await _videoTransceiverIsSending();
     if (_videoSender != null) {
+      final hadTrack = _videoSender!.track != null;
       await _videoSender!.replaceTrack(track);
-      if (!alreadySending) {
+      // Web browsers require renegotiation when attaching a track to a
+      // previously trackless sender so SDP includes its msid.
+      if (!alreadySending || !hadTrack) {
         onRenegotiationNeeded?.call();
       }
       return;
@@ -718,7 +729,15 @@ class CallWebRtcService {
         stream = await navigator.mediaDevices.getDisplayMedia(
           <String, dynamic>{
             'video': true,
-            'audio': true,
+            'audio': kIsWeb
+                ? <String, dynamic>{
+                    'echoCancellation': false,
+                    'noiseSuppression': false,
+                    'autoGainControl': false,
+                  }
+                : true,
+            if (kIsWeb) 'systemAudio': 'include',
+            if (kIsWeb) 'selfBrowserSurface': 'exclude',
           },
         );
       } catch (_) {
@@ -767,7 +786,7 @@ class CallWebRtcService {
       }
 
       if (!_isScreenSharing) return false;
-      localRenderer.srcObject = stream;
+      localRenderer.srcObject = null;
       onRenderersUpdated?.call();
       return true;
     } catch (err) {
@@ -791,18 +810,22 @@ class CallWebRtcService {
     final screen = _localScreenStream;
     _localScreenStream = null;
     _isScreenSharing = false;
-    await _removeScreenAudioSender();
-    final cameraTracks = _localCameraStream?.getVideoTracks() ?? const [];
-    if (restoreCamera && cameraTracks.isNotEmpty) {
-      cameraTracks.first.enabled = true;
-      await _attachLocalVideoTrack(cameraTracks.first, _localCameraStream!);
-      localRenderer.srcObject = _localCameraStream;
-    } else {
-      if (localRenderer.srcObject == screen) {
-        localRenderer.srcObject = null;
+    try {
+      await _removeScreenAudioSender();
+    } catch (_) {}
+    try {
+      final cameraTracks = _localCameraStream?.getVideoTracks() ?? const [];
+      if (restoreCamera && cameraTracks.isNotEmpty) {
+        cameraTracks.first.enabled = true;
+        await _attachLocalVideoTrack(cameraTracks.first, _localCameraStream!);
+        localRenderer.srcObject = _localCameraStream;
+      } else {
+        if (localRenderer.srcObject == screen) {
+          localRenderer.srcObject = null;
+        }
+        await _videoSender?.replaceTrack(null);
       }
-      await _videoSender?.replaceTrack(null);
-    }
+    } catch (_) {}
     if (screen != null) {
       for (final track in screen.getTracks()) {
         track.onEnded = null;
@@ -810,6 +833,22 @@ class CallWebRtcService {
       await _stopAndDisposeStream(screen);
     }
     onRenderersUpdated?.call();
+  }
+
+  Future<double> getLocalAudioLevel() async {
+    final pc = _pc;
+    if (pc == null) return 0.0;
+    try {
+      final reports = await pc.getStats();
+      for (final report in reports) {
+        if (report.type == 'media-source' &&
+            report.values['kind'] == 'audio') {
+          final level = report.values['audioLevel'];
+          if (level is num) return level.toDouble();
+        }
+      }
+    } catch (_) {}
+    return 0.0;
   }
 
   Future<void> applyAudioRoute(AudioRoute route) async {

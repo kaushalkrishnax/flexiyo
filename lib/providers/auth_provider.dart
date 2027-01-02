@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flexiyo/core/exceptions.dart';
 import 'package:flexiyo/features/key_vault/bip39_service.dart';
 import 'package:flexiyo/features/key_vault/key_vault_crypto.dart';
+import 'package:flexiyo/features/backup/backup_service.dart';
 import 'package:flexiyo/features/key_vault/key_vault_service.dart';
 import 'package:flexiyo/models/user.dart';
 import 'package:flexiyo/models/user_profile.dart';
@@ -132,6 +133,17 @@ class AuthController extends StateNotifier<AuthState> {
             state = state.copyWith(pendingGeneratedPassphrase: phrase);
           }
         }));
+      } else if (!needsUnlock) {
+        final savedByUser = await vaultService.readPassphraseSavedByUser(me.id);
+        if (savedByUser == false) {
+          final cached = await vaultService.readCachedPassphrase(
+            me.id,
+            vaultId: serverPrimaryId ?? localPrimaryId,
+          );
+          if (cached != null && cached.isNotEmpty && state.user?.id == me.id) {
+            state = state.copyWith(pendingGeneratedPassphrase: cached);
+          }
+        }
       }
     } on UnauthorizedException {
       await invalidateSession();
@@ -316,26 +328,32 @@ class AuthController extends StateNotifier<AuthState> {
           vaultVersion: version,
           vaultId: vaultId,
         );
+        await vaultService.setPassphraseSavedByUser(userId, false);
         if (password != null && password.isNotEmpty) {
-          final prepared =
-              await vaultService.prepareRecovery(isFreshInit: true);
-          final pepper = KeyVaultCrypto.decodeBase64Url(
-            prepared['perUserPepper'] as String,
-          );
           try {
-            final recoveryBlob = await KeyVaultCrypto.wrapMasterKeyForRecovery(
-              userId: userId,
-              masterKey: mk,
-              password: password,
-              perUserPepper: pepper,
+            final prepared =
+                await vaultService.prepareRecovery(isFreshInit: true);
+            final pepper = KeyVaultCrypto.decodeBase64Url(
+              prepared['perUserPepper'] as String,
             );
-            await vaultService.commitRecovery(
-              pepperTicket: prepared['pepperTicket'] as String,
-              recoveryBlob: recoveryBlob,
-              isFreshInit: true,
-            );
-          } finally {
-            KeyVaultCrypto.zeroBytes(pepper);
+            try {
+              final recoveryBlob =
+                  await KeyVaultCrypto.wrapMasterKeyForRecovery(
+                userId: userId,
+                masterKey: mk,
+                password: password,
+                perUserPepper: pepper,
+              );
+              await vaultService.commitRecovery(
+                pepperTicket: prepared['pepperTicket'] as String,
+                recoveryBlob: recoveryBlob,
+                isFreshInit: true,
+              );
+            } finally {
+              KeyVaultCrypto.zeroBytes(pepper);
+            }
+          } catch (_) {
+            // Vault creation already succeeded; recovery failure must not hide the passphrase popup.
           }
         }
         if (state.user?.id == userId) {
@@ -627,6 +645,9 @@ class AuthController extends StateNotifier<AuthState> {
     await _secureKeys.clearActiveProfileId();
     await KeyVaultService(_secureKeys)
         .clearLocalMasterKey(userId: previousUserId);
+    try {
+      await BackupService.clearLocalSession();
+    } catch (_) {}
     await _clearUserPreferences();
     await clearAllCachedMedia();
     BetaDiagnostics.clear();

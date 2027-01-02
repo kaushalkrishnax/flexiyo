@@ -450,6 +450,8 @@ export class CallRoom {
           'call_sdp_answer',
           'call_ice_candidate',
           'call_media_state',
+          'speaking_start',
+          'speaking_stop',
         ].includes(signalType)
       ) {
         return;
@@ -499,21 +501,6 @@ export class CallRoom {
     }
 
     if (type === 'screen_share_start') {
-      if (
-        this.meta?.screenShareProfileId &&
-        this.meta.screenShareProfileId !== session.profileId
-      ) {
-        this.sendFrame(
-          ws,
-          JSON.stringify({
-            type: 'error',
-            code: 'screen_share_busy',
-            message: 'Someone is already sharing their screen',
-            screenShareProfileId: this.meta.screenShareProfileId,
-          }),
-        );
-        return;
-      }
       if (this.meta) this.meta.screenShareProfileId = session.profileId;
       if (participant) participant.screenSharing = true;
       await this.saveState();
@@ -669,7 +656,7 @@ export class CallRoom {
       });
     }
     await this.syncParticipantRow(profileId, state, nowSec);
-    if (this.participants.size < 2) {
+    if (this.participants.size === 0 || (!this.meta?.isGroupCall && this.participants.size < 2)) {
       await this.endCallInternal();
       return;
     }
@@ -809,6 +796,9 @@ export class CallRoom {
       };
       const userIds = await this.findOriginUserIds(meta);
       await this.realtime.notifyInboxes(userIds, () => [event]);
+      if (meta.originType === 'chat') {
+        await this.realtime.broadcastToRoom(meta.originChatId, [event]);
+      }
     } catch {
       // Best effort sync.
     }
@@ -846,19 +836,21 @@ export class CallRoom {
         ]);
       }
       const userIds = await this.findOriginUserIds(meta);
-      await this.realtime.notifyInboxes(userIds, () => [
-        {
-          type: 'call_state_changed' as const,
-          chatId: meta.originChatId,
-          isGroup: meta.originType === 'group',
-          activeCallId: null,
-          activeCallMode: null,
-          activeCallIsGroup: false,
-          activeCallParticipantCount: 0,
-          activeCallStartedAt: null,
-          screenShareProfileId: null,
-        },
-      ]);
+      const clearedEvent = {
+        type: 'call_state_changed' as const,
+        chatId: meta.originChatId,
+        isGroup: meta.originType === 'group',
+        activeCallId: null,
+        activeCallMode: null,
+        activeCallIsGroup: false,
+        activeCallParticipantCount: 0,
+        activeCallStartedAt: null,
+        screenShareProfileId: null,
+      };
+      await this.realtime.notifyInboxes(userIds, () => [clearedEvent]);
+      if (meta.originType === 'chat') {
+        await this.realtime.broadcastToRoom(meta.originChatId, [clearedEvent]);
+      }
     } catch {
       // Best effort cleanup.
     }

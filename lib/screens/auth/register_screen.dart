@@ -53,10 +53,35 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   bool _isCreatingAccount = false;
   String? _passwordError;
 
+  String _deriveGoogleUsername({String? email, String? name}) {
+    final emailPrefix =
+        (email != null && email.contains('@')) ? email.split('@').first : email;
+    final candidateRaw = (emailPrefix != null && emailPrefix.trim().isNotEmpty)
+        ? emailPrefix
+        : (name ?? '');
+    var cleaned =
+        candidateRaw.toLowerCase().replaceAll(RegExp(r'[^a-z0-9_.]'), '');
+    cleaned = cleaned.replaceAll(RegExp(r'\.{2,}'), '.');
+    cleaned = cleaned.replaceAll(RegExp(r'^\.+|\.+$'), '');
+    if (cleaned.length > 30) cleaned = cleaned.substring(0, 30);
+    cleaned = cleaned.replaceAll(RegExp(r'\.+$'), '');
+    return cleaned;
+  }
+
   @override
   void initState() {
     super.initState();
     _googleIdToken = widget.googleIdToken;
+    if (_googleIdToken != null && _googleIdToken!.isNotEmpty) {
+      final derived = _deriveGoogleUsername(
+        email: widget.googleEmail,
+        name: widget.googleName,
+      );
+      if (derived.isNotEmpty) {
+        _usernameController.text = derived;
+      }
+      _step = 2;
+    }
     _usernameController.addListener(_onUsernameChanged);
   }
 
@@ -201,9 +226,20 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
 
       if (!mounted) return;
       if (res.requiresSignup) {
+        final derived = _deriveGoogleUsername(
+          email: res.email,
+          name: res.name,
+        );
+        _usernameController.removeListener(_onUsernameChanged);
+        if (derived.isNotEmpty) {
+          _usernameController.text = derived;
+        }
+        _usernameController.addListener(_onUsernameChanged);
         setState(() {
           _googleIdToken = idToken;
           _usernameError = null;
+          _passwordError = null;
+          _step = 2;
         });
         return;
       }

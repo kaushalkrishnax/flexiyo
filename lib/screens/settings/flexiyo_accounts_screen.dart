@@ -311,7 +311,8 @@ class _FlexiyoAccountsScreenState extends ConsumerState<FlexiyoAccountsScreen> {
                             Icons.chevron_right_rounded,
                             color: cs.onSurfaceVariant,
                           ),
-                          onTap: () => context.push('/settings/devices'),
+                          onTap: () =>
+                              context.push('/settings/logged-in-devices'),
                         ),
                         ListTile(
                           leading: const HugeIcon(

@@ -63,6 +63,11 @@ class FlickCryptoService {
   static final Hkdf _hkdf = Hkdf(hmac: Hmac.sha256(), outputLength: 32);
   static const Uuid _uuid = Uuid();
 
+  static Uint8List _decodeBase64(String raw) {
+    final cleaned = raw.trim().replaceAll('-', '+').replaceAll('_', '/');
+    return base64Decode(base64.normalize(cleaned));
+  }
+
   final Map<String, Uint8List> _feedKeyCache = {};
 
   String _cacheKey(String userId, String profileId, String scope, int epoch) =>
@@ -292,8 +297,8 @@ class FlickCryptoService {
     final clear = await _aead.decrypt(
       SecretBox(
         encryptedBytes,
-        nonce: base64Decode(nonceStr),
-        mac: Mac(base64Decode(tagStr)),
+        nonce: _decodeBase64(nonceStr),
+        mac: Mac(_decodeBase64(tagStr)),
       ),
       secretKey: flickKey,
       aad: aad,
@@ -325,9 +330,9 @@ class FlickCryptoService {
       );
       final clearBytes = await _aead.decrypt(
         SecretBox(
-          base64Decode(item.captionCiphertext!),
-          nonce: base64Decode(item.captionNonce!),
-          mac: Mac(base64Decode(item.captionAuthTag!)),
+          _decodeBase64(item.captionCiphertext!),
+          nonce: _decodeBase64(item.captionNonce!),
+          mac: Mac(_decodeBase64(item.captionAuthTag!)),
         ),
         secretKey: flickKey,
         aad: aad,
@@ -458,7 +463,7 @@ class FlickCryptoService {
     required String recipientPublicKey,
     required Uint8List feedKey,
   }) async {
-    final recipientBytes = base64Decode(recipientPublicKey);
+    final recipientBytes = _decodeBase64(recipientPublicKey);
     if (recipientBytes.length != 32) {
       throw StateError('Invalid recipient X25519 public key');
     }
@@ -518,10 +523,10 @@ class FlickCryptoService {
       vaultId: vaultId,
     );
     final localPair = await _x25519.newKeyPairFromSeed(privateSeed);
-    final ephemeral = base64Decode(envelope.ephemeralPublicKey);
-    final nonce = base64Decode(envelope.nonce);
-    final ciphertext = base64Decode(envelope.ciphertext);
-    final mac = base64Decode(envelope.mac);
+    final ephemeral = _decodeBase64(envelope.ephemeralPublicKey);
+    final nonce = _decodeBase64(envelope.nonce);
+    final ciphertext = _decodeBase64(envelope.ciphertext);
+    final mac = _decodeBase64(envelope.mac);
     if (ephemeral.length != 32 || nonce.length != 24 || mac.length != 16) {
       throw StateError('Invalid flick key envelope');
     }
